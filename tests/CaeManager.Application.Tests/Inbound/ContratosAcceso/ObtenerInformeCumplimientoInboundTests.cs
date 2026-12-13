@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
@@ -12,6 +13,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -61,6 +63,65 @@ public class ObtenerInformeCumplimientoInboundTests
         Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
         Requisito(_plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
         _plantillas.Plantillas.Add(_plantilla);
+    }
+
+    [Fact]
+    public async Task Solo_cuentan_las_asignaciones_confirmadas_vigentes_de_cada_Tenant_TEC_en_un_lote_por_Tenant()
+    {
+        var otroTec = Guid.NewGuid();
+        AnadirEmpresaParticipante(otroTec);
+        var lecturas = new List<Guid>();
+        _contratos.AlLeerAsignaciones = lecturas.Add;
+        var emision = new DateOnly(2026, 6, 1);
+        var pilar = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        Dar(pilar, "Pilar", _formacion, emision)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Dar(pilar, "Pilar", _formacion, emision, tenantTecId: otroTec);
+        var ivan = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ivan, EstadoAsignacionTrabajadorContrato.Rechazada);
+        Dar(ivan, "Iván", _formacion, emision);
+        var ana = Guid.NewGuid();
+        Dar(ana, "Ana", _formacion, emision)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana).Retirar(_usuario, Ahora.UtcDateTime);
+
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 0));
+        lecturas.Should().BeEquivalentTo(new[] { _tenantContratista, otroTec });
+
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana);
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 1),
+            "tras la reincorporación vuelve a contar la evidencia rechazada de Ana");
+    }
+
+    [Fact]
+    public async Task Sin_linea_Inbound_vigente_el_informe_no_devuelve_ni_siquiera_el_seguro_de_Empresa_pendiente()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var mediador = new MediatorFalso { Respuesta = false };
+
+        var resultado = await CrearHandler(mediador).Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
+
+        resultado.Should().BeNull();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<LineaInboundVigenteQuery>();
+    }
+
+    [Fact]
+    public async Task Si_falla_el_segundo_lote_de_asignaciones_no_se_devuelve_un_informe_parcial()
+    {
+        var otroTec = Guid.NewGuid();
+        AnadirEmpresaParticipante(otroTec);
+        Dar(Guid.NewGuid(), "Pilar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(Guid.NewGuid(), "Ana", _formacion, new DateOnly(2026, 6, 1), tenantTecId: otroTec);
+        var lecturas = 0;
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            if (++lecturas == 2)
+                throw new InvalidOperationException("Fallo de lectura de asignaciones");
+        };
+
+        await FluentActions.Awaiting(() => Consultar()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Fallo de lectura de asignaciones");
     }
 
     [Fact]
@@ -316,6 +377,31 @@ public class ObtenerInformeCumplimientoInboundTests
         informe.Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio, "el Centro es visible, pero ningún contrato lo es");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_No_apto_de_otro_contrato_activo_bloquea_sin_sumar_al_Trabajador_con_asignacion_pendiente_o_retirada(bool retirada)
+    {
+        var aptitud = Aptitud();
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar", aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var otro = Contrato(_centro.Id, Guid.NewGuid());
+        var asignacion = _contratos.SembrarAsignacion(otro, _tenantContratista, pilar,
+            retirada ? EstadoAsignacionTrabajadorContrato.Confirmada : EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        if (retirada)
+            asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 2, 0));
+
+        Dar(pilar, "Pilar", aptitud, new DateOnly(2026, 10, 1), otro, conclusion: ConclusionAptitud.NoApto, asignar: false);
+        var informe = await Consultar();
+
+        informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 1),
+            "cuentan ambas Empresas, pero solo la formación y la aptitud del contrato confirmado");
+        informe.Centros.Single().EmpresasContratistas.Single(e => e.EmpresaContratistaId == _montajes.Id)
+            .Recuento.RequisitosTrabajadorNoAlDia.Should().Be(1);
+    }
+
     [Fact]
     public async Task Un_No_apto_de_un_contrato_suspendido_del_Centro_deja_al_Trabajador_no_al_dia()
     {
@@ -484,12 +570,17 @@ public class ObtenerInformeCumplimientoInboundTests
     private async Task<InformeCumplimientoInboundDto> Consultar(IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
-        var handler = new ObtenerInformeCumplimientoInboundQueryHandler(
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, puerta, alcance);
+        return await handler.Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
+            ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
+    }
+
+    private ObtenerInformeCumplimientoInboundQueryHandler CrearHandler(
+        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
+        new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
             _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
-        return await handler.Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
-    }
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador);
 
     // El certificado de aptitud es de solo conclusión (Apto / No apto) y entra como requisito del Trabajador en el Centro.
     private TipoDocumento Aptitud()
@@ -540,7 +631,7 @@ public class ObtenerInformeCumplimientoInboundTests
 
     private EvidenciaInbound Dar(
         Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ContratoAcceso? contrato = null, DateOnly? venc = null,
-        ConclusionAptitud? conclusion = null, Guid? tenantTecId = null)
+        ConclusionAptitud? conclusion = null, Guid? tenantTecId = null, bool asignar = true)
     {
         var tenantOrigenId = tenantTecId ?? _tenantContratista;
         var evidencia = EvidenciaInbound.Registrar(
@@ -550,7 +641,7 @@ public class ObtenerInformeCumplimientoInboundTests
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
-        if (trabajador is { } trabajadorId)
+        if (asignar && trabajador is { } trabajadorId)
             _contratos.SembrarAsignacion(contrato ?? _contrato, tenantOrigenId, trabajadorId);
         return evidencia;
     }

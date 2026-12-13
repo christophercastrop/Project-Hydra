@@ -11,6 +11,7 @@ public class TrazaPropiaDePurgasTests
     [InlineData("IniciosSesion", "app_purgar_inicios_sesion()", "12 months")]
     [InlineData("SesionesUsuario", "app_purgar_sesiones_usuario()", "12 months")]
     [InlineData("RegistrosAuditoria", "app_purgar_registros_auditoria(false)", "5 years")]
+    [InlineData("CotejosCifInbound", "app_purgar_cotejos_cif_inbound()", "12 months")]
     public async Task La_llamada_sql_registra_el_borrado_en_la_misma_transaccion(string purga, string funcion, string plazo)
     {
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
@@ -25,6 +26,20 @@ public class TrazaPropiaDePurgasTests
             VALUES (gen_random_uuid(), now() - interval '6 years', gen_random_uuid(), gen_random_uuid(), 'Creado', 'Empresa', 'Sistema');
             """, propietario))
             await sembrar.ExecuteNonQueryAsync();
+
+        // La purga de inicios también purga los cotejos. Sembrarlos en ese caso dejaría dos trazas.
+        if (purga == "CotejosCifInbound")
+        {
+            await using var sembrarCotejo = new NpgsqlCommand("""
+                -- El corte de los cotejos se calcula en UTC. La lectura de la traza usa esta misma conexión.
+                SET TIME ZONE 'UTC';
+                INSERT INTO public."ConsultasCifInbound"
+                    ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
+                VALUES (gen_random_uuid(), @tenant, @tenant, gen_random_uuid(), 'B10380251', 'Consultante', false, now() - interval '13 months');
+                """, propietario);
+            sembrarCotejo.Parameters.AddWithValue("tenant", Guid.NewGuid());
+            await sembrarCotejo.ExecuteNonQueryAsync();
+        }
 
         await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(arnes.CadenaPropietario));
         await runtime.OpenAsync();
@@ -119,12 +134,13 @@ public class TrazaPropiaDePurgasTests
               FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
              WHERE p.oid IN ('public.app_purgar_inicios_sesion()'::regprocedure,
                              'public.app_purgar_sesiones_usuario()'::regprocedure,
-                             'public.app_purgar_registros_auditoria(boolean)'::regprocedure);
+                             'public.app_purgar_registros_auditoria(boolean)'::regprocedure,
+                             'public.app_purgar_cotejos_cif_inbound()'::regprocedure);
             """, conexion);
         await using var lector = await consulta.ExecuteReaderAsync();
         (await lector.ReadAsync()).Should().BeTrue();
-        lector.GetInt64(0).Should().Be(3);
-        lector.GetInt64(1).Should().Be(3, "sin esto el INSERT fallaría y arrastraría el borrado de la purga");
+        lector.GetInt64(0).Should().Be(4);
+        lector.GetInt64(1).Should().Be(4, "sin esto el INSERT fallaría y arrastraría el borrado de la purga");
     }
 
     [Fact]
