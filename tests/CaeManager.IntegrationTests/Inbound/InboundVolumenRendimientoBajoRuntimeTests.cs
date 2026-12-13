@@ -268,6 +268,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         }, () => consultas++);
 
         // Duro: lo que prueba que se mide la cola del perfil y no una lista vacía o a medias.
+        filas.Should().Be(998);
         filas.Should().Be(PerfilVolumenInbound.PendientesEnLaCola,
             "la cola lista exactamente los documentos que se leen hoy (consentimiento vigente y, los de Trabajador, con asignación) " +
             "sin evidencia en su contrato");

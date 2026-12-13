@@ -172,10 +172,12 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         var original = Documento.DeEmpresa(propia.Id, tipo.Id, _hoy, VigenciaDocumento.NoCaduca, "z/empresa.pdf");
         tec.Documentos.Add(original);
         await tec.SaveChangesAsync();
+        var subidaPersistida = await tec.Documentos.Where(d => d.Id == original.Id).Select(d => d.CreadoEnUtc).SingleAsync();
 
         var porContrato = await lector.DocumentosAutorizadosAsync(ids);
         porContrato.Keys.Should().BeEquivalentTo([_vigente.Id, segundo.Id]);
         porContrato[segundo.Id].Should().ContainSingle().Which.DocumentoId.Should().Be(original.Id);
+        porContrato[segundo.Id].Single().SubidoUtc.Should().Be(subidaPersistida);
         porContrato[_vigente.Id].Should().Equal(sinOriginales[_vigente.Id]);
         var accesos = await tec.AccesosLecturaInbound.ToListAsync();
         accesos.Should().HaveCount(2).And.OnlyContain(a => a.Tipo == TipoAccesoLecturaInbound.Listado
@@ -183,11 +185,17 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(2).And.OnlyContain(
             a => a.Tipo == TipoAccesoLecturaInbound.Listado && a.ContratoAccesoId == _vigente.Id);
         foreach (var id in porContrato.Keys)
-            porContrato[id].Should().Equal(await lector.DocumentosAutorizadosAsync(id));
+        {
+            var individual = await lector.DocumentosAutorizadosAsync(id);
+            porContrato[id].Should().Equal(individual);
+            if (id == segundo.Id)
+                individual.Single().SubidoUtc.Should().Be(subidaPersistida);
+        }
 
         var cola = await ColaDeLaMuestraAsync(ids, new AlcanceDatosServiceFalso());
         cola.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
             [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (segundo.Id, original.Id)]);
+        cola.Single(d => d.DocumentoOrigenId == original.Id).SubidoUtc.Should().Be(subidaPersistida);
         (await tec.AccesosLecturaInbound.CountAsync()).Should().Be(4);
         (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(4);
     }
