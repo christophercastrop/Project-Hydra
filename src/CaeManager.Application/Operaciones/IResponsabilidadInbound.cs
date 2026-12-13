@@ -37,6 +37,10 @@ public enum ResultadoAsignacionResponsabilidadInbound
 /// </summary>
 public interface IResponsabilidadInbound
 {
+    /// <summary>Tenants propietarios con una operación que admite asignar responsabilidad desde el Operador CAE de origen.</summary>
+    Task<IReadOnlyList<TenantEnCarteraDeGestor>> ObtenerAsignablesAsync(
+        Guid operadorTenantId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Si <paramref name="operadorTenantId"/> tiene hoy una Asignación de Operación Inbound externa, vigente, del Tenant
     /// entero y amparada por la línea Inbound del Tenant TCE <paramref name="propietarioTenantId"/>. Se llama desde el
