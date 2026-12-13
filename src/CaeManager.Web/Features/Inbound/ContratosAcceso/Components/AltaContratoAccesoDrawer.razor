@@ -21,6 +21,10 @@
                   TextoGuardar="@TextoGuardar" TextoGuardarYTerminar="@TextoGuardar"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(AvisoIncertidumbre ?? _mensajeError)"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
+    @if (!_cargandoOpciones && _centros.Count == 0 && _mensajeError is null)
+    {
+        <p class="inbound-aviso" role="status">@Textos["AltaSinCentros"]</p>
+    }
     @if (_cargandoOpciones)
     {
         <EstadoCargando Filas="3" />

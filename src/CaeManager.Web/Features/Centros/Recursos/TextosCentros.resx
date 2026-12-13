@@ -288,6 +288,30 @@
   <data name="ListaTitulo" xml:space="preserve">
     <value>Centros</value>
   </data>
+  <data name="ListaVaciaTitulo" xml:space="preserve">
+    <value>Todavía no hay centros</value>
+  </data>
+  <data name="ListaVaciaDescripcion" xml:space="preserve">
+    <value>Para dar de alta un centro, elige un Cliente y una Empresa propia vinculada a él.</value>
+  </data>
+  <data name="IrAEmpresas" xml:space="preserve">
+    <value>Ir a Empresas</value>
+  </data>
+  <data name="AltaSinClientes" xml:space="preserve">
+    <value>No hay Clientes disponibles</value>
+  </data>
+  <data name="AltaSinClientesAyuda" xml:space="preserve">
+    <value>Este formulario solo permite registrar centros de un Cliente. No puedes elegir tu propia Empresa como Cliente.</value>
+  </data>
+  <data name="AltaErrorEmpresas" xml:space="preserve">
+    <value>No se pudieron cargar las Empresas. Vuelve a elegir el Cliente.</value>
+  </data>
+  <data name="AltaSinEmpresas" xml:space="preserve">
+    <value>No hay Empresas disponibles</value>
+  </data>
+  <data name="AltaSinEmpresasAyuda" xml:space="preserve">
+    <value>Comprueba que tu Empresa esté registrada y tenga una relación vigente con el Cliente que elijas.</value>
+  </data>
   <data name="ListaNuevoCentro" xml:space="preserve">
     <value>+ Nuevo centro</value>
   </data>

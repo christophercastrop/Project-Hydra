@@ -791,6 +791,7 @@ public class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
         cut.Markup.Should().Contain("Todavía no hay Centros con contratos de acceso");
+        cut.Find("a[href='/inbound/contratos']").TextContent.Trim().Should().Be("Contratos");
     }
 
     // ---------------------------------------------------------------- Alineación con Outbound: cabecera sin antetítulo y barra compartida

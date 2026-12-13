@@ -59,6 +59,7 @@ public class CentrosAltaSelectoresClienteEmpresaTests : BunitContext
 
         /// <summary>Si está puesta, la carga de Empresas de ese Cliente empresarial espera a que el test la abra.</summary>
         public Dictionary<Guid, TaskCompletionSource> PuertasEmpresasDe { get; } = [];
+        public bool CatalogoGeneralVacio { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -74,6 +75,7 @@ public class CentrosAltaSelectoresClienteEmpresaTests : BunitContext
                 ObtenerAlcanceCeroQuery => false,
                 ObtenerCandidatosIncorporacionCarteraQuery => Result.Exito<IReadOnlyList<CandidatoIncorporacionCarteraDto>>([]),
                 ObtenerClientesParaSelectorQuery => Clientes,
+                ObtenerEmpresasParaSelectorQuery { ClienteId: null } when CatalogoGeneralVacio => Array.Empty<EmpresaSelectorDto>(),
                 ObtenerEmpresasParaSelectorQuery q => EmpresasDe(q.ClienteId),
                 CrearCentroCommand => Result.Exito(Guid.NewGuid()),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
@@ -87,7 +89,7 @@ public class CentrosAltaSelectoresClienteEmpresaTests : BunitContext
             EmpresaSelectorDto sur = new(EmpresaSur, RazonEmpresaSur);
             if (clienteId == ClienteConUnaEmpresa) return [unica];
             if (clienteId == ClienteConVariasEmpresas) return [norte, sur];
-            return [unica, norte, sur];
+            return clienteId is null ? [unica, norte, sur] : [];
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
@@ -194,11 +196,60 @@ public class CentrosAltaSelectoresClienteEmpresaTests : BunitContext
     }
 
     [Fact]
+    public async Task Sin_Clientes_disponibles_explica_que_la_Empresa_propia_no_se_puede_elegir_como_Cliente()
+    {
+        _mediador.Clientes = [];
+        var cut = await AbrirAltaAsync(Renderizar());
+
+        cut.Find(".drawer-panel .estado-vacio").TextContent.Should().Contain("No hay Clientes disponibles")
+            .And.Contain("No puedes elegir tu propia Empresa como Cliente");
+        Control(cut, "Empresa").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Sin_Empresa_vinculada_orienta_a_Empresas_y_retira_el_aviso_al_cambiar_de_Cliente()
+    {
+        _mediador.Clientes = [new(Guid.NewGuid(), "Astilleros S.L."), new(ClienteConUnaEmpresa, RazonClienteUno)];
+        var cut = await AbrirAltaAsync(Renderizar());
+
+        await ElegirAsync(cut, "Cliente", "Astilleros S.L.");
+        cut.Find(".drawer-panel .estado-vacio").TextContent.Should().Contain("una relación vigente con el Cliente");
+        cut.Find(".drawer-panel a[href='/empresas']").TextContent.Trim().Should().Be("Ir a Empresas");
+
+        await ElegirAsync(cut, "Cliente", RazonClienteUno);
+        cut.FindAll(".drawer-panel .estado-vacio").Should().BeEmpty();
+        Control(cut, "Empresa").GetAttribute("value").Should().Be(RazonEmpresaUnica);
+    }
+
+    [Fact]
+    public async Task Una_carga_pendiente_o_fallida_no_conserva_el_aviso_de_Empresas_del_Cliente_anterior()
+    {
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.PuertasEmpresasDe[ClienteConUnaEmpresa] = puerta;
+        _mediador.Clientes = [new(Guid.NewGuid(), "Astilleros S.L."), new(ClienteConUnaEmpresa, RazonClienteUno)];
+        var cut = await AbrirAltaAsync(Renderizar());
+        await ElegirAsync(cut, "Cliente", "Astilleros S.L.");
+        cut.Find(".drawer-panel .estado-vacio").TextContent.Should().Contain("No hay Empresas disponibles");
+
+        var cambio = ElegirAsync(cut, "Cliente", RazonClienteUno);
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerEmpresasParaSelectorQuery>()
+            .Should().Contain(q => q.ClienteId == ClienteConUnaEmpresa));
+        cut.WaitForAssertion(() => cut.FindAll(".drawer-panel .estado-vacio").Should().BeEmpty());
+
+        puerta.SetException(new InvalidOperationException());
+        await cambio;
+        cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudieron cargar las Empresas");
+        cut.FindAll(".drawer-panel .estado-vacio").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Sin_Cliente_la_Empresa_esta_deshabilitada_y_un_Cliente_unico_no_se_elige_solo()
     {
+        _mediador.CatalogoGeneralVacio = true;
         _mediador.Clientes = [new(ClienteConUnaEmpresa, RazonClienteUno)];
         var cut = await AbrirAltaAsync(Renderizar());
 
+        cut.FindAll(".drawer-panel .estado-vacio").Should().BeEmpty("aún no se ha elegido el Cliente empresarial");
         Control(cut, "Cliente").GetAttribute("value").Should().BeNullOrEmpty("el alta de Proyecto tampoco elige el Cliente empresarial único");
         Control(cut, "Empresa").HasAttribute("disabled").Should().BeTrue();
         Control(cut, "Empresa").GetAttribute("placeholder").Should().Be("Elige primero un Cliente…");

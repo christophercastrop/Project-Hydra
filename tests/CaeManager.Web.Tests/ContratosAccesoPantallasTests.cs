@@ -1150,6 +1150,19 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     // ------------------------------------------------------------ Alta (tarjetas 1 a 3)
 
     [Fact]
+    public async Task Sin_Centros_disponibles_el_alta_avisa_antes_de_pedir_el_contacto_y_al_elegir_Centro()
+    {
+        var cut = await AbrirAltaAsync(new MediadorDePrueba { CentrosAlta = [] });
+        const string aviso = "No hay Centros disponibles para este contrato";
+        cut.Markup.Should().Contain(aviso);
+
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar").ClickAsync(new MouseEventArgs());
+
+        cut.Markup.Should().Contain("Tipo de contrato").And.Contain(aviso);
+    }
+
+    [Fact]
     public async Task El_alta_va_en_tres_pasos_y_declara_lo_que_llega_mas_adelante()
     {
         var mediador = Preparar(new MediadorDePrueba { NucleoSinAmbitoInbound = true });
@@ -1172,6 +1185,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         mediador.Enviadas.OfType<ObtenerCentrosParaAltaContratoAccesoQuery>().Should().ContainSingle();
         mediador.Enviadas.OfType<ObtenerCentrosParaSelectorQuery>().Should().BeEmpty();
         cut.Find($"select option[value='{CentroId}']").TextContent.Should().Contain("Planta Zaragoza Norte");
+        cut.Markup.Should().NotContain("No hay Centros disponibles para este contrato");
         cut.FindAll("[data-pieza=aviso-alta-agrupada]").Should().BeEmpty();
         cut.Find("[data-pieza=aviso-que-entra]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-subcontratas]").TextContent.Should().Contain("Próximamente");

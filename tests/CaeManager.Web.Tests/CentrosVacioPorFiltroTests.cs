@@ -137,7 +137,8 @@ public class CentrosVacioPorFiltroTests : BunitContext
         var cut = Renderizar();
 
         cut.Markup.Should().Contain("Todavía no hay centros");
-        cut.Markup.Should().Contain("Da de alta el primero desde la ficha de un Cliente.");
+        cut.Markup.Should().Contain("elige un Cliente y una Empresa propia vinculada");
+        cut.Find(".estado-vacio a[href='/empresas']").TextContent.Trim().Should().Be("Ir a Empresas");
         cut.Markup.Should().NotContain("Ningún resultado con estos filtros");
     }
 
@@ -199,6 +200,7 @@ public class CentrosVacioPorFiltroTests : BunitContext
             .Should().Contain("No tienes empresas asignadas").And.Contain("Coordinador CAE");
         cut.Markup.Should().NotContain("Todavía no hay centros");
         cut.Markup.Should().NotContain("+ Nuevo centro", "invitar a crear con alcance cero termina en un duplicado");
+        cut.FindAll(".estado-vacio a[href='/empresas']").Should().BeEmpty();
     }
 
     [Fact]

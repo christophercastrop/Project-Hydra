@@ -1,17 +1,28 @@
+using CaeManager.Application.Centros.Commands.CrearCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Empresas.Commands.CrearEmpresa;
+using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
+using CaeManager.Application.Inbound.InformacionCentro;
+using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
+using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -256,6 +267,71 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Administrador_de_origen_crea_el_primer_contrato_desde_la_Empresa_propia(bool conLineaOutbound)
+    {
+        await using (var altas = ContextoDeSiembra(_tce.Id))
+        {
+            altas.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_Valida",
+                TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, Desde, ahoraUtc: Desde, declaraSoloInbound: true));
+            if (conLineaOutbound)
+                altas.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.OutboundGestionPropia,
+                    "cus_Acredita", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, Desde, ahoraUtc: Desde));
+            await altas.SaveChangesAsync();
+        }
+
+        await using var servicios = ComponerAplicacion(_tce.Id, corte: null, usarAlcanceReal: true);
+        await using var ambito = servicios.CreateAsyncScope();
+        var contexto = Assert.IsType<CaeManagerDbContext>(ambito.ServiceProvider.GetRequiredService<ILineaInboundQueryContext>());
+        await AcreditarSesionAsync(contexto, _tce.Id, conLineaOutbound ? [_tce.Id, _tce.Id] : [_tce.Id]);
+        var criterio = ambito.ServiceProvider.GetRequiredService<ICriterioDeOutbound>();
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().Be(!conLineaOutbound);
+        var mediador = ambito.ServiceProvider.GetRequiredService<ISender>();
+
+        async Task<T> CrearAsync<T>(IRequest<Result<T>> comando)
+        {
+            var resultado = await mediador.Send(comando);
+            resultado.EsExitoso.Should().BeTrue("el comando {0} debe pasar bajo runtime, error {1}",
+                comando.GetType().Name, resultado.Error.Codigo);
+            contexto.ChangeTracker.Clear();
+            return resultado.Valor;
+        }
+
+        (await contexto.Empresas.AnyAsync()).Should().BeFalse();
+        var propia = await CrearAsync(new CrearEmpresaCommand("Talleres Ebro S.L.", "B10380186", []));
+        (await mediador.Send(new ObtenerEmpresasParaSelectorQuery())).Should().ContainSingle(e => e.Id == propia);
+
+        // El comando admite hoy la Empresa propia en ambas posiciones del Centro. DI-05 sigue abierta
+        // sobre cómo representar un Centro de Trabajo cuya titular es la Empresa propia. Esta prueba
+        // verifica el primer contrato de acceso y no fija esa representación como norma.
+        var centro = await CrearAsync(new CrearCentroCommand(propia, propia, "Nave norte", null, null, null, null));
+        (await mediador.Send(new ObtenerCentrosParaGestionInboundQuery())).Should().ContainSingle(c => c.Id == centro);
+        var plantilla = await CrearAsync(new CrearPlantillaRequisitosCommand(TipoPlantillaRequisitos.DeCentro, centro));
+        var version = await contexto.PlantillasRequisitos.Where(p => p.Id == plantilla && p.CentroId == centro)
+            .Select(p => p.Version).SingleAsync();
+        var atributos = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento,
+            null, null, true, "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        var requisito = await CrearAsync(new CrearRequisitoPropioCommand(plantilla, "Permiso de trabajo",
+            AmbitoAplicacion.Trabajador, null, null, atributos, version));
+        (await contexto.RequisitosPlantilla.SingleAsync(r => r.PlantillaId == plantilla)).Id.Should().Be(requisito);
+
+        var contratista = await CrearAsync(new DarDeAltaEmpresaContratistaCommand("B10380194", "Montajes Moncayo S.L."));
+        contratista.Reutilizada.Should().BeFalse();
+        var opcion = (await mediador.Send(new ObtenerCentrosParaAltaContratoAccesoQuery())).Should().ContainSingle().Which;
+        opcion.Id.Should().Be(centro);
+        var contrato = await CrearAsync(new CrearContratoAccesoCommand(opcion.ClienteEmpresarialId, opcion.Id,
+            contratista.Id, DiaDeNegocio.Hoy(), null, null, ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com"));
+
+        var guardado = await contexto.ContratosAcceso.SingleAsync();
+        guardado.Id.Should().Be(contrato);
+        guardado.TenantId.Should().Be(_tce.Id);
+        guardado.CentroId.Should().Be(centro);
+        guardado.EmpresaContratistaId.Should().Be(contratista.Id);
+        guardado.Estado.Should().Be(EstadoContratoAcceso.Activo);
+    }
+
     private Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles) =>
         EnviarComoAdministradorAsync(tenantId, beneficiariosVisibles,
             new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
@@ -269,6 +345,14 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         var contexto = Assert.IsType<CaeManagerDbContext>(ambito.ServiceProvider.GetRequiredService<ILineaInboundQueryContext>());
         if (corte is not null)
             contexto.Database.SetConnectionString(corte.Cadena);
+        await AcreditarSesionAsync(contexto, tenantId, beneficiariosVisibles);
+        if (alGuardar is not null)
+            contexto.SavedChanges += (_, _) => alGuardar(contexto);
+        return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(comando);
+    }
+
+    private async Task AcreditarSesionAsync(CaeManagerDbContext contexto, Guid tenantId, Guid[] beneficiariosVisibles)
+    {
         // Mantenemos abierta la conexión de la puerta hasta que termine el comando.
         await contexto.Database.OpenConnectionAsync();
         (await contexto.Database.SqlQueryRaw<string>(
@@ -285,20 +369,16 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         (await contexto.Database.SqlQueryRaw<Guid>(
             """SELECT "TenantId" AS "Value" FROM public."ProductosContratados" """).ToListAsync())
             .Should().BeEquivalentTo(beneficiariosVisibles);
-
-        if (alGuardar is not null)
-            contexto.SavedChanges += (_, _) => alGuardar(contexto);
-        return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(comando);
     }
 
     /// <summary>
     /// La composición real de la aplicación, como <c>ComprobarCredencialBajoRuntimeTests</c>: el pipeline de MediatR, el
     /// handler, sus repositorios y el <see cref="CaeManagerDbContext"/> con ámbito salen del contenedor de producción, y el
     /// tráfico va como cae_app_runtime con el contexto firmado del Tenant activo. Del contenedor solo se sustituyen la persona
-    /// de la sesión (Administrador con el papel de Tenant de origen), el Tenant actual, el actor de auditoría y el acceso
-    /// a los datos del Tenant completo.
+    /// de la sesión (Administrador con el papel de Tenant de origen), el Tenant actual y el actor de auditoría.
+    /// Las pruebas aisladas de la puerta simulan acceso total. El recorrido desde cero resuelve la cartera real.
     /// </summary>
-    private ServiceProvider ComponerAplicacion(Guid tenantId, CorteDeRespuestaDelCommit? corte)
+    private ServiceProvider ComponerAplicacion(Guid tenantId, CorteDeRespuestaDelCommit? corte, bool usarAlcanceReal = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -320,7 +400,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             _administrador, Roles.Administrador, tenantOrigenId: tenantId, papel: PapelActivo.TenantDeOrigen));
         builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = tenantId });
         builder.Services.AddSingleton<IActorAuditoria>(new ActorFijo(ActorAuditoria.Normal(_administrador)));
-        builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
+        if (!usarAlcanceReal)
+            builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
         builder.Services.TryAddSingleton(TimeProvider.System);
         // Nada de este test envía correo; si algo lo intentara, no sale.
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());

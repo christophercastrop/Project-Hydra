@@ -282,6 +282,30 @@
   <data name="ListaTitulo" xml:space="preserve">
     <value>Centres</value>
   </data>
+  <data name="ListaVaciaTitulo" xml:space="preserve">
+    <value>Encara no hi ha centres</value>
+  </data>
+  <data name="ListaVaciaDescripcion" xml:space="preserve">
+    <value>Per donar d’alta un centre, tria un Client i una Empresa pròpia vinculada a aquest Client.</value>
+  </data>
+  <data name="IrAEmpresas" xml:space="preserve">
+    <value>Ves a Empreses</value>
+  </data>
+  <data name="AltaSinClientes" xml:space="preserve">
+    <value>No hi ha Clients disponibles</value>
+  </data>
+  <data name="AltaSinClientesAyuda" xml:space="preserve">
+    <value>Aquest formulari només permet registrar centres d’un Client. No pots triar la teva pròpia Empresa com a Client.</value>
+  </data>
+  <data name="AltaErrorEmpresas" xml:space="preserve">
+    <value>No s’han pogut carregar les Empreses. Torna a triar el Client.</value>
+  </data>
+  <data name="AltaSinEmpresas" xml:space="preserve">
+    <value>No hi ha Empreses disponibles</value>
+  </data>
+  <data name="AltaSinEmpresasAyuda" xml:space="preserve">
+    <value>Comprova que la teva Empresa estigui registrada i tingui una relació vigent amb el Client que triïs.</value>
+  </data>
   <data name="ListaNuevoCentro" xml:space="preserve">
     <value>+ Nou centre</value>
   </data>

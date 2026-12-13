@@ -78,6 +78,8 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
 
     private IReadOnlyList<ClienteSelectorDto> _clientesDisponibles = [];
     private IReadOnlyList<EmpresaSelectorDto> _empresasDisponibles = [];
+    private int _versionCargaEmpresas;
+    private bool _empresasDelClienteCargadas;
 
     private bool _drawerVisible;
     private string _clienteId = string.Empty;
@@ -437,14 +439,8 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
                 _clienteId = ClienteId.Value.ToString();
                 alAbrir[IndiceClienteEnValores] = _clienteId;
                 _clienteNombreSoloLectura = _clientesDisponibles.First(c => c.Id == ClienteId).RazonSocial;
-                var empresasDelCliente = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(ClienteId));
-
-                // El drawer ya es editable mientras cargan: si se eligió otro Cliente empresarial, su propia carga puso la
-                // lista y decide la Empresa, y esta respuesta tardía no pisa ni elige nada.
-                if (_clienteId == ClienteId.Value.ToString())
+                if (await CargarEmpresasDisponiblesAsync(ClienteId))
                 {
-                    _empresasDisponibles = empresasDelCliente;
-
                     if (EmpresaId is not null && _empresasDisponibles.Any(e => e.Id == EmpresaId))
                     {
                         _empresaId = EmpresaId.Value.ToString();
@@ -1175,14 +1171,38 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Recarga el selector de Empresa acotado al Cliente elegido — o al
-    /// catálogo completo si todavía no hay Cliente. Se llama al abrir el
-    /// Drawer; el cambio de Cliente empresarial en modo creación y el
-    /// encadenado por URL cargan por su cuenta para descartar respuestas tardías.
+    /// Solo la última carga, manual o por URL, puede decidir la Empresa. El catálogo general
+    /// no permite afirmar que falten Empresas vinculadas a un Cliente empresarial.
     /// </summary>
-    private async Task CargarEmpresasDisponiblesAsync(Guid? clienteId)
+    private async Task<bool> CargarEmpresasDisponiblesAsync(Guid? clienteId)
     {
-        _empresasDisponibles = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(clienteId));
+        var version = ++_versionCargaEmpresas;
+        var cargaAcotada = clienteId is not null;
+        _empresasDelClienteCargadas = false;
+        if (_mensajeErrorFormulario == Textos["AltaErrorEmpresas"].Value)
+            _mensajeErrorFormulario = null;
+
+        try
+        {
+            var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(clienteId));
+            if (version != _versionCargaEmpresas)
+                return false;
+
+            _empresasDisponibles = empresas;
+            _empresasDelClienteCargadas = cargaAcotada;
+            return true;
+        }
+        catch (Exception ex) when (cargaAcotada)
+        {
+            if (version == _versionCargaEmpresas)
+            {
+                _empresasDisponibles = [];
+                _empresaId = string.Empty;
+                _mensajeErrorFormulario = Textos["AltaErrorEmpresas"].Value;
+                Logger.LogWarning("No se pudieron cargar las Empresas del Cliente empresarial: {TipoExcepcion}.", ex.GetType().Name);
+            }
+            return false;
+        }
     }
 
     /// <summary>
@@ -1200,21 +1220,13 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
         if (_mensajeErrorFormulario == AvisoSeleccionaCliente)
             _mensajeErrorFormulario = null;
 
-        var clienteId = Guid.TryParse(valor, out var id) ? id : (Guid?)null;
-        var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(clienteId));
-
-        // Otro Cliente empresarial elegido mientras cargaban estas Empresas: su propia llamada pone la lista y decide la
-        // Empresa. Sin esto, una respuesta tardía dejaría las Empresas (y la única, elegida) de un Cliente empresarial que
-        // ya no es el del alta.
-        if (_clienteId != valor)
+        if (!await CargarEmpresasDisponiblesAsync(IdDeFiltro(valor)))
             return;
-
-        _empresasDisponibles = empresas;
 
         if (!_empresasDisponibles.Any(e => e.Id.ToString() == _empresaId))
             _empresaId = string.Empty;
 
-        if (clienteId is not null && ElegirEmpresaUnicaDelCliente())
+        if (_empresasDelClienteCargadas && ElegirEmpresaUnicaDelCliente())
             LimpiarAvisoDeSeleccionFaltante();
     }
 

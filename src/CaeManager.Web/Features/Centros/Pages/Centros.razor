@@ -175,9 +175,12 @@
     {
         @* Con alcance cero no se invita a crear lo que quizá ya existe fuera de la cartera (P0-9a, FS-05). *@
         <VacioSegunAlcance @bind-AlcanceCero="_alcanceCero">
-            <EstadoVacio SinIcono="true" Titulo="Todavía no hay centros" Descripcion="Da de alta el primero desde la ficha de un Cliente.">
+            <EstadoVacio SinIcono="true" Titulo="@Textos["ListaVaciaTitulo"]" Descripcion="@Textos["ListaVaciaDescripcion"]">
                 <Accion>
-                    <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirCrearAsync">+ Nuevo centro</Boton></SoloConEscritura>
+                    <SoloConEscritura>
+                        <Boton Variante="VarianteBoton.Secundario" Href="/empresas">@Textos["IrAEmpresas"]</Boton>
+                        <Boton Variante="VarianteBoton.Primario" OnClick="AbrirCrearAsync">@Textos["ListaNuevoCentro"]</Boton>
+                    </SoloConEscritura>
                 </Accion>
             </EstadoVacio>
         </VacioSegunAlcance>
@@ -507,6 +510,17 @@
                               Valor="@_empresaId" ValorChanged="AlElegirEmpresa" Opciones="EmpresasComoOpciones"
                               Deshabilitado="@(string.IsNullOrEmpty(_clienteId))"
                               PermiteCrear="true" OnCrearSolicitado="AbrirCrearEmpresaInline" />
+
+            @if (_clientesDisponibles.Count == 0)
+            {
+                <EstadoVacio SinIcono="true" Titulo="@Textos["AltaSinClientes"]" Descripcion="@Textos["AltaSinClientesAyuda"]" />
+            }
+            else if (_empresasDelClienteCargadas && _empresasDisponibles.Count == 0)
+            {
+                <EstadoVacio SinIcono="true" Titulo="@Textos["AltaSinEmpresas"]" Descripcion="@Textos["AltaSinEmpresasAyuda"]">
+                    <Accion><Boton Variante="VarianteBoton.Secundario" Href="/empresas">@Textos["IrAEmpresas"]</Boton></Accion>
+                </EstadoVacio>
+            }
         }
 
         <CampoTexto Etiqueta="Nombre" Valor="@_nombre" ValorChanged="v => _nombre = v" OnBlur="ValidarNombreAsync" MensajeError="@ObtenerError(nameof(CrearCentroCommand.Nombre))" />

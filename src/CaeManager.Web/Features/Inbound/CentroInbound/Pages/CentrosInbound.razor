@@ -29,7 +29,9 @@
     else if (_filas.Count == 0)
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["SinCentros"]"
-                     Descripcion="@Textos["SinCentrosDescripcion"]" />
+                     Descripcion="@Textos["SinCentrosDescripcion"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" Href="/inbound/contratos">@Textos["Contratos"]</Boton></Accion>
+        </EstadoVacio>
     }
     else
     {

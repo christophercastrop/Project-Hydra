@@ -453,6 +453,9 @@
   <data name="AltaCentro" xml:space="preserve">
     <value>Centre</value>
   </data>
+  <data name="AltaSinCentros" xml:space="preserve">
+    <value>No hi ha Centres disponibles per a aquest contracte. Comprova que el Centre estigui donat d’alta i que hi tinguis accés.</value>
+  </data>
   <data name="AltaCentroElegir" xml:space="preserve">
     <value>Tria un Centre</value>
   </data>
