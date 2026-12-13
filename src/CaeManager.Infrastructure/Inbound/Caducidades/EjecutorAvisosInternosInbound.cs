@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
@@ -44,6 +46,7 @@ internal sealed class EjecutorAvisosInternosInbound(
     private sealed record Destino(Guid UsuarioId, CanalAvisoInbound Canal);
     private sealed record Candidato(ReglaAvisoTenantInbound Regla, DateOnly? ToleranciaHasta)
     {
+        public HashSet<Guid> CentrosOrigen { get; } = [];
         public HashSet<Guid> ClientesEmpresariales { get; } = [];
     }
 
@@ -218,18 +221,38 @@ internal sealed class EjecutorAvisosInternosInbound(
         var db = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var ahora = reloj.GetUtcNow();
         var hoy = DiaDeNegocio.De(ahora);
-        if (!await LineaVigenteAsync(db, tenantId, ct))
+        if (!await LineaVigenteAsync(db, tenantId, ct) || !habilitado())
+            return;
+        // El inicio tiene que sobrevivir también a un fallo al materializar la serie.
+        var grupo = await EnTransaccionAsync(datos => new AvisosInboundRepository(datos).IniciarPasadaAsync(hoy, ct), ct);
+        if (!habilitado())
+            return;
+        await new AvisosInboundRepository(db).CompletarSerieAsync(hoy, habilitado, ct);
+        if (!habilitado())
             return;
         var reglas = await ReglasAsync(db, hoy, ct);
         if (reglas.Count == 0)
             return;
-        var grupo = await EnTransaccionAsync(
-            datos => new AvisosInboundRepository(datos).ObtenerOCrearGrupoInternoAsync(ct), ct);
-        if (grupo.UltimaPasadaCompletada >= hoy)
+
+        // Solo una edición que afecta a la programación vuelve a abrir un día completado.
+        var versiones = string.Join(",", reglas.Values.OrderBy(r => r.Id)
+            .Select(r => FormattableString.Invariant($"{r.Id:N}/{r.RevisionProgramacion}")));
+        var huella = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(versiones)));
+        if (grupo.UltimaPasadaCompletada >= hoy && grupo.HuellaReglasCompletadas == huella)
             return;
-        var desde = grupo.UltimaPasadaCompletada ?? hoy;
-        var existentes = (await db.AvisosProgramados.AsNoTracking()
-            .Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto >= desde && a.DiaPrevisto <= hoy)
+        var desde = grupo.UltimaPasadaCompletada ?? grupo.PrimeraPasadaIntentada!.Value;
+        var anteriores = db.AvisosProgramados.AsNoTracking().Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto <= hoy);
+        var anulados = anteriores.Where(a => a.MotivoDescarte == MotivoDescarteAvisoInbound.RevisionCambiada);
+        var validos = anteriores.Where(a => a.MotivoDescarte != MotivoDescarteAvisoInbound.RevisionCambiada);
+        var idsActivos = reglas.Keys.ToArray();
+        // Fuera de la ventana normal solo se recupera una clave invalidada que aún no tiene reemplazo.
+        var recuperar = (await anulados.Where(a => idsActivos.Contains(a.ReglaId)
+                && (a.DiaPrevisto >= desde || grupo.HuellaReglasCompletadas != huella)
+                && !validos.Any(v => v.ReglaId == a.ReglaId && v.HechoId == a.HechoId && v.DiaPrevisto == a.DiaPrevisto))
+            .Select(a => new ClaveAvisoInbound(a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto))
+            .ToListAsync(ct)).ToHashSet();
+        var inicio = recuperar.Select(c => c.DiaPrevisto).Append(desde).Min();
+        var existentes = (await validos.Where(a => a.DiaPrevisto >= desde)
             .Select(a => new ClaveAvisoInbound(a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto))
             .ToListAsync(ct)).ToHashSet();
         var activas = await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
@@ -255,18 +278,21 @@ internal sealed class EjecutorAvisosInternosInbound(
                 await using var ambito = ambitos.CreateAsyncScope();
                 var datos = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
                 var hechos = await HechosAvisosInbound.LeerAsync(datos, centro, ahora.UtcDateTime, ct,
-                    cantidad => pasada.Excluir("ParticipacionAmbigua", cantidad));
+                    cantidad => pasada.Excluir("ParticipacionAmbigua", cantidad),
+                    cantidad => pasada.Excluir("DocumentoSinTipo", cantidad),
+                    cantidad => pasada.Excluir("DocumentoSinFechaDeTipo", cantidad));
                 foreach (var hecho in hechos)
                 {
                     ct.ThrowIfCancellationRequested();
                     pasada.CentroPorHecho[hecho.HechoId] = centro;
-                    foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, desde, grupo.Id, motor, hecho, activas))
+                    foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, inicio, grupo.Id, motor, hecho, activas))
                     {
                         var clave = aviso.Clave;
-                        if (existentes.Contains(clave))
+                        if (existentes.Contains(clave) || (clave.DiaPrevisto < desde && !recuperar.Contains(clave)))
                             continue;
                         if (!resumenes.TryGetValue(clave, out var candidato))
                             candidato = new(reglas[clave.ReglaId], aviso.ToleranciaHasta);
+                        candidato.CentrosOrigen.Add(centro.CentroId);
                         candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
                         if (clave.HechoId is null)
                             resumenes[clave] = candidato;
@@ -299,7 +325,10 @@ internal sealed class EjecutorAvisosInternosInbound(
             // que falte un hecho. Solo la revalidación previa al envío puede acreditarlo.
             var aplicable = candidato.Regla.ParaMotor();
             foreach (var centro in noLeidos.Where(c => aplicable.AplicaEl(c.CentroId, clave.DiaPrevisto)))
+            {
+                candidato.CentrosOrigen.Add(centro.CentroId);
                 candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
+            }
             await GuardarAsync(clave, candidato);
         }
 
@@ -308,9 +337,21 @@ internal sealed class EjecutorAvisosInternosInbound(
             await EnTransaccionAsync(async datos =>
             {
                 var actual = await new AvisosInboundRepository(datos).ObtenerGrupoInternoAsync(ct);
-                if (actual is not null && actual.UltimaPasadaCompletada == grupo.UltimaPasadaCompletada)
-                    actual.CompletarPasada(hoy);
-                return await datos.SaveChangesAsync(ct);
+                if (actual is not null && actual.UltimaPasadaCompletada == grupo.UltimaPasadaCompletada
+                    && actual.HuellaReglasCompletadas == grupo.HuellaReglasCompletadas)
+                    actual.CompletarPasada(hoy, huella);
+                try
+                {
+                    return await datos.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // Otra instancia puede haber cerrado la misma pasada entre la lectura y la escritura.
+                    if (!await db.GruposDestinoAvisoInbound.AsNoTracking().AnyAsync(g => g.Id == grupo.Id
+                        && g.UltimaPasadaCompletada == hoy && g.HuellaReglasCompletadas == huella, ct))
+                        throw;
+                    return 0;
+                }
             }, ct);
         }
 
@@ -334,11 +375,25 @@ internal sealed class EjecutorAvisosInternosInbound(
             }
             try
             {
+                if (recuperar.Contains(clave))
+                {
+                    // Una reserva parcial puede haber confirmado ya un canal del mismo Gestor CAE.
+                    var confirmados = await anulados.Where(a => a.ReglaId == clave.ReglaId
+                            && a.HechoId == clave.HechoId && a.DiaPrevisto == clave.DiaPrevisto)
+                        .SelectMany(a => a.Entregas).Where(e => e.Estado == EstadoEntregaAvisoInbound.Entregado)
+                        .Select(e => new Destino(e.UsuarioId, e.Canal)).ToListAsync(ct);
+                    destinos.ExceptWith(confirmados);
+                    if (destinos.Count == 0 && confirmados.Count > 0)
+                    {
+                        existentes.Add(clave);
+                        return;
+                    }
+                }
                 // El bloqueo compartido con las ediciones de regla dura solo hasta el commit de esta alta.
                 var creado = await EnTransaccionAsync(async datos =>
                 {
                     var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla,
-                        clave.HechoId, clave.DiaPrevisto, candidato.ToleranciaHasta);
+                        clave.HechoId, clave.DiaPrevisto, candidato.ToleranciaHasta, candidato.CentrosOrigen);
                     foreach (var destino in destinos)
                         aviso.AgregarEntrega(regla, destino.UsuarioId, destino.Canal);
                     var guardado = await new AvisosInboundRepository(datos).ObtenerOCrearAvisoAsync(aviso, ct);
@@ -423,7 +478,7 @@ internal sealed class EjecutorAvisosInternosInbound(
         var entrega = aviso.Entregas.Single();
         var hoy = DiaDeNegocio.Hoy(reloj);
         var reglas = await ReglasAsync(db, hoy, ct);
-        if (!reglas.TryGetValue(aviso.ReglaId, out var regla) || regla.Revision != aviso.RevisionProgramada)
+        if (!reglas.TryGetValue(aviso.ReglaId, out var regla) || regla.RevisionProgramacion != aviso.RevisionProgramada)
             return Resultado.SinReserva;
 
         var clave = new ClaveAvisoInbound(aviso.GrupoDestinoId, aviso.ReglaId, aviso.HechoId, aviso.DiaPrevisto);
@@ -448,7 +503,7 @@ internal sealed class EjecutorAvisosInternosInbound(
         var vigente = await db.AvisosProgramados.AnyAsync(a => a.Id == id && a.Intentos == intento
             && a.Estado == EstadoEntregaAvisoInbound.EnCurso && a.ReservadoEnUtc > corte
             && a.Entregas.Any(e => e.Id == entregaId && e.Estado == EstadoEntregaAvisoInbound.Pendiente)
-            && db.ReglasAvisoInbound.Any(r => r.Id == a.ReglaId && r.Activa && !r.Retirada && r.Revision == a.RevisionProgramada), ct);
+            && db.ReglasAvisoInbound.Any(r => r.Id == a.ReglaId && r.Activa && !r.Retirada && r.RevisionProgramacion == a.RevisionProgramada), ct);
         if (!vigente || hoy != DiaDeNegocio.Hoy(reloj) || !habilitado())
             return Resultado.SinReserva;
 

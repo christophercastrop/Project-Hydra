@@ -11,17 +11,43 @@ public sealed class GrupoDestinoAvisoInbound : EntidadConTenant
 {
     public const string GestoresInternos = "GestoresCaeInternos";
     public string Destino { get; private set; } = GestoresInternos;
+    public DateOnly? PrimeraPasadaIntentada { get; private set; }
+    public string? HuellaReglasCompletadas { get; private set; }
     public DateOnly? UltimaPasadaCompletada { get; private set; }
 
-    public void CompletarPasada(DateOnly dia)
+    public void IniciarPasada(DateOnly dia)
+    {
+        if (dia == default)
+            throw new ArgumentOutOfRangeException(nameof(dia));
+        PrimeraPasadaIntentada ??= dia;
+    }
+
+    public void CompletarPasada(DateOnly dia, string? huella = null)
     {
         if (dia == default || dia < UltimaPasadaCompletada)
             throw new ArgumentOutOfRangeException(nameof(dia));
         UltimaPasadaCompletada = dia;
+        HuellaReglasCompletadas = huella;
     }
 
     public static bool IncluyeGestorCae(Guid tenantTceId, Guid tenantDelGestorCaeId) =>
         tenantTceId != Guid.Empty && tenantDelGestorCaeId == tenantTceId;
+}
+
+// Una entrega confirmada conserva su pauta aunque después cambie la programación.
+public sealed record PautaProgramadaInbound(DisparadorAvisoInbound Disparador, int DiasUmbral,
+    int RepetirCadaDias, int[] Estados, DayOfWeek? DiaResumen)
+{
+    internal PautaAvisoInbound Reconstruir() => Disparador switch
+    {
+        DisparadorAvisoInbound.Vencimiento => PautaAvisoInbound.Vencimiento(DiasUmbral, RepetirCadaDias),
+        DisparadorAvisoInbound.EstadoDelRequerimiento when RepetirCadaDias == 0 => PautaAvisoInbound.RechazoInmediato(),
+        DisparadorAvisoInbound.EstadoDelRequerimiento => PautaAvisoInbound.PorEstado(RepetirCadaDias,
+            Array.ConvertAll(Estados, e => (EstadoParaAvisoInbound)e)),
+        DisparadorAvisoInbound.DocumentoNuevo => PautaAvisoInbound.DocumentoNuevo(),
+        DisparadorAvisoInbound.ResumenPeriodico => PautaAvisoInbound.ResumenSemanal(DiaResumen!.Value),
+        _ => throw new InvalidOperationException("Disparador de aviso desconocido."),
+    };
 }
 
 public enum EstadoEntregaAvisoInbound
@@ -32,7 +58,7 @@ public enum EstadoEntregaAvisoInbound
     Descartado = 4,
 }
 
-/// <summary>Una sola fila por ocurrencia, incluidos los reintentos. El resumen no tiene hecho individual.</summary>
+/// <summary>Una fila no invalidada por ocurrencia, incluidos los reintentos. El resumen no tiene hecho individual.</summary>
 public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensiblesAuditoria
 {
     private readonly List<EntregaAvisoInbound> _entregas = [];
@@ -42,6 +68,8 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
     public MotivoDescarteAvisoInbound? MotivoDescarte { get; private set; }
     public Guid GrupoDestinoId { get; private set; }
     public Guid ReglaId { get; private set; }
+    public PautaProgramadaInbound? PautaProgramada { get; private set; }
+    public Guid[]? CentrosOrigen { get; private set; }
     public Guid? HechoId { get; private set; }
     public DateOnly DiaPrevisto { get; private set; }
     public DateOnly? ToleranciaHasta { get; private set; }
@@ -53,14 +81,14 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
     public static readonly TimeSpan LimiteReserva = TimeSpan.FromHours(3);
 
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(GrupoDestinoId), nameof(HechoId)];
+        [nameof(GrupoDestinoId), nameof(HechoId), nameof(CentrosOrigen)];
 
     private AvisoProgramadoInbound()
     {
     }
 
     public static AvisoProgramadoInbound Programar(Guid grupoDestinoId, ReglaAvisoTenantInbound regla,
-        Guid? hechoId, DateOnly diaPrevisto, DateOnly? toleranciaHasta = null)
+        Guid? hechoId, DateOnly diaPrevisto, DateOnly? toleranciaHasta = null, IEnumerable<Guid>? centrosOrigen = null)
     {
         ArgumentNullException.ThrowIfNull(regla);
         if (grupoDestinoId == Guid.Empty)
@@ -76,7 +104,9 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
         {
             GrupoDestinoId = grupoDestinoId,
             ReglaId = regla.Id,
-            RevisionProgramada = regla.Revision,
+            RevisionProgramada = regla.RevisionProgramacion,
+            PautaProgramada = regla.CapturarPauta(),
+            CentrosOrigen = centrosOrigen?.Distinct().ToArray(),
             HechoId = hechoId,
             DiaPrevisto = diaPrevisto,
             ToleranciaHasta = toleranciaHasta,
@@ -89,7 +119,7 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
         if (usuarioId == Guid.Empty)
             throw new ArgumentException("Falta la cuenta del Gestor CAE.", nameof(usuarioId));
         if (Intentos != 0 || Estado != EstadoEntregaAvisoInbound.Pendiente || regla.Id != ReglaId
-            || !regla.Activa || regla.Revision != RevisionProgramada)
+            || !regla.Activa || regla.RevisionProgramacion != RevisionProgramada)
             throw new InvalidOperationException("El aviso ya no admite destinatarios.");
         var habilitado = canal switch
         {

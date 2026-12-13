@@ -44,6 +44,10 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
             ? null : cuentas.Select(c => c.ClienteEmpresarialId!.Value).ToArray();
     }
 
+    public Task<bool> CaducidadesDelTenantActualAsync(CancellationToken cancellationToken) =>
+        dbContext.TenantPropietarioId is { } id
+            ? CaducidadesActivasAsync(id, cancellationToken) : Task.FromResult(false);
+
     public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) =>
         AvisosInboundRepository.CaducidadesActivasAsync(dbContext, tenantId, cancellationToken);
 

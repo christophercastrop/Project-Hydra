@@ -127,6 +127,10 @@ public sealed class ReglaAvisoInbound
         new(fila.Id, fila.Nombre, fila.ReconstruirPauta(), fila.ActivaDesde, fila.DeSerie, fila.TodosLosCentros,
             fila.Activa, fila.Centros.ToFrozenDictionary(c => c.CentroId, c => c.CreadoEl));
 
+    public ReglaAvisoInbound ParaEntregaConfirmada(PautaProgramadaInbound pauta, DateOnly dia, Guid[]? centrosOrigen) =>
+        new(Id, Nombre, pauta.Reconstruir(), dia, DeSerie, centrosOrigen is null && TodosLosCentros, Activa,
+            centrosOrigen?.ToFrozenDictionary(id => id, _ => dia) ?? _altasPorCentro);
+
     public static ReglaAvisoInbound Propia(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde) =>
         new(id, nombre, pauta, activaDesde, deSerie: false, todosLosCentros: true);
 

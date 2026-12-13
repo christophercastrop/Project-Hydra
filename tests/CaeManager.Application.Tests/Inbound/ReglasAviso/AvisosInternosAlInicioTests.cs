@@ -45,7 +45,7 @@ public sealed class AvisosInternosAlInicioTests
 
     private void Entregar(Guid? destinatario = null, Guid? tenant = null, bool resumen = false,
         CanalAvisoInbound canal = CanalAvisoInbound.InicioSesion, bool confirmar = true, int dias = 0, bool correo = true,
-        Guid? centro = null, int? venceEn = null, bool soloCentro = false)
+        Guid? centro = null, int? venceEn = null, bool soloCentro = false, Guid[]? origenes = null)
     {
         var fecha = Dia.AddDays(dias);
         var pauta = resumen ? PautaAvisoInbound.ResumenSemanal(fecha.DayOfWeek)
@@ -64,7 +64,7 @@ public sealed class AvisosInternosAlInicioTests
         };
         _datos.Hechos.Add(new(id, estado, fecha, false, venceEn is null ? null : fecha.AddDays(venceEn.Value),
             CentroId: centro ?? _centro));
-        var aviso = AvisoProgramadoInbound.Programar(Guid.NewGuid(), regla, resumen ? null : id, fecha);
+        var aviso = AvisoProgramadoInbound.Programar(Guid.NewGuid(), regla, resumen ? null : id, fecha, centrosOrigen: origenes);
         Sellar(aviso, tenant ?? _tenant);
         aviso.AgregarEntrega(regla, destinatario ?? _persona, canal);
         if (correo && canal == CanalAvisoInbound.InicioSesion)
@@ -250,6 +250,38 @@ public sealed class AvisosInternosAlInicioTests
         var fallo = await ConsultarAsync();
         fallo.Error.Should().BeTrue();
         fallo.Elementos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_entrega_conserva_su_pauta_al_cambiar_el_canal_y_el_umbral_hasta_la_pausa()
+    {
+        Entregar(venceEn: 7, origenes: [_centro]);
+        var regla = _datos.Filas.Single();
+        regla.EditarMensaje(true, false, "Otro", "Texto");
+        regla.Editar("Nombre", PautaAvisoInbound.Vencimiento(15), Dia);
+        var otro = Guid.NewGuid();
+        regla.EditarCentrosVisibles(false, [otro], new HashSet<Guid> { otro, _centro }, Dia, true);
+        (await LeerAsync()).Should().ContainSingle().Which.Centro.Should().Be("Nave");
+        _datos.Cartera = new AlcanceDatosServiceFalso(centroIdsParaGestion: [otro]);
+        (await LeerAsync()).Should().BeEmpty();
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        regla.CambiarEstado(false, Dia);
+        (await LeerAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_cien_Centros_el_resumen_solo_lee_su_procedencia_o_declara_la_cota(bool procedeDeUno)
+    {
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        for (var i = 0; i < 99; i++)
+            _datos.Catalogo.Add(new() { Id = Guid.NewGuid(), Nombre = $"Zona {i}" });
+        Entregar(resumen: true, origenes: procedeDeUno ? [_centro] : _datos.Catalogo.Select(c => c.Id).ToArray());
+        var pagina = await ConsultarAsync();
+        pagina.Elementos.Should().ContainSingle().Which.Centro.Should().Be("Nave");
+        pagina.LecturaIncompleta.Should().Be(!procedeDeUno);
+        _datos.CentrosConsultados.Should().HaveCount(procedeDeUno ? 1 : 32);
     }
 
     [Fact]

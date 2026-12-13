@@ -225,7 +225,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, cuentas);
         await using var datos = Contexto(_tceX.Id, _usuarioX);
-        var regla = await datos.ReglasAvisoInbound.SingleAsync();
+        var regla = await datos.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
         regla.EditarMensaje(true, inicioSesion, "Asunto con texto libre", "Cuerpo con texto libre");
         await datos.SaveChangesAsync();
         var medianoche = DiaDeNegocio.InicioEnUtc(regla.ActivaDesde.AddDays(1));

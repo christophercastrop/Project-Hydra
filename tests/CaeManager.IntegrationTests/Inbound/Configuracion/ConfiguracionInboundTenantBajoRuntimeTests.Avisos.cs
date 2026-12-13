@@ -167,7 +167,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Sistema_no_puede_dar_de_alta_una_regla_aun_con_el_Tenant_firmado()
+    public async Task Sistema_no_puede_dar_de_alta_una_regla_propia_aun_con_el_Tenant_firmado()
     {
         using var sistema = AmbitoActorAuditoria.EstablecerSistema();
         using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
@@ -178,6 +178,30 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         contexto.Add(ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Dia, todosLosCentros: true));
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => contexto.SaveChangesAsync());
         Assert.IsType<PostgresException>(error.InnerException).SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task Sistema_no_puede_personalizar_la_serie_ni_modificarla_ni_borrarla()
+    {
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
+        var hoy = DiaDeNegocio.De(DateTime.UtcNow);
+        await using var contexto = Contexto(_tceX.Id, sistema: true);
+        var regla = ReglaAvisoTenantInbound.DeSerieIniciales(hoy).First();
+        contexto.Add(regla);
+        await contexto.SaveChangesAsync();
+        var cambio = await Assert.ThrowsAsync<PostgresException>(() => contexto.ReglasAvisoInbound
+            .Where(r => r.Id == regla.Id).ExecuteUpdateAsync(c => c.SetProperty(r => r.Revision, 2)));
+        cambio.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        var baja = await Assert.ThrowsAsync<PostgresException>(() => contexto.ReglasAvisoInbound
+            .Where(r => r.Id == regla.Id).ExecuteDeleteAsync());
+        baja.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+
+        var alterada = ReglaAvisoTenantInbound.DeSerieIniciales(hoy).Single(r => r.DiasUmbral == 30);
+        contexto.Add(alterada);
+        contexto.Entry(alterada).Property(r => r.DiasUmbral).CurrentValue = 15;
+        var alta = await Assert.ThrowsAsync<DbUpdateException>(() => contexto.SaveChangesAsync());
+        Assert.IsType<PostgresException>(alta.InnerException).SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
     [Fact]
