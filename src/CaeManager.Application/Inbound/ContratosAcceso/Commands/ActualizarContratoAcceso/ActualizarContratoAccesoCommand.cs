@@ -12,22 +12,24 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarCont
 /// Solo cambian el fin contratado y las notas: las coordenadas y el inicio definen el contrato. Solo se edita un contrato
 /// abierto, y el fin solo en uno Activo (<c>ContratoAcceso.Actualizar</c>); el de un Suspendido se amplía con
 /// <c>RenovarContratoAccesoCommand</c>. Un cambio del fin queda en el historial de vigencia como edición (B-05).
+/// Las notas se conservan o se fijan expresamente. Solo quien puede leerlas puede fijarlas, incluso para vaciarlas.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ActualizarContratoAccesoCommand(Guid Id, DateOnly? FechaFin, string? Notas, Guid Version) : ICommand, IComandoInbound;
+public record ActualizarContratoAccesoCommand(Guid Id, DateOnly? FechaFin, CambioNotasContrato Notas, Guid Version) : ICommand, IComandoInbound;
 
 public class ActualizarContratoAccesoCommandValidator : AbstractValidator<ActualizarContratoAccesoCommand>
 {
     public ActualizarContratoAccesoCommandValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.Notas).MaximumLength(ContratoAcceso.LongitudMaximaNotas);
+        RuleFor(c => c.Notas.Valor).MaximumLength(ContratoAcceso.LongitudMaximaNotas);
     }
 }
 
 public class ActualizarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    ICurrentUserService currentUserService, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
+    IPoliticaNotaInterna politicaNotaInterna, ITransaccionDeComando transaccion)
     : IRequestHandler<ActualizarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(ActualizarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -35,6 +37,11 @@ public class ActualizarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        return await transaccion.EjecutarAsync(ct => ActualizarAsync(request, ct), cancellationToken);
+    }
+
+    private async Task<Result> ActualizarAsync(ActualizarContratoAccesoCommand request, CancellationToken cancellationToken)
+    {
         var contrato = await repositorio.ObtenerConParticipacionesPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
@@ -45,6 +52,9 @@ public class ActualizarContratoAccesoCommandHandler(
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
+
+        if (request.Notas.SeFijan && !await politicaNotaInterna.PuedeLeerAsync(cancellationToken))
+            return Result.Fallo(ContratoAccesoErrores.NotasNoVisibles);
 
         // Solo el cambio del fin deja fila en el historial de vigencia, que registra quién lo hizo: editar solo las notas no
         // necesita usuario (el interceptor de auditoría ya identifica al autor por su cuenta).

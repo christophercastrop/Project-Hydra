@@ -81,7 +81,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
     /// no por tipo: una consulta con el Id equivocado recibe lo que le
     /// corresponde a ese Id, y el test lo ve.
     /// </summary>
-    private sealed class MediatorFalso : IMediator
+    private sealed partial class MediatorFalso : IMediator
     {
         public Dictionary<Guid, TrabajadorDetalleDto> Detalles { get; } = [];
         public Result ResultadoFicha { get; set; } = Result.Exito();
@@ -198,6 +198,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
                 id => BaseDocumental.GetValueOrDefault(id) ?? new DocumentacionBaseTrabajadorDto(Enum.GetValues<TipoDocumentoBase>()
                     .Select(tipo => new IndicadorDocumentacionBase(tipo, EstadoIndicadorBase.SinConfirmar, Guid.NewGuid(), null)).ToList())),
             CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro.ObtenerLoteReclamacionPorFiltroQuery => LotesReclamacion,
+            _ when PerfilHabilitado => ResponderPerfil(request),
             _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
         };
 

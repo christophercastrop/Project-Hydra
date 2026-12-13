@@ -7,19 +7,20 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
 @using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira
-@using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
 @using CaeManager.Web.Features.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Features.Inbound.InformacionDelCentro
 @using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosCentroInbound> Textos
 @inject IStringLocalizer<TextosContratosAcceso> TextosContrato
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>@(_centro?.Nombre ?? "Centro") — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"{(_centro?.Nombre ?? "Centro")} — {Marca.Nombre}")" />
+<PageTitle>@(_centro?.Nombre ?? Textos["Centro"].Value) — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{(_centro?.Nombre ?? Textos["Centro"].Value)} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina cin">
-    <Breadcrumb Elementos="Miguero" ElementoSeleccionadoChanged="IrABreadcrumb" EtiquetaNavegacion="Ruta de navegación" />
+    <Breadcrumb Elementos="Miguero" ElementoSeleccionadoChanged="IrABreadcrumb" EtiquetaNavegacion="@Textos["RutaNavegacion"]" />
 
     @if (_noEncontrado)
     {
@@ -27,8 +28,8 @@
     }
     else if (_errorCarga)
     {
-        <EstadoVacio Titulo="No se pudo cargar el Centro" Descripcion="Inténtalo de nuevo en unos segundos.">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton></Accion>
+        <EstadoVacio Titulo="@Textos["ErrorCargaCentro"]" Descripcion="@Textos["ReintentarDescripcion"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (_cargando || _centro is null)
@@ -48,44 +49,46 @@
                     }
                     <span>@_centro.ClienteEmpresarialRazonSocial</span>
                     <span aria-hidden="true">·</span>
-                    <span>Hoy: @MascaraFecha.Formatear(_hoy)</span>
+                    <span>@Textos["HoyFecha", MascaraFecha.Formatear(_hoy)]</span>
                 </div>
             </Datos>
         </CabeceraIdentidad>
 
-        <section class="inbound-kpis" aria-label="Indicadores del Centro" data-pieza="kpis-centro">
+        <section class="inbound-kpis" aria-label="@Textos["IndicadoresCentro"]" data-pieza="kpis-centro">
             <div class="inbound-kpi" data-kpi="aptos">
-                <span class="inbound-kpi-etiqueta">Aptos hoy</span>
+                <span class="inbound-kpi-etiqueta">@Textos["AptosHoy"]</span>
                 @if (_aptos is null)
                 {
                     @* Sin dato cuando la lectura de Aptos hoy no está disponible (el puerto devuelve null). *@
                     <span class="inbound-kpi-valor" title="@SinDatoTitulo">@SinDato</span>
-                    <span class="inbound-secundario">Todavía no disponible</span>
+                    <span class="inbound-secundario">@Textos["TodaviaNoDisponible"]</span>
                 }
                 else
                 {
-                    <span class="inbound-kpi-valor">@_aptos.Count(a => a.Estado != EstadoAptitudHoy.NoApto) <small class="cin-de">de @_aptos.Count Trabajadores</small></span>
+                    var noAptos = ContarPorEstado(_aptos, EstadoAptitudHoy.NoApto);
+                    <span class="inbound-kpi-valor">@(_aptos.Count - noAptos) <small class="cin-de">@Textos["DeTrabajadores", _aptos.Count]</small></span>
                     @if (ProyeccionCompleta)
                     {
-                        <span class="inbound-secundario">@_aptos.Count(a => a.Estado == EstadoAptitudHoy.EnTolerancia) en tolerancia · @_aptos.Count(a => a.Estado == EstadoAptitudHoy.NoApto) no aptos</span>
+                        var enTolerancia = ContarPorEstado(_aptos, EstadoAptitudHoy.EnTolerancia);
+                        <span class="inbound-secundario">@Textos["ResumenAptitud", enTolerancia, noAptos]</span>
                     }
                     else
                     {
-                        <span class="inbound-secundario">@_aptos.Count(a => a.Estado == EstadoAptitudHoy.NoApto) no aptos</span>
+                        <span class="inbound-secundario">@noAptos @Textos["ContadorNoAptos"]</span>
                     }
                 }
             </div>
             <div class="inbound-kpi" data-kpi="empresas">
-                <span class="inbound-kpi-etiqueta">Empresas contratistas</span>
-                <span class="inbound-kpi-valor">@_contratos.Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo).Select(c => c.Contrato.EmpresaContratistaId).Distinct().Count() <small class="cin-de">con contrato activo</small></span>
-                <span class="inbound-secundario">@_contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar) pendiente de confirmar · @_contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.Rechazado) rechazado</span>
+                <span class="inbound-kpi-etiqueta">@Textos["EmpresasContratistas"]</span>
+                <span class="inbound-kpi-valor">@EmpresasConContratoActivo <small class="cin-de">@Textos["ConContratoActivo"]</small></span>
+                <span class="inbound-secundario">@ResumenContratos</span>
             </div>
             <div class="inbound-kpi" data-kpi="requisitos">
-                <span class="inbound-kpi-etiqueta">Requisitos del Centro</span>
+                <span class="inbound-kpi-etiqueta">@Textos["RequisitosCentro"]</span>
                 @if (_requisitos is null)
                 {
                     <span class="inbound-kpi-valor" title="@SinDatoTitulo">@SinDato</span>
-                    <span class="inbound-secundario">No se pudo cargar</span>
+                    <span class="inbound-secundario">@Textos["ErrorCargaIndicador"]</span>
                 }
                 else
                 {
@@ -94,22 +97,23 @@
                 }
             </div>
             <div class="inbound-kpi" data-kpi="informacion">
-                <span class="inbound-kpi-etiqueta">Información del Centro</span>
+                <span class="inbound-kpi-etiqueta">@Textos["InformacionCentro"]</span>
                 @if (_informacion is null)
                 {
                     <span class="inbound-kpi-valor" title="@SinDatoTitulo">@SinDato</span>
-                    <span class="inbound-secundario">No se pudo cargar</span>
+                    <span class="inbound-secundario">@Textos["ErrorCargaIndicador"]</span>
                 }
                 else
                 {
-                    var pendientes = _informacion.Count(d => d.Pendiente);
-                    <span class="inbound-kpi-valor">@_informacion.Count <small class="cin-de">documentos</small></span>
-                    <span class="inbound-secundario @(pendientes > 0 ? "cin-ambar" : null)">@(pendientes > 0 ? $"{pendientes} con acuses pendientes" : "Todo al día")</span>
+                    var pendientes = ContarPendientes(_informacion);
+                    var resumenAcuses = pendientes == 0 ? Textos["TodoAlDia"] : Textos["ConAcusesPendientes", pendientes];
+                    <span class="inbound-kpi-valor">@_informacion.Count <small class="cin-de">@Textos["ContadorDocumentos"]</small></span>
+                    <span class="inbound-secundario @(pendientes > 0 ? "cin-ambar" : null)">@resumenAcuses</span>
                 }
             </div>
         </section>
 
-        <Pestanas Definiciones="_pestanas" PestanaActiva="@_pestanaActiva" PestanaActivaChanged="CambiarPestana" EtiquetaGrupo="Centro" Pagina360="true">
+        <Pestanas Definiciones="_pestanas" PestanaActiva="@_pestanaActiva" PestanaActivaChanged="CambiarPestana" EtiquetaGrupo="@Textos["Centro"]" Pagina360="true">
             @switch (_pestanaActiva)
             {
                 case PestanaAptos:
@@ -118,7 +122,7 @@
                 case PestanaRequisitos:
                     @if (_requisitos is null)
                     {
-                        <EstadoVacio NombreIcono="vacio" Titulo="Los requisitos del Centro no están disponibles"
+                        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["RequisitosNoDisponibles"]"
                                      Descripcion="@TextosContrato["ErrorCargaDetalle"]" />
                     }
                     else
@@ -161,49 +165,49 @@
         <div class="cin-panel" data-pieza="aptos-hoy">
             @* Proyección restringida (duda 6): sin ValidarInbound no llega el requisito, así que ni la nota lo promete ni hay columna. *@
             @{ var conRequisito = ProyeccionCompleta; }
-            <div class="cin-nota" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>Consulta informativa del día; no registra entradas.@(conRequisito ? " " + TextosContrato["AptosNotaRequisito"].Value : null)</span></div>
+            <div class="cin-nota" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["NotaAptos"]@(conRequisito ? " " + TextosContrato["AptosNotaRequisito"].Value : null)</span></div>
             @if (_aptos is null)
             {
-                <EstadoVacio NombreIcono="vacio" Titulo="Aptos hoy no está disponible"
-                             Descripcion="Todavía no se puede consultar quién puede entrar hoy en este Centro. Cuando esté disponible, aparecerá aquí." />
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["AptosNoDisponible"]"
+                             Descripcion="@Textos["AptosNoDisponibleDescripcion"]" />
             }
             else if (_aptos.Count == 0)
             {
-                <EstadoVacio NombreIcono="vacio" Titulo="Ningún Trabajador asignado a este Centro"
-                             Descripcion="Cuando una Empresa contratista asigne Trabajadores, aparecerán aquí con su estado de hoy." />
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinTrabajadores"]"
+                             Descripcion="@Textos["SinTrabajadoresDescripcion"]" />
             }
             else
             {
-                <section class="barra-filtros-pastillas" aria-label="Filtrar Aptos hoy">
+                <section class="barra-filtros-pastillas" aria-label="@Textos["FiltrarAptos"]">
                     <div class="barra-filtros-pastillas-fila">
                         <div class="barra-filtros-buscador-pantalla">
                             <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
-                            <CampoTexto Placeholder="Filtrar: Trabajador o DNI" Valor="@_busquedaAptos" ValorChanged="BuscarAptos"
-                                        aria-label="Filtrar: Trabajador o DNI" data-filtro-pantalla="" />
+                            <CampoTexto Placeholder="@Textos["FiltrarTrabajador"]" Valor="@_busquedaAptos" ValorChanged="BuscarAptos"
+                                        aria-label="@Textos["FiltrarTrabajador"]" data-filtro-pantalla="" />
                         </div>
-                        <PastillaFiltro Etiqueta="Empresa contratista" TextoTodos="Todas" Valor="@_empresaAptos" ValorChanged="CambiarEmpresaAptos" Opciones="OpcionesEmpresaAptos" />
+                        <PastillaFiltro Etiqueta="@Textos["EmpresaContratista"]" TextoTodos="@Textos["Todas"]" Valor="@_empresaAptos" ValorChanged="CambiarEmpresaAptos" Opciones="OpcionesEmpresaAptos" />
                     </div>
                     <FranjaEstado Opciones="_opcionesAptitud" Valor="@_estadoAptos" ValorChanged="CambiarEstadoAptos" Recuentos="RecuentosAptos"
-                                  EtiquetaAccesible="Filtrar por estado de hoy" />
+                                  EtiquetaAccesible="@Textos["FiltrarEstado"]" />
                 </section>
                 @* Sin «Imprimir»: la impresión para la portería deja traza (D-30) y no entra en esta pieza. *@
-                @if (AptosVisibles.Count == 0)
+                @if (HayFiltrosActivos && AptosVisibles.Count == 0)
                 {
-                    <EstadoVacio NombreIcono="vacio" Titulo="Ningún Trabajador coincide con los filtros"
-                                 Descripcion="Prueba con otra búsqueda o quita algún filtro." />
+                    <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCoincidencias"]"
+                                 Descripcion="@Textos["SinCoincidenciasDescripcion"]" />
                 }
                 else
                 {
                     <TarjetaListado>
                         <Contenido>
-                            <table class="tabla-datos" aria-label="Aptos hoy en @_centro!.Nombre">
+                            <table class="tabla-datos" aria-label="@Textos["TablaAptos", _centro!.Nombre]">
                                 <thead><tr>
-                                    <th scope="col">Trabajador</th>
-                                    <th scope="col">Empresa contratista</th>
-                                    <th scope="col">Hoy</th>
+                                    <th scope="col">@Textos["Trabajador"]</th>
+                                    <th scope="col">@Textos["EmpresaContratista"]</th>
+                                    <th scope="col">@Textos["Hoy"]</th>
                                     @if (conRequisito)
                                     {
-                                        <th scope="col">Lo que bloquea o vence</th>
+                                        <th scope="col">@Textos["BloqueoOVencimiento"]</th>
                                     }
                                 </tr></thead>
                                 <tbody>
@@ -220,11 +224,11 @@
                                         </td>
                                         <td>
                                             <Badge Tono="TonoDe(fila.Estado)" Tamano="TamanoBadge.Pequeno">@TextoDe(fila.Estado)</Badge>
-                                            <div class="inbound-secundario @(fila.Estado == EstadoAptitudHoy.NoApto ? "cin-rojo" : fila.Estado == EstadoAptitudHoy.EnTolerancia ? "cin-ambar" : null)">@(fila.Estado == EstadoAptitudHoy.NoApto ? "No puede entrar hoy" : "Puede entrar hoy")</div>
+                                            <div class="inbound-secundario @(fila.Estado == EstadoAptitudHoy.NoApto ? "cin-rojo" : fila.Estado == EstadoAptitudHoy.EnTolerancia ? "cin-ambar" : null)">@(fila.Estado == EstadoAptitudHoy.NoApto ? Textos["NoPuedeEntrar"] : Textos["PuedeEntrar"])</div>
                                         </td>
                                         @if (conRequisito)
                                         {
-                                            <td>@(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? "Todo validado" : fila.RequisitoQueBloquea)<div class="inbound-secundario">@fila.Detalle</div></td>
+                                            <td>@(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["TodoValidado"].Value : fila.RequisitoQueBloquea)<div class="inbound-secundario">@fila.Detalle</div></td>
                                         }
                                     </tr>
                                 }
@@ -242,21 +246,21 @@
         <div class="cin-panel" data-pieza="empresas-centro">
             @if (_contratos.Count == 0)
             {
-                <EstadoVacio NombreIcono="proyectos" Titulo="Este Centro no tiene contratos de acceso"
-                             Descripcion="Cuando se dé de alta un contrato de acceso para este Centro, la Empresa contratista aparecerá aquí." />
+                <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["SinContratos"]"
+                             Descripcion="@Textos["SinContratosDescripcion"]" />
             }
             else
             {
                 <TarjetaListado>
                     <Contenido>
-                        <table class="tabla-datos" aria-label="Empresas contratistas del Centro">
+                        <table class="tabla-datos" aria-label="@Textos["TablaEmpresas"]">
                             <thead><tr>
-                                <th scope="col">Empresa contratista</th>
-                                <th scope="col">Tipo</th>
-                                <th scope="col">Vigencia</th>
-                                <th scope="col">Aptos hoy</th>
-                                <th scope="col">Pendiente</th>
-                                <th scope="col" class="col-estado">Estado</th>
+                                <th scope="col">@Textos["EmpresaContratista"]</th>
+                                <th scope="col">@Textos["Tipo"]</th>
+                                <th scope="col">@Textos["Vigencia"]</th>
+                                <th scope="col">@Textos["AptosHoy"]</th>
+                                <th scope="col">@Textos["Pendiente"]</th>
+                                <th scope="col" class="col-estado">@Textos["Estado"]</th>
                             </tr></thead>
                             <tbody>
                             @foreach (var fila in _contratos)
@@ -306,36 +310,39 @@
     private RenderFragment PanelInformacion() => __builder =>
     {
         <div class="cin-panel" data-pieza="informacion-centro">
-            <span class="inbound-secundario">Lo que este Centro entrega a cada Empresa contratista. «Firmado» exige firma; «Leído», acuse de lectura. Una versión nueva vuelve a pedirlo. Se gestiona en <a href="/inbound/informacion-centro">Información del Centro</a>.</span>
+            <span class="inbound-secundario">@Textos["NotaInformacion"] <a href="/inbound/informacion-centro">@Textos["InformacionCentro"]</a>.</span>
             @if (_informacion is null)
             {
-                <EstadoVacio NombreIcono="vacio" Titulo="No se pudo cargar la información del Centro" Descripcion="Inténtalo de nuevo en unos segundos." />
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["ErrorCargaInformacion"]" Descripcion="@Textos["ReintentarDescripcion"]" />
             }
             else if (_informacion.Count == 0)
             {
-                <EstadoVacio NombreIcono="vacio" Titulo="Este Centro no tiene información publicada"
-                             Descripcion="Añade un documento en Información del Centro para pedir su firma o su lectura a las Empresas contratistas." />
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinInformacion"]"
+                             Descripcion="@Textos["SinInformacionDescripcion"]" />
             }
             else
             {
                 <TarjetaListado>
                     <Contenido>
-                        <table class="tabla-datos" aria-label="Información del Centro">
+                        <table class="tabla-datos" aria-label="@Textos["InformacionCentro"]">
                             <thead><tr>
-                                <th scope="col">Documento</th>
-                                <th scope="col">Modalidad</th>
-                                <th scope="col">Versión</th>
-                                <th scope="col">Empresas contratistas</th>
+                                <th scope="col">@Textos["Documento"]</th>
+                                <th scope="col">@Textos["Modalidad"]</th>
+                                <th scope="col">@Textos["Version"]</th>
+                                <th scope="col">@Textos["EmpresasContratistas"]</th>
                             </tr></thead>
                             <tbody>
                             @foreach (var d in _informacion)
                             {
+                                var acuses = d.Modalidad == ModalidadInformacion.Firmado
+                                    ? Textos["Firmaron", d.EmpresasAlDia, d.EmpresasTotal]
+                                    : Textos["Leyeron", d.EmpresasAlDia, d.EmpresasTotal];
                                 <tr @key="d.Id">
                                     <td><span class="nombre-fila-entidad">@d.Nombre</span><div class="inbound-secundario">@d.Tipo</div></td>
-                                    <td>@(d.Modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leído")</td>
-                                    <td>@d.Version<div class="inbound-secundario">Publicada el @MascaraFecha.Formatear(d.Fecha)</div></td>
-                                    <td>@d.EmpresasAlDia de @d.EmpresasTotal @(d.Modalidad == ModalidadInformacion.Firmado ? "firmaron" : "leyeron")
-                                        <div class="inbound-secundario @(d.Pendiente ? "cin-ambar" : null)">@(d.Pendiente ? $"Faltan {d.EmpresasTotal - d.EmpresasAlDia}" : "Todas al día")</div></td>
+                                    <td>@(d.Modalidad == ModalidadInformacion.Firmado ? Textos["Firmado"] : Textos["Leido"])</td>
+                                    <td>@d.Version<div class="inbound-secundario">@Textos["PublicadaEl", MascaraFecha.Formatear(d.Fecha)]</div></td>
+                                    <td>@acuses
+                                        <div class="inbound-secundario @(d.Pendiente ? "cin-ambar" : null)">@(d.Pendiente ? Textos["Faltan", d.EmpresasTotal - d.EmpresasAlDia] : Textos["TodasAlDia"])</div></td>
                                 </tr>
                             }
                             </tbody>

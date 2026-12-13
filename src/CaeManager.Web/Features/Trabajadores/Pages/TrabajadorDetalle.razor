@@ -17,6 +17,7 @@
 @using CaeManager.Web.Features.Documentos
 @using CaeManager.Web.Features.Documentos.Components
 @using CaeManager.Web.Features.Trabajadores.Components
+@inject IEnumerable<ComponenteFichaTrabajador> ComponentesFicha
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(NombreCompleto ?? Textos["TituloDetalleSinNombre"].Value) — @Marca.Nombre</PageTitle>
@@ -445,7 +446,15 @@
                     break;
 
                 case PestanaFicha:
+                    var clavesPaneles = new ClavesDeHermanos();
                     <CajasFicha Cajas="CajasDeFicha" />
+                    @foreach (var panel in ComponentesFicha)
+                    {
+                        <LimiteDeErrores @key="clavesPaneles.De((panel.Componente, TrabajadorId))">
+                            <DynamicComponent Type="panel.Componente"
+                                              Parameters="@(new Dictionary<string, object> { [nameof(TrabajadorId)] = TrabajadorId })" />
+                        </LimiteDeErrores>
+                    }
                     break;
 
                 case PestanaPlataformas:

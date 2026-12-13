@@ -69,4 +69,538 @@
   <data name="ValidarBajoImpersonacion" xml:space="preserve">
     <value>Mientras actúas en nombre de otro usuario no se puede validar. Rechazar sigue disponible.</value>
   </data>
+  <data name="Validacion" xml:space="preserve">
+    <value>Validación</value>
+  </data>
+  <data name="Posicion" xml:space="preserve">
+    <value>{0} de {1}</value>
+  </data>
+  <data name="Anterior" xml:space="preserve">
+    <value>Anterior (K)</value>
+  </data>
+  <data name="Siguiente" xml:space="preserve">
+    <value>Siguiente (J)</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No se pudo cargar el documento</value>
+  </data>
+  <data name="ReintentoCarga" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="ColaTerminada" xml:space="preserve">
+    <value>No te queda nada por validar</value>
+  </data>
+  <data name="ColaTerminadaDetalle" xml:space="preserve">
+    <value>Has terminado la cola. Si las Empresas contratistas suben más documentos de tu cartera, aparecerán en Documentos por validar.</value>
+  </data>
+  <data name="VolverACola" xml:space="preserve">
+    <value>Volver a Documentos por validar</value>
+  </data>
+  <data name="DocumentoNoDisponible" xml:space="preserve">
+    <value>El documento no está disponible</value>
+  </data>
+  <data name="DocumentoNoDisponibleDetalle" xml:space="preserve">
+    <value>Todavía no se puede abrir el documento para validarlo, o ya lo ha resuelto otra persona.</value>
+  </data>
+  <data name="PorValidar" xml:space="preserve">
+    <value>{0} por validar</value>
+  </data>
+  <data name="Correctos" xml:space="preserve">
+    <value>{0} correctos</value>
+  </data>
+  <data name="SinDetectar" xml:space="preserve">
+    <value>{0} sin detectar</value>
+  </data>
+  <data name="ConErrores" xml:space="preserve">
+    <value>{0} con errores</value>
+  </data>
+  <data name="HechosHoy" xml:space="preserve">
+    <value>Hoy llevas {0}</value>
+  </data>
+  <data name="Pendientes" xml:space="preserve">
+    <value>Pendientes</value>
+  </data>
+  <data name="Buscar" xml:space="preserve">
+    <value>Buscar</value>
+  </data>
+  <data name="BuscarPendientes" xml:space="preserve">
+    <value>Buscar entre los pendientes</value>
+  </data>
+  <data name="EntidadPendientes" xml:space="preserve">
+    <value>Entidad de los pendientes</value>
+  </data>
+  <data name="SinCoincidencias" xml:space="preserve">
+    <value>Ningún pendiente coincide.</value>
+  </data>
+  <data name="Requerimiento" xml:space="preserve">
+    <value>Requerimiento</value>
+  </data>
+  <data name="Titular" xml:space="preserve">
+    <value>Titular</value>
+  </data>
+  <data name="Entidad" xml:space="preserve">
+    <value>Entidad</value>
+  </data>
+  <data name="EmpresaContratista" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="Subido" xml:space="preserve">
+    <value>Subido a TALVEG</value>
+  </data>
+  <data name="Documento" xml:space="preserve">
+    <value>Documento</value>
+  </data>
+  <data name="Correcto" xml:space="preserve">
+    <value>Correcto</value>
+  </data>
+  <data name="ConError" xml:space="preserve">
+    <value>Con error</value>
+  </data>
+  <data name="Pagina" xml:space="preserve">
+    <value>Pág. {0}</value>
+  </data>
+  <data name="VersionAnterior" xml:space="preserve">
+    <value>Versión anterior del {0}: {1}.</value>
+  </data>
+  <data name="VolverAlActual" xml:space="preserve">
+    <value>Volver al documento actual</value>
+  </data>
+  <data name="DatosAVerificar" xml:space="preserve">
+    <value>Datos a verificar</value>
+  </data>
+  <data name="CriterioAceptacion" xml:space="preserve">
+    <value>Criterio de aceptación</value>
+  </data>
+  <data name="VerMenos" xml:space="preserve">
+    <value>Ver menos</value>
+  </data>
+  <data name="VerTodo" xml:space="preserve">
+    <value>Ver todo</value>
+  </data>
+  <data name="Ficha" xml:space="preserve">
+    <value>Ficha en TALVEG</value>
+  </data>
+  <data name="NoDetectado" xml:space="preserve">
+    <value>No detectado</value>
+  </data>
+  <data name="LecturaIa" xml:space="preserve">
+    <value>Lectura con IA</value>
+  </data>
+  <data name="Historial" xml:space="preserve">
+    <value>Historial ({0})</value>
+  </data>
+  <data name="SinAnteriores" xml:space="preserve">
+    <value>Este documento no tiene versiones anteriores.</value>
+  </data>
+  <data name="VerActual" xml:space="preserve">
+    <value>Ver el actual</value>
+  </data>
+  <data name="VerDocumento" xml:space="preserve">
+    <value>Ver este documento</value>
+  </data>
+  <data name="Veredicto" xml:space="preserve">
+    <value>Veredicto</value>
+  </data>
+  <data name="Fechas" xml:space="preserve">
+    <value>Fechas</value>
+  </data>
+  <data name="Emision" xml:space="preserve">
+    <value>Emisión</value>
+  </data>
+  <data name="Vencimiento" xml:space="preserve">
+    <value>Vencimiento</value>
+  </data>
+  <data name="Vigencia" xml:space="preserve">
+    <value>(vigencia de {0})</value>
+  </data>
+  <data name="Origen" xml:space="preserve">
+    <value>Origen</value>
+  </data>
+  <data name="OtrosDestinos" xml:space="preserve">
+    <value>También vale para</value>
+  </data>
+  <data name="MotivoRechazo" xml:space="preserve">
+    <value>Motivo de rechazo</value>
+  </data>
+  <data name="QueCorregir" xml:space="preserve">
+    <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
+  </data>
+  <data name="QueFalta" xml:space="preserve">
+    <value>Qué falta</value>
+  </data>
+  <data name="QueCompletar" xml:space="preserve">
+    <value>Qué tiene que completar (lo verá la Empresa contratista)</value>
+  </data>
+  <data name="AvisoIncompleto" xml:space="preserve">
+    <value>El requerimiento queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
+  </data>
+  <data name="PropuestaIa" xml:space="preserve">
+    <value>Propuesta de la IA</value>
+  </data>
+  <data name="DecisionPropuesta" xml:space="preserve">
+    <value>La decisión es tuya; se registra junto a la propuesta.</value>
+  </data>
+  <data name="Validar" xml:space="preserve">
+    <value>Validar</value>
+  </data>
+  <data name="Rechazar" xml:space="preserve">
+    <value>Rechazar</value>
+  </data>
+  <data name="MarcarIncompleto" xml:space="preserve">
+    <value>Marcar incompleto</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="RechazadoOIncompleto" xml:space="preserve">
+    <value>Rechazado o incompleto</value>
+  </data>
+  <data name="CuandoRechazar" xml:space="preserve">
+    <value>: el documento no vale (ilegible, equivocado, con datos erróneos o fuera de vigencia). La Empresa contratista tiene que subir otro.</value>
+  </data>
+  <data name="CuandoMarcarIncompleto" xml:space="preserve">
+    <value>: lo subido es correcto, pero falta algo (una página, la firma o el sello, un anexo). El requerimiento queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
+  </data>
+  <data name="PasarAlSiguiente" xml:space="preserve">
+    <value>Al terminar, pasar al siguiente</value>
+  </data>
+  <data name="Atajos" xml:space="preserve">
+    <value>Atajos (?)</value>
+  </data>
+  <data name="SiguienteDetalle" xml:space="preserve">
+    <value>Siguiente: {0}</value>
+  </data>
+  <data name="RevisarLectura" xml:space="preserve">
+    <value>Revisa lo que ha detectado la lectura antes de validar.</value>
+  </data>
+  <data name="ConfirmarValidacion" xml:space="preserve">
+    <value>Pulsa Validar para confirmar o Esc para cancelar.</value>
+  </data>
+  <data name="AtajosTeclado" xml:space="preserve">
+    <value>Atajos de teclado</value>
+  </data>
+  <data name="Espacio" xml:space="preserve">
+    <value>Espacio</value>
+  </data>
+  <data name="AtajoValidar" xml:space="preserve">
+    <value>Validar (si hay errores o algo sin detectar, pide confirmarlo)</value>
+  </data>
+  <data name="AtajoRechazar" xml:space="preserve">
+    <value>Rechazar (otra vez R para confirmar)</value>
+  </data>
+  <data name="AtajoIncompleto" xml:space="preserve">
+    <value>Marcar incompleto (otra vez I para confirmar)</value>
+  </data>
+  <data name="AtajoEmision" xml:space="preserve">
+    <value>Ir a la fecha de emisión</value>
+  </data>
+  <data name="AtajoNavegar" xml:space="preserve">
+    <value>Siguiente y anterior</value>
+  </data>
+  <data name="AtajoAyuda" xml:space="preserve">
+    <value>Ver estos atajos</value>
+  </data>
+  <data name="AtajoCancelar" xml:space="preserve">
+    <value>Cancelar lo que estés haciendo</value>
+  </data>
+  <data name="MotivoIlegible" xml:space="preserve">
+    <value>Documento ilegible</value>
+  </data>
+  <data name="MotivoEquivocado" xml:space="preserve">
+    <value>Documento equivocado</value>
+  </data>
+  <data name="MotivoDatos" xml:space="preserve">
+    <value>Datos erróneos</value>
+  </data>
+  <data name="MotivoFueraVigencia" xml:space="preserve">
+    <value>Fuera de vigencia</value>
+  </data>
+  <data name="MotivoFirma" xml:space="preserve">
+    <value>Firma o sello ausente</value>
+  </data>
+  <data name="MotivoFormato" xml:space="preserve">
+    <value>Formato no admitido</value>
+  </data>
+  <data name="Otro" xml:space="preserve">
+    <value>Otro</value>
+  </data>
+  <data name="FaltaPagina" xml:space="preserve">
+    <value>Falta una página</value>
+  </data>
+  <data name="FaltaFirma" xml:space="preserve">
+    <value>Falta la firma o el sello</value>
+  </data>
+  <data name="FaltaAnexo" xml:space="preserve">
+    <value>Falta un anexo</value>
+  </data>
+  <data name="FaltaCara" xml:space="preserve">
+    <value>Falta la otra cara</value>
+  </data>
+  <data name="Todos" xml:space="preserve">
+    <value>Todos</value>
+  </data>
+  <data name="Trabajadores" xml:space="preserve">
+    <value>Trabajadores</value>
+  </data>
+  <data name="Vehiculos" xml:space="preserve">
+    <value>Vehículos</value>
+  </data>
+  <data name="Vehiculo" xml:space="preserve">
+    <value>Vehículo</value>
+  </data>
+  <data name="VariosCentros" xml:space="preserve">
+    <value>Los {0} Centros</value>
+  </data>
+  <data name="UltimoCentro" xml:space="preserve">
+    <value>{0} y {1}</value>
+  </data>
+  <data name="VigenciaUnMes" xml:space="preserve">
+    <value>1 mes</value>
+  </data>
+  <data name="VigenciaUnAnio" xml:space="preserve">
+    <value>1 año</value>
+  </data>
+  <data name="VigenciaAnios" xml:space="preserve">
+    <value>{0} años</value>
+  </data>
+  <data name="VigenciaMeses" xml:space="preserve">
+    <value>{0} meses</value>
+  </data>
+  <data name="ErroresDocumento" xml:space="preserve">
+    <value>Se han detectado errores en el documento</value>
+  </data>
+  <data name="DatosSinDetectar" xml:space="preserve">
+    <value>Hay datos sin detectar en el documento</value>
+  </data>
+  <data name="FormatoFecha" xml:space="preserve">
+    <value>Escribe la fecha como dd/mm/aaaa.</value>
+  </data>
+  <data name="EmisionFutura" xml:space="preserve">
+    <value>La fecha de emisión no puede ser futura.</value>
+  </data>
+  <data name="VencimientoAnterior" xml:space="preserve">
+    <value>El vencimiento no puede ser anterior a la emisión.</value>
+  </data>
+  <data name="AyudaRechazar" xml:space="preserve">
+    <value>Revisa el motivo y pulsa Rechazar otra vez (R) para confirmar.</value>
+  </data>
+  <data name="AyudaIncompleto" xml:space="preserve">
+    <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
+  </data>
+  <data name="AyudaFecha" xml:space="preserve">
+    <value>Corrige la fecha para poder validar.</value>
+  </data>
+  <data name="AyudaCorrecto" xml:space="preserve">
+    <value>Todo correcto: pulsa Espacio para validar.</value>
+  </data>
+  <data name="AyudaErrores" xml:space="preserve">
+    <value>Hay datos con error: no se puede validar sin confirmarlo. Recházalo o márcalo como incompleto.</value>
+  </data>
+  <data name="AyudaSinDetectar" xml:space="preserve">
+    <value>Hay datos sin detectar: revísalos antes de validar.</value>
+  </data>
+  <data name="SiguienteDocumento" xml:space="preserve">
+    <value>siguiente documento</value>
+  </data>
+  <data name="Validado" xml:space="preserve">
+    <value>Validado</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>Rechazado, vuelve a la Empresa contratista</value>
+  </data>
+  <data name="MarcadoIncompleto" xml:space="preserve">
+    <value>Marcado como incompleto, vuelve a la Empresa contratista</value>
+  </data>
+  <data name="ValidadoConfirmado" xml:space="preserve">
+    <value>Validado tras confirmarlo</value>
+  </data>
+  <data name="ExplicaFalta" xml:space="preserve">
+    <value>Explica qué tiene que completar la Empresa contratista.</value>
+  </data>
+  <data name="ValidacionNoDisponible" xml:space="preserve">
+    <value>El veredicto no se puede registrar todavía: la validación no está disponible.</value>
+  </data>
+  <data name="ErrorVeredicto" xml:space="preserve">
+    <value>No se pudo registrar el veredicto.</value>
+  </data>
+  <data name="ErrorDeshacer" xml:space="preserve">
+    <value>No se pudo deshacer: ya ha pasado el plazo.</value>
+  </data>
+  <data name="DocumentosPorValidar" xml:space="preserve">
+    <value>Documentos por validar</value>
+  </data>
+  <data name="ErrorCargaCola" xml:space="preserve">
+    <value>No se pudo cargar la cola</value>
+  </data>
+  <data name="ColaNoDisponible" xml:space="preserve">
+    <value>La cola de validación no está disponible</value>
+  </data>
+  <data name="ColaNoDisponibleDetalle" xml:space="preserve">
+    <value>Todavía no se pueden consultar los documentos por validar. Cuando estén disponibles, aparecerán aquí.</value>
+  </data>
+  <data name="ColaVacia" xml:space="preserve">
+    <value>No te queda nada por validar</value>
+  </data>
+  <data name="ColaVaciaDetalle" xml:space="preserve">
+    <value>Cuando las Empresas contratistas suban documentos de tu cartera, aparecerán aquí.</value>
+  </data>
+  <data name="SinResultadosCola" xml:space="preserve">
+    <value>Ningún documento coincide con los filtros.</value>
+  </data>
+  <data name="SinResultadosColaDetalle" xml:space="preserve">
+    <value>Prueba con otros criterios o quita los filtros.</value>
+  </data>
+  <data name="LimpiarFiltros" xml:space="preserve">
+    <value>Limpiar filtros</value>
+  </data>
+  <data name="FiltrarCola" xml:space="preserve">
+    <value>Filtrar: requerimiento, titular, DNI/NIE, CIF o matrícula</value>
+  </data>
+  <data name="BuscarEnFiltro" xml:space="preserve">
+    <value>Buscar en {0}</value>
+  </data>
+  <data name="SinOpciones" xml:space="preserve">
+    <value>Ninguna opción coincide.</value>
+  </data>
+  <data name="Antiguedad" xml:space="preserve">
+    <value>Antigüedad</value>
+  </data>
+  <data name="AntiguedadCola" xml:space="preserve">
+    <value>Antigüedad en la cola</value>
+  </data>
+  <data name="MenosDe24h" xml:space="preserve">
+    <value>Menos de 24 h</value>
+  </data>
+  <data name="UnoATresDias" xml:space="preserve">
+    <value>1 a 3 días</value>
+  </data>
+  <data name="MasDeTresDias" xml:space="preserve">
+    <value>Más de 3 días</value>
+  </data>
+  <data name="AgruparPor" xml:space="preserve">
+    <value>Agrupar por</value>
+  </data>
+  <data name="SinAgrupar" xml:space="preserve">
+    <value>Sin agrupar</value>
+  </data>
+  <data name="OrdenRequerimiento" xml:space="preserve">
+    <value>Por requerimiento, después por Empresa contratista y por orden de subida</value>
+  </data>
+  <data name="OrdenEmpresaContratista" xml:space="preserve">
+    <value>Por Empresa contratista, después por requerimiento y por orden de subida</value>
+  </data>
+  <data name="OrdenCentro" xml:space="preserve">
+    <value>Por Centro, después por requerimiento, Empresa contratista y orden de subida</value>
+  </data>
+  <data name="OrdenEntidad" xml:space="preserve">
+    <value>Por Entidad, después por requerimiento, Empresa contratista y orden de subida</value>
+  </data>
+  <data name="OrdenSinAgrupar" xml:space="preserve">
+    <value>Sin agrupar: por requerimiento, Empresa contratista y orden de subida</value>
+  </data>
+  <data name="EmpezarValidacion" xml:space="preserve">
+    <value>Empezar a validar</value>
+  </data>
+  <data name="EmpezarValidacionFiltrada" xml:space="preserve">
+    <value>Empezar a validar ({0})</value>
+  </data>
+  <data name="UnDocumento" xml:space="preserve">
+    <value>1 documento</value>
+  </data>
+  <data name="VariosDocumentos" xml:space="preserve">
+    <value>{0} documentos</value>
+  </data>
+  <data name="Seleccionar" xml:space="preserve">
+    <value>Seleccionar</value>
+  </data>
+  <data name="SeleccionarTitular" xml:space="preserve">
+    <value>Seleccionar {0}</value>
+  </data>
+  <data name="ColumnaSubido" xml:space="preserve">
+    <value>Subido</value>
+  </data>
+  <data name="FiltroCorrecto" xml:space="preserve">
+    <value>Todo correcto</value>
+  </data>
+  <data name="FiltroConErrores" xml:space="preserve">
+    <value>Con errores</value>
+  </data>
+  <data name="FiltroSinDetectar" xml:space="preserve">
+    <value>Sin detectar</value>
+  </data>
+  <data name="LecturaCorrecta" xml:space="preserve">
+    <value>✓ Todo correcto</value>
+  </data>
+  <data name="LecturaUnError" xml:space="preserve">
+    <value>✕ 1 dato con error</value>
+  </data>
+  <data name="LecturaVariosErrores" xml:space="preserve">
+    <value>✕ {0} datos con error</value>
+  </data>
+  <data name="LecturaUnoSinDetectar" xml:space="preserve">
+    <value>! 1 sin detectar</value>
+  </data>
+  <data name="LecturaSinDetectar" xml:space="preserve">
+    <value>! {0} sin detectar</value>
+  </data>
+  <data name="AnadirAlLote" xml:space="preserve">
+    <value>Añadir al lote</value>
+  </data>
+  <data name="LoteExcluidoPorTipo" xml:space="preserve">
+    <value>No se valida en lote por su tipo de documento ({0}), aunque la lectura sea «Todo correcto». Se abre siempre el documento.</value>
+  </data>
+  <data name="LoteRequiereLecturaCorrecta" xml:space="preserve">
+    <value>Solo se valida en lote lo que sale «Todo correcto» en la lectura con IA.</value>
+  </data>
+  <data name="LoteDocumentoPropio" xml:space="preserve">
+    <value>No puedes validarlo: lo subiste tú en nombre de la Empresa contratista.</value>
+  </data>
+  <data name="ValidacionEnLote" xml:space="preserve">
+    <value>Validación en lote</value>
+  </data>
+  <data name="UnSeleccionado" xml:space="preserve">
+    <value>1 seleccionado</value>
+  </data>
+  <data name="VariosSeleccionados" xml:space="preserve">
+    <value>{0} seleccionados</value>
+  </data>
+  <data name="MuestraLote" xml:space="preserve">
+    <value>Se abrirá 1 de cada {0} para revisión ({1} en este lote). Máximo {2} por lote.</value>
+  </data>
+  <data name="TituloValidarLote" xml:space="preserve">
+    <value>Validar {0} documentos</value>
+  </data>
+  <data name="ConfirmarLote" xml:space="preserve">
+    <value>Se validarán {0} documentos cuya lectura es «Todo correcto». Se abrirá 1 de cada {1} para revisión, y el aviso a las Empresas contratistas sale al terminar el plazo de Deshacer.</value>
+  </data>
+  <data name="TopeLote" xml:space="preserve">
+    <value>Un lote admite como máximo {0} documentos.</value>
+  </data>
+  <data name="LoteNoDisponible" xml:space="preserve">
+    <value>La validación en lote no está disponible todavía.</value>
+  </data>
+  <data name="UnDocumentoValidadoEnLote" xml:space="preserve">
+    <value>1 documento validado en lote</value>
+  </data>
+  <data name="DocumentosValidadosEnLote" xml:space="preserve">
+    <value>{0} documentos validados en lote</value>
+  </data>
+  <data name="DetalleLoteValidado" xml:space="preserve">
+    <value>Se abrirán {0} para revisión. El aviso a las Empresas contratistas sale al terminar el plazo.</value>
+  </data>
+  <data name="LoteDeshecho" xml:space="preserve">
+    <value>Lote deshecho: los documentos vuelven a la cola.</value>
+  </data>
+  <data name="ErrorDeshacerLote" xml:space="preserve">
+    <value>No se pudo deshacer el lote.</value>
+  </data>
+  <data name="DeshacerSegundos" xml:space="preserve">
+    <value>Deshacer ({0} s)</value>
+  </data>
 </root>
