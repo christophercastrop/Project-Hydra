@@ -99,6 +99,73 @@ public partial class ContratosAccesoBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_disparador_admite_las_transiciones_de_la_entidad_y_rechaza_saltos_retrocesos_y_reescrituras()
+    {
+        await using var db = Contexto(_propietario.Id, _administrador);
+        var invitacion = InvitacionAltaTecInbound.Solicitar(_contratoVigente, SolicitudUtc);
+        db.InvitacionesAltaTecInbound.Add(invitacion);
+
+        async Task GuardarYRenovarSoloVersion()
+        {
+            (await db.SaveChangesAsync()).Should().Be(1);
+            var version = invitacion.Version;
+            db.Entry(invitacion).Property(i => i.Version).IsModified = true;
+            (await db.SaveChangesAsync()).Should().Be(1);
+            invitacion.Version.Should().NotBe(version);
+        }
+
+        // Cada destino cumple el CHECK por sí solo. Solo la comparación con la fila anterior puede rechazarlo.
+        async Task Rechazar(string estado, int intentos, DateTime? intento, DateTime? enviadaEn = null)
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE public."InvitacionesAltaTecInbound"
+                SET "Estado" = {estado}, "Intentos" = {intentos}, "UltimoIntentoEnUtc" = {intento}, "EnviadaEnUtc" = {enviadaEn}
+                WHERE "Id" = {invitacion.Id}
+                """));
+            error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            error.ConstraintName.Should().Be("TR_InvitacionesAltaTecInbound_SoloAvanza");
+        }
+
+        var primero = SolicitudUtc.AddMinutes(1);
+        var segundo = SolicitudUtc.AddMinutes(2);
+        var envio = SolicitudUtc.AddMinutes(3);
+        await GuardarYRenovarSoloVersion();
+        await Rechazar("Enviada", 1, primero, envio);
+        await Rechazar("Fallida", 1, primero);
+        await Rechazar("ResultadoIncierto", 2, primero);
+
+        invitacion.ReservarEnvio(primero);
+        await GuardarYRenovarSoloVersion();
+        await Rechazar("Pendiente", 0, null);
+        await Rechazar("ResultadoIncierto", 1, segundo);
+        await Rechazar("ResultadoIncierto", 2, primero);
+        await Rechazar("Fallida", 1, segundo);
+        await Rechazar("Enviada", 1, segundo, envio);
+
+        invitacion.ConfirmarFalloSinEnvio();
+        await GuardarYRenovarSoloVersion();
+        await Rechazar("Pendiente", 0, null);
+        await Rechazar("Enviada", 1, primero, envio);
+        await Rechazar("ResultadoIncierto", 1, segundo);
+        await Rechazar("ResultadoIncierto", 2, SolicitudUtc);
+
+        invitacion.ReservarReintentoManual(segundo);
+        await GuardarYRenovarSoloVersion();
+        await Rechazar("ResultadoIncierto", 1, segundo);
+        await Rechazar("Fallida", 1, segundo);
+        await Rechazar("Enviada", 1, segundo, envio);
+
+        invitacion.ConfirmarEnvio(envio);
+        await GuardarYRenovarSoloVersion();
+        await Rechazar("Pendiente", 0, null);
+        await Rechazar("ResultadoIncierto", 2, segundo);
+        await Rechazar("Fallida", 2, segundo);
+        await Rechazar("Enviada", 1, segundo, envio);
+        await Rechazar("Enviada", 2, primero, envio);
+        await Rechazar("Enviada", 2, segundo, segundo);
+    }
+
+    [Fact]
     public async Task La_RLS_aisla_lecturas_y_escrituras_y_la_FK_exige_el_mismo_Tenant_propietario()
     {
         await using var db = Contexto(_propietario.Id, _administrador);
@@ -129,14 +196,16 @@ public partial class ContratosAccesoBajoRuntimeTests
     public async Task El_CHECK_rechaza_estados_contadores_y_fechas_incoherentes_incluso_con_nulos()
     {
         await using var db = Contexto(_propietario.Id, _administrador);
-        db.InvitacionesAltaTecInbound.Add(InvitacionAltaTecInbound.Solicitar(_contratoVigente, SolicitudUtc));
-        await db.SaveChangesAsync();
 
+        // En INSERT el disparador de transiciones no interviene y se observa el CHECK de la fila.
         async Task Rechazar(string estado, int intentos, DateTime? intento, DateTime? envio)
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE public."InvitacionesAltaTecInbound"
-                SET "Estado" = {estado}, "Intentos" = {intentos}, "UltimoIntentoEnUtc" = {intento}, "EnviadaEnUtc" = {envio}
+                INSERT INTO public."InvitacionesAltaTecInbound"
+                    ("Id", "TenantId", "ContratoAccesoId", "Estado", "SolicitadaEnUtc",
+                     "Intentos", "UltimoIntentoEnUtc", "EnviadaEnUtc", "Version")
+                VALUES ({IdentificadorEntidad.Nuevo()}, {_propietario.Id}, {_contratoVigente}, {estado}, {SolicitudUtc},
+                        {intentos}, {intento}, {envio}, {Guid.NewGuid()})
                 """));
             error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
             error.ConstraintName.Should().Be("CK_InvitacionesAltaTecInbound_Estado");
@@ -174,6 +243,14 @@ public partial class ContratosAccesoBajoRuntimeTests
                 AND has_column_privilege(attrelid, attnum, 'UPDATE')
             """).ToListAsync();
         modificables.Should().BeEquivalentTo("Estado", "UltimoIntentoEnUtc", "EnviadaEnUtc", "Intentos", "Version");
+
+        (await db.Database.SqlQueryRaw<bool>("""
+            SELECT NOT p.prosecdef AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+                AND NOT has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE')
+                AND NOT has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE')
+                AND NOT has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE') AS "Value"
+            FROM pg_catalog.pg_proc p WHERE p.oid = 'public.invitacion_alta_tec_inbound_solo_avanza()'::regprocedure
+            """).SingleAsync()).Should().BeTrue();
 
         foreach (var rol in new[] { "cae_app_soporte", "cae_app_aprovisionamiento" })
         {
@@ -256,6 +333,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             CREATE ROLE {rol} NOLOGIN NOSUPERUSER NOBYPASSRLS;
             GRANT cae_app_runtime TO {rol};
             ALTER TABLE public."InvitacionesAltaTecInbound" OWNER TO {rol};
+            ALTER FUNCTION public.invitacion_alta_tec_inbound_solo_avanza() OWNER TO {rol};
             SET LOCAL ROLE {rol};
             """, conexion, transaccion);
         await preparar.ExecuteNonQueryAsync();
@@ -274,6 +352,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         }
         await using var eliminada = new NpgsqlCommand("""
             SELECT to_regclass('public."InvitacionesAltaTecInbound"') IS NULL
+                AND to_regprocedure('public.invitacion_alta_tec_inbound_solo_avanza()') IS NULL
             """, conexion, transaccion);
         (await eliminada.ExecuteScalarAsync()).Should().Be(true);
         await transaccion.RollbackAsync();

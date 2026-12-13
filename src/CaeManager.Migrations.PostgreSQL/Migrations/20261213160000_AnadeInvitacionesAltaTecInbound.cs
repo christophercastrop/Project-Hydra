@@ -49,6 +49,35 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 GRANT SELECT, INSERT ON TABLE public."InvitacionesAltaTecInbound" TO cae_app_runtime;
                 GRANT UPDATE ("Estado", "UltimoIntentoEnUtc", "EnviadaEnUtc", "Intentos", "Version")
                     ON TABLE public."InvitacionesAltaTecInbound" TO cae_app_runtime;
+
+                CREATE FUNCTION public.invitacion_alta_tec_inbound_solo_avanza() RETURNS trigger
+                    LANGUAGE plpgsql
+                    SET search_path TO 'pg_catalog', 'pg_temp'
+                    AS $$
+                BEGIN
+                    -- El CHECK valida la fila resultante. Solo la reserva de un envío o reintento consume un intento.
+                    IF NEW."SolicitadaEnUtc" = OLD."SolicitadaEnUtc" AND (
+                        (NEW."Estado" = OLD."Estado"
+                            AND NEW."Intentos" = OLD."Intentos"
+                            AND NEW."UltimoIntentoEnUtc" IS NOT DISTINCT FROM OLD."UltimoIntentoEnUtc"
+                            AND NEW."EnviadaEnUtc" IS NOT DISTINCT FROM OLD."EnviadaEnUtc")
+                        OR (OLD."Estado" IN ('Pendiente', 'Fallida') AND NEW."Estado" = 'ResultadoIncierto'
+                            AND NEW."Intentos" = OLD."Intentos"::bigint + 1
+                            AND NEW."UltimoIntentoEnUtc" >= COALESCE(OLD."UltimoIntentoEnUtc", OLD."SolicitadaEnUtc"))
+                        OR (OLD."Estado" = 'ResultadoIncierto' AND NEW."Estado" IN ('Enviada', 'Fallida')
+                            AND NEW."Intentos" = OLD."Intentos"
+                            AND NEW."UltimoIntentoEnUtc" = OLD."UltimoIntentoEnUtc")
+                    ) THEN
+                        RETURN NEW;
+                    END IF;
+                    RAISE EXCEPTION 'Transición de envío no válida para la invitación %.', OLD."Id"
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_InvitacionesAltaTecInbound_SoloAvanza';
+                END
+                $$;
+                REVOKE ALL ON FUNCTION public.invitacion_alta_tec_inbound_solo_avanza()
+                    FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+                CREATE TRIGGER "TR_InvitacionesAltaTecInbound_SoloAvanza" BEFORE UPDATE ON public."InvitacionesAltaTecInbound"
+                    FOR EACH ROW EXECUTE FUNCTION public.invitacion_alta_tec_inbound_solo_avanza();
                 """);
 
             // La tabla nace vacía. Dejamos el SHARE ROW EXCLUSIVE implícito sobre ContratosAcceso para el final.
@@ -84,6 +113,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     END IF;
                 END
                 $migracion$;
+                DROP TRIGGER "TR_InvitacionesAltaTecInbound_SoloAvanza" ON public."InvitacionesAltaTecInbound";
+                DROP FUNCTION public.invitacion_alta_tec_inbound_solo_avanza();
                 """);
 
             migrationBuilder.DropTable("InvitacionesAltaTecInbound");
