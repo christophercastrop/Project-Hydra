@@ -138,6 +138,20 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(0, 0, "Vigente")]
+    [InlineData(5, 5, "Prevista")]
+    [InlineData(5, null, "Prevista")]
+    public async Task Una_Actividad_que_empieza_el_ultimo_dia_o_sin_fin_de_contrato_sigue_dentro_de_vigencia(
+        int inicio, int? finContrato, string estado)
+    {
+        var cut = await VerActividadesAsync([Fila(inicio)]);
+        _mediador.Contrato = _mediador.Contrato with { FechaFin = finContrato is { } dias ? _hoy.AddDays(dias) : null };
+        cut.FindComponent<PanelActividadesContrato>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+
+        cut.Find($"{Actividades} tbody td:nth-child(2)").TextContent.Trim().Should().Be(estado);
+    }
+
     [Fact]
     public async Task Si_el_fin_se_acorta_antes_del_primer_dia_solo_se_puede_anular_y_no_se_muestra_un_fin_imposible()
     {
