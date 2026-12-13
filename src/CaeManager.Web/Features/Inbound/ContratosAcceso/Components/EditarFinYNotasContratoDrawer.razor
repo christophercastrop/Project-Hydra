@@ -19,10 +19,12 @@
     {
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardando" OnClick="RecargarAsync">@Textos["RecargarContrato"]</Boton>
     }
+    @* Al bloquear los campos, @key repone los valores enviados aunque el navegador ya muestre otra pulsación. *@
+    @{ var claves = new ClavesDeHermanos(); }
     @if (PuedeCambiarFin)
     {
         <div>
-            <CampoFecha Etiqueta="@Textos["FinContratado"]" Valor="_fin" ValorChanged="v => _fin = v"
+            <CampoFecha @key="claves.De(_guardando)" Etiqueta="@Textos["FinContratado"]" Valor="_fin" ValorChanged="v => _fin = v"
                         NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
                         Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
             <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
@@ -34,7 +36,7 @@
     }
     @if (PuedeCambiarNotas)
     {
-        <CampoTexto Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
+        <CampoTexto @key="claves.De(_guardando)" Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
                     maxlength="@ContratoAcceso.LongitudMaximaNotas" data-campo="notas-contrato" />
         @if (_hayConflicto && CambianNotas)
         {
@@ -66,7 +68,7 @@
     private bool _notasDenegadas;
 
     private bool PuedeCambiarFin => Contrato.Estado == EstadoContratoAcceso.Activo;
-    private bool FinPasado => !_finNoValido && _fin < DiaDeNegocio.Hoy();
+    private bool FinPasado => !_finNoValido && _fin != Contrato.FechaFin && _fin < DiaDeNegocio.Hoy();
     private bool PuedeCambiarNotas => Contrato.NotasVisibles && !_notasDenegadas;
     private bool CambianNotas => PuedeCambiarNotas && _notas != (Contrato.Notas ?? string.Empty);
     private bool HayCambios => CambianNotas || (PuedeCambiarFin && (_finNoValido || _fin != Contrato.FechaFin));

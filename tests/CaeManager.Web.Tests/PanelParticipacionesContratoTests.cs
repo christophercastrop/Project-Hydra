@@ -41,7 +41,8 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
 
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirAsync(
         ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true, bool vinculado = false,
-        bool notasVisibles = true, string? notas = null, EstadoContratoAcceso estado = EstadoContratoAcceso.Activo)
+        bool notasVisibles = true, string? notas = null, EstadoContratoAcceso estado = EstadoContratoAcceso.Activo,
+        DateOnly? fin = null)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura(rol);
@@ -56,7 +57,8 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         Services.AddSingleton<AntiforgeryStateProvider>(new Antifalsificacion());
 
         _mediador.Contrato = new ContratoAccesoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), _primera.EmpresaContratistaId,
-            _primera.FechaAlta, null, abierto ? null : _hoy, abierto, abierto, notasVisibles ? notas : null, Guid.NewGuid(),
+            _primera.FechaAlta, fin, abierto ? null : _hoy, abierto, abierto && (fin is null || fin >= _hoy),
+            notasVisibles ? notas : null, Guid.NewGuid(),
             abierto ? estado : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas, Vinculado: vinculado)
         { NotasVisibles = notasVisibles };
         _mediador.NombresPorParticipacion[_primera.Id] = "Montajes";
@@ -428,6 +430,63 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         var envio = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which;
         envio.FechaFin.Should().Be(_mediador.Contrato.FechaFin);
         envio.Notas.Should().Be(CambioNotasContrato.Fijar(null));
+    }
+
+    [Fact]
+    public async Task El_fin_y_las_notas_quedan_bloqueados_con_los_valores_enviados_mientras_se_guarda()
+    {
+        var cut = await AbrirAsync([_primera, _segunda], notas: "Inicial");
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        var fin = _segunda.FechaAlta.AddDays(-1);
+        await FechaAsync(cut, fin);
+        await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Enviada" });
+
+        var respuesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ActualizarContratoAccesoCommand), respuesta);
+        _mediador.ResultadoEdicion = Result.Fallo(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
+        var guardado = PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+        try
+        {
+            cut.WaitForAssertion(() =>
+            {
+                var envio = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which;
+                envio.FechaFin.Should().Be(fin);
+                envio.Notas.Should().Be(CambioNotasContrato.Fijar("Enviada"));
+                cut.Find("input[data-campo-fecha][disabled]").GetAttribute("value").Should().Be(MascaraFecha.Formatear(fin));
+                cut.Find($"{CampoNotas}[disabled]").GetAttribute("value").Should().Be("Enviada");
+            });
+
+            // Pulsaciones que llegan después de salir la orden y antes de recibir la respuesta.
+            await FechaAsync(cut, _hoy);
+            await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Tardía" });
+        }
+        finally
+        {
+            respuesta.SetResult();
+            await guardado;
+        }
+
+        cut.Find("input[data-campo-fecha]:enabled").GetAttribute("value").Should().Be(MascaraFecha.Formatear(fin));
+        cut.Find($"{CampoNotas}:enabled").GetAttribute("value").Should().Be("Enviada");
+    }
+
+    [Fact]
+    public async Task Un_fin_ya_pasado_solo_avisa_si_se_cambia_a_otra_fecha_pasada()
+    {
+        const string aviso = "Al guardar esta fecha de fin, el contrato dejará de estar vigente.";
+        var original = _hoy.AddDays(-2);
+        var cut = await AbrirAsync([_primera], fin: original);
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        cut.Find("[role=dialog]").TextContent.Should().NotContain(aviso);
+        await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Solo notas" });
+        cut.Find("[role=dialog]").TextContent.Should().NotContain(aviso);
+
+        await FechaAsync(cut, _hoy.AddDays(-1));
+        cut.Find("[role=dialog]").TextContent.Should().Contain(aviso);
+        await FechaAsync(cut, original);
+        cut.Find("[role=dialog]").TextContent.Should().NotContain(aviso);
+        await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+        _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which.FechaFin.Should().Be(original);
     }
 
     [Fact]
