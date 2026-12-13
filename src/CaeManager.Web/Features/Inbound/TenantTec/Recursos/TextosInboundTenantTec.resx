@@ -387,6 +387,27 @@
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Cliente sin nombre disponible</value>
   </data>
+  <data name="QlAutorizacionEl" xml:space="preserve">
+    <value>Autorización única del {0}</value>
+  </data>
+  <data name="QlConfirmadoEl" xml:space="preserve">
+    <value>Confirmado el {0}</value>
+  </data>
+  <data name="QlLecturaOrdinal" xml:space="preserve">
+    <value>{0} · n.º {1}</value>
+  </data>
+  <data name="QlRestablecerTitulo" xml:space="preserve">
+    <value>Restablecer la lectura de {0}</value>
+  </data>
+  <data name="QlRestablecerIntro" xml:space="preserve">
+    <value>Si vuelves a autorizar a este Cliente, podrá leer tus documentos cuando se cumplan las demás condiciones de acceso.</value>
+  </data>
+  <data name="QlErrorDecisionCambiada" xml:space="preserve">
+    <value>La decisión de lectura ha cambiado. Revisa el estado actual antes de continuar.</value>
+  </data>
+  <data name="QlErrorSinConsentimiento" xml:space="preserve">
+    <value>Ya no hay una autorización única que puedas revocar.</value>
+  </data>
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
     <value>La autorización única todavía no está disponible.</value>
   </data>

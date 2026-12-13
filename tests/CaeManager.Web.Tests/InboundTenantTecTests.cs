@@ -788,6 +788,9 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L.")).QuerySelectorAll("button")
             .Single(b => b.TextContent.Trim() == "Autorizar").Click();
 
+        doble.Restablecidos.Should().BeEmpty();
+        cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
+        cut.Find("[role=dialog] .boton-primario, [role=alertdialog] .boton-primario").Click();
         doble.Restablecidos.Should().Equal((ClienteRevocadoId, RevocacionMostradaId));
     }
 

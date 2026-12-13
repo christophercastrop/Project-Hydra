@@ -35,6 +35,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         [ConsentimientoLecturaErrores.TextoCambiado.Codigo] = "QlTextoCambiado",
         [ConsentimientoLecturaErrores.LecturaYaRevocada.Codigo] = "QlErrorYaRevocada",
         [ConsentimientoLecturaErrores.SinRevocacion.Codigo] = "QlErrorSinRevocacion",
+        [ConsentimientoLecturaErrores.DecisionCambiada.Codigo] = "QlErrorDecisionCambiada",
+        [ConsentimientoLecturaErrores.SinConsentimiento.Codigo] = "QlErrorSinConsentimiento",
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "QlErrorSinContrato",
         [AutorizacionLecturaAutoridad.SoloAdministrador.Codigo] = "QlErrorSinPermiso",
         // B9-2: el Administrador que opera la organización desde otra (Operador CAE externo, encargo) no la decide.
@@ -60,10 +62,19 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             consentimiento?.ConsentimientoId,
             consentimiento?.OtorgadoEnUtc);
 
+        // Se desempata por las fechas que se ven (día peninsular), sin depender del orden de llegada ni mostrar ids.
+        var sinNombre = panorama.TenantsTce.Where(t => t.Nombre is null)
+            .GroupBy(t => RotuloSinNombre(t, autorizacion.Fecha))
+            .SelectMany(grupo => grupo.OrderBy(t => t.TenantTceId).Select((t, indice) => new
+            {
+                t.TenantTceId,
+                Rotulo = grupo.Count() == 1 ? grupo.Key : textos["QlLecturaOrdinal", grupo.Key, indice + 1].Value,
+            }))
+            .ToDictionary(t => t.TenantTceId, t => t.Rotulo);
         var clientes = panorama.TenantsTce
             .Select(t => new LecturaClienteTec(
                 t.TenantTceId,
-                t.Nombre ?? textos["QlClienteSinNombre"].Value,
+                t.Nombre ?? sinNombre[t.TenantTceId],
                 t.Contratos.Count(c => c.EnVigor),
                 t.Contratos.Where(c => c.EnVigor && c.CentroNombre is not null)
                     .Select(c => c.CentroNombre!).Distinct().ToList(),
@@ -83,6 +94,18 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
+
+    private string RotuloSinNombre(TenantTceQuienLeeDto t, DateOnly? autorizacion)
+    {
+        var partes = new List<string> { textos["QlClienteSinNombre"].Value };
+        if (autorizacion is { } fecha)
+            partes.Add(textos["QlAutorizacionEl", PresentacionTenantTec.Fecha(fecha)].Value);
+        if (t.ConfirmadaEnUtc is { } confirmada)
+            partes.Add(textos["QlConfirmadoEl", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(APeninsular(confirmada)))].Value);
+        if (t.RevocadaEnUtc is { } revocada)
+            partes.Add(textos["QlRevocadoEl", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(APeninsular(revocada)))].Value);
+        return string.Join(" · ", partes);
+    }
 
     public async Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
         string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default)

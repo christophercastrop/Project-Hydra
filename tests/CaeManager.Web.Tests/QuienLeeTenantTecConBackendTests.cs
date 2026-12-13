@@ -97,7 +97,7 @@ public class QuienLeeTenantTecConBackendTests
         lee.RevocadoEl.Should().BeNull();
         lee.Estado.Should().Be(EstadoLecturaClienteTec.Lee);
         var revocado = panorama.Clientes.Single(c => c.ClienteEmpresarialId == SinNombre);
-        revocado.Cliente.Should().Be(TextosFalsos.Neutro);
+        revocado.Cliente.Should().Be($"{TextosFalsos.Neutro} · QlAutorizacionEl · QlRevocadoEl");
         revocado.RevocadoEl.Should().Be(new DateOnly(2026, 10, 1));
         revocado.Estado.Should().Be(EstadoLecturaClienteTec.RevocadaPorTi);
     }
@@ -145,11 +145,16 @@ public class QuienLeeTenantTecConBackendTests
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.SinRevocacion);
         (await servicio.AutorizarAsync(SinNombre, Revocacion)).Mensaje.Should().Be("QlErrorSinRevocacion");
 
-        // E03: la revocación vista ya no es la vigente. Sin texto propio: cae al mensaje genérico y la página recarga.
+        // E03: la revocación vista ya no es la vigente.
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.DecisionCambiada);
         var cambiada = await servicio.AutorizarAsync(SinNombre, Revocacion);
         cambiada.Resultado.Should().Be(ResultadoAccionTec.Error);
-        cambiada.Mensaje.Should().BeNull();
+        cambiada.Mensaje.Should().Be("QlErrorDecisionCambiada");
+
+        mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.SinConsentimiento);
+        var ausente = await servicio.RevocarAutorizacionUnicaAsync(Consentimiento);
+        ausente.Resultado.Should().Be(ResultadoAccionTec.Error);
+        ausente.Mensaje.Should().Be("QlErrorSinConsentimiento");
 
         // B9-2: el Administrador que opera la organización desde otra recibe su motivo, no el de «no eres Administrador».
         mediador.Resultado = Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);

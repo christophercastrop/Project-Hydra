@@ -727,6 +727,8 @@ public class ConsentimientoLecturaHandlersTests
 
         var tce = panorama!.TenantsTce.Should().ContainSingle().Subject;
         tce.Estado.Should().Be(esperado);
+        (tce.ConfirmadaEnUtc is not null).Should().Be(caso is not (Caso.SinConfirmar or Caso.Rechazado),
+            "rechazar al Tenant TCE no es darle una confirmación");
         (tce.RevocadaEnUtc is not null).Should().Be(caso == Caso.Revocada, "la revocación se conserva aparte para poder restablecerla");
     }
 
@@ -797,7 +799,8 @@ public class ConsentimientoLecturaHandlersTests
         _lector.Contratos.Add(sinParticipacion);
         _lector.ContratosSinLecturaActual.Add(sinParticipacion.ContratoAccesoId);
         PrepararConsentimiento();
-        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        var confirmadaEn = DateTime.UtcNow.AddDays(-3);
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), confirmadaEn));
         Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
 
         var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
@@ -814,6 +817,7 @@ public class ConsentimientoLecturaHandlersTests
         var revocable = recarga!.TenantsTce.Should().ContainSingle().Subject;
         revocable.TenantTceId.Should().Be(_tenantTce);
         revocable.Nombre.Should().BeNull();
+        revocable.ConfirmadaEnUtc.Should().Be(confirmadaEn);
         revocable.Contratos.Should().BeEmpty();
         revocable.TrabajadoresAsignados.Should().Be(0);
         revocable.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
