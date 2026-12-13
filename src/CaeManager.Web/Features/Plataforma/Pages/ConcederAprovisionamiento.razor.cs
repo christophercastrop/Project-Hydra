@@ -106,6 +106,9 @@ public partial class ConcederAprovisionamiento
                 else
                     _error = MensajeError(resultado);
             }
+            else if (_alta is { } propuesta && actuales?.Opciones is { } opciones
+                && !opciones.Cuentas.Any(c => c.Id == propuesta.UsuarioPlataformaBeneficiarioId))
+                _error = Textos["GestionCuentaNoApta"];
             else if (_baja is { } baja && actuales?.Revocables.Any(c => c.ConcesionId == baja.ConcesionId) == true)
             {
                 var resultado = await Mediator.Send(new RevocarConcesionPrivilegioCommand(baja.ConcesionId));
@@ -134,6 +137,10 @@ public partial class ConcederAprovisionamiento
         }
     }
 
-    private string MensajeError(Result resultado) => resultado.Error.Codigo == "ConcesionPrivilegio.SinDobleFactor"
-        ? Textos["GestionDobleFactor"] : Textos["GestionDenegada"];
+    private string MensajeError(Result resultado) => resultado.Error.Codigo switch
+    {
+        "ConcesionPrivilegio.SinDobleFactor" => Textos["GestionDobleFactor"].Value,
+        "ConcesionPrivilegio.CuentaNoApta" => Textos["GestionCuentaNoApta"].Value,
+        _ => Textos["GestionDenegada"].Value
+    };
 }

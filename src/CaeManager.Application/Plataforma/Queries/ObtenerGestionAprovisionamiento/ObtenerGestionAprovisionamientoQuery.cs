@@ -44,8 +44,8 @@ public class ObtenerGestionAprovisionamientoQueryHandler(
         OpcionesConcesionDto? opciones = null;
         if (await autorizacion.PuedeGlobalmenteAsync(id, cancellationToken))
         {
-            var cuentas = await contexto.CuentasActivas
-                .Where(c => c.TenantId == origen && c.Id != id)
+            var cuentas = await contexto.BeneficiariasDeAprovisionamiento(origen)
+                .Where(c => c.Id != id)
                 .OrderBy(c => c.Nombre)
                 .Select(c => new CuentaBeneficiariaDto(c.Id, c.Nombre))
                 .ToListAsync(cancellationToken);

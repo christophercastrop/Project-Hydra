@@ -164,6 +164,26 @@ public class AbrirAprovisionamientoTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "Tu rol no permite abrir", "vigencia")]
+    [InlineData("ca-ES", "El teu rol no permet obrir", "vigència")]
+    public void El_rechazo_por_rol_no_se_atribuye_a_la_vigencia(string idioma, string mensaje, string vigencia)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            Services.GetRequiredService<NavigationManager>().NavigateTo(
+                "/plataforma/abrir-aprovisionamiento?errorSoporte=Autorizacion.SoloLectura");
+
+            var cut = Mostrar(Vigente("Delta"));
+
+            cut.Find("[role=alert]").TextContent.Should().Contain(mensaje).And.NotContain(vigencia)
+                .And.NotContain("vigent").And.NotContain("Autorizacion.SoloLectura");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Theory]
     [InlineData("SesionPrivilegiada.TotpNoVerificado", "código")]
     [InlineData("SesionPrivilegiada.SinDobleFactor", "dos pasos")]
     [InlineData("detalle-interno", "No se pudo abrir")]

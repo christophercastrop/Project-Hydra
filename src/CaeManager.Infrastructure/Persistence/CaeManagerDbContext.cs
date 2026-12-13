@@ -604,13 +604,21 @@ public partial class CaeManagerDbContext(
         get
         {
             var limite = DateTimeOffset.UtcNow.Add(ApplicationUser.UmbralDeCuentaDesactivada);
-            return Users.Where(u => u.FechaBajaUtc == null && (u.LockoutEnd == null || u.LockoutEnd <= limite))
-                .Select(u => new CaeManager.Application.Plataforma.CuentaDePlataforma
-                {
-                    Id = u.Id,
-                    TenantId = u.TenantId,
-                    Nombre = u.UserName ?? u.NombreCompleto
-                });
+            // Como en el directorio, el rol de origen debe ser inequívoco. La activación
+            // admite también el acceso externo sin contraseña local.
+            return from u in Users
+                   join ur in UserRoles on u.Id equals ur.UserId
+                   join r in Roles on ur.RoleId equals r.Id
+                   where u.FechaBajaUtc == null && (u.LockoutEnd == null || u.LockoutEnd <= limite)
+                       && !UserRoles.Any(otro => otro.UserId == u.Id && otro.RoleId != ur.RoleId)
+                   select new CaeManager.Application.Plataforma.CuentaDePlataforma
+                   {
+                       Id = u.Id,
+                       TenantId = u.TenantId,
+                       Nombre = u.UserName ?? u.NombreCompleto,
+                       Activada = !string.IsNullOrEmpty(u.PasswordHash) || UserLogins.Any(l => l.UserId == u.Id),
+                       Rol = r.Name
+                   };
         }
     }
 

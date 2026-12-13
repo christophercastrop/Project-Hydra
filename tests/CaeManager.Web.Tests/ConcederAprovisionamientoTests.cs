@@ -41,12 +41,43 @@ public class ConcederAprovisionamientoTests : BunitContext
         Services.AddSingleton<IMediator>(_mediador);
     }
 
+    private const string EnlaceApertura = "a[href='/plataforma/abrir-aprovisionamiento']";
+
+    [Theory]
+    [InlineData("es-ES", "Abrir una Sesión Privilegiada de Aprovisionamiento", "con la cuenta beneficiaria")]
+    [InlineData("ca-ES", "Obrir una Sessió Privilegiada d’Aprovisionament", "amb el compte beneficiari")]
+    public void Solo_enlaza_para_la_cuenta_beneficiaria_de_una_concesion_vigente(
+        string idioma, string enlace, string indicacion)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var ahora = DateTime.UtcNow;
+            var ajena = new AprovisionamientoRevocableDto(Guid.NewGuid(), _cuenta.Id, false, null,
+                ahora.AddDays(-2), ahora.AddDays(1));
+            var vencida = ajena with { ConcesionId = Guid.NewGuid(), EsPropia = true, HastaUtc = ahora.AddDays(-1) };
+            _datos = new(null, [ajena, vencida]);
+
+            var concedente = Render<ConcederAprovisionamiento>();
+            concedente.FindAll(EnlaceApertura).Should().BeEmpty();
+            concedente.FindAll("p").Should().Contain(p => p.TextContent.Contains(indicacion));
+
+            _datos = new(null, [ajena, vencida with { HastaUtc = ahora.AddHours(1) }]);
+            var beneficiaria = Render<ConcederAprovisionamiento>();
+            beneficiaria.FindAll(EnlaceApertura).Should().ContainSingle().Which.TextContent.Should().Be(enlace);
+            beneficiaria.FindAll("p").Should().NotContain(p => p.TextContent.Contains(indicacion));
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Fact]
     public void Sin_contexto_no_ofrece_ninguna_accion()
     {
         _datos = null;
         var pagina = Render<ConcederAprovisionamiento>();
         pagina.FindAll("select, input, button").Should().BeEmpty();
+        pagina.FindAll(EnlaceApertura).Should().BeEmpty();
         pagina.Find("[role=status]").TextContent.Should().Contain("verificación en dos pasos");
     }
 
@@ -184,6 +215,38 @@ public class ConcederAprovisionamientoTests : BunitContext
         pagina.FindAll("[role=alert], button").Should().BeEmpty();
         pagina.Markup.Should().Contain("No hay concesiones que puedas revocar.");
         _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().Equal(new RevocarConcesionPrivilegioCommand(id));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_cuenta_deja_de_ser_apta_se_retira_del_selector_y_no_se_confirma_el_alta(bool alRevalidar)
+    {
+        var pagina = Render<ConcederAprovisionamiento>();
+        pagina.Markup.Should().Contain("ya activada y con permisos de escritura");
+        await pagina.FindAll("select")[0].ChangeAsync(new ChangeEventArgs { Value = _cuenta.Id.ToString() });
+        await pagina.FindAll("select")[1].ChangeAsync(new ChangeEventArgs { Value = _objetivo.Id.ToString() });
+        await EscribirAsync(pagina, "dias", "1");
+        await EscribirAsync(pagina, "motivo", "Alta");
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+
+        var sinBeneficiaria = new GestionAprovisionamientoDto(new([], [_objetivo]), []);
+        if (alRevalidar)
+            _datos = sinBeneficiaria;
+        var envio = pagina.Find("button").ClickAsync(new MouseEventArgs());
+        if (!alRevalidar)
+        {
+            pagina.WaitForAssertion(() => _mediador.Enviadas.OfType<ConcederPrivilegioCommand>().Should().ContainSingle());
+            _datos = sinBeneficiaria;
+        }
+        _alta.SetResult(Result.Fallo<Guid>(Error.Crear("ConcesionPrivilegio.CuentaNoApta", "Detalle interno")));
+        await envio.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _mediador.Enviadas.OfType<ConcederPrivilegioCommand>().Should().HaveCount(alRevalidar ? 0 : 1);
+        pagina.Find("[role=alert]").TextContent.Should().Contain("activación").And.Contain("permisos de escritura")
+            .And.NotContain("Detalle interno");
+        pagina.FindAll("select")[0].TextContent.Should().NotContain(_cuenta.Nombre);
+        pagina.FindAll("select")[1].TextContent.Should().Contain(_objetivo.Nombre);
     }
 
     [Fact]

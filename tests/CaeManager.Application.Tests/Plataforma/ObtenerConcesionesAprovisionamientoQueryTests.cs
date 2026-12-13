@@ -97,13 +97,25 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     public async Task Solo_el_admin_global_lista_otras_cuentas_del_origen_y_organizaciones_ajenas()
     {
         var otra = Guid.NewGuid();
+        var apta = new CuentaDePlataforma
+        {
+            Id = otra,
+            TenantId = _origen,
+            Nombre = "Otra",
+            Activada = true,
+            Rol = "GestorCae"
+        };
         var contexto = new Contexto([])
         {
             CuentasActivas = new TestAsyncQueryable<CuentaDePlataforma>(new[]
             {
-                new CuentaDePlataforma { Id = _usuario, TenantId = _origen, Nombre = "Propia" },
-                new CuentaDePlataforma { Id = otra, TenantId = _origen, Nombre = "Otra" },
-                new CuentaDePlataforma { Id = Guid.NewGuid(), TenantId = _objetivo, Nombre = "Ajena" }
+                apta,
+                apta with { Id = _usuario, Nombre = "Propia" },
+                apta with { Id = Guid.NewGuid(), TenantId = _objetivo, Nombre = "Ajena" },
+                apta with { Id = Guid.NewGuid(), Activada = false },
+                apta with { Id = Guid.NewGuid(), Rol = "Consulta" },
+                apta with { Id = Guid.NewGuid(), Rol = "ControlAcceso" },
+                apta with { Id = Guid.NewGuid(), Rol = null }
             }.AsQueryable()),
             OrganizacionesObjetivo = new TestAsyncQueryable<OrganizacionObjetivo>(new[]
             {
@@ -141,6 +153,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         autoridad.SeConsultoLoGlobal.Should().BeTrue();
         resultado!.Opciones.Should().BeNull();
         resultado.Revocables.Should().HaveCount(2);
+        resultado.Revocables.Single(c => c.EsPropia).ConcesionId.Should().Be(propia.Id);
         resultado.Revocables.Single(c => c.ConcesionId == propia.Id).Organizaciones.Should().Be("Delta");
         resultado.Revocables.Single(c => c.ConcesionId == concedida.Id).Organizaciones.Should().BeNull();
     }
@@ -205,7 +218,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
             Task.FromResult<SesionPrivilegiadaActiva?>(_sesion);
     }
 
-    private sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default)
+    internal sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default)
         : IConcesionesAprovisionamientoQueryContext
     {
         private ConcesionPrivilegio[] Filas => datos ?? throw new InvalidOperationException("No se debe consultar.");

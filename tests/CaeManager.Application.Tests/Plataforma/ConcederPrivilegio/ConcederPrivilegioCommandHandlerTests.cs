@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Plataforma;
 using FluentAssertions;
 
@@ -61,7 +62,8 @@ public class ConcederPrivilegioCommandHandlerTests
         bool dobleFactor = true,
         AutorizacionAdminPlataformaFalsa? autorizacion = null,
         Guid? tenantOrigenConcedente = null,
-        IReadOnlyDictionary<Guid, Guid>? tenantPorCuenta = null)
+        IReadOnlyDictionary<Guid, Guid>? tenantPorCuenta = null,
+        bool activada = true, string? rol = "GestorCae")
     {
         writer = new PlataformaWriterFalso();
         unitOfWork = new UnitOfWorkFalso();
@@ -72,9 +74,53 @@ public class ConcederPrivilegioCommandHandlerTests
         var directorio = new DirectorioTenantDeCuenta(
             tenantPorCuenta ?? new Dictionary<Guid, Guid> { [Beneficiario] = TenantDelConcedente });
 
+        var cuenta = new CuentaDePlataforma
+        {
+            Id = Beneficiario,
+            TenantId = TenantDelConcedente,
+            Nombre = "Eva",
+            Activada = activada,
+            Rol = rol
+        };
+        var contexto = new ObtenerConcesionesAprovisionamientoQueryTests.Contexto
+        {
+            CuentasActivas = new TestAsyncQueryable<CuentaDePlataforma>(new[]
+            {
+                cuenta, cuenta with { Id = Guid.NewGuid(), Activada = true, Rol = "Administrador" }
+            }.AsQueryable())
+        };
         return new ConcederPrivilegioCommandHandler(
             writer, autorizacion ?? AutorizacionAdminPlataformaFalsa.AcotadaA(TenantObjetivo), currentUser,
-            directorio, unitOfWork);
+            directorio, contexto, unitOfWork);
+    }
+
+    [Theory]
+    [InlineData(false, "Administrador")]
+    [InlineData(true, "Consulta")]
+    [InlineData(true, "ControlAcceso")]
+    [InlineData(true, null)]
+    public async Task Aprovisionamiento_exige_activacion_y_rol_de_escritura_del_beneficiario(bool activada, string? rol)
+    {
+        var handler = Handler(out var writer, out var unidad, activada: activada, rol: rol);
+
+        var resultado = await handler.Handle(Comando(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ConcesionPrivilegio.CuentaNoApta");
+        writer.ConcesionAnadida.Should().BeNull();
+        unidad.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_requisito_de_activacion_y_rol_se_limita_a_Aprovisionamiento()
+    {
+        foreach (var capacidad in ConcederPrivilegioCommand.CapacidadesConcedibles.Except([CapacidadPrivilegio.Aprovisionamiento]))
+        {
+            var handler = Handler(out _, out _, activada: false, rol: "Consulta");
+
+            var resultado = await handler.Handle(Comando(capacidad: capacidad), CancellationToken.None);
+
+            resultado.EsExitoso.Should().BeTrue(capacidad.ToString());
+        }
     }
 
     [Theory]

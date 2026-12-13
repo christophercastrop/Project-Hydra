@@ -96,6 +96,14 @@
         }
         <Tarjeta>
             <h2>@Textos["GestionVigentes"]</h2>
+            @if (_datos.Revocables.Any(c => c.EsPropia && (c.HastaUtc is null || c.HastaUtc > DateTime.UtcNow)))
+            {
+                <a href="/plataforma/abrir-aprovisionamiento">@Textos["AperturaTitulo"]</a>
+            }
+            else
+            {
+                <p>@Textos["GestionQuienAbre"]</p>
+            }
             @if (_datos.Revocables.Count == 0)
             {
                 <p>@Textos["GestionVacia"]</p>
