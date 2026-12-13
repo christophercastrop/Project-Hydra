@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -8,6 +9,10 @@ using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Localization;
 using Xunit;
 
@@ -24,6 +29,35 @@ public class QuienLeeTenantTecConBackendTests
     private static readonly Guid SinNombre = Guid.NewGuid();
     private static readonly Guid Revocacion = Guid.NewGuid();
     private static readonly Guid Consentimiento = Guid.NewGuid();
+
+    [Theory]
+    [InlineData("Development", true)]
+    [InlineData("Staging", false)]
+    [InlineData("Production", false)]
+    public void La_publicacion_usa_el_entorno_del_servidor_y_relee_la_opcion(string entorno, bool habilitable)
+    {
+        // Mutantes: registrar siempre Development, leer otra clave o congelar el valor al arrancar.
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var servicios = new ServiceCollection();
+        servicios.AddSingleton<IHostEnvironment>(new Entorno(entorno));
+        servicios.AddSingleton<IConfiguration>(configuracion);
+        servicios.AddInboundTenantTec();
+        using var proveedor = servicios.BuildServiceProvider();
+        var publicacion = proveedor.GetRequiredService<DisponibilidadAutorizacionUnica>();
+        publicacion.Disponible.Should().BeFalse();
+        configuracion["Inbound:AutorizacionUnica:Habilitada"] = "true";
+        publicacion.Disponible.Should().Be(habilitable);
+        configuracion["Inbound:AutorizacionUnica:Habilitada"] = "false";
+        publicacion.Disponible.Should().BeFalse();
+    }
+
+    private sealed class Entorno(string nombre) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = nombre;
+        public string ApplicationName { get; set; } = "CaeManager.Web.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
 
     private static QuienLeeDto Panorama() => new(
         new ConsentimientoVigenteDto(Consentimiento, new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
@@ -50,7 +84,8 @@ public class QuienLeeTenantTecConBackendTests
 
         panorama.Should().NotBeNull();
         // El consentimiento visto viaja con su id: la revocación global (B-09c) enviará este, no «el vigente» (E13).
-        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa", Consentimiento));
+        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa", Consentimiento,
+            new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc)));
         var lee = panorama.Clientes.Single(c => c.ClienteEmpresarialId == Tce);
         lee.Cliente.Should().Be("Logística Delta Sur S.A.");
         lee.ContratosActivos.Should().Be(2, "ni el pendiente de confirmar ni el vencido están en vigor");
@@ -169,14 +204,38 @@ public class QuienLeeTenantTecConBackendTests
     }
 
     [Fact]
-    public async Task Conceder_no_envia_ningun_Command_y_responde_no_disponible_hasta_el_texto_aprobado()
+    public async Task El_panorama_conserva_la_identificacion_y_distingue_los_datos_incompletos()
     {
+        // Mutante: perder la identificación o el motivo por el que falta en el adaptador.
+        var empresa = new EmpresaAutorizanteTec("Empresa propia", "B10380186");
+        var mediador = new MediatorFalso { Panorama = new QuienLeeDto(null, [], true, empresa) };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        (await servicio.ObtenerAsync())!.Autorizante.Should().Be(empresa);
+        mediador.Panorama = new QuienLeeDto(null, [], true, DatosEmpresaIncompletos: true);
+        (await servicio.ObtenerAsync())!.DatosEmpresaIncompletos.Should().BeTrue();
+        mediador.Panorama = new QuienLeeDto(null, [], true);
+        (await servicio.ObtenerAsync())!.DatosEmpresaIncompletos.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Conceder_envia_la_version_vista_y_traduce_sin_exponer_errores_internos()
+    {
+        var empresa = new EmpresaAutorizanteTec("Empresa leída", "B10380186");
         var mediador = new MediatorFalso();
         var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
 
-        (await servicio.ConcederAutorizacionUnicaAsync()).Resultado.Should().Be(ResultadoAccionTec.NoDisponible);
+        // Mutante: reemplazar la versión antigua por la vigente en el adaptador.
+        mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
+        (await servicio.ConcederAutorizacionUnicaAsync("anterior", empresa)).Mensaje.Should().Be("QlTextoCambiado");
+        mediador.Enviados.Should().ContainSingle().Which.Should().Be(new DarConsentimientoLecturaCommand("anterior", empresa));
 
-        mediador.Enviados.Should().BeEmpty("sin el texto legal aprobado (B-09c) no se crea ningún consentimiento");
+        var version = TextoAutorizacionUnica.Vigente.Version;
+        mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.YaDado);
+        (await servicio.ConcederAutorizacionUnicaAsync(version, empresa)).Mensaje.Should().Be("QlYaConcedida");
+        mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
+        (await servicio.ConcederAutorizacionUnicaAsync(version, empresa)).Resultado.Should().Be(ResultadoAccionTec.NoDisponible);
+        mediador.Resultado = Result.Fallo(Error.Crear("Otro", "texto interno"));
+        (await servicio.ConcederAutorizacionUnicaAsync(version, empresa)).Mensaje.Should().BeNull();
     }
 
     private sealed class TextosFalsos : IStringLocalizer<TextosInboundTenantTec>

@@ -1,7 +1,7 @@
-using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -53,7 +53,7 @@ public sealed record ReferenciasPlantillas(
 
 /// <summary>
 /// Lee las referencias con las Queries que ya existen y con su autorización (<see cref="ObtenerCatalogoBaseQuery"/>,
-/// <see cref="ObtenerCentrosParaSelectorQuery"/> y <see cref="ObtenerTiposDocumentoQuery"/>). No hay una lectura propia de
+/// <see cref="ObtenerCentrosParaGestionInboundQuery"/> y <see cref="ObtenerTiposDocumentoQuery"/>). No hay una lectura propia de
 /// Clientes empresariales: se sacan de los Centros que el usuario ve, así que un Cliente empresarial sin Centros visibles no
 /// tiene nombre (limitación declarada, no diseño).
 /// </summary>
@@ -63,7 +63,7 @@ public sealed class ResolutorPlantillasRequisitos(IMediator mediator)
     {
         // Una a una y sin paralelismo: las Queries comparten el contexto de datos del ámbito.
         var catalogo = await mediator.Send(new ObtenerCatalogoBaseQuery(), cancellationToken);
-        var centros = await mediator.Send(new ObtenerCentrosParaSelectorQuery(), cancellationToken);
+        var centros = await mediator.Send(new ObtenerCentrosParaGestionInboundQuery(), cancellationToken);
         var tipos = await mediator.Send(new ObtenerTiposDocumentoQuery(), cancellationToken);
         var tiposParaAlta = await mediator.Send(new ObtenerTiposDocumentoQuery(ParaAltaNueva: true), cancellationToken);
 

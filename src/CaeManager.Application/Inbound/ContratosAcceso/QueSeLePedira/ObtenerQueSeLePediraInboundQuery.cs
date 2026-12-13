@@ -120,7 +120,7 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
 /// <para>
 /// <b>Huecos declarados.</b> (1) El modelo de contratación del Trabajador no se conoce en el Tenant TCE: se pide todo a todos, como
 /// la aptitud (B-15b). (2) La retirada de un ajuste futuro no se modela (B-15b). (3) Vehículo y máquina no entran, como en la
-/// aptitud. (4) Sin pantalla: queda pendiente de maqueta.
+/// aptitud. (4) La ficha del Centro muestra los requisitos base. La simulación con Actividades y riesgos sigue sin pantalla.
 /// </para>
 /// </summary>
 public class ObtenerQueSeLePediraInboundQueryHandler(

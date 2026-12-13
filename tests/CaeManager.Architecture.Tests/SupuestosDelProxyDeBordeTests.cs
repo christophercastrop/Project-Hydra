@@ -144,7 +144,7 @@ public class SupuestosDelProxyDeBordeTests
     [InlineData("no es una llave sola",
         "\t\tnot header Sec-Fetch-Site same-site\n\t}", "\t\theader X-Nada \"a { b\"\n\t}\n\t@otro {\n\t\tnot header Sec-Fetch-Site same-site\n\t\theader X-Nada \"a } b\"\n\t}")]
     // Una llave entrecomillada: hasta Caddy 2.11.4 abría el bloque de @comprimible igual que sin comillas; desde
-    // 2.11.7 (#7875, la versión del compose) es un argumento literal y deja las condiciones fuera del matcher.
+    // 2.11.7 (#7875; sigue en la versión del compose) es un argumento literal y deja las condiciones fuera del matcher.
     [InlineData("no es una llave sola", "@comprimible {", "@comprimible \"{\"")]
     // Llaves escapadas: al importar el snippet, Caddy las convierte en llaves reales (ronda 2, hallazgo 1).
     [InlineData("no es una llave sola", "\t\tnot header Range *\n\t\tnot path", "\t\tnot header Range * \\}\n\t\tnot path")]

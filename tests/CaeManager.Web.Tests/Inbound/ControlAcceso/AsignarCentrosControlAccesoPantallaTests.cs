@@ -7,6 +7,7 @@ using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Usuarios;
 using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
 using CaeManager.Domain.Common;
@@ -131,7 +132,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
             Entrada(request.GetType()).TrySetResult();
             if (request.GetType() == FallaEn)
                 throw new InvalidOperationException("fallo de prueba");
-            if (request is ObtenerCentrosParaSelectorQuery && RetenerCentros is { } carga)
+            if (request is ObtenerCentrosParaGestionInboundQuery && RetenerCentros is { } carga)
                 await carga.Task.WaitAsync(cancellationToken);
             if (request is AsignarCentrosControlAccesoCommand && RetenerGuardado is { } guardado)
                 await (GuardadoIgnoraCancelacion ? guardado.Task : guardado.Task.WaitAsync(cancellationToken));
@@ -139,7 +140,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
             object respuesta = request switch
             {
                 ObtenerCuentaUsuarioQuery => cuentaLeida,
-                ObtenerCentrosParaSelectorQuery => Centros,
+                ObtenerCentrosParaGestionInboundQuery => Centros,
                 ObtenerCentrosDeControlAccesoDeUsuarioQuery => asignados,
                 AsignarCentrosControlAccesoCommand => RespuestaGuardar,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
@@ -260,8 +261,8 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         _mediador.RetenerCentros = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cut = await AbrirAsync(esperarCarga: false);
 
-        await _mediador.EntroAsync<ObtenerCentrosParaSelectorQuery>();
-        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle();
+        await _mediador.EntroAsync<ObtenerCentrosParaGestionInboundQuery>();
+        Enviadas<ObtenerCentrosParaGestionInboundQuery>().Should().ContainSingle();
         cut.FindAll(".esqueleto-lista").Should().ContainSingle();
         Casillas(cut).Should().BeEmpty();
         var guardar = Guardar(cut);
@@ -280,7 +281,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
 
         Enviadas<ObtenerCuentaUsuarioQuery>().Should().ContainSingle().Which.UsuarioId.Should().Be(UsuarioId);
         Enviadas<ObtenerCentrosDeControlAccesoDeUsuarioQuery>().Should().ContainSingle().Which.UsuarioId.Should().Be(UsuarioId);
-        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle();
+        Enviadas<ObtenerCentrosParaGestionInboundQuery>().Should().ContainSingle();
         Enviadas<AsignarCentrosControlAccesoCommand>().Should().BeEmpty("abrir la pantalla no escribe nada");
     }
 
@@ -294,6 +295,8 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         Titulo(cut).Should().Be($"Centros de {Persona}");
         var etiquetas = cut.FindAll("label.campo-checkbox");
         etiquetas.Should().HaveCount(3);
+        etiquetas.Select(l => l.QuerySelector("small")!.TextContent.Trim())
+            .Should().Equal([$"({ClienteDelta})", $"({ClienteArcos})", $"({ClienteDelta})"]);
         etiquetas.Select(l => l.TextContent).Should().Contain(t => t.Contains(Zaragoza, StringComparison.Ordinal))
             .And.Contain(t => t.Contains(Huesca, StringComparison.Ordinal))
             .And.Contain(t => t.Contains(Calatayud, StringComparison.Ordinal));
@@ -351,6 +354,27 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     }
 
     // ------------------------------------------------------------------ guardar
+
+    [Fact]
+    public async Task El_Centro_sin_razon_social_visible_se_puede_asignar_sin_perder_los_ya_marcados()
+    {
+        _mediador.Centros =
+        [
+            new(CentroHuescaId, Huesca, string.Empty, string.Empty),
+            new(CentroZaragozaId, Zaragoza, ClienteDelta, EmpresaZaragoza)
+        ];
+        _mediador.Asignados = [new CentroDeControlAccesoDto(CentroZaragozaId, Zaragoza)];
+        var cut = await AbrirAsync();
+
+        cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Contains(Huesca, StringComparison.Ordinal))
+            .QuerySelector("small").Should().BeNull();
+        await AlternarAsync(cut, Huesca, true);
+        await PulsarAsync(Guardar(cut));
+
+        var orden = Enviadas<AsignarCentrosControlAccesoCommand>().Should().ContainSingle().Which;
+        orden.CentroIdsDePartida.Should().Equal(CentroZaragozaId);
+        orden.CentroIds.Should().BeEquivalentTo([CentroZaragozaId, CentroHuescaId]);
+    }
 
     [Fact]
     public async Task Guardar_manda_exactamente_los_Centros_marcados_de_esa_cuenta_y_avisa_con_un_toast_de_exito()
@@ -565,7 +589,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         _mediador.RetenerCentros = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var otra = PrepararSegundaCuenta();
         cut.Render(p => p.Add(c => c.UsuarioId, otra));
-        await EsperarRegistroAsync(() => Enviadas<ObtenerCentrosParaSelectorQuery>().Count == 2);
+        await EsperarRegistroAsync(() => Enviadas<ObtenerCentrosParaGestionInboundQuery>().Count == 2);
         var renders = cut.RenderCount;
         await cut.InvokeAsync(_mediador.RetenerAsignadosDePrimeraCuenta.SetResult);
         await cut.WaitForStateAsync(() => cut.RenderCount > renders, Plazo);
@@ -638,7 +662,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
 
         Titulo(cut).Should().Contain("Lucía Vidal").And.NotContain(Persona);
         AlertaDelFormulario(cut).Should().BeNull();
-        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle("solo lee Centros la cuenta abierta");
+        Enviadas<ObtenerCentrosParaGestionInboundQuery>().Should().ContainSingle("solo lee Centros la cuenta abierta");
         Enviadas<ObtenerCentrosDeControlAccesoDeUsuarioQuery>().Select(c => c.UsuarioId).Should().Equal(otra);
     }
 
@@ -704,7 +728,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         Guardar(cut).HasAttribute("disabled").Should().BeTrue();
         await cut.InvokeAsync(() => cut.FindComponent<ModalFormulario>().Instance.OnGuardar.InvokeAsync());
         Enviadas<AsignarCentrosControlAccesoCommand>().Should().BeEmpty();
-        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().BeEmpty();
+        Enviadas<ObtenerCentrosParaGestionInboundQuery>().Should().BeEmpty();
         Enviadas<ObtenerCentrosDeControlAccesoDeUsuarioQuery>().Should().BeEmpty();
     }
 
@@ -742,13 +766,13 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         cut.FindAll(".formulario-modal-contenido p").Should().BeEmpty("el error ocupa el sitio del estado vacío");
         Guardar(cut).HasAttribute("disabled").Should().BeTrue();
         Guardar(cut).GetAttribute("title").Should().Be(MensajeCuentaNoValida);
-        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().BeEmpty("no se leen Centros de una cuenta que no es de portería");
+        Enviadas<ObtenerCentrosParaGestionInboundQuery>().Should().BeEmpty("no se leen Centros de una cuenta que no es de portería");
         Enviadas<ObtenerCentrosDeControlAccesoDeUsuarioQuery>().Should().BeEmpty();
     }
 
     [Theory]
     [InlineData(typeof(ObtenerCuentaUsuarioQuery))]
-    [InlineData(typeof(ObtenerCentrosParaSelectorQuery))]
+    [InlineData(typeof(ObtenerCentrosParaGestionInboundQuery))]
     [InlineData(typeof(ObtenerCentrosDeControlAccesoDeUsuarioQuery))]
     public async Task Si_falla_cualquiera_de_las_tres_lecturas_dice_que_no_pudo_cargar_y_no_deja_guardar(Type lecturaQueFalla)
     {
@@ -873,8 +897,8 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     {
         _mediador.RetenerCentros = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cut = await AbrirAsync(esperarCarga: false);
-        await _mediador.EntroAsync<ObtenerCentrosParaSelectorQuery>();
-        var token = _mediador.Tokens.Single(t => t.Peticion is ObtenerCentrosParaSelectorQuery).Token;
+        await _mediador.EntroAsync<ObtenerCentrosParaGestionInboundQuery>();
+        var token = _mediador.Tokens.Single(t => t.Peticion is ObtenerCentrosParaGestionInboundQuery).Token;
         token.IsCancellationRequested.Should().BeFalse("la pantalla sigue abierta");
 
         await CierreDePagina.CerrarPaginaAsync(cut, this);

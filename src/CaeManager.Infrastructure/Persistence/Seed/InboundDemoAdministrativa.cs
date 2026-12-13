@@ -288,7 +288,8 @@ public static class InboundDemoAdministrativa
             tenantsTecMarcados = await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
             cifsDeclarados = await ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
             cifsDelLote = await ParticipanteTecDemoSeeder.CifsDelLoteAsync(dbContextBootstrap, cancellationToken);
-            asignacionesConfirmadas = await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
+            asignacionesConfirmadas = await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap,
+                logger, cancellationToken, demo: true, volumen: false);
         }
         await DelegacionesSoporteSeeder.SeedAsync(dbContext, configuration, logger, cancellationToken);
         await using (var dbContextBootstrap = crearContextoDeBootstrap())

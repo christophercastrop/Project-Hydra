@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -57,7 +58,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
-        var panorama = new QuienLeeDto(null, [], cuentaPropia);
+        var panorama = new QuienLeeDto(null, [], cuentaPropia, new EmpresaAutorizanteTec("Empresa propia", "B10380186"));
         var mediador = new MediadorPorFuncion(_ => panorama);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();

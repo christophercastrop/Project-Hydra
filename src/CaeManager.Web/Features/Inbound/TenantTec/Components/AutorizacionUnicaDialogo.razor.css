@@ -4,36 +4,21 @@
     gap: 16px;
 }
 
-.au-columnas {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-}
-
-.au-ocurre,
-.au-no-ocurre {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 14px 16px;
-    border-radius: 12px;
-}
-
-.au-ocurre {
-    background: var(--color-success-50);
-}
-
-.au-no-ocurre {
-    background: var(--color-surface-subtle);
-}
-
-.au-ocurre ul,
-.au-no-ocurre ul {
-    margin: 0;
+.au-cuerpo ul {
     padding-left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+}
+
+.au-cuerpo p,
+.au-cuerpo ul {
+    margin: 0;
+}
+
+#au-informacion {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    background: var(--color-surface-subtle);
+    border-radius: 12px;
 }
 
 .au-lectores {
@@ -94,10 +79,4 @@
     margin: 0;
     color: var(--color-text-muted);
     font-size: 13px;
-}
-
-@media (max-width: 640px) {
-    .au-columnas {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }

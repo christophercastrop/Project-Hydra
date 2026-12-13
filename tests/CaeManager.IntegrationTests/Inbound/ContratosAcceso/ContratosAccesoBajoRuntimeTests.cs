@@ -254,6 +254,50 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Solo_se_materializan_las_participaciones_de_la_pagina_visible()
+    {
+        var observador = new ParticipacionesLeidas();
+        await using var contexto = Contexto(_propietario.Id, _administrador, observador);
+        var politica = PoliticaNotaInternaPruebas.Con(Roles.Administrador);
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, new AlcanceDatosServiceFalso([_cliente]),
+            politica, new AutorizacionInboundQuePermite());
+
+        var indice = await handler.Handle(new() { SoloIndice = true }, default);
+        var proximos = await handler.Handle(new(SoloProximosAVencer: true) { SoloIndice = true }, default);
+        indice.Select(c => c.Id).Should().Equal(_contratoVigente, _contratoCaducado);
+        proximos.Select(c => c.Id).Should().Equal(_contratoVigente);
+        indice.Should().OnlyContain(c => !c.ParticipacionesCargadas && c.Participaciones.Count == 0);
+        // Mutación: hacer Include también al contar, aunque el DTO descarte las participaciones.
+        observador.Ids.Should().BeEmpty();
+
+        var seleccion = new ObtenerContratosAccesoQuery { IdsPagina = [_contratoCaducado, _contratoAjeno] };
+        var pagina = await handler.Handle(seleccion, default);
+        // Mutación: aplicar los identificadores después de materializar el listado completo.
+        pagina.Single().ParticipacionesCargadas.Should().BeTrue();
+        observador.Ids.Should().Equal(pagina.Single().Participaciones.Single().Id);
+        var sinCartera = new ObtenerContratosAccesoQueryHandler(contexto, new AlcanceDatosServiceFalso([]),
+            politica, new AutorizacionInboundQuePermite());
+        (await sinCartera.Handle(seleccion, default)).Should().BeEmpty();
+
+        var todos = await handler.Handle(new(), default);
+        pagina.Should().BeEquivalentTo(todos.Skip(1), opciones => opciones.WithStrictOrdering());
+        indice.Should().BeEquivalentTo(todos, opciones => opciones.WithStrictOrdering()
+            .Excluding(c => c.Participaciones).Excluding(c => c.ParticipacionesCargadas));
+    }
+
+    private sealed class ParticipacionesLeidas : IMaterializationInterceptor
+    {
+        public List<Guid> Ids { get; } = [];
+
+        public object InitializedInstance(MaterializationInterceptionData datos, object entidad)
+        {
+            if (entidad is ParticipacionContratoAcceso participacion)
+                Ids.Add(participacion.Id);
+            return entidad;
+        }
+    }
+
+    [Fact]
     public async Task El_listado_traduce_a_SQL_el_filtro_de_vigencia_y_respeta_el_Tenant()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
@@ -1152,7 +1196,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
     }
 
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, SaveChangesInterceptor? interceptorDeGuardado = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, IInterceptor? interceptorDeGuardado = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(

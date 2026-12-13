@@ -9,65 +9,14 @@
   <data name="AuAlConfirmar" xml:space="preserve">
     <value>En confirmar</value>
   </data>
-  <data name="AuCasilla" xml:space="preserve">
-    <value>Autoritzo, en nom de la meva Empresa, que TALVEG aporti els meus documents als Clients amb qui tingui un contracte d&apos;accés.</value>
-  </data>
-  <data name="AuFuturos" xml:space="preserve">
-    <value>Clients futurs</value>
-  </data>
-  <data name="AuFuturosDetalle" xml:space="preserve">
-    <value>En confirmar el primer contracte de cadascun</value>
-  </data>
-  <data name="AuIncluidos" xml:space="preserve">
-    <value>Inclosos</value>
-  </data>
-  <data name="AuIntro" xml:space="preserve">
-    <value>Puges cada document una vegada i TALVEG l&apos;aporta a cada Client amb qui tinguis un contracte d&apos;accés, ara i en el futur.</value>
-  </data>
   <data name="AuLoVerasSiempre" xml:space="preserve">
     <value>Ho veuràs sempre a «Qui llegeix els meus documents»</value>
   </data>
   <data name="AuMotivoCasilla" xml:space="preserve">
     <value>Marca la casella per poder autoritzar.</value>
   </data>
-  <data name="AuNoOcurre1" xml:space="preserve">
-    <value>Ningú no veu els Treballadors que no li hagis assignat.</value>
-  </data>
-  <data name="AuNoOcurre2" xml:space="preserve">
-    <value>No es comparteix la validació d&apos;un Client amb un altre.</value>
-  </data>
-  <data name="AuNoOcurre3" xml:space="preserve">
-    <value>No inclou connexions per API amb altres sistemes.</value>
-  </data>
-  <data name="AuNotaExcluir" xml:space="preserve">
-    <value>Per excloure un Treballador concret, escriu a Suport TALVEG.</value>
-  </data>
-  <data name="AuNotaRetirar" xml:space="preserve">
-    <value>Pots retirar l&apos;autorització a cada Client quan vulguis. El que ja va validar ho conserva com a prova, però deixa de rebre documents nous.</value>
-  </data>
-  <data name="AuOcurre1" xml:space="preserve">
-    <value>Els documents de la teva Empresa s&apos;aporten a cada Client que els demani.</value>
-  </data>
-  <data name="AuOcurre2" xml:space="preserve">
-    <value>Els d&apos;un Treballador s&apos;aporten només quan l&apos;assignes a un contracte i a un Centre.</value>
-  </data>
-  <data name="AuOcurre3" xml:space="preserve">
-    <value>Cada Client els valida amb els seus propis criteris: arriben com a «Pendent de validar» fins que el seu Gestor CAE els validi.</value>
-  </data>
-  <data name="AuQueNoOcurre" xml:space="preserve">
-    <value>Què no passa</value>
-  </data>
-  <data name="AuQueOcurre" xml:space="preserve">
-    <value>Què passa</value>
-  </data>
   <data name="AuQuienLeera" xml:space="preserve">
     <value>Qui llegirà els teus documents en confirmar</value>
-  </data>
-  <data name="AuSobretitulo" xml:space="preserve">
-    <value>Una sola vegada per a tota la teva Empresa</value>
-  </data>
-  <data name="AuTitulo" xml:space="preserve">
-    <value>Autoritza que els teus documents arribin sols als teus Clients</value>
   </data>
   <data name="Autorizar" xml:space="preserve">
     <value>Autoritza</value>
@@ -439,7 +388,25 @@
     <value>Client sense nom disponible</value>
   </data>
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
-    <value>Encara no pots donar l&apos;autorització des d&apos;aquí: estarà disponible quan es publiqui el text que l&apos;acompanya.</value>
+    <value>L’autorització única encara no està disponible.</value>
+  </data>
+  <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
+    <value>No podem identificar una única empresa amb raó social i CIF. Revisa les dades de la teva empresa abans d’autoritzar.</value>
+  </data>
+  <data name="QlConcesionRechazada" xml:space="preserve">
+    <value>No s’ha desat l’autorització. Torna a carregar la pàgina abans de tornar-ho a provar.</value>
+  </data>
+  <data name="QlGuardadaRecargar" xml:space="preserve">
+    <value>S’ha desat l’autorització. Torna a carregar la pàgina per veure’n l’estat actual.</value>
+  </data>
+  <data name="QlYaConcedida" xml:space="preserve">
+    <value>La teva empresa ja havia donat l’autorització única.</value>
+  </data>
+  <data name="QlTextoCambiado" xml:space="preserve">
+    <value>El text ha canviat. No s’ha desat l’autorització. Torna a carregar la pàgina i llegeix-lo de nou abans de donar permís.</value>
+  </data>
+  <data name="QlResultadoIncierto" xml:space="preserve">
+    <value>No hem pogut confirmar el resultat. Consulta l’estat de l’autorització abans de tornar-ho a provar.</value>
   </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contractes actius</value>
@@ -1079,5 +1046,128 @@
   </data>
   <data name="IcFirmar" xml:space="preserve">
     <value>Signar informació</value>
+  </data>
+  <data name="RaRetirarAsignacion" xml:space="preserve">
+    <value>Retirar assignació</value>
+  </data>
+  <data name="RaRetirarA" xml:space="preserve">
+    <value>Retirar assignació de {0}</value>
+  </data>
+  <data name="RaRetirando" xml:space="preserve">
+    <value>Retirant…</value>
+  </data>
+  <data name="RaRetirandoEstado" xml:space="preserve">
+    <value>Retirant l&apos;assignació…</value>
+  </data>
+  <data name="RaSobretituloConfirmada" xml:space="preserve">
+    <value>Assignació confirmada</value>
+  </data>
+  <data name="RaTitulo" xml:space="preserve">
+    <value>Vols retirar {0} d&apos;aquest contracte?</value>
+  </data>
+  <data name="RaAvisoConfirmadaDestacado" xml:space="preserve">
+    <value>Si {0} podia llegir els seus documents per aquest contracte, deixarà de fer-ho.</value>
+  </data>
+  <data name="RaAvisoConfirmadaResto" xml:space="preserve">
+    <value>Serà una assignació nova i {0} haurà de tornar a confirmar-la.</value>
+  </data>
+  <data name="RaAvisoPendiente" xml:space="preserve">
+    <value>Si {0} tenia aquesta assignació per decidir, deixarà de veure-la.</value>
+  </data>
+  <data name="RaReasignacion" xml:space="preserve">
+    <value>Només podràs tornar a assignar aquesta persona mentre el contracte admeti assignacions.</value>
+  </data>
+  <data name="RaDatoContrato" xml:space="preserve">
+    <value>Contracte</value>
+  </data>
+  <data name="RaExitoConfirmada" xml:space="preserve">
+    <value>Has retirat {0} d&apos;aquest contracte. {1} ja no llegeix els seus documents per aquest contracte.</value>
+  </data>
+  <data name="RaExitoPendiente" xml:space="preserve">
+    <value>Has retirat {0} d&apos;aquest contracte.</value>
+  </data>
+  <data name="RaYaRetirada" xml:space="preserve">
+    <value>Aquesta assignació ja estava retirada. No s&apos;ha canviat res.</value>
+  </data>
+  <data name="RaErrNoEncontrada" xml:space="preserve">
+    <value>No trobem aquesta assignació. No s&apos;ha canviat res. Actualitza la pàgina.</value>
+  </data>
+  <data name="RaSoloAdministrador" xml:space="preserve">
+    <value>Només l&apos;Administrador de {0}, amb el seu propi compte, pot retirar assignacions.</value>
+  </data>
+  <data name="RaSoloAdministradorSinNombre" xml:space="preserve">
+    <value>Només l&apos;Administrador de la teva Empresa contractista, amb el seu propi compte, pot retirar assignacions.</value>
+  </data>
+  <data name="RaPideselo" xml:space="preserve">
+    <value>Demana-ho a l&apos;Administrador de {0}.</value>
+  </data>
+  <data name="RaPideseloSinNombre" xml:space="preserve">
+    <value>Demana-ho a l&apos;Administrador de la teva Empresa contractista.</value>
+  </data>
+  <data name="RaErrFallo" xml:space="preserve">
+    <value>No hem pogut retirar l&apos;assignació. No s&apos;ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="RaErrFalloMotivo" xml:space="preserve">
+    <value>No hem pogut retirar l&apos;assignació. No s&apos;ha canviat res. {0}</value>
+  </data>
+  <data name="RaInciertoTitulo" xml:space="preserve">
+    <value>No hem pogut confirmar si s&apos;ha retirat l&apos;assignació.</value>
+  </data>
+  <data name="RaInciertoTexto" xml:space="preserve">
+    <value>Comprova a la taula si continua assignada abans de tornar-ho a provar.</value>
+  </data>
+  <data name="RaRechazada" xml:space="preserve">
+    <value>Rebutjada</value>
+  </data>
+  <data name="RaRechazadaEl" xml:space="preserve">
+    <value>Rebutjada el {0}</value>
+  </data>
+  <data name="RaRechazadaAccion" xml:space="preserve">
+    <value>Per tornar-la a incloure, assigna-la de nou</value>
+  </data>
+  <data name="RaNadaCambiado" xml:space="preserve">
+    <value>No s&apos;ha canviat res.</value>
+  </data>
+  <data name="RaCambioEstado" xml:space="preserve">
+    <value>Aquesta assignació ha canviat mentre la revisaves. No s&apos;ha retirat res. Comprova l&apos;avís i confirma-ho una altra vegada si vols retirar-la.</value>
+  </data>
+  <data name="RaYaNoEsta" xml:space="preserve">
+    <value>Aquesta assignació ja no figura al contracte, així que no s&apos;ha enviat la retirada. No s&apos;ha canviat res.</value>
+  </data>
+  <data name="RaRechazadaMientras" xml:space="preserve">
+    <value>{0} ha rebutjat aquesta assignació mentre la revisaves, així que no s&apos;ha enviat la retirada. No s&apos;ha canviat res. Per tornar-la a incloure, assigna-la de nou.</value>
+  </data>
+  <data name="RaNoComprobadaTitulo" xml:space="preserve">
+    <value>No hem pogut comprovar l&apos;estat actual de l&apos;assignació.</value>
+  </data>
+  <data name="RaNoComprobadaTexto" xml:space="preserve">
+    <value>No s&apos;ha enviat la retirada i no s&apos;ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="RaAutoridadNoComprobada" xml:space="preserve">
+    <value>No hem pogut comprovar si pots retirar assignacions. Recarrega la pàgina per tornar-ho a provar.</value>
+  </data>
+  <data name="RaContratoNoConsultable" xml:space="preserve">
+    <value>Ja no pots consultar aquest contracte. No s'ha enviat la retirada ni s'ha canviat res.</value>
+  </data>
+  <data name="RaMotivoSoloConsulta" xml:space="preserve">
+    <value>El teu rol només permet consultar dades.</value>
+  </data>
+  <data name="RaMotivoSesionSoloConsulta" xml:space="preserve">
+    <value>Aquesta sessió és només de consulta.</value>
+  </data>
+  <data name="RaMotivoSinPermiso" xml:space="preserve">
+    <value>No tens permís per retirar assignacions en aquesta organització.</value>
+  </data>
+  <data name="RaMotivoSeleccionObsoleta" xml:space="preserve">
+    <value>La selecció d'organització ja no és vigent. Actualitza la pàgina i torna-ho a provar.</value>
+  </data>
+  <data name="RaMotivoOrganizacionSuspendida" xml:space="preserve">
+    <value>Aquesta organització està suspesa. Contacta amb nosaltres.</value>
+  </data>
+  <data name="RaMotivoCuentaSuspendida" xml:space="preserve">
+    <value>Aquest compte està suspès per impagament. Contacta amb nosaltres per reactivar-lo.</value>
+  </data>
+  <data name="RaMotivoImpagoSoloLectura" xml:space="preserve">
+    <value>Aquest compte està en mode de només lectura per un impagament pendent. Contacta amb nosaltres per regularitzar-lo.</value>
   </data>
 </root>

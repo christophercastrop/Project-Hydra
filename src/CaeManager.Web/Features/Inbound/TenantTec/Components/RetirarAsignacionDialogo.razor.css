@@ -1,0 +1,45 @@
+.ra-cuerpo {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.ra-aviso {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text);
+}
+
+.ra-aviso-advertencia {
+    border-color: var(--color-warning-500);
+    background: var(--color-warning-50);
+}
+
+.ra-aviso-info {
+    border-color: var(--color-info-500);
+    background: var(--color-info-50);
+}
+
+.ra-datos {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+}
+
+.ra-datos dt {
+    color: var(--color-text-muted);
+}
+
+.ra-datos dd {
+    margin: 0;
+}
+
+.ra-estado {
+    margin: 0;
+    color: var(--color-text-muted);
+}

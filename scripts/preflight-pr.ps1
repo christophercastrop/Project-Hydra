@@ -22,16 +22,18 @@
 
     Plaza de compilacion (solo en la maquina de desarrollo, nunca en CI): si existe el modulo
     %USERPROFILE%\.claude\scripts\PlazaCompilacion.ps1 (o el que diga HYDRA_PLAZA_COMPILACION) y no hay CI
-    (GITHUB_ACTIONS=true o CI), los pasos 1 a 4 se hacen con una de las 4 plazas de la maquina (mutex
+    (GITHUB_ACTIONS=true o CI), los pasos 1 a 4 en local usan una de las 4 plazas de la maquina (mutex
     Global\HydraCompilacion-1..4) y con -maxcpucount:4 en restore, build y test; en los tests, ademas,
     xUnit.MaxParallelThreads = nucleos / 4 plazas, minimo 2 (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
     BelowNormal solo si HYDRA_BLD_PRIORIDAD_BAJA=1 (transicion: mientras haya ramas con el preflight antiguo,
     que corre en Normal, BelowNormal dejaria sin CPU a quien lo usa; por defecto, Normal). Imprime
-    PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. Si no hay plaza libre, no hay
-    cambios en ficheros seguidos (los sin seguimiento no cuentan), HEAD esta empujado y la Dell tiene plaza, la compilacion con -warnaserror se hace alli con
-    bld -SoloDell mientras se espera; restauracion, formato y tests esperan siempre plaza local. Si la Dell
-    falla al compilar (error de codigo en HEAD), el preflight falla; si su resultado no vale (infraestructura
-    de la Dell), se compila aqui.
+    PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. La Dell va primero: si no hay
+    cambios en ficheros seguidos y HEAD esta empujado, se intenta ejecutar todo el bloque 1-4 en una plaza
+    de la Dell (salvo -Corregir), aunque la maquina local tenga plazas. Se espera solo a la Dell hasta dos
+    horas. Un fallo de la rama corta el preflight. Si la Dell no responde, no tiene plaza o no da un
+    veredicto valido, se ejecuta el bloque completo con plaza local.
+    La Dell conserva obj/bin entre ejecuciones. En una compilacion incremental puede no volver a
+    emitirse un warning de un proyecto que no se recompila, incluso con -warnaserror.
     Sin el modulo, o en CI, el preflight se comporta exactamente como antes.
 
     Gobernanza del cuerpo (-CuerpoPr <fichero>): reimplementa en PowerShell, sin llamar a bash, las reglas
@@ -235,7 +237,7 @@ function Assert-ProyectoDeTestPermitido([string]$Ruta) {
 }
 
 function Assert-ComandoPermitido([string]$Comando) {
-    # Guarda sobre el COMANDO que de verdad se va a ejecutar (todo pasa por Invoke-Paso), no sobre un argumento
+    # Guarda sobre el COMANDO que de verdad se va a ejecutar (Invoke-Paso y New-OrdenDell), no sobre un argumento
     # del llamador: nada que mencione Integration o E2E, y todo `dotnet test` apunta a uno de los cuatro proyectos.
     if ($Comando -match '(?i)integration|e2e') {
         throw "preflight-pr: el comando '$Comando' menciona un proyecto de integracion o E2E; esos tests solo corren en CI."
@@ -290,7 +292,283 @@ function Test-CambiosSeguidos([string]$Ruta = '.') {
     return $salida.Count -gt 0
 }
 
-# Carga como biblioteca (. .\scripts\preflight-pr.ps1): solo quedan definidas las funciones de arriba.
+function Get-PasosPreflight([bool]$ModoPlaza, [bool]$AplicarFormato) {
+    # Mismo orden y argumentos en ambas maquinas. Cada tabla se puede pasar directamente a Invoke-Paso.
+    $mcpu = if ($ModoPlaza) { ' -maxcpucount:4' } else { '' }
+    $argsXunit = Get-ArgumentosXunitEnPlaza $ModoPlaza ([Environment]::ProcessorCount)
+    @{ Nombre = 'Restaurar dependencias'; Comando = 'dotnet restore CaeManager.slnx' + $mcpu }
+    @{
+        Nombre = 'Compilar (warnings como errores)'
+        Comando = 'dotnet build CaeManager.slnx --no-restore -warnaserror -nodeReuse:false' + $mcpu
+        Pista = 'Corrige el primer error de compilacion; el CI usa -warnaserror: un warning tambien tumba.'
+    }
+    if ($AplicarFormato) {
+        @{ Nombre = 'Formato: aplicar (dotnet format)'; Comando = 'dotnet format CaeManager.slnx --no-restore' }
+    }
+    @{
+        Nombre = 'Formato (verify-no-changes)'
+        Comando = 'dotnet format CaeManager.slnx --no-restore --verify-no-changes'
+        Pista = 'Ejecuta de nuevo con -Corregir para aplicar el formato, revisa el diff y commitea.'
+    }
+    foreach ($par in @(
+            @('Tests de Domain', 'tests/CaeManager.Domain.Tests'),
+            @('Tests de Application', 'tests/CaeManager.Application.Tests'),
+            @('Tests de Architecture (ratchets)', 'tests/CaeManager.Architecture.Tests'),
+            @('Tests de Web (bUnit)', 'tests/CaeManager.Web.Tests'))) {
+        @{ Nombre = $par[0]; Comando = ("dotnet test {0} --no-restore -nodeReuse:false" -f $par[1]) + $mcpu + $argsXunit; EsTest = $true }
+    }
+}
+
+function New-OrdenDell($Pasos) {
+    # Invoke-ParallelBuild inserta la orden en un -EncodedCommand. Compartir la plantilla de test
+    # deja sitio para la envoltura y la rama bajo el limite de cmd.exe (8191 caracteres).
+    $plantilla = ''
+    $ordenes = foreach ($paso in $Pasos) {
+        Assert-ComandoPermitido $paso.Comando
+        if ($paso.EsTest) {
+            $proyecto = $paso.Comando.Split(' ')[2]
+            $modelo = $paso.Comando.Replace($proyecto, 'tests/CaeManager.$p.Tests')
+            if ($plantilla -and $plantilla -cne $modelo) { throw 'Los argumentos de test difieren entre proyectos' }
+            $plantilla = $modelo
+            $proyecto.Split('.')[1]
+        }
+        else { $paso.Comando }
+    }
+    # cmd redirige stderr antes de que PowerShell 5.1 lo convierta en excepcion con ErrorActionPreference=Stop.
+    # El auxiliar recoge LASTEXITCODE al volver y libera el cerrojo del worktree en su finally.
+    # Un throw en la Dell devuelve 1, igual que un build rojo. Invalidar por stdout antes de relanzar.
+    $orden = @'
+try{{
+$i=0
+foreach($p in '{0}'){{
+if($p -notlike 'dotnet *'){{$p="{1}"}}
+$t=[Diagnostics.Stopwatch]::StartNew()
+cmd.exe /d /c "$p 2>&1"
+$c=$LASTEXITCODE
+"PF-PASO $i $c $([int]$t.Elapsed.TotalSeconds)"
+if($c){{break}}
+$i++
+}}
+if((git rev-parse HEAD) -ne $sha -or $LASTEXITCODE -or (git status --porcelain --untracked-files=no) -or $LASTEXITCODE){{throw 'Arbol modificado'}}
+$LASTEXITCODE=$c
+}}catch{{"BLD-ERROR: $_";throw}}
+'@
+    return $orden -f ($ordenes -join "','"), $plantilla
+}
+
+function Get-AuxiliarDell {
+    return {
+        param([int]$LimiteMs = 7200000)
+        $ErrorActionPreference = 'Stop'
+        try {
+            # El propietario del mutex se limita aunque muera el padre. Un runspace independiente
+            # sigue avanzando incluso si el hilo de Invoke-ParallelBuild esta bloqueado en ssh.
+            $vigia = [powershell]::Create().AddScript({
+                param($ms)
+                [Threading.Thread]::Sleep($ms)
+                try { & taskkill.exe /T /F /PID $PID 2>$null | Out-Null }
+                finally { [Diagnostics.Process]::GetCurrentProcess().Kill() }
+            }).AddArgument($LimiteMs)
+            $null = $vigia.BeginInvoke()
+            $lr = git ls-remote $env:PF_REMOTO "refs/heads/$env:PF_RAMA" 2>$null
+            if ($LASTEXITCODE -ne 0 -or ("$lr" -split '\s+')[0] -ne $env:PF_HEAD) { throw 'La rama empujada no es HEAD.' }
+            . $env:PF_BLD
+            $r = Invoke-ParallelBuild -Branch $env:PF_RAMA -SoloDell -Command $env:PF_ORDEN -RepoRoot $PWD.Path
+            [IO.File]::WriteAllText($env:PF_LOG, "$($r.Output)`nPF-FIN $($r.Dest) $($r.Sha) $($r.ExitCode)`n")
+            # Con `exit`, el hilo de $vigia mantendria vivo el proceso hasta agotar el limite.
+            [Environment]::Exit(0)
+        }
+        catch {
+            [IO.File]::WriteAllText($env:PF_LOG, $_.Exception.Message)
+            [Environment]::Exit(1)
+        }
+    }
+}
+
+function Start-CompilacionEnDell($Pasos) {
+    $bld = Join-Path (Split-Path -Parent $moduloPlazas) 'Invoke-ParallelBuild.ps1'
+    if (-not (Test-Path -LiteralPath $bld -PathType Leaf)) { throw "no existe $bld" }
+    $rama = git symbolic-ref --quiet --short HEAD 2>$null
+    if (-not $rama -or $rama -match "'") { throw 'HEAD sin rama utilizable por la Dell' }
+    if (Test-CambiosSeguidos) { throw 'hay cambios en ficheros seguidos' }
+    $head = git rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { throw 'no se pudo leer HEAD' }
+
+    # bld.ps1 omite Output en verde. Su funcion devuelve el log tambien en verde y con -SoloDell
+    # sondea y toma exclusivamente una plaza de la Dell, sin espera. El proceso hijo posee el mutex.
+    $hijo = Get-AuxiliarDell
+    $log = Join-Path $logs 'Preflight-Dell.log'
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = 'powershell.exe'
+    $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hijo.ToString()))
+    $psi.UseShellExecute = $false
+    $psi.WorkingDirectory = $raiz
+    $psi.EnvironmentVariables['PF_BLD'] = $bld
+    $psi.EnvironmentVariables['PF_RAMA'] = $rama
+    $psi.EnvironmentVariables['PF_HEAD'] = $head
+    $psi.EnvironmentVariables['PF_REMOTO'] = $remotoRepo
+    $psi.EnvironmentVariables['PF_ORDEN'] = New-OrdenDell $Pasos
+    $psi.EnvironmentVariables['PF_LOG'] = $log
+    Write-Host ">>> Preflight en la Dell ($rama @ $($head.Substring(0, 9)))" -ForegroundColor Cyan
+    $proc = if ($prioridadBaja) { Start-ProcesoPrioridadBaja $psi } else { [Diagnostics.Process]::Start($psi) }
+    return [pscustomobject]@{ Proc = $proc; Log = $log; Sha = $head; Resultados = @() }
+}
+
+function Test-ErrorDeRamaDell([string]$Comando, [string]$Salida) {
+    # El prefijo CS tambien cubre escritura de binarios y simbolos (CS0016/0041/2012), lectura
+    # (CS1504/2001), referencias (CS0006) y carga de analizadores (CS8032). Admitir solo errores
+    # conocidos del codigo. Si se mezclan con otro diagnostico dudoso, repetir todo el plan.
+    # Una excepcion de la herramienta puede salir sin codigo, incluso tras los avisos de formato.
+    if ($Salida -match '\b(?:Unhandled exception|System\.[\w.]*Exception)\b') { return $false }
+    $compila = $Comando -like 'dotnet build *'
+    $formato = $Comando -like 'dotnet format *'
+    $encontrado = $false
+    foreach ($linea in ($Salida -split "`n")) {
+        if ($linea -notmatch '^\s*(?:(.*?):\s*)?(?:fatal\s+)?error\b\s*([^\s:]*)') { continue }
+        $origen = $Matches[1]
+        $codigo = $Matches[2]
+        $encontrado = $true
+        if ($compila -and $codigo -cin @(
+            'CS0029', 'CS0103', 'CS0117', 'CS0120', 'CS0161', 'CS0165', 'CS0266',
+            'CS1001', 'CS1002', 'CS1003', 'CS1026', 'CS1061', 'CS1503', 'CS1513', 'CS1519',
+            'CS8600', 'CS8602', 'CS8603', 'CS8604', 'CS8618'
+        )) { continue }
+        # Solo conflictos de versiones. Fuentes, cache y auditoria de NuGet dependen de la maquina.
+        if (-not $formato -and $codigo -cin @('NU1605', 'NU1608')) { continue }
+        if ($origen -match '\(\d+,\d+\)\s*$') {
+            if ($formato -and $codigo -ceq 'WHITESPACE') { continue }
+            if (($compila -or $formato) -and $codigo -cmatch '^(CA|IDE|RZ|BL|SYSLIB|ASP|xUnit)\d+$') { continue }
+        }
+        # Incluye MSBuild (copias, bloqueos, SDK), errores sin codigo y codigos desconocidos.
+        return $false
+    }
+    return $encontrado
+}
+
+function Get-ResultadoDell($Remoto, $Pasos, [int]$LimiteMs = 7200000) {
+    # El limite incluye sondeo, reserva, transporte y los siete pasos. Al morir el propietario
+    # del mutex, PlazaCompilacion recupera la plaza como abandonada. Cortar ssh no confirma que
+    # haya terminado el proceso remoto. El cerrojo de Invoke-ParallelBuild solo cubre su worktree
+    # (caduca a las 3 h), por lo que otra rama podria ocupar la plaza mientras aquel sigue activo.
+    $proc = $Remoto.Proc
+    try {
+        if (-not $proc.WaitForExit($LimiteMs)) {
+            [IO.File]::AppendAllText($Remoto.Log, "`nTiempo agotado esperando a la Dell ($LimiteMs ms).")
+            return 'invalido (tiempo agotado)'
+        }
+        if ($proc.ExitCode -ne 0) { return 'invalido (fallo del auxiliar)' }
+    }
+    finally {
+        if (-not $proc.HasExited) {
+            & taskkill.exe /T /F /PID $proc.Id 2>$null | Out-Null
+            if (-not $proc.HasExited) { $proc.Kill() }
+        }
+        $proc.Dispose()
+    }
+
+    $texto = [IO.File]::ReadAllText($Remoto.Log)
+    if ($texto -notmatch '(?m)^PF-FIN dell ([0-9a-f]{40}) (-?\d+)\s*\z' -or $Matches[1] -ne $Remoto.Sha) {
+        return 'invalido (destino, SHA o cierre de la Dell)'
+    }
+    $codigo = [int]$Matches[2]
+    if ($texto -notmatch "(?m)^BLD-SHA=$($Remoto.Sha)\r?$" -or $texto -match '(?m)^BLD-ERROR:') {
+        return 'invalido (sin confirmacion del SHA)'
+    }
+    if ((git rev-parse HEAD 2>$null) -ne $Remoto.Sha -or $LASTEXITCODE -or (Test-CambiosSeguidos)) {
+        return 'invalido (HEAD o el arbol de trabajo cambiaron durante la espera)'
+    }
+
+    # Solo cuenta la salida entre cierres consecutivos. Un Total de Domain nunca acredita Web.
+    $marcas = [regex]::Matches($texto, '(?m)^PF-PASO (\d+) (-?\d+) (\d+)\r?$')
+    if ($marcas.Count -gt $Pasos.Count) { return 'invalido (sobran pasos)' }
+    $inicio = 0
+    for ($i = 0; $i -lt $Pasos.Count; $i++) {
+        $paso = $Pasos[$i]
+        $m = $marcas[$i]
+        if (-not $m -or [int]$m.Groups[1].Value -ne $i) { return "invalido (falta el paso $i)" }
+        $salida = $texto.Substring($inicio, $m.Index - $inicio)
+        $inicio = $m.Index + $m.Length
+        $cod = [int]$m.Groups[2].Value
+        $nombre = "$($paso.Nombre) [Dell]"
+        if ($paso.EsTest) {
+            $total = 0
+            foreach ($linea in ($salida -split "`n")) {
+                if ($linea -match 'Total( de pruebas)?:\s*(\d+)') { $total += [int]$Matches[2] }
+            }
+            if ($total -eq 0) { return "invalido ($nombre sin pruebas acreditadas)" }
+            $nombre += " [$total pruebas]"
+        }
+        $estado = 'PASA'
+        if ($cod -ne 0) {
+            if ($codigo -ne $cod -or $marcas.Count -ne ($i + 1)) { return 'invalido (cierre incoherente)' }
+            # Sin evidencia del fallo de la rama (disco, transporte, descubrimiento...), repetir en local.
+            if ($paso.EsTest) {
+                if ($salida -notmatch '(Failed|Con error|Errores):\s*[1-9]') { return "invalido ($nombre sin pruebas fallidas)" }
+            }
+            elseif (-not (Test-ErrorDeRamaDell $paso.Comando $salida)) {
+                return "invalido ($nombre sin error de la rama)"
+            }
+            $estado = 'FALLA'
+        }
+        $Remoto.Resultados += [pscustomobject]@{ Paso = $nombre; Estado = $estado; Segundos = [int]$m.Groups[3].Value }
+        if ($cod -ne 0) { return 'falla' }
+    }
+    if ($codigo -ne 0) { return 'invalido (codigo final incoherente)' }
+    return 'pasa'
+}
+
+function Get-DestinoPreflight($Pasos, [bool]$ModoPlaza, [bool]$AplicarFormato) {
+    $destino = @{ Plaza = $null; Remoto = $null; Veredicto = '' }
+    if (-not $ModoPlaza) { return $destino }
+
+    # La Dell primero: con la plaza local por delante quedaba ociosa mientras esta maquina tuviera una libre.
+    # -Corregir debe modificar el arbol local. Una vez en la Dell, terminar alli evita duplicar
+    # trabajo y mezclar resultados de dos arboles aunque se libere una plaza local.
+    if (-not $AplicarFormato) {
+        try {
+            $destino.Remoto = Start-CompilacionEnDell $Pasos
+            $destino.Veredicto = Get-ResultadoDell $destino.Remoto $Pasos
+        }
+        catch { $destino.Veredicto = "invalido ($($_.Exception.Message))" }
+        if ($destino.Veredicto -in @('pasa', 'falla')) { return $destino }
+        $aviso = "Resultado de la Dell $($destino.Veredicto). Se ejecuta todo en local."
+        if ($destino.Remoto) { $aviso += " Log: $($destino.Remoto.Log)" }
+        [void]$avisos.Add($aviso)
+        Write-Host "AVISO: $aviso" -ForegroundColor Yellow
+    }
+    $destino.Plaza = Enter-PlazaCompilacion
+    return $destino
+}
+
+function Add-OmitidoPr([string]$Nombre) {
+    [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = 'OMITIDO'; Segundos = 0 })
+}
+
+function Invoke-PasosPreflight($Destino, $Pasos, [bool]$Corregir, [scriptblock]$EjecutarPaso) {
+    if ($Destino.Veredicto -in @('pasa', 'falla')) {
+        $remoto = $Destino.Remoto
+        [void]$resultados.AddRange($remoto.Resultados)
+        if ($Destino.Veredicto -eq 'falla') {
+            $ultimo = $resultados[$resultados.Count - 1]
+            for ($i = $resultados.Count; $i -lt $Pasos.Count; $i++) {
+                Add-OmitidoPr "$($Pasos[$i].Nombre) [Dell]"
+            }
+            Get-Content -LiteralPath $remoto.Log -Encoding UTF8 | Select-String -Pattern 'error|Failed|Con error' |
+                ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 25 | ForEach-Object { Write-Host "    $_" }
+            Stop-Con $ultimo.Paso
+        }
+        return
+    }
+
+    foreach ($paso in $Pasos) {
+        & $EjecutarPaso @paso
+        if ($Corregir -and $paso.Comando -eq 'dotnet format CaeManager.slnx --no-restore') {
+            [void]$avisos.Add('-Corregir ha aplicado el formato: hay cambios sin commitear, revisalos con git diff y anadelos al commit.')
+        }
+    }
+}
+
+# Carga como biblioteca: solo quedan definidas las funciones de arriba.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 # ---------------------------------------------------------------------------------------------------------
@@ -331,7 +609,6 @@ $enCi = ($env:GITHUB_ACTIONS -eq 'true') -or (-not [string]::IsNullOrEmpty($env:
 $modoPlaza = $false
 $plaza = $null
 $remoto = $null
-$dellFalla = $false
 $moduloPlazas = ''
 if (-not $enCi) {
     $moduloPlazas = $env:HYDRA_PLAZA_COMPILACION
@@ -343,8 +620,6 @@ if (-not $enCi) {
         catch { [void]$avisos.Add("no se pudo cargar $moduloPlazas ($($_.Exception.Message)): se compila sin plaza.") }
     }
 }
-$mcpu = if ($modoPlaza) { ' -maxcpucount:4' } else { '' }
-$argsXunit = Get-ArgumentosXunitEnPlaza $modoPlaza ([Environment]::ProcessorCount)
 $prioridadBaja = $modoPlaza -and ($env:HYDRA_BLD_PRIORIDAD_BAJA -eq '1')
 
 function Write-Resumen([int]$Codigo, [string]$Causa) {
@@ -352,6 +627,7 @@ function Write-Resumen([int]$Codigo, [string]$Causa) {
     $resultados | ForEach-Object { '{0,-40} {1,-10} {2,6} s' -f $_.Paso, $_.Estado, $_.Segundos } | Write-Host
     Write-Host ('Tiempo total: {0:mm\:ss} ({1} s)' -f $reloj.Elapsed, [int]$reloj.Elapsed.TotalSeconds)
     Write-Host "Logs de esta ejecucion: $logs"
+    if ($remoto) { Write-Host "Log completo de la Dell: $($remoto.Log)" }
     foreach ($a in $avisos) { Write-Host "AVISO: $a" -ForegroundColor Yellow }
     if ($Codigo -eq 0) { Write-Host "`nPREFLIGHT-PR: PASA" -ForegroundColor Green }
     else { Write-Host "`nPREFLIGHT-PR: FALLA - $Causa" -ForegroundColor Red }
@@ -359,11 +635,6 @@ function Write-Resumen([int]$Codigo, [string]$Causa) {
 
 function Stop-Con([string]$Causa) {
     if ($plaza) { Exit-PlazaCompilacion $plaza }
-    # Un fallo local con la compilacion de la Dell aun en marcha: se corta bld (y su arbol de procesos) para
-    # que no retenga una plaza de la Dell hasta acabar.
-    if ($remoto -and $remoto.Proc -and -not $remoto.Proc.HasExited) {
-        & taskkill.exe /T /F /PID $remoto.Proc.Id 2>$null | Out-Null
-    }
     Write-Resumen 1 $Causa
     exit 1
 }
@@ -414,10 +685,6 @@ function Invoke-Paso([string]$Nombre, [string]$Comando, [string]$Pista = '', [sw
     Stop-Con "$Nombre (codigo $codigo)"
 }
 
-function Add-Omitido([string]$Nombre) {
-    [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = 'OMITIDO'; Segundos = 0 })
-}
-
 # 0. Remoto del repositorio y frescura respecto a su main. Sin remoto o sin fetch, corta: compararse con un
 # main local viejo daria por buena una rama atrasada y calcularia el diff del cuerpo contra otra base.
 $remotoRepo = Resolve-RemotoDelRepositorio @(Get-RemotosGit)
@@ -441,151 +708,18 @@ if ($LASTEXITCODE -ne 0) {
 }
 else { Write-Host "OK  La rama contiene el ultimo $mainRepo." -ForegroundColor Green }
 
-$nombreCompilar = 'Compilar (warnings como errores)'
-$pistaCompilar = 'Corrige el primer error de compilacion; el CI usa -warnaserror: un warning tambien tumba.'
-$ordenCompilar = 'dotnet build CaeManager.slnx --no-restore -warnaserror -nodeReuse:false'
-
-function Start-CompilacionEnDell {
-    # Salto a la Dell cuando no hay plaza local: SOLO la compilacion con warnings como errores, con
-    # `bld -SoloDell` (el Dell compila la rama tal como esta en el remoto del repositorio, por eso exige que
-    # no haya cambios en ficheros seguidos y HEAD empujado a ese remoto; los ficheros sin seguimiento no
-    # cuentan, ver Test-CambiosSeguidos).
-    # Devuelve un objeto con Motivo no vacio si no es viable; entonces se espera plaza local para todo.
-    $bld = Join-Path (Split-Path -Parent $moduloPlazas) 'bld.ps1'
-    if (-not (Test-Path -LiteralPath $bld -PathType Leaf)) { return [pscustomobject]@{ Motivo = "no existe $bld" } }
-    $rama = (git symbolic-ref --quiet --short HEAD 2>$null)
-    if (-not $rama) { return [pscustomobject]@{ Motivo = 'HEAD no esta en una rama' } }
-    if (Test-CambiosSeguidos) { return [pscustomobject]@{ Motivo = 'hay cambios sin commitear en ficheros seguidos (la Dell compila lo empujado)' } }
-    $head = (git rev-parse HEAD 2>$null)
-    $lr = (git ls-remote $remotoRepo "refs/heads/$rama" 2>$null)
-    $remota = if ($lr) { ("$lr" -split '\s+')[0] } else { '' }
-    if ($remota -ne $head) { return [pscustomobject]@{ Motivo = "$remotoRepo/$rama no es HEAD (empuja la rama)" } }
-    if (-not (Test-DellAlcanzable)) { return [pscustomobject]@{ Motivo = 'la Dell no responde por ssh' } }
-    $pd = Enter-PlazaCompilacion -Plazas 0 -PrefijoAlternativo $script:PlazaPrefijoDell -PlazasAlternativas 2 -NoEsperar -Silencioso
-    if (-not $pd) { return [pscustomobject]@{ Motivo = 'las 2 plazas de la Dell estan ocupadas' } }
-    Exit-PlazaCompilacion $pd   # la toma bld en su propio proceso
-    $ordenFile = Join-Path $logs 'orden-dell.txt'
-    # Restaurar aparte y compilar con --no-restore, como el CI (con restauracion implicita, -warnaserror
-    # convertiria tambien en error los avisos NU de NuGet).
-    $orden = "dotnet restore CaeManager.slnx; if (`$LASTEXITCODE -eq 0) { $ordenCompilar }"
-    [IO.File]::WriteAllText($ordenFile, $orden, (New-Object Text.UTF8Encoding($false)))
-    $log = Join-Path $logs 'Compilar-en-la-Dell.log'
-    $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = 'cmd.exe'
-    $psi.Arguments = "/d /s /c `"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$bld`" -Branch `"$rama`" -SoloDell -CommandFile `"$ordenFile`" -RepoRoot `"$raiz`" > `"$log`" 2>&1`""
-    $psi.UseShellExecute = $false
-    $psi.WorkingDirectory = $raiz
-    Write-Host ">>> $nombreCompilar en la Dell ($rama @ $($head.Substring(0, 9))), en segundo plano" -ForegroundColor Cyan
-    $proc = if ($prioridadBaja) { Start-ProcesoPrioridadBaja $psi } else { [Diagnostics.Process]::Start($psi) }
-    return [pscustomobject]@{ Motivo = ''; Proc = $proc; Log = $log; Sha = $head; Reloj = [Diagnostics.Stopwatch]::StartNew() }
-}
-
-function Get-ResultadoDell($Remoto) {
-    # 'pasa' | 'falla' (error real de compilacion en la Dell, en HEAD) | 'invalido' (infraestructura: no cuenta,
-    # se compila en local). Lee la salida de bld.ps1 (Format-List Branch, Dest, Sha, ExitCode, Seconds).
-    $Remoto.Proc.WaitForExit()
-    $texto = if (Test-Path -LiteralPath $Remoto.Log) { [IO.File]::ReadAllText($Remoto.Log) } else { '' }
-    $dest = if ($texto -match '(?m)^\s*Dest\s*:\s*(\S+)') { $Matches[1] } else { '' }
-    $sha = if ($texto -match '(?m)^\s*Sha\s*:\s*([0-9a-f]{40})') { $Matches[1] } else { '' }
-    $cod = if ($texto -match '(?m)^\s*ExitCode\s*:\s*(-?\d+)') { [int]$Matches[1] } else { $null }
-    if ($dest -ne 'dell' -or $sha -ne $Remoto.Sha -or $null -eq $cod) {
-        return "invalido (destino '$dest', SHA '$sha', codigo '$cod')"
-    }
-    # El arbol pudo cambiar durante la espera: el veredicto de la Dell solo vale para el HEAD que compilo, sin
-    # cambios en ficheros seguidos (los sin seguimiento, como los logs, no lo invalidan: misma regla que el salto).
-    if ((git rev-parse HEAD 2>$null) -ne $Remoto.Sha -or (Test-CambiosSeguidos)) {
-        return 'invalido (HEAD o el arbol de trabajo cambiaron durante la espera)'
-    }
-    if ($cod -eq 0) { return 'pasa' }
-    # Solo un error de codigo (compilador o analizador) es un fallo de la rama. Los de NuGet, MSBuild o disco
-    # (NU1301, MSB3027...) son de la Dell: no valen y se compila en local, que dara el veredicto real.
-    # CS2012 y CS0016 (no se puede escribir la salida: bloqueo o disco de la Dell) tampoco son de la rama.
-    $deCodigo = [regex]::Matches($texto, '(?<![\w])error (CS|CA|IDE|RZ|BL|SYSLIB|ASP|xUnit|NU)(\d+)') |
-        Where-Object { $c = $_.Groups[1].Value + $_.Groups[2].Value; ($c -cnotin @('CS2012', 'CS0016')) -and ($_.Groups[1].Value -cne 'NU' -or $c -cin @('NU1605', 'NU1608')) }
-    if (@($deCodigo).Count -gt 0) { return 'falla' }
-    return "invalido (codigo $cod sin error de compilacion de la rama)"
-}
-
-function Close-CompilacionEnDell($Remoto) {
-    # Veredicto del paso de compilacion hecho en la Dell. 'falla' corta como un fallo local; 'invalido' compila
-    # aqui (con la plaza ya tomada) ANTES de los tests: compilar despues con -warnaserror no veria los warnings
-    # de los proyectos que los tests ya hubieran dejado al dia. (La compilacion incremental del worktree
-    # reutilizado de la Dell tiene el mismo limite que la local de siempre: un warning en un proyecto que ya
-    # estaba al dia no se vuelve a emitir.)
-    # Si la espera ya se corto por un 'falla', ese es el veredicto: reevaluarlo podria dar 'invalido' (el arbol
-    # cambio en el intervalo) y compilar aqui sin plaza y antes de restaurar.
-    $r = if ($script:dellFalla) { 'falla' } else { Get-ResultadoDell $Remoto }
-    $seg = [int]$Remoto.Reloj.Elapsed.TotalSeconds
-    $paso = "$nombreCompilar [Dell]"
-    if ($r -eq 'pasa') {
-        [void]$resultados.Add([pscustomobject]@{ Paso = $paso; Estado = 'PASA'; Segundos = $seg })
-        Write-Host "OK  $paso ($seg s; log: $($Remoto.Log))" -ForegroundColor Green
-        return
-    }
-    if ($r -eq 'falla') {
-        [void]$resultados.Add([pscustomobject]@{ Paso = $paso; Estado = 'FALLA'; Segundos = $seg })
-        Write-Host "--- $paso : FALLA" -ForegroundColor Red
-        Write-Host "    log completo: $($Remoto.Log)"
-        Get-Content -LiteralPath $Remoto.Log | Select-String -Pattern 'error|Failed|Con error' |
-            ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 25 | ForEach-Object { Write-Host "    $_" }
-        Write-Host "    $pistaCompilar" -ForegroundColor Yellow
-        Stop-Con "$paso (en la Dell)"
-    }
-    [void]$avisos.Add("la compilacion en la Dell no vale ($r; log: $($Remoto.Log)): se ha compilado en local.")
-    Write-Host "AVISO: la compilacion en la Dell no vale ($r); se compila en local." -ForegroundColor Yellow
-    Invoke-Paso $nombreCompilar ($ordenCompilar + $mcpu) $pistaCompilar
-}
-
-# Plaza local: sin espera si hay una libre; si no, la compilacion con -warnaserror salta a la Dell (si se
-# puede) y lo demas espera la primera plaza local que se libere. Un fallo en la Dell corta la espera.
-$remoto = $null
-if ($modoPlaza) {
-    try {
-        $plaza = Enter-PlazaCompilacion -NoEsperar
-        if (-not $plaza) {
-            $remoto = Start-CompilacionEnDell
-            if ($remoto.Motivo) {
-                Write-Host "Sin salto a la Dell: $($remoto.Motivo)." -ForegroundColor Yellow
-                $remoto = $null
-            }
-            $cancelar = {
-                if ($remoto -and $remoto.Proc.HasExited -and (Get-ResultadoDell $remoto) -eq 'falla') { $script:dellFalla = $true }
-                $script:dellFalla
-            }
-            $plaza = Enter-PlazaCompilacion -Cancelar $cancelar
-            if (-not $plaza -and $remoto) { Close-CompilacionEnDell $remoto }
-        }
-    }
-    catch {
-        [void]$avisos.Add("no se pudo tomar plaza de compilacion ($($_.Exception.Message)): se compila sin plaza.")
-        Write-Host "AVISO: no se pudo tomar plaza de compilacion: $($_.Exception.Message)" -ForegroundColor Yellow
-    }
-}
-
+$pasos = @(Get-PasosPreflight $modoPlaza $Corregir)
 try {
-    # 1-2. Restaurar y compilar toda la solucion (compila tambien Integration y E2E, sin ejecutarlos).
-    Invoke-Paso 'Restaurar dependencias' ('dotnet restore CaeManager.slnx' + $mcpu)
-    if (-not $remoto) { Invoke-Paso $nombreCompilar ($ordenCompilar + $mcpu) $pistaCompilar }
-
-    # 3. Formato, exactamente como el job "Verificar formato" (dotnet format no admite -maxcpucount).
-    if ($Corregir) {
-        Invoke-Paso 'Formato: aplicar (dotnet format)' 'dotnet format CaeManager.slnx --no-restore'
-        [void]$avisos.Add('-Corregir ha aplicado el formato: hay cambios sin commitear, revisalos con git diff y anadelos al commit.')
-    }
-    Invoke-Paso 'Formato (verify-no-changes)' 'dotnet format CaeManager.slnx --no-restore --verify-no-changes' `
-        'Ejecuta de nuevo con -Corregir para aplicar el formato, revisa el diff y commitea.'
-
-    # Compilacion hecha en la Dell: su veredicto antes de los tests (ver Close-CompilacionEnDell).
-    if ($remoto) { Close-CompilacionEnDell $remoto }
-
-    # 4. Tests unitarios (lista cerrada; ver Assert-ProyectoDeTestPermitido).
-    foreach ($par in @(
-            @('Tests de Domain', 'tests/CaeManager.Domain.Tests'),
-            @('Tests de Application', 'tests/CaeManager.Application.Tests'),
-            @('Tests de Architecture (ratchets)', 'tests/CaeManager.Architecture.Tests'),
-            @('Tests de Web (bUnit)', 'tests/CaeManager.Web.Tests'))) {
-        Invoke-Paso $par[0] (("dotnet test {0} --no-restore -nodeReuse:false" -f $par[1]) + $mcpu + $argsXunit) -EsTest
-    }
+    $destino = Get-DestinoPreflight $pasos $modoPlaza $Corregir
+}
+catch {
+    [void]$avisos.Add("no se pudo tomar plaza de compilacion ($($_.Exception.Message)): se compila sin plaza.")
+    $destino = @{ Plaza = $null; Remoto = $null; Veredicto = '' }
+}
+$plaza = $destino.Plaza
+$remoto = $destino.Remoto
+try {
+    Invoke-PasosPreflight $destino $pasos $Corregir ${function:Invoke-Paso}
 }
 finally {
     if ($plaza) { Exit-PlazaCompilacion $plaza; $plaza = $null }
@@ -615,13 +749,15 @@ if ($CuerpoPr -ne '') {
     [void]$resultados.Add([pscustomobject]@{ Paso = $nombre; Estado = 'PASA'; Segundos = $seg })
 }
 else {
-    Add-Omitido 'Gobernanza del cuerpo de la PR'
+    Add-OmitidoPr 'Gobernanza del cuerpo de la PR'
     Write-Host 'Sin -CuerpoPr: la gobernanza del cuerpo no se ha comprobado.' -ForegroundColor Yellow
 }
 
 $sucio = @(git status --porcelain 2>$null)
 if ($sucio.Count -gt 0) {
-    [void]$avisos.Add("hay $($sucio.Count) fichero/s sin commitear: el preflight ha validado el arbol de trabajo, pero la PR solo lleva lo commiteado.")
+    $validado = if ($destino.Veredicto -eq 'pasa') { "la Dell solo ha validado HEAD ($($remoto.Sha))" }
+                else { 'el preflight ha validado el arbol de trabajo local' }
+    [void]$avisos.Add("hay $($sucio.Count) fichero/s sin commitear: $validado. La PR solo lleva lo commiteado.")
 }
 
 Write-Resumen 0 ''

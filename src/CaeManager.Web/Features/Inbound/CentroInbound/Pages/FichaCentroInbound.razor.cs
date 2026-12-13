@@ -1,6 +1,8 @@
-using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
+using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
@@ -10,7 +12,7 @@ using Microsoft.AspNetCore.Components;
 namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 
 /// <summary>
-/// Centro de Inbound (tarjeta 14), vista del Gestor CAE del Tenant TCE. Lee la ficha con <see cref="ObtenerCentroPorIdQuery"/> (que
+/// Centro de Inbound (tarjeta 14), vista del Gestor CAE del Tenant TCE. Lee la ficha con <see cref="ObtenerCentroInboundPorIdQuery"/> (que
 /// devuelve null si el Centro no es visible) y los contratos de acceso del Centro con <see cref="ObtenerContratosAccesoQuery"/>; Aptos
 /// hoy (<c>ObtenerAptosHoyDelCentroQuery</c>) e Información del Centro van por sus puertos. La autoridad es la de las Queries; la pantalla no escribe nada.
 /// </summary>
@@ -31,9 +33,11 @@ public partial class FichaCentroInbound
     [Inject] private IInformacionDelCentro InformacionCentro { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
 
-    private CentroDetalleDto? _centro;
+    private CentroInboundDetalleDto? _centro;
     private IReadOnlyList<ContratoAccesoFila> _contratos = [];
     private IReadOnlyList<TrabajadorAptoHoy>? _aptos;
+    private IReadOnlyDictionary<Guid, int> _aptosPorContrato = new Dictionary<Guid, int>();
+    private QueSeLePediraInboundDto? _requisitos;
     private IReadOnlyList<DocumentoInformacionCentro>? _informacion;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private IReadOnlyList<OpcionFranjaEstado> _opcionesAptitud = [];
@@ -82,7 +86,7 @@ public partial class FichaCentroInbound
         try
         {
             var hoy = DiaDeNegocio.Hoy();
-            var centro = await Mediator.Send(new ObtenerCentroPorIdQuery(centroId));
+            var centro = await Mediator.Send(new ObtenerCentroInboundPorIdQuery(centroId));
             if (carga != _carga)
                 return;
             if (centro is null)
@@ -103,11 +107,16 @@ public partial class FichaCentroInbound
             var informacion = await InformacionCentro.ListarAsync(centroId);
             if (carga != _carga)
                 return;
+            var requisitos = await RequisitosDelCentroAsync(centroId);
+            if (carga != _carga)
+                return;
 
             _hoy = hoy;
             _centro = centro;
             _contratos = contratos;
             _aptos = aptos;
+            _aptosPorContrato = ContarAptos(contratos, aptos, hoy);
+            _requisitos = requisitos;
             _informacion = informacion;
             // La proyección restringida ya trae «en tolerancia» como apto (duda 6): no se ofrece un estado que no puede salir.
             _opcionesAptitud =
@@ -144,6 +153,55 @@ public partial class FichaCentroInbound
                 _cargando = false;
         }
     }
+
+    // Sin contrato concreto se resuelven las capas del Centro y del Cliente empresarial. La consulta
+    // fusiona los niveles por sujeto y tipo documental y aplica el criterio conservador sin país conocido.
+    private async Task<QueSeLePediraInboundDto?> RequisitosDelCentroAsync(Guid centroId)
+    {
+        try
+        {
+            var resultado = await Mediator.Send(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(centroId));
+            return resultado.EsExitoso ? resultado.Valor : null;
+        }
+        catch (Exception)
+        {
+            // Una lectura fallida deja el indicador sin dato y mantiene accesibles las demás pestañas.
+            return null;
+        }
+    }
+
+    private static Dictionary<Guid, int> ContarAptos(
+        IReadOnlyList<ContratoAccesoFila> contratos, IReadOnlyList<TrabajadorAptoHoy>? aptos, DateOnly hoy)
+    {
+        if (aptos is null)
+            return [];
+
+        // La consulta ya consolida al Trabajador con su peor estado en el Centro. Solo se puede atribuir
+        // el total de su Empresa contratista a una fila si hay un único contrato vigente para ella.
+        var porEmpresa = aptos.SelectMany(a => a.EmpresasContratistaIds.Select(id => (EmpresaId: id, a.Estado)))
+            .GroupBy(a => a.EmpresaId)
+            .ToDictionary(g => g.Key, g => g.Count(a => a.Estado != EstadoAptitudHoy.NoApto));
+        // EmpresaContratistaId identifica a la Empresa de alta incluso tras su retirada. Comprobar la
+        // participación de hoy antes de poner un número junto a ese nombre (ParticipacionContratoAcceso.VigenteEn).
+        var porEmpresaVigente = contratos.Select(f => f.Contrato).Where(c => c.VigenteHoy)
+            .SelectMany(c => c.Participaciones
+                .Where(p => p.FechaAlta <= hoy && (p.Estado == EstadoParticipacionContrato.Activa
+                    || (p.Estado == EstadoParticipacionContrato.Retirada && hoy < p.FechaRetirada)))
+                .Select(p => (p.EmpresaContratistaId, Contrato: c)))
+            .GroupBy(par => par.EmpresaContratistaId);
+
+        // El criterio de vigencia es el del contrato (incluye un Finalizado dentro de su periodo), más ancho que el de la aptitud,
+        // y dos contratos vigentes de la misma Empresa dejan «sin dato». Una Empresa sin ningún Trabajador con evidencia tampoco
+        // tiene número (la consulta de aptos solo lista Trabajadores con evidencia), y cada Trabajador cuenta con su peor estado
+        // en el Centro, también para las demás Empresas por las que se le encuentra.
+        // shortcut: sin denominador de asignados, añadirlo cuando B-17 dé el cupo ocupado por contrato
+        return porEmpresaVigente.Where(g => g.Count() == 1 && porEmpresa.ContainsKey(g.Key))
+            .Select(g => g.Single())
+            .Where(par => par.Contrato.Vinculado && par.Contrato.EmpresaContratistaId == par.EmpresaContratistaId)
+            .Select(par => par.Contrato)
+            .ToDictionary(c => c.Id, c => porEmpresa[c.EmpresaContratistaId]);
+    }
+
     private void CambiarPestana(string id) => _pestanaActiva = id;
 
     private void IrABreadcrumb(int indice)

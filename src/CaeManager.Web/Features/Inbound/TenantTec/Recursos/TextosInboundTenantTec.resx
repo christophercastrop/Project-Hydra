@@ -9,65 +9,14 @@
   <data name="AuAlConfirmar" xml:space="preserve">
     <value>Al confirmar</value>
   </data>
-  <data name="AuCasilla" xml:space="preserve">
-    <value>Autorizo, en nombre de mi Empresa, que TALVEG aporte mis documentos a los Clientes con los que tenga un contrato de acceso.</value>
-  </data>
-  <data name="AuFuturos" xml:space="preserve">
-    <value>Clientes futuros</value>
-  </data>
-  <data name="AuFuturosDetalle" xml:space="preserve">
-    <value>Al confirmar el primer contrato de cada uno</value>
-  </data>
-  <data name="AuIncluidos" xml:space="preserve">
-    <value>Incluidos</value>
-  </data>
-  <data name="AuIntro" xml:space="preserve">
-    <value>Subes cada documento una vez y TALVEG lo aporta a cada Cliente con el que tengas un contrato de acceso, ahora y en el futuro.</value>
-  </data>
   <data name="AuLoVerasSiempre" xml:space="preserve">
     <value>Lo verás siempre en «Quién lee mis documentos»</value>
   </data>
   <data name="AuMotivoCasilla" xml:space="preserve">
     <value>Marca la casilla para poder autorizar.</value>
   </data>
-  <data name="AuNoOcurre1" xml:space="preserve">
-    <value>Nadie ve a los Trabajadores que no le hayas asignado.</value>
-  </data>
-  <data name="AuNoOcurre2" xml:space="preserve">
-    <value>No se comparte la validación de un Cliente con otro.</value>
-  </data>
-  <data name="AuNoOcurre3" xml:space="preserve">
-    <value>No incluye conexiones por API con otros sistemas.</value>
-  </data>
-  <data name="AuNotaExcluir" xml:space="preserve">
-    <value>Para excluir a un Trabajador concreto, escribe a Soporte TALVEG.</value>
-  </data>
-  <data name="AuNotaRetirar" xml:space="preserve">
-    <value>Puedes retirar la autorización a cada Cliente cuando quieras. Lo que ya validó lo conserva como prueba, pero deja de recibir documentos nuevos.</value>
-  </data>
-  <data name="AuOcurre1" xml:space="preserve">
-    <value>Tus documentos de la Empresa se aportan a cada Cliente que los pida.</value>
-  </data>
-  <data name="AuOcurre2" xml:space="preserve">
-    <value>Los de un Trabajador se aportan solo cuando lo asignas a un contrato y a un Centro.</value>
-  </data>
-  <data name="AuOcurre3" xml:space="preserve">
-    <value>Cada Cliente los valida con sus propios criterios: llegan como «Pendiente de validar» hasta que su Gestor CAE los valide.</value>
-  </data>
-  <data name="AuQueNoOcurre" xml:space="preserve">
-    <value>Qué no ocurre</value>
-  </data>
-  <data name="AuQueOcurre" xml:space="preserve">
-    <value>Qué ocurre</value>
-  </data>
   <data name="AuQuienLeera" xml:space="preserve">
     <value>Quién leerá tus documentos al confirmar</value>
-  </data>
-  <data name="AuSobretitulo" xml:space="preserve">
-    <value>Una sola vez para toda tu Empresa</value>
-  </data>
-  <data name="AuTitulo" xml:space="preserve">
-    <value>Autoriza que tus documentos lleguen solos a tus Clientes</value>
   </data>
   <data name="Autorizar" xml:space="preserve">
     <value>Autorizar</value>
@@ -439,7 +388,25 @@
     <value>Cliente sin nombre disponible</value>
   </data>
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
-    <value>Todavía no puedes dar la autorización desde aquí: estará disponible cuando se publique el texto que la acompaña.</value>
+    <value>La autorización única todavía no está disponible.</value>
+  </data>
+  <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
+    <value>No podemos identificar una única empresa con razón social y CIF. Revisa los datos de tu empresa antes de autorizar.</value>
+  </data>
+  <data name="QlConcesionRechazada" xml:space="preserve">
+    <value>No se ha guardado la autorización. Recarga la página antes de volver a intentarlo.</value>
+  </data>
+  <data name="QlGuardadaRecargar" xml:space="preserve">
+    <value>Se ha guardado la autorización. Recarga la página para ver su estado actual.</value>
+  </data>
+  <data name="QlYaConcedida" xml:space="preserve">
+    <value>Tu empresa ya había dado la autorización única.</value>
+  </data>
+  <data name="QlTextoCambiado" xml:space="preserve">
+    <value>El texto ha cambiado. No se ha guardado la autorización. Recarga la página y vuelve a leerlo antes de dar permiso.</value>
+  </data>
+  <data name="QlResultadoIncierto" xml:space="preserve">
+    <value>No hemos podido confirmar el resultado. Consulta el estado de la autorización antes de volver a intentarlo.</value>
   </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contratos activos</value>
@@ -1079,5 +1046,128 @@
   </data>
   <data name="IcFirmar" xml:space="preserve">
     <value>Firmar información</value>
+  </data>
+  <data name="RaRetirarAsignacion" xml:space="preserve">
+    <value>Retirar asignación</value>
+  </data>
+  <data name="RaRetirarA" xml:space="preserve">
+    <value>Retirar asignación de {0}</value>
+  </data>
+  <data name="RaRetirando" xml:space="preserve">
+    <value>Retirando…</value>
+  </data>
+  <data name="RaRetirandoEstado" xml:space="preserve">
+    <value>Retirando la asignación…</value>
+  </data>
+  <data name="RaSobretituloConfirmada" xml:space="preserve">
+    <value>Asignación confirmada</value>
+  </data>
+  <data name="RaTitulo" xml:space="preserve">
+    <value>¿Retirar a {0} de este contrato?</value>
+  </data>
+  <data name="RaAvisoConfirmadaDestacado" xml:space="preserve">
+    <value>Si {0} podía leer sus documentos por este contrato, dejará de hacerlo.</value>
+  </data>
+  <data name="RaAvisoConfirmadaResto" xml:space="preserve">
+    <value>Será una asignación nueva y {0} tendrá que confirmarla otra vez.</value>
+  </data>
+  <data name="RaAvisoPendiente" xml:space="preserve">
+    <value>Si {0} tenía esta asignación por decidir, dejará de verla.</value>
+  </data>
+  <data name="RaReasignacion" xml:space="preserve">
+    <value>Solo podrás volver a asignar a esta persona mientras el contrato admita asignaciones.</value>
+  </data>
+  <data name="RaDatoContrato" xml:space="preserve">
+    <value>Contrato</value>
+  </data>
+  <data name="RaExitoConfirmada" xml:space="preserve">
+    <value>Has retirado a {0} de este contrato. {1} ya no lee sus documentos por él.</value>
+  </data>
+  <data name="RaExitoPendiente" xml:space="preserve">
+    <value>Has retirado a {0} de este contrato.</value>
+  </data>
+  <data name="RaYaRetirada" xml:space="preserve">
+    <value>Esta asignación ya estaba retirada. No se ha cambiado nada.</value>
+  </data>
+  <data name="RaErrNoEncontrada" xml:space="preserve">
+    <value>No encontramos esta asignación. No se ha cambiado nada. Actualiza la página.</value>
+  </data>
+  <data name="RaSoloAdministrador" xml:space="preserve">
+    <value>Solo el Administrador de {0}, con su propia cuenta, puede retirar asignaciones.</value>
+  </data>
+  <data name="RaSoloAdministradorSinNombre" xml:space="preserve">
+    <value>Solo el Administrador de tu Empresa contratista, con su propia cuenta, puede retirar asignaciones.</value>
+  </data>
+  <data name="RaPideselo" xml:space="preserve">
+    <value>Pídeselo al Administrador de {0}.</value>
+  </data>
+  <data name="RaPideseloSinNombre" xml:space="preserve">
+    <value>Pídeselo al Administrador de tu Empresa contratista.</value>
+  </data>
+  <data name="RaErrFallo" xml:space="preserve">
+    <value>No hemos podido retirar la asignación. No se ha cambiado nada. Inténtalo de nuevo.</value>
+  </data>
+  <data name="RaErrFalloMotivo" xml:space="preserve">
+    <value>No hemos podido retirar la asignación. No se ha cambiado nada. {0}</value>
+  </data>
+  <data name="RaInciertoTitulo" xml:space="preserve">
+    <value>No hemos podido confirmar si se ha retirado la asignación.</value>
+  </data>
+  <data name="RaInciertoTexto" xml:space="preserve">
+    <value>Comprueba en la tabla si sigue asignada antes de volver a intentarlo.</value>
+  </data>
+  <data name="RaRechazada" xml:space="preserve">
+    <value>Rechazada</value>
+  </data>
+  <data name="RaRechazadaEl" xml:space="preserve">
+    <value>Rechazada el {0}</value>
+  </data>
+  <data name="RaRechazadaAccion" xml:space="preserve">
+    <value>Para volver a incluirla, asígnala de nuevo</value>
+  </data>
+  <data name="RaNadaCambiado" xml:space="preserve">
+    <value>No se ha cambiado nada.</value>
+  </data>
+  <data name="RaCambioEstado" xml:space="preserve">
+    <value>Esta asignación ha cambiado mientras la revisabas. No se ha retirado nada. Comprueba el aviso y confirma otra vez si quieres retirarla.</value>
+  </data>
+  <data name="RaYaNoEsta" xml:space="preserve">
+    <value>Esta asignación ya no figura en el contrato, así que no se ha enviado la retirada. No se ha cambiado nada.</value>
+  </data>
+  <data name="RaRechazadaMientras" xml:space="preserve">
+    <value>{0} ha rechazado esta asignación mientras la revisabas, así que no se ha enviado la retirada. No se ha cambiado nada. Para volver a incluirla, asígnala de nuevo.</value>
+  </data>
+  <data name="RaNoComprobadaTitulo" xml:space="preserve">
+    <value>No hemos podido comprobar el estado actual de la asignación.</value>
+  </data>
+  <data name="RaNoComprobadaTexto" xml:space="preserve">
+    <value>No se ha enviado la retirada y no se ha cambiado nada. Inténtalo de nuevo.</value>
+  </data>
+  <data name="RaAutoridadNoComprobada" xml:space="preserve">
+    <value>No hemos podido comprobar si puedes retirar asignaciones. Recarga la página para volver a intentarlo.</value>
+  </data>
+  <data name="RaContratoNoConsultable" xml:space="preserve">
+    <value>Ya no puedes consultar este contrato. No se ha enviado la retirada y no se ha cambiado nada.</value>
+  </data>
+  <data name="RaMotivoSoloConsulta" xml:space="preserve">
+    <value>Tu rol solo permite consultar datos.</value>
+  </data>
+  <data name="RaMotivoSesionSoloConsulta" xml:space="preserve">
+    <value>Esta sesión es de solo consulta.</value>
+  </data>
+  <data name="RaMotivoSinPermiso" xml:space="preserve">
+    <value>No tienes permiso para retirar asignaciones en esta organización.</value>
+  </data>
+  <data name="RaMotivoSeleccionObsoleta" xml:space="preserve">
+    <value>La selección de organización ya no está vigente. Actualiza la página e inténtalo de nuevo.</value>
+  </data>
+  <data name="RaMotivoOrganizacionSuspendida" xml:space="preserve">
+    <value>Esta organización está suspendida. Contacta con nosotros.</value>
+  </data>
+  <data name="RaMotivoCuentaSuspendida" xml:space="preserve">
+    <value>Esta cuenta está suspendida por impago. Contacta con nosotros para reactivarla.</value>
+  </data>
+  <data name="RaMotivoImpagoSoloLectura" xml:space="preserve">
+    <value>Esta cuenta está en modo de solo lectura por un impago pendiente. Contacta con nosotros para regularizarlo.</value>
   </data>
 </root>

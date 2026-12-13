@@ -1,11 +1,12 @@
 @page "/inbound/centros/{CentroId:guid}"
 @* Tarjeta 14 · Centro (Inbound), vista del Gestor CAE del Tenant TCE. Sigue la línea de Centro 360: cabecera, indicadores y pestañas.
-   Cableado: ficha del Centro (ObtenerCentroPorIdQuery), Empresas contratistas con su contrato (B-05) y Aptos hoy
-   (ObtenerAptosHoyDelCentroQuery, por su puerto). Información del Centro (B-29) va tras su puerto, con datos reales desde la PR 3. Requisitos del Centro depende de B-15. Las pestañas
+   Cableado: ficha del Centro (ObtenerCentroInboundPorIdQuery), Empresas contratistas con su contrato (B-05) y Aptos hoy
+   (ObtenerAptosHoyDelCentroQuery, por su puerto). Información del Centro (B-29) va tras su puerto y los requisitos base por B-15. Las pestañas
    Concurrencia, Coordinación e Incidencias no entran en esta pantalla. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira
 @using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
@@ -45,7 +46,7 @@
                         <span>@_centro.Direccion</span>
                         <span aria-hidden="true">·</span>
                     }
-                    <span>@_centro.ClienteRazonSocial</span>
+                    <span>@_centro.ClienteEmpresarialRazonSocial</span>
                     <span aria-hidden="true">·</span>
                     <span>Hoy: @MascaraFecha.Formatear(_hoy)</span>
                 </div>
@@ -81,9 +82,16 @@
             </div>
             <div class="inbound-kpi" data-kpi="requisitos">
                 <span class="inbound-kpi-etiqueta">Requisitos del Centro</span>
-                @* shortcut: sin backend, cablear cuando entre B-15 (resolución por capas de lo que se exige en el Centro). *@
-                <span class="inbound-kpi-valor" title="@SinDatoTitulo">@SinDato</span>
-                <span class="inbound-secundario">Todavía no disponible</span>
+                @if (_requisitos is null)
+                {
+                    <span class="inbound-kpi-valor" title="@SinDatoTitulo">@SinDato</span>
+                    <span class="inbound-secundario">No se pudo cargar</span>
+                }
+                else
+                {
+                    <span class="inbound-kpi-valor">@(_requisitos.EmpresaContratista.Count + _requisitos.Trabajadores.Count)</span>
+                    <span class="inbound-secundario">@TextosContrato["ColEmpresa"] @_requisitos.EmpresaContratista.Count · @TextosContrato["ColTrabajadores"] @_requisitos.Trabajadores.Count</span>
+                }
             </div>
             <div class="inbound-kpi" data-kpi="informacion">
                 <span class="inbound-kpi-etiqueta">Información del Centro</span>
@@ -108,9 +116,18 @@
                     @PanelAptos()
                     break;
                 case PestanaRequisitos:
-                    @* shortcut: sin backend, cablear cuando entre B-15. Sin filas de ejemplo. *@
-                    <EstadoVacio NombreIcono="vacio" Titulo="Los requisitos del Centro no están disponibles"
-                                 Descripcion="Todavía no se puede consultar lo que se exige en este Centro a toda Empresa contratista. Cuando esté disponible, aparecerá aquí." />
+                    @if (_requisitos is null)
+                    {
+                        <EstadoVacio NombreIcono="vacio" Titulo="Los requisitos del Centro no están disponibles"
+                                     Descripcion="@TextosContrato["ErrorCargaDetalle"]" />
+                    }
+                    else
+                    {
+                        <div class="cin-panel" data-pieza="requisitos-centro">
+                            @GrupoRequisitos(TextosContrato["ColEmpresa"].Value, _requisitos.EmpresaContratista)
+                            @GrupoRequisitos(TextosContrato["ColTrabajadores"].Value, _requisitos.Trabajadores)
+                        </div>
+                    }
                     break;
                 case PestanaEmpresas:
                     @PanelEmpresas()
@@ -125,6 +142,20 @@
 </LimiteDeErrores>
 
 @code {
+    // shortcut: solo requisitos base por sujeto, añadir cumplimiento cuando exista el desglose por requisito del Centro
+    private RenderFragment GrupoRequisitos(string sujeto, IReadOnlyList<RequisitoQueSePideDto> requisitos) => __builder =>
+    {
+        <section>
+            <h3>@sujeto (@requisitos.Count)</h3>
+            <ul>
+                @foreach (var requisito in requisitos)
+                {
+                    <li @key="requisito.TipoDocumentoId">@requisito.Nombre</li>
+                }
+            </ul>
+        </section>
+    };
+
     private RenderFragment PanelAptos() => __builder =>
     {
         <div class="cin-panel" data-pieza="aptos-hoy">
@@ -245,12 +276,18 @@
                                         <div class="inbound-secundario">@ContratoAccesoUi.Vigencia(new ContratoAccesoVista(contrato.Estado, contrato.FechaInicio, contrato.FechaFin, contrato.FechaCierreReal), _hoy, TextosContrato)</div>
                                     </td>
                                     <td>
-                                        @* shortcut: sin backend, cablear cuando entren B-28 (Aptos hoy por Empresa contratista) y B-17 (Trabajadores con cupo). *@
-                                        <span title="@SinDatoTitulo">@SinDato</span>
+                                        @if (_aptosPorContrato.TryGetValue(contrato.Id, out var aptos))
+                                        {
+                                            <span>@aptos</span>
+                                        }
+                                        else
+                                        {
+                                            <span title="@SinDatoTitulo">@SinDato</span>
+                                        }
                                         <div class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, TextosContrato)</div>
                                     </td>
                                     <td>
-                                        @* shortcut: sin backend, cablear cuando entren B-17 (solicitudes) y B-11 (requerimientos). *@
+                                        @* // shortcut: sin total de pendientes, mostrarlo cuando se puedan contar solicitudes y requerimientos por contrato *@
                                         <span title="@SinDatoTitulo">@SinDato</span>
                                     </td>
                                     <td class="col-estado">

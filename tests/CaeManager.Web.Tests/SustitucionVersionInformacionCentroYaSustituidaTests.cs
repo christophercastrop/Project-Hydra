@@ -4,10 +4,12 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -31,6 +33,8 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
     private const string Disparador = "TR_VersionesInformacionCentro_SustitucionIrreversible";
     private const string DelDisparador =
         "PL/pgSQL function version_informacion_centro_sustitucion_irreversible() line 3 at RAISE";
+    private const string DelDisparadorEnEspanol =
+        "función PL/pgSQL version_informacion_centro_sustitucion_irreversible() en la línea 3 en RAISE";
 
     private static readonly Guid Tenant = Guid.NewGuid();
 
@@ -46,7 +50,7 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
     [Theory]
     [InlineData(DelDisparador)]
     // El contexto de PL/pgSQL con lc_messages en español, o sin contexto: no cuenta.
-    [InlineData("función PL/pgSQL version_informacion_centro_sustitucion_irreversible() en la línea 3 en RAISE")]
+    [InlineData(DelDisparadorEnEspanol)]
     [InlineData(null)]
     public void El_23514_del_disparador_da_la_version_sea_cual_sea_el_idioma_del_servidor(string? donde)
     {
@@ -104,16 +108,15 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
             .Should().BeNull();
 
     /// <summary>La carrera: el lote sustituye la vigente que leyó y la base dice que otra publicación ya la sustituyó.</summary>
-    [Fact]
-    public async Task Sustituir_la_vigente_leida_que_otra_publicacion_ya_sustituyo_es_un_conflicto_de_concurrencia()
+    [Theory]
+    [InlineData(DelDisparador)]
+    [InlineData(DelDisparadorEnEspanol)]
+    [InlineData(null)]
+    public async Task Sustituir_la_vigente_leida_que_otra_publicacion_ya_sustituyo_es_un_conflicto_de_concurrencia(string? donde)
     {
         var (contexto, interceptor) = Contexto();
         await using var _ = contexto;
-        var documento = Documento();
-        contexto.Attach(documento);
-        var leida = documento.VersionVigente;
-        documento.PublicarVersion(Archivo('b'), "Pierde", Guid.NewGuid(), DateTime.UtcNow, DateOnly.FromDateTime(DateTime.UtcNow));
-        interceptor.Rechazo = Rechazo(leida.Id);
+        PrepararCarrera(contexto, interceptor, donde);
 
         var error = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => contexto.SaveChangesAsync());
 
@@ -121,6 +124,23 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
         contexto.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .Should().BeEmpty("el lote rechazado no se reintenta en un guardado posterior del mismo contexto");
+    }
+
+    [Fact]
+    public async Task El_aviso_del_conflicto_identifica_la_version_sin_registrar_el_mensaje_ni_el_contexto_de_PostgreSQL()
+    {
+        var registro = new RegistroQueCapturaTodo<CaeManagerDbContext>();
+        using var fabrica = LoggerFactory.Create(b => b.AddProvider(new ProveedorDeAvisos(registro)));
+        var (contexto, interceptor) = Contexto(fabrica);
+        await using var _ = contexto;
+        var versionId = PrepararCarrera(contexto, interceptor, DelDisparador);
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => contexto.SaveChangesAsync());
+
+        registro.DebeEstarLimpioDeDatosPersonales(DelDisparador, Mensaje(versionId));
+        var aviso = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which;
+        aviso.Contenido.Should().Contain($"CodigoSql={PostgresErrorCodes.CheckViolation}")
+            .And.Contain($"Restriccion={Disparador}").And.Contain($"VersionId={versionId}");
     }
 
     /// <summary>
@@ -200,11 +220,30 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
         repositorio.Comprobadas.Should().Equal([nueva.Id]);
     }
 
-    private static (CaeManagerDbContext, RechazoAlGuardar) Contexto()
+    private static Guid PrepararCarrera(CaeManagerDbContext contexto, RechazoAlGuardar interceptor, string? donde)
+    {
+        var documento = Documento();
+        contexto.Attach(documento);
+        var leida = documento.VersionVigente;
+        documento.PublicarVersion(Archivo('b'), "Pierde", Guid.NewGuid(), DateTime.UtcNow, DateOnly.FromDateTime(DateTime.UtcNow));
+        interceptor.Rechazo = Rechazo(leida.Id, donde);
+        return leida.Id;
+    }
+
+    private sealed class ProveedorDeAvisos(ILogger registro) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName == typeof(CaeManagerDbContext).FullName ? registro : NullLogger.Instance;
+
+        public void Dispose() { }
+    }
+
+    private static (CaeManagerDbContext, RechazoAlGuardar) Contexto(ILoggerFactory? fabrica = null)
     {
         var interceptor = new RechazoAlGuardar();
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql("Host=localhost;Database=no_se_abre;Username=no_se_usa")
+            .UseLoggerFactory(fabrica)
             .AddInterceptors(interceptor).Options;
         return (new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = Tenant }),
             interceptor);

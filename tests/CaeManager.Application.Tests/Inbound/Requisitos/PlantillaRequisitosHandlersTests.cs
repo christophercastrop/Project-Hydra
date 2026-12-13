@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
@@ -91,6 +92,24 @@ public class PlantillaRequisitosHandlersTests
     }
 
     // ── Alta de la plantilla ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task El_alta_por_Centro_admite_los_publicables_aunque_su_Cliente_empresarial_no_este_en_la_cartera()
+    {
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id],
+            centroIdsVisibles: [_centro.Id, _centroAjeno.Id], centroIdsParaGestion: [_centroAjeno.Id]);
+        var consulta = new ObtenerCentrosParaPublicarInformacionQueryHandler(
+            new AutorizacionInboundQuePermite(), alcance, _centros);
+        var ofrecidos = await consulta.Handle(new ObtenerCentrosParaPublicarInformacionQuery(), default);
+        ofrecidos!.Select(c => c.Id).Should().Equal([_centroAjeno.Id]);
+
+        foreach (var centro in _centros.ListaCentros)
+        {
+            var resultado = await Crear(alcance).Handle(new CrearPlantillaRequisitosCommand(
+                TipoPlantillaRequisitos.DeCentro, centro.Id), default);
+            resultado.EsExitoso.Should().Be(ofrecidos!.Any(c => c.Id == centro.Id));
+        }
+    }
 
     [Fact]
     public async Task Crear_la_plantilla_de_un_Centro_de_la_cartera_la_guarda()

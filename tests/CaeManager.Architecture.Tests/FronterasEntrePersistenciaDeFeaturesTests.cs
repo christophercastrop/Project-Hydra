@@ -840,6 +840,15 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // lee también las Relaciones Empresariales para saber si tiene rol.
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "IEmpresasQueryContext"),
+        // El alta y la ficha Inbound proyectan Centros activos y los nombres de sus titulares en el Tenant propietario.
+        ("ContratosAcceso.ObtenerCentrosParaAltaContratoAccesoQueryHandler", "ICentrosQueryContext"),
+        ("ContratosAcceso.ObtenerCentrosParaAltaContratoAccesoQueryHandler", "IEmpresasQueryContext"),
+        ("ContratosAcceso.ObtenerCentroInboundPorIdQueryHandler", "ICentrosQueryContext"),
+        ("ContratosAcceso.ObtenerCentroInboundPorIdQueryHandler", "IEmpresasQueryContext"),
+        // Plantillas y portería leen los Centros ya gestionables y las Empresas de la cartera
+        // para identificar y rotular los Clientes empresariales admitidos como referencia de plantilla.
+        ("InformacionCentro.ObtenerCentrosParaGestionInboundQueryHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.ObtenerCentrosParaGestionInboundQueryHandler", "IEmpresasQueryContext"),
         // El alta de una participación comprueba la elegibilidad de la Empresa contratista igual que el alta del contrato.
         ("ContratosAcceso.AnadirParticipacionContratoAccesoCommandHandler", "IEmpresasQueryContext"),
         // Selector y alta mínima de la Empresa contratista del paso 1 del alta de un contrato de acceso (B-06): lee las Empresas
