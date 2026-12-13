@@ -22,6 +22,7 @@
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
+@implements IDisposable
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosNoAplica> Textos
@@ -230,9 +231,9 @@ else
                                 <p class="na-ayuda">@Textos["AyudaAutoriza"]</p>
                             </div>
 
-                            @if (f.Error is not null)
+                            @if ((f.Error ?? BloqueoRegistro) is { } avisoRegistro)
                             {
-                                <p class="campo-error" role="alert" data-pieza="error-no-aplica">@f.Error</p>
+                                <p class="campo-error" role="alert" data-pieza="error-no-aplica">@avisoRegistro</p>
                             }
 
                             <div class="na-pie">
@@ -411,6 +412,16 @@ else
     private bool Cerrado => SoloLectura || _datos is { ContratoCerrado: true };
 
     private string? TituloSiCerrado => Cerrado ? Textos["TituloCerrado"].Value : null;
+
+    private string? BloqueoRegistro => TituloSiCerrado ?? (_puedeGestionar ? null : Textos["ErrorSinPermiso"].Value);
+
+    public void Dispose()
+    {
+        _visita++;
+        _generacion++;
+        _form = null;
+        _edicion = null;
+    }
 
     protected override Task OnParametersSetAsync()
     {
@@ -675,6 +686,7 @@ else
 
     private string? Falta(Formulario f)
     {
+        if (BloqueoRegistro is { } bloqueo) return bloqueo;
         if (f.Obsoleto) return f.Error;
         if (f.Individual && f.TrabajadorId is null) return Textos["ElegirTrabajador"];
         if (string.IsNullOrWhiteSpace(f.Motivo)) return Textos["FaltaMotivo"];

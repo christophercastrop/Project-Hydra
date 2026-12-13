@@ -356,6 +356,33 @@ public class PanelRequerimientosContratoTests : BunitContext
         cut.Find("[data-pieza=trabajador] select").TextContent.Should().Contain("Ana Ruiz");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_desmontar_el_panel_no_se_consultan_mas_respaldos_ni_asignaciones(bool duranteLosRespaldos)
+    {
+        Contrato(requisitos: Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        var requisitos = duranteLosRespaldos ? null : _mediador.RetenerSiguiente<RequisitosNoAplicaContratoDto?>();
+        var respaldos = duranteLosRespaldos ? _mediador.RetenerSiguiente<IReadOnlyList<RespaldoNoAplicaDto>?>() : null;
+        cut.Render(p => p.Add(c => c.FechaFin, Hoy.AddDays(1)));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2);
+        _mediador.Enviados.OfType<ObtenerRespaldosNoAplicaContratoQuery>().Should().HaveCount(duranteLosRespaldos ? 2 : 1);
+
+        var apertura = Boton(cut, "individual").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => Boton(cut, "individual").GetAttribute("aria-pressed").Should().Be("true"));
+        apertura.IsCompleted.Should().BeFalse();
+        await CierreDePagina.CerrarPaginaAsync(cut, this);
+        requisitos?.SetResult(_mediador.Lectura);
+        respaldos?.SetResult([_acta]);
+        await apertura;
+
+        _mediador.Enviados.OfType<ObtenerRespaldosNoAplicaContratoQuery>().Should().HaveCount(duranteLosRespaldos ? 2 : 1);
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().BeEmpty();
+        Renderer.UnhandledException.IsCompleted.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Cambiar_de_contrato_espera_la_lectura_de_asignaciones_y_descarta_el_selector_anterior()
     {
@@ -1235,6 +1262,37 @@ public class PanelRequerimientosContratoTests : BunitContext
             "No se puede registrar con estos datos. Revisa la fecha de fin y vuelve a intentarlo."));
         cut.Markup.Should().NotContain("vigenteHasta").And.NotContain("D-23");
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse("se corrige cambiando lo escrito, sin volver a abrir");
+    }
+
+    [Theory]
+    [InlineData(true, false, "El contrato de acceso ya no admite cambios")]
+    [InlineData(false, true, "El contrato de acceso ya no admite cambios")]
+    [InlineData(false, false, "No tienes permiso para cambiar los requisitos de este contrato de acceso.")]
+    public async Task Al_perder_la_posibilidad_de_gestionar_conserva_el_borrador_y_bloquea_el_registro(
+        bool soloLectura, bool cerrado, string aviso)
+    {
+        var requisito = Requisito("Permiso de trabajos en caliente");
+        Contrato(requisitos: requisito);
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse();
+        var registrar = cut.FindComponents<Boton>().Single(b => b.FindAll("[data-accion=registrar]").Count == 1).Instance.OnClick;
+
+        if (soloLectura)
+            cut.Render(p => p.Add(c => c.SoloLectura, true));
+        else
+        {
+            Contrato(cerrado, requisito);
+            _mediador.Respaldos = null;
+            cut.Render(p => p.Add(c => c.FechaFin, Hoy.AddDays(1)));
+        }
+
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("[data-pieza=error-no-aplica]").TextContent.Should().Be(aviso);
+        cut.Find("textarea").TextContent.Should().Contain("La póliza del grupo ya cubre este Centro");
+        await cut.InvokeAsync(() => registrar.InvokeAsync());
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty();
     }
 
     [Fact]
