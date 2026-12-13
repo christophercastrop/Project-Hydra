@@ -378,6 +378,73 @@ public class InboundDemoAdministrativaNegativasTests
             antes => antes["Cuentas del lote"].Should().Be(0, "control: ninguna cuenta del lote en el dominio de esta ejecución"));
     }
 
+    [Theory]
+    [InlineData("Otro Tenant de demostración", true, "nombre esperado")]
+    [InlineData(InboundDemoSeeder.NombreTenantTce, false, "marcador de demo")]
+    public async Task La_reparacion_exige_el_nombre_y_el_marcador_del_Tenant_TCE(string nombre, bool conMarcador, string motivo)
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var id = await CrearTenantAsync(arnes, nombre, conMarcador);
+        using var servicios = arnes.Servicios.CreateScope();
+        var db = servicios.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        using var ambito = AmbitoTenantExplicito.Establecer(id);
+        var registro = new Inbound.LoggerQueCaptura();
+
+        var reparada = await SiembraEmpresaPropia.RepararTceInboundAsync(
+            db, id, InboundDemoSeeder.NombreTenantTce, "Logística Delta Sur S.A.", "Logística Delta Sur, S.A.",
+            DatosPruebaSeeder.GenerarCifValido(8_300_100), registro, CancellationToken.None);
+
+        reparada.Should().BeFalse();
+        (await db.Empresas.AnyAsync()).Should().BeFalse();
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains(motivo));
+    }
+
+    [Fact]
+    public async Task La_orden_cuenta_la_reparacion_y_avisa_sin_reponer_una_Empresa_propia_dada_de_baja()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var opciones = InboundDemoAdministrativaFixture.Opciones(directorio);
+            var registro = new Inbound.LoggerQueCaptura();
+            Task<InboundDemoAdministrativa.Resultado> SembrarAsync() =>
+                InboundDemoAdministrativaFixture.SembrarEnAsync(arnes, opciones, registro);
+
+            (await SembrarAsync()).Discrepancias.Should().BeEmpty();
+            var tce = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            using var servicios = arnes.Servicios.CreateScope();
+            await using var db = servicios.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+            using (AmbitoTenantExplicito.Establecer(tce))
+                (await db.Empresas.Where(e => e.EsPropia).ExecuteDeleteAsync()).Should().Be(1);
+
+            var reparacion = await SembrarAsync();
+            reparacion.Escribio.Should().BeTrue("solo faltaba la Empresa propia del Tenant TCE");
+            reparacion.Discrepancias.Should().BeEmpty();
+            reparacion.Medido.Should().Contain(m => m.Contains("Empresas propias vivas 1"));
+
+            // Se dejan libres el CIF y ambas razones sociales para que solo la baja impida el alta.
+            using (AmbitoTenantExplicito.Establecer(tce))
+            {
+                var propia = await db.Empresas.SingleAsync(e => e.EsPropia);
+                propia.Actualizar("Empresa propia retirada S.A.", DatosPruebaSeeder.GenerarCifValido(9_912_345));
+                propia.MarcarComoEliminado(Guid.NewGuid());
+                await db.SaveChangesAsync();
+            }
+
+            var baja = await SembrarAsync();
+            baja.Escribio.Should().BeFalse();
+            baja.Discrepancias.Should().ContainSingle().Which.Should().Contain("Empresa propia del Tenant TCE: medido 0, esperado 1");
+            registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains("Empresa propia dada de baja"));
+            using (AmbitoTenantExplicito.Establecer(tce))
+                (await db.Empresas.AnyAsync(e => e.EsPropia)).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Sin_la_linea_Inbound_la_autoverificacion_da_la_discrepancia_e_Informar_devuelve_1()
     {

@@ -25,6 +25,12 @@ public sealed class InboundVolumenReinicioTests(InboundVolumenFixture fixture) :
             await using var anterior = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
             (await anterior.HistorialVigenciaContratos.AnyAsync()).Should().BeTrue();
             (await anterior.EvidenciasInbound.AnyAsync()).Should().BeTrue();
+            var propia = await anterior.Empresas.SingleAsync(e => e.EsPropia);
+            propia.RazonSocial.Should().Be("Logística Volumen Norte S.A.");
+            propia.Cif.Should().Be(DatosPruebaSeeder.GenerarCifValido(8_400_100));
+            (await anterior.Empresas.Where(e => e.Id == propia.Id).ExecuteDeleteAsync()).Should().Be(1);
+            (await anterior.Empresas.Where(e => e.EsCritico != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RazonSocial, "Logística Volumen Norte S.A."))).Should().Be(1);
             var acta = await anterior.Documentos.SingleAsync();
             (await anterior.ExcepcionesRequisito.Where(e => e.TenantId == tce).ExecuteDeleteAsync()).Should().Be(2);
             (await anterior.EquivalenciasDocumentales.Where(e => e.TenantId == tce).ExecuteDeleteAsync()).Should().Be(2);
@@ -41,6 +47,9 @@ public sealed class InboundVolumenReinicioTests(InboundVolumenFixture fixture) :
         Guid actaId;
         using (AmbitoTenantExplicito.Establecer(tce))
         {
+            var reparada = await db.Empresas.SingleAsync(e => e.EsPropia);
+            reparada.RazonSocial.Should().Be("Logística Volumen Norte, S.A.");
+            reparada.Cif.Should().Be(DatosPruebaSeeder.GenerarCifValido(8_400_100));
             var acta = await db.Documentos.SingleAsync();
             actaId = acta.Id;
             fixture.Almacen.Archivos.Should().ContainKey(acta.ArchivoUrl!);

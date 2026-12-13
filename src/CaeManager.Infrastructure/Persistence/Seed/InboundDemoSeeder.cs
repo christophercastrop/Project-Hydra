@@ -28,8 +28,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// único.
 ///
 /// <list type="bullet">
-/// <item><b>Tenant TCE</b>: su Administrador y una Gestora CAE interna con la Asignación de Cartera del Tenant entero; el
-/// Cliente empresarial titular de tres Centros; las Empresas contraparte locales que representan a cada Empresa
+/// <item><b>Tenant TCE</b>: su Administrador y una Gestora CAE interna con la Asignación de Cartera del Tenant entero;
+/// su Empresa propia y el Cliente empresarial titular de tres Centros; las Empresas contraparte locales de cada Empresa
 /// contratista; contratos de acceso en cada estado de B-05 (Activo con condiciones y renovación en el historial, Pendiente de
 /// confirmar, Suspendido, Finalizado, Cancelado, Rechazado y uno Activo sin vincular con su Tenant TEC); y dos plantillas
 /// de requisitos de B-14 (las de un Centro y las exigencias del Cliente empresarial).</item>
@@ -70,9 +70,10 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// interfaz no puede alterar en el Tenant TCE (su historial de vigencia), y Trabajadores o Documentos, dados de baja incluidos,
 /// en cada Tenant TEC; cada Tenant se siembra en una transacción: una pasada cortada no deja nada a medias y la siguiente lo
 /// siembra entero. Lo que el revisor edite después (el rol o la cartera de la Gestora CAE, las notas de un contrato, las bajas
-/// de un Tenant TEC) no se vuelve a tocar; las únicas reparaciones son la de una cuenta que una pasada cortada dejó sin ningún
-/// rol, que recibe el suyo y la aceptación de términos, y la de un Documento vivo del Tenant TEC Montajes Moncayo sin archivo,
-/// que recibe su PDF de prueba (para empezar de cero, se retiran los Tenants de la demo).
+/// de un Tenant TEC) no se vuelve a tocar. Las únicas reparaciones son completar el rol y la aceptación de términos de una
+/// cuenta que una pasada cortada dejó sin rol, añadir la Empresa propia que faltaba en el Tenant TCE de la demo antigua
+/// y adjuntar el PDF de prueba a un Documento vivo del Tenant TEC Montajes Moncayo sin archivo.
+/// Para empezar de cero, se retiran los Tenants de la demo.
 /// </para>
 ///
 /// <para>
@@ -113,7 +114,10 @@ public static class InboundDemoSeeder
     public const string EmailUsuarioRibera = "usuario.ribera.inbound@caemanager.local";
     public const string EmailUsuarioSomontano = "usuario.somontano.inbound@caemanager.local";
 
-    public const string ClienteEmpresarial = "Logística Delta Sur S.A.";
+    // DI-05 sigue abierta: el selector de Centros exige un Cliente empresarial distinto de la Empresa propia.
+    private const string RazonSocialTce = "Logística Delta Sur S.A.";
+    private static readonly string CifTce = DatosPruebaSeeder.GenerarCifValido(8_300_100);
+    public const string ClienteEmpresarial = "Centros Delta Sur S.A.";
     public const string Moncayo = "Montajes Moncayo S.L.";
     public const string Ribera = "Electricidad Ribera Baja S.L.";
     public const string Somontano = "Limpiezas Somontano S.L.";
@@ -236,7 +240,8 @@ public static class InboundDemoSeeder
     /// lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). No envía correo ni llama a ningún Command de aprovisionamiento:
     /// las cuentas nacen confirmadas y con su contraseña, sin invitación.
     /// </summary>
-    internal static async Task SembrarLoteInboundAsync(
+    /// <returns>Si esta pasada reparó la Empresa propia del Tenant TCE.</returns>
+    internal static async Task<bool> SembrarLoteInboundAsync(
         CaeManagerDbContext dbContext,
         UserManager<ApplicationUser> userManager,
         IUserStore<ApplicationUser> userStore,
@@ -314,6 +319,7 @@ public static class InboundDemoSeeder
         // revisor ha repetido unas Notas en otro contrato, el más antiguo: las Notas son un campo libre y editable.
         var contratosPorTec = new Dictionary<Guid, Dictionary<string, ContratoSembrado>>();
         bool tceSembrado;
+        var reparoEmpresaPropia = false;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             // Sembrado ya si tiene historial de vigencia: ninguna pantalla lo edita ni lo borra (cae_app_runtime solo lo lee
@@ -330,8 +336,12 @@ public static class InboundDemoSeeder
                     await writer.AsegurarCarteraTenantEnteroAsync(tceId, gestoraTce.Id, c);
                     await dbContext.SaveChangesAsync(c);
 
+                    await SiembraEmpresaPropia.AsegurarAsync(dbContext, tceId, RazonSocialTce, CifTce, c);
                     await new ConstructorTce(dbContext, hoy, administradorTce.Id, tecs, parametros.Bloqueante).ConstruirAsync(c);
                 }, cancellationToken);
+            else
+                reparoEmpresaPropia = await SiembraEmpresaPropia.RepararTceInboundAsync(
+                    dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Delta Sur, S.A.", CifTce, logger, cancellationToken);
 
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             var deLaSiembra = await dbContext.ContratosAcceso
@@ -352,7 +362,7 @@ public static class InboundDemoSeeder
         if (!tceSembrado)
         {
             logger.LogWarning("La siembra Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
-            return;
+            return reparoEmpresaPropia;
         }
 
         foreach (var tec in tecs)
@@ -380,6 +390,7 @@ public static class InboundDemoSeeder
         logger.LogInformation(
             "Siembra Inbound lista en {Entorno}: {Tce} y sus Tenants TEC {Tecs}.",
             entorno.EnvironmentName, NombreTenantTce, string.Join(", ", tecs.Select(t => t.RazonSocial)));
+        return reparoEmpresaPropia;
     }
 
     private sealed record TenantTec(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
