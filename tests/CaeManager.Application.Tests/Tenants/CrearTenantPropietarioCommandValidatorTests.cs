@@ -12,13 +12,22 @@ public class CrearTenantPropietarioCommandValidatorTests
     private readonly CrearTenantPropietarioCommand _alta = new("Frío Sur", "Frío Sur SL", " b-1234567-4 ", "ana@ejemplo.test", "Ana");
 
     [Theory]
+    [InlineData(" b-1234567-4 ")]
+    [InlineData(" 12345678-z ")]
+    [InlineData(" x-1234567-l ")]
+    public void Admite_CIF_DNI_y_NIE_tras_normalizarlos(string cif)
+    {
+        _validador.Validate(_alta with { Cif = cif }).IsValid.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("")]
-    [InlineData("12345678Z")]
+    [InlineData("12345678A")]
+    [InlineData("X1234567A")]
     [InlineData("B1234567")]
     [InlineData("B12345675")]
-    public void Exige_CIF_de_empresa_con_control_valido(string cif)
+    public void Rechaza_la_identificacion_fiscal_invalida(string cif)
     {
-        _validador.Validate(_alta).IsValid.Should().BeTrue();
         _validador.Validate(_alta with { Cif = cif }).Errors.Should().ContainSingle()
             .Which.ErrorMessage.Should().Be(ErroresCrearTenantPropietario.CifNoValido.Mensaje);
     }

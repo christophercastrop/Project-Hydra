@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Tenants;
@@ -371,11 +372,45 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             var resultado = await handler.Handle(AltaPropietario(), CancellationToken.None);
 
             cuentas.LlegoAlPaso.Should().BeTrue($"el fallo debe ocurrir en {paso}");
-            resultado.Error.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
-            resultado.Error.Mensaje.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado.Mensaje);
+            resultado.Error.Should().Be(ErroresCrearTenantPropietario.FalloTecnico);
+            resultado.Error.Mensaje.Should().Contain("Avisa al equipo técnico").And.NotContain("Revisa el correo");
             (await FotoAsync(contexto)).Should().Be(antes);
             contexto.ChangeTracker.Entries().Should().BeEmpty();
         }
+        _registro.Errores.Select(e => e.Excepcion).Should().ContainSingle(e => e is DbUpdateException)
+            .Which!.InnerException.Should().BeOfType<PostgresException>();
+        _registro.Errores.Select(e => e.Excepcion).Should().ContainSingle(e => e is InvalidOperationException)
+            .Which!.Message.Should().Be("Falló el proveedor del token.");
+    }
+
+    [Fact]
+    public async Task Perder_la_respuesta_del_commit_no_es_un_rechazo_de_la_cuenta_del_Tenant_propietario()
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var handler = CrearHandler(ambito.ServiceProvider, actor,
+            transaccion: new TransaccionSinRespuesta(new TransaccionDeComando(contexto)));
+        var alta = AltaPropietario() with { Cif = " x-1234567-l " };
+
+        Func<Task> crear = () => handler.Handle(alta, CancellationToken.None);
+        await crear.Should().ThrowAsync<TimeoutException>().WithMessage("Se perdió la respuesta del COMMIT.");
+        (await contexto.Empresas.IgnoreQueryFilters().AnyAsync(e => e.EsPropia && e.Cif == "X1234567L")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_alta_del_Operador_CAE_externo_sigue_propagando_la_excepcion_del_proveedor_del_token()
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var antes = await FotoAsync(contexto);
+        var cuentas = new CuentasQueFallanEn(PasoDeLaCuenta.ExcepcionDelToken);
+        var handler = CrearHandler(ambito.ServiceProvider, actor, cuentas.Sobre);
+
+        Func<Task> crear = () => handler.Handle(Alta(), CancellationToken.None);
+        await crear.Should().ThrowAsync<InvalidOperationException>().WithMessage("Falló el proveedor del token.");
+        (await FotoAsync(contexto)).Should().Be(antes);
     }
 
     [Theory]
@@ -414,7 +449,9 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         var resultado = await handler.Handle(AltaPropietario(), CancellationToken.None);
         resultado.Error.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
-        _registro.Errores.Should().ContainSingle().Which.Mensaje.Should().NotContain(EmailAdministrador);
+        var registrado = _registro.Errores.Should().ContainSingle().Which;
+        registrado.Mensaje.Should().NotContain(EmailAdministrador);
+        registrado.Excepcion.Should().BeOfType<DbUpdateException>().Which.InnerException.Should().NotBeNull();
         (await FotoAsync(contexto)).Should().Be(antes);
     }
 
@@ -428,7 +465,8 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         new(nombreOperador ?? $"Operador Sur {Guid.NewGuid():N}", email, nombre);
 
     private CrearOperadorCaeExternoCommandHandler CrearHandler(
-        IServiceProvider servicios, ApplicationUser actor, Func<IGestionCuentasUsuario, IGestionCuentasUsuario>? sustituirCuentas = null)
+        IServiceProvider servicios, ApplicationUser actor, Func<IGestionCuentasUsuario, IGestionCuentasUsuario>? sustituirCuentas = null,
+        ITransaccionDeComando? transaccion = null)
     {
         var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
         var usuarioActual = new CurrentUserServiceFalso(actor.Id, tenantOrigenId: actor.TenantId);
@@ -450,8 +488,18 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
                     new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), _tenantActual)),
                 new EmpresaRepository(contexto), contexto),
             sustituirCuentas?.Invoke(cuentas) ?? cuentas,
-            new TransaccionDeComando(contexto),
+            transaccion ?? new TransaccionDeComando(contexto),
             _registro);
+    }
+
+    private sealed class TransaccionSinRespuesta(ITransaccionDeComando real) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await real.EjecutarAsync(operacion, cancellationToken);
+            if (resultado.EsFallido) return resultado;
+            throw new TimeoutException("Se perdió la respuesta del COMMIT.");
+        }
     }
 
     private readonly RegistroDeErrores _registro = new();
@@ -548,6 +596,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
     private enum PasoDeLaCuenta
     {
         Cuenta,
+        OtroIndiceUnico,
         Rol,
         Token,
         ExcepcionDelToken,
@@ -568,6 +617,13 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         {
             public override Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default)
             {
+                if (dueno.PasoQueFalla == PasoDeLaCuenta.OtroIndiceUnico)
+                {
+                    dueno.LlegoAlPaso = true;
+                    throw new DbUpdateException("Falló la escritura de la cuenta.",
+                        new PostgresException("Clave repetida", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation,
+                            constraintName: "PK_AspNetUsers"));
+                }
                 if (dueno.PasoQueFalla != PasoDeLaCuenta.Cuenta) return base.CrearAsync(cuenta, cancellationToken);
                 dueno.LlegoAlPaso = true;
                 return Task.FromResult(Result.Fallo<Guid>(Error.Crear("Prueba.Cuenta", "La cuenta no se pudo crear.")));
@@ -634,6 +690,8 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         public virtual Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default) =>
             reales.CrearAsync(cuenta, cancellationToken);
+
+        public bool EsConflictoDeCorreo(Exception excepcion) => reales.EsConflictoDeCorreo(excepcion);
 
         public virtual Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default) =>
             reales.AsignarRolAsync(usuarioId, rol, cancellationToken);

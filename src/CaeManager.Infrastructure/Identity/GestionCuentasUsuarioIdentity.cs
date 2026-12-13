@@ -8,6 +8,7 @@ using CaeManager.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CaeManager.Infrastructure.Identity;
 
@@ -94,10 +95,18 @@ public class GestionCuentasUsuarioIdentity(
             };
 
             var resultado = await userManager.CreateAsync(usuario);
-            return resultado.Succeeded
-                ? Result.Exito(usuario.Id)
-                : Result.Fallo<Guid>(ErrorDeIdentity("Usuarios.FalloAlCrear", resultado));
+            if (resultado.Succeeded) return Result.Exito(usuario.Id);
+
+            // El nombre de usuario es el correo. No se interpreta el texto localizado de Identity.
+            var duplicado = resultado.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.DuplicateUserName)
+                or nameof(IdentityErrorDescriber.DuplicateEmail));
+            return Result.Fallo<Guid>(ErrorDeIdentity(
+                duplicado ? IGestionCuentasUsuario.CodigoCorreoDuplicado : "Usuarios.FalloAlCrear", resultado));
         }, cancellationToken);
+
+    public bool EsConflictoDeCorreo(Exception excepcion) =>
+        excepcion is DbUpdateException { InnerException: PostgresException pg }
+        && pg.SqlState == PostgresErrorCodes.UniqueViolation && pg.ConstraintName == "UserNameIndex";
 
     public Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>

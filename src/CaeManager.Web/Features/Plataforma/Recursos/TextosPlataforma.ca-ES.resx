@@ -104,7 +104,7 @@
     <value>Alta d’organització</value>
   </data>
   <data name="AltaDescripcion" xml:space="preserve">
-    <value>Crea una organització amb la seva empresa i el seu primer administrador.</value>
+    <value>Crea una organització amb la seva empresa i el seu primer Administrador.</value>
   </data>
   <data name="AltaVolver" xml:space="preserve">
     <value>Torna a l’administració global</value>
@@ -125,10 +125,10 @@
     <value>Raó social</value>
   </data>
   <data name="AltaCif" xml:space="preserve">
-    <value>CIF de l’empresa</value>
+    <value>CIF o NIF de l’empresa</value>
   </data>
   <data name="AltaAdministrador" xml:space="preserve">
-    <value>Primer administrador</value>
+    <value>Primer Administrador de l’organització</value>
   </data>
   <data name="AltaPersona" xml:space="preserve">
     <value>Nom i cognoms</value>
@@ -149,7 +149,7 @@
     <value>S’ha creat «{0}»</value>
   </data>
   <data name="AltaEntrega" xml:space="preserve">
-    <value>Copia l’enllaç d’activació i lliura’l a {0} ({1}) per un canal segur. Només es mostra aquesta vegada.</value>
+    <value>Copia l’enllaç d’activació i lliura’l a {0} ({1}) per un canal segur. Només es mostra aquesta vegada i caduca en {2} minuts. Si caduca, {0} pot demanar-ne un altre des de «¿Olvidaste tu contraseña?» a la pantalla d’inici de sessió.</value>
   </data>
   <data name="AltaCopiar" xml:space="preserve">
     <value>Copia</value>
@@ -164,7 +164,7 @@
     <value>Amaga</value>
   </data>
   <data name="AltaPendiente" xml:space="preserve">
-    <value>El CIF de l’empresa contractista participant queda pendent de registrar. En registrar-lo es comprovarà que no consti en cap altra organització.</value>
+    <value>El CIF o NIF de l’empresa contractista participant queda pendent de registrar. En registrar-lo es comprovarà que no consti en cap altra organització.</value>
   </data>
   <data name="AltaIncierta" xml:space="preserve">
     <value>No sabem si s’ha completat l’alta. Comprova si l’organització existeix abans de tornar-ho a provar.</value>
@@ -176,10 +176,13 @@
     <value>No s’ha creat res. Ja existeix una organització amb aquest nom.</value>
   </data>
   <data name="AltaCuenta" xml:space="preserve">
-    <value>No s’ha creat res. No hem pogut crear el compte del primer administrador. Revisa el correu.</value>
+    <value>No s’ha creat res. No hem pogut crear el compte del primer Administrador. Revisa el correu.</value>
+  </data>
+  <data name="AltaFalloTecnico" xml:space="preserve">
+    <value>No s’ha creat res. Avisa l’equip tècnic.</value>
   </data>
   <data name="AltaCifInvalido" xml:space="preserve">
-    <value>No s’ha creat res. Revisa el format i el dígit de control del CIF.</value>
+    <value>No s’ha creat res. Revisa el format i el dígit de control del CIF o NIF.</value>
   </data>
   <data name="AltaDatosInvalidos" xml:space="preserve">
     <value>No s’ha creat res. Revisa els noms i el correu electrònic.</value>

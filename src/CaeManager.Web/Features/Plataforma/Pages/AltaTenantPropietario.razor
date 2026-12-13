@@ -9,6 +9,7 @@
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
+@inject ILogger<AltaTenantPropietario> Registro
 @inject IStringLocalizer<TextosPlataforma> Textos
 @inject EnlacesPublicos Enlaces
 @inject NavigationManager Navegacion
@@ -40,7 +41,7 @@
                 <div class="alta-datos">
                     @if (_enlace is not null)
                     {
-                        <p>@Textos["AltaEntrega", _persona, _correo]</p>
+                        <p>@Textos["AltaEntrega", _persona, _correo, EnlacesPublicos.MinutosCaducidadActivacion]</p>
                         <p class="alta-enlace">@_enlace</p>
                         <div class="alta-acciones">
                             <BotonCopiar Valor="@_enlace" Texto="@Textos["AltaCopiar"]" Etiqueta="@Textos["AltaEtiqueta"]"
@@ -127,7 +128,8 @@
                     "TenantPropietario.NombreDuplicado" => "AltaDuplicada",
                     "TenantPropietario.PrimerAdministradorNoCreado" => "AltaCuenta",
                     "TenantPropietario.CifNoValido" => "AltaCifInvalido",
-                    _ => "AltaRechazada",
+                    "TenantPropietario.SinPermiso" or "TenantPropietario.SinUsuario" => "AltaRechazada",
+                    _ => "AltaFalloTecnico",
                 }];
                 return;
             }
@@ -140,9 +142,10 @@
             _error = Textos[ex.Errors.Any(e => e.PropertyName == nameof(CrearTenantPropietarioCommand.Cif))
                 ? "AltaCifInvalido" : "AltaDatosInvalidos"];
         }
-        catch
+        catch (Exception ex)
         {
             // Si se perdió la respuesta, repetir el envío podría duplicar el alta.
+            Registro.LogError("No se pudo confirmar el alta del Tenant propietario. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _incierta = true;
         }
         finally
