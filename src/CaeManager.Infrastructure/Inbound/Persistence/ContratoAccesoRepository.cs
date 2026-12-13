@@ -48,6 +48,16 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
         return await ObtenerPorIdAsync(id, cancellationToken);
     }
 
+    public Task<bool> ComprobarAsignacionBloqueandoRetiradaAsync(
+        Guid contratoId, Guid trabajadorId, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("La asignación se bloquea dentro de la transacción del marcado.");
+
+        return dbContext.ContratosAcceso.AnyAsync(c => c.Id == contratoId
+            && CaeManagerDbContext.TrabajadorAsignadoAlContrato(c.Id, trabajadorId), cancellationToken);
+    }
+
     public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ContratosAcceso.Include(c => c.Participaciones).FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 

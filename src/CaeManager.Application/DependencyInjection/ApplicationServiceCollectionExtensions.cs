@@ -18,6 +18,7 @@ using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Subcontratas;
 using CaeManager.Application.Trabajadores.Deteccion;
@@ -36,6 +37,7 @@ public static class ApplicationServiceCollectionExtensions
         var ensamblado = Assembly.GetExecutingAssembly();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(ensamblado));
+        services.AddTransient<CrearContratoAccesoCommandHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Centros.Queries.ObtenerCentroPorId.ObtenerCentroPorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Clientes.Queries.ObtenerClientePorId.ObtenerClientePorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Documentos.Queries.ObtenerDocumentoPorId.ObtenerDocumentoPorIdQueryHandler>();
