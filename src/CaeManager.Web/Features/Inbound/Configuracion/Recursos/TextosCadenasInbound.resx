@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Automatizaciones" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="BloqueosYRevocaciones" xml:space="preserve">
+    <value>Apagar una automatización no quita los bloqueos de acceso ni las revocaciones.</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="CambiarModo" xml:space="preserve">
+    <value>Cambiar modo</value>
+  </data>
+  <data name="CambiarModoCadena" xml:space="preserve">
+    <value>Cambiar modo de «{0}»</value>
+  </data>
+  <data name="NuevoModo" xml:space="preserve">
+    <value>Nuevo modo</value>
+  </data>
+  <data name="GuardarModo" xml:space="preserve">
+    <value>Guardar modo</value>
+  </data>
+  <data name="Apagar" xml:space="preserve">
+    <value>Apagar automatización</value>
+  </data>
+  <data name="CancelarEdicion" xml:space="preserve">
+    <value>Cancelar edición</value>
+  </data>
+  <data name="ModoGuardado" xml:space="preserve">
+    <value>Se ha guardado el modo de la automatización.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Otra persona cambió la configuración. No se guardó tu selección «{0}». Se muestra el modo actual.</value>
+  </data>
+  <data name="RolSoloLectura" xml:space="preserve">
+    <value>Tu rol solo permite consultar las automatizaciones.</value>
+  </data>
+  <data name="SesionPrivilegiadaSoloLectura" xml:space="preserve">
+    <value>Esta sesión privilegiada es de solo lectura.</value>
+  </data>
+  <data name="SinLineaInbound" xml:space="preserve">
+    <value>La contratación de Valida no está vigente para esta organización.</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>Ya no puedes cambiar las automatizaciones de esta organización. Pide al Administrador de la organización que revise tu acceso.</value>
+  </data>
+  <data name="SeleccionObsoleta" xml:space="preserve">
+    <value>La selección de esta pestaña ya no está vigente. Vuelve a cargar la página y comprueba la organización activa.</value>
+  </data>
+  <data name="OrganizacionSuspendida" xml:space="preserve">
+    <value>La organización está suspendida. Contacta con el soporte de TALVEG para solicitar la reactivación.</value>
+  </data>
+  <data name="SoloLecturaComercial" xml:space="preserve">
+    <value>La cuenta está en modo de solo lectura por un pago pendiente. Contacta con el soporte de TALVEG para regularizarlo.</value>
+  </data>
+  <data name="SinRespuesta" xml:space="preserve">
+    <value>No se recibió la respuesta. Revisa el modo actual y el historial antes de volver a guardar.</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>No se pudo guardar el modo de la automatización.</value>
+  </data>
+  <data name="ErrorRecarga" xml:space="preserve">
+    <value>No se pudo comprobar el modo actual. Vuelve a los cambios más recientes para actualizar los datos.</value>
+  </data>
+  <data name="Titulo" xml:space="preserve">
+    <value>Automatizaciones · Solo lectura</value>
+  </data>
+  <data name="VersionActual" xml:space="preserve">
+    <value>Versión {0}.</value>
+  </data>
+  <data name="PorOmision" xml:space="preserve">
+    <value>Se usan los valores predeterminados.</value>
+  </data>
+  <data name="Guardada" xml:space="preserve">
+    <value>Se usan los ajustes guardados por la organización.</value>
+  </data>
+  <data name="Situacion" xml:space="preserve">
+    <value>Situación</value>
+  </data>
+  <data name="Modo" xml:space="preserve">
+    <value>Modo configurado</value>
+  </data>
+  <data name="Funcionamiento" xml:space="preserve">
+    <value>Qué ocurre hoy</value>
+  </data>
+  <data name="DocumentoCaducado" xml:space="preserve">
+    <value>Caduca un documento o se acerca su vencimiento</value>
+  </data>
+  <data name="ContratoFinalizado" xml:space="preserve">
+    <value>Finaliza un contrato de acceso</value>
+  </data>
+  <data name="NuevaVersionInformacionCentro" xml:space="preserve">
+    <value>Se publica una nueva versión de la información del centro</value>
+  </data>
+  <data name="AltaDeSujeto" xml:space="preserve">
+    <value>Se da de alta a una persona, un vehículo o una máquina</value>
+  </data>
+  <data name="AccidenteOParalizacion" xml:space="preserve">
+    <value>Se produce un accidente o se paraliza el trabajo</value>
+  </data>
+  <data name="PermisoDeTrabajoAbierto" xml:space="preserve">
+    <value>Se abre un permiso de trabajo</value>
+  </data>
+  <data name="CambioDeActividadOCentro" xml:space="preserve">
+    <value>Una empresa cambia de actividad o de centro</value>
+  </data>
+  <data name="RequisitoQueBloqueaPagoIncumplido" xml:space="preserve">
+    <value>Se incumple un requisito que bloquea el pago</value>
+  </data>
+  <data name="SlaDeValidacionRoto" xml:space="preserve">
+    <value>Se supera el plazo de validación o aumentan las validaciones pendientes</value>
+  </data>
+  <data name="CierreDelDia" xml:space="preserve">
+    <value>Termina la jornada</value>
+  </data>
+  <data name="Apagada" xml:space="preserve">
+    <value>Apagada</value>
+  </data>
+  <data name="SoloProponer" xml:space="preserve">
+    <value>Solo proponer</value>
+  </data>
+  <data name="Activa" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="Pendiente" xml:space="preserve">
+    <value>Esta automatización aún no está disponible.</value>
+  </data>
+  <data name="SinRegistro" xml:space="preserve">
+    <value>El registro automático de vencimientos está apagado. La comprobación de requisitos sigue funcionando.</value>
+  </data>
+  <data name="SoloRegistro" xml:space="preserve">
+    <value>Se registran vencimientos de algunos documentos. No se envían avisos.</value>
+  </data>
+  <data name="Historial" xml:space="preserve">
+    <value>Historial de ajustes de la organización</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>Todavía no se ha cambiado ningún ajuste.</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Versión</value>
+  </data>
+  <data name="Cuando" xml:space="preserve">
+    <value>Fecha y hora</value>
+  </data>
+  <data name="Ajuste" xml:space="preserve">
+    <value>Ajuste</value>
+  </data>
+  <data name="Antes" xml:space="preserve">
+    <value>Valor anterior</value>
+  </data>
+  <data name="Despues" xml:space="preserve">
+    <value>Nuevo valor</value>
+  </data>
+  <data name="AltaPorCif" xml:space="preserve">
+    <value>Alta de relaciones empresariales por número de identificación fiscal</value>
+  </data>
+  <data name="ConAceptacion" xml:space="preserve">
+    <value>Con aceptación previa</value>
+  </data>
+  <data name="Automatica" xml:space="preserve">
+    <value>Automática</value>
+  </data>
+  <data name="Desconocido" xml:space="preserve">
+    <value>Sin información</value>
+  </data>
+  <data name="Recientes" xml:space="preserve">
+    <value>Volver a los cambios más recientes</value>
+  </data>
+  <data name="Anteriores" xml:space="preserve">
+    <value>Ver cambios anteriores</value>
+  </data>
+  <data name="ConvalidacionPendiente" xml:space="preserve">
+    <value>La convalidación entre organizaciones aún no está disponible.</value>
+  </data>
+  <data name="AjustesNoDisponibles" xml:space="preserve">
+    <value>Estos ajustes no están disponibles para tu cuenta en esta organización.</value>
+  </data>
+  <data name="ErrorHistorial" xml:space="preserve">
+    <value>No se pudo actualizar el historial. Se siguen mostrando los cambios de la última consulta.</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No se pudieron cargar las automatizaciones ni su historial.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+</root>

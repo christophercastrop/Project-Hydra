@@ -25,7 +25,8 @@ public sealed record AsignacionTec(
     bool EsNie,
     bool Confirmada,
     bool Rechazada = false,
-    DateOnly? RechazadaEl = null);
+    DateOnly? RechazadaEl = null,
+    string? FechaAsignacion = null);
 
 /// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores».</summary>
 public sealed record TrabajadorAsignableTec(Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado);
@@ -45,7 +46,8 @@ public sealed record DetalleContratoTec(
     DateOnly? FechaFin,
     IReadOnlyList<AsignacionTec> Asignaciones,
     IReadOnlyList<TrabajadorAsignableTec> Trabajadores,
-    bool PuedeAsignar = false)
+    bool PuedeAsignar = false,
+    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible)
 {
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada && !a.Rechazada);
 }
@@ -92,8 +94,12 @@ public sealed record RespuestaRetiradaTec(ResultadoRetiradaTec Resultado, string
 /// </summary>
 public interface IAsignacionesContratoTenantTec
 {
-    /// <summary>El contrato con sus asignaciones; null si no existe, no es de un Cliente de quien mira o quien mira no puede verlo.</summary>
-    Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, CancellationToken ct = default);
+    /// <summary>
+    /// El contrato con sus asignaciones. Si se puede asignar, consulta la entrega para el aviso del formulario.
+    /// Antes de retirar, solo hace falta ese aviso si cambia la confirmación y la página conserva el detalle releído.
+    /// Devuelve null si el contrato no existe, no es de un Cliente empresarial de quien mira o quien mira no puede verlo.
+    /// </summary>
+    Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, AsignacionTec? aRetirar = null, CancellationToken ct = default);
 
     Task<ResultadoAsignacionTec> AsignarAsync(Guid contratoAccesoId, Guid centroId, IReadOnlyList<Guid> trabajadorIds, CancellationToken ct = default);
 
@@ -101,9 +107,9 @@ public interface IAsignacionesContratoTenantTec
     /// Si la cuenta de quien mira es Administrador del propio Tenant TEC: decide si la fila ofrece «Retirar asignación» o la enseña
     /// deshabilitada con su motivo. No es la autoridad (esa es la del Command), solo lo que la pantalla enseña. Distinto de
     /// <see cref="DetalleContratoTec.PuedeAsignar"/>, que además exige que el contrato admita asignaciones: retirar vale con el
-    /// contrato ya no vigente. Consulta auxiliar y costosa (reconstruye el panorama documental): la página solo la hace cuando
-    /// <see cref="DetalleContratoTec.PuedeAsignar"/> es falso, porque si es verdadero la autoridad (la misma de los Commands de
-    /// retirar) ya está comprobada. Si lanza, la página conserva el detalle y deshabilita la retirada con su explicación.
+    /// contrato ya no vigente. La página solo llama a este método si no se puede asignar. En caso contrario, la autoridad ya
+    /// está comprobada y <see cref="ObtenerQuienLeeQuery"/> se usa para el aviso de entrega. Si este método lanza, la página
+    /// conserva el detalle y deshabilita la retirada con su explicación.
     /// </summary>
     Task<bool> PuedeRetirarAsync(CancellationToken ct = default);
 
@@ -146,9 +152,11 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
         DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
     ];
 
-    public async Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, CancellationToken ct = default)
+    public async Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, AsignacionTec? aRetirar = null, CancellationToken ct = default)
     {
         var dto = await mediator.Send(new ObtenerAsignacionesContratoTecQuery(contratoAccesoId), ct);
+        var mostrarDetalle = aRetirar is null || dto?.Asignaciones.Any(a =>
+            a.AsignacionId == aRetirar.AsignacionId && a.Confirmada != aRetirar.Confirmada) == true;
         return dto is null
             ? null
             : new DetalleContratoTec(
@@ -166,7 +174,10 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
                 dto.Trabajadores
                     .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado))
                     .ToList(),
-                dto.PuedeAsignar);
+                dto.PuedeAsignar,
+                dto.PuedeAsignar && mostrarDetalle
+                    ? (await EntregaDocumentalTec.ConsultarAsync(mediator, ct)).ParaContrato(dto.ContratoAccesoId)
+                    : EstadoEntregaTec.NoDisponible);
     }
 
     public async Task<ResultadoAsignacionTec> AsignarAsync(

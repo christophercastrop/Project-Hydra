@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -87,6 +88,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Commands.CancelarContratoAcceso.CancelarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CerrarContratoAcceso.CerrarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CrearContratoAcceso.CrearContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Commands.CrearContratoAcceso.CrearContratosAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.DarDeAltaEmpresaContratista.DarDeAltaEmpresaContratistaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.EditarNoAplicaRequisito.EditarNoAplicaRequisitoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.EliminarContratoAcceso.EliminarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -186,6 +188,20 @@ public class HandlersInboundDeniegaSinCapacidadTests
     }
 
     [Fact]
+    public async Task El_permiso_de_declaracion_de_la_ficha_deniega_antes_de_consultar_el_rol_o_los_datos()
+    {
+        var puerta = new PuertaQueNiega();
+        IPermisoDeclararPerfilTrabajador permiso = new DeclararPerfilTrabajadorCommandHandler(
+            puerta, null!, null!, null!, null!, null!, null!, null!);
+
+        var resultado = await permiso.ComprobarAsync(CancellationToken.None);
+
+        puerta.Pedidas.Should().Equal(CapacidadInbound.ParticipanteTec);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+    }
+
+    [Fact]
     public void La_tabla_cubre_exactamente_los_handlers_que_reciben_la_puerta()
     {
         HandlersConPuerta().Select(h => h.FullName![Espacio.Length..]).Should().BeEquivalentTo(Esperada.Keys,
@@ -205,6 +221,12 @@ public class HandlersInboundDeniegaSinCapacidadTests
     public async Task Sin_la_capacidad_responde_la_denegacion_antes_de_tocar_nada(string nombre)
     {
         var tipo = typeof(ICommand).Assembly.GetType(Espacio + nombre)!;
+        foreach (var interfaz in tipo.GetInterfaces().Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)))
+            await ComprobarDenegacionAsync(nombre, tipo, interfaz);
+    }
+
+    private static async Task ComprobarDenegacionAsync(string nombre, Type tipo, Type interfaz)
+    {
         var puerta = new PuertaQueNiega();
         var constructor = tipo.GetConstructors().Single();
         var argumentos = constructor.GetParameters()
@@ -212,7 +234,6 @@ public class HandlersInboundDeniegaSinCapacidadTests
             .ToArray();
         var handler = constructor.Invoke(argumentos);
 
-        var interfaz = tipo.GetInterfaces().Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>));
         var tipoPeticion = interfaz.GetGenericArguments()[0];
         var tipoRespuesta = interfaz.GetGenericArguments()[1];
         var peticion = RuntimeHelpers.GetUninitializedObject(tipoPeticion);

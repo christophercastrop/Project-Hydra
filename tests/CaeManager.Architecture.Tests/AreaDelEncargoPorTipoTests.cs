@@ -153,6 +153,7 @@ namespace CaeManager.Architecture.Tests
             "ObtenerAccesosDocumentosSensiblesQuery",
             // Partida 1 de Inbound: el detalle del contrato del Tenant TEC con sus asignaciones, el área de su Command.
             "ObtenerAsignacionesContratoTecQuery",
+            "ObtenerAsignacionesSinContratoVisibleTecQuery",
             "ObtenerAuditoriaIaQuery",
             "ObtenerAuditoriaQuery",
             "ObtenerAutorizacionesLecturaQuery",
@@ -175,6 +176,7 @@ namespace CaeManager.Architecture.Tests
             // carné y quedan excluidos del encargo no pleno como el resto del área AutorizacionesLectura.
             "ObtenerIngresosTecQuery",
             "ObtenerLineasWhatsAppQuery",
+            "ObtenerPerfilTrabajadorQuery",
             "ObtenerQuienLeeQuery",
             "ObtenerRegistroAuditoriaPorIdQuery",
             // Demo Inbound P1: los Requerimientos del Tenant TEC son AutorizacionesLectura, como el resto de la carpeta.

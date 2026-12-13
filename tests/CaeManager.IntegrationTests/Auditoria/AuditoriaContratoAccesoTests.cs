@@ -1,8 +1,11 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -54,7 +57,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
 
             // Misma instancia, otro guardado: ya no es una renovación.
-            contrato.Actualizar(contrato.FechaFin, "Nota posterior", _usuario, DateTime.UtcNow);
+            contrato.Actualizar(contrato.FechaFin, CambioNotasContrato.Fijar("Nota posterior"), _usuario, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
 
             contrato.FijarCondiciones(new CondicionesContratoAcceso(TipoContratoAcceso.Obra, PropiaActividadContrato.Si, 2, 5, null, "Aforo"));
@@ -81,6 +84,89 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         delPorEmpezar.Count(a => a == "Modificado").Should().Be(1, "la edición de las notas tras renovar sigue siendo «Modificado»");
         filas.Where(f => f.EntidadId == empezado).Select(f => f.Accion)
             .Should().ContainSingle(a => a == RegistroAuditoria.AccionFinalizado);
+    }
+
+    [Theory]
+    [InlineData("Creado", "Nota de alta", null)]
+    [InlineData("Modificado", "Nota anterior", "Nota nueva")]
+    [InlineData("Modificado", "Nota para borrar", null)]
+    public async Task Crear_fijar_y_vaciar_notas_deja_el_campo_enmascarado_en_la_auditoria(
+        string accion, string inicial, string? nueva)
+    {
+        var (_, id) = await SembrarContratosAsync(DiaDeNegocio.Hoy(), inicial);
+        if (accion == "Modificado")
+        {
+            await using var contexto = CrearContexto();
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == id);
+            contrato.Actualizar(contrato.FechaFin, CambioNotasContrato.Fijar(nueva), _usuario, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = CrearContexto();
+        var fila = await lectura.RegistrosAuditoria.SingleAsync(r =>
+            r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == id && r.Accion == accion);
+        if (accion == "Creado") fila.DatosAntes.Should().BeNull();
+        else fila.DatosAntes.Should().NotBeNull();
+        fila.DatosDespues.Should().NotBeNull();
+        foreach (var datos in new[] { fila.DatosAntes, fila.DatosDespues }.OfType<string>())
+        {
+            datos.Should().NotContain(inicial);
+            if (nueva is not null) datos.Should().NotContain(nueva);
+            using var json = JsonDocument.Parse(datos);
+            json.RootElement.GetProperty(nameof(ContratoAcceso.Notas)).GetString().Should().Be("***");
+        }
+    }
+
+    [Fact]
+    public async Task Editar_el_fin_con_notas_ocultas_las_conserva_sin_copiarlas_a_la_auditoria()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        const string nota = "Nota interna del contrato";
+        var (_, id) = await SembrarContratosAsync(hoy, nota);
+        var usuario = new CurrentUserServiceFalso(_usuario, rol: null, papel: PapelActivo.TenantDeOrigen);
+        var politica = new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), new TenantActualAmbiental { TenantId = _tenant });
+        var alcance = new AlcanceDatosServiceFalso();
+        var autorizacion = new AutorizacionInboundQuePermite();
+        var fin = hoy.AddDays(20);
+
+        await using var pantalla = CrearContexto();
+        var vista = await new ObtenerContratoAccesoPorIdQueryHandler(pantalla, alcance, politica, autorizacion)
+            .Handle(new(id), CancellationToken.None);
+        vista!.NotasVisibles.Should().BeFalse();
+        vista.Notas.Should().BeNull();
+
+        await using var escritura = CrearContexto();
+        var handler = new ActualizarContratoAccesoCommandHandler(new ContratoAccesoRepository(escritura), alcance,
+            escritura, usuario, TimeProvider.System, autorizacion, new PoliticaEnTransaccion(politica, escritura),
+            new TransaccionDeComando(escritura));
+        var rechazo = await handler.Handle(new(id, fin, CambioNotasContrato.Fijar(null), vista.Version), CancellationToken.None);
+        rechazo.Error.Codigo.Should().Be("ContratoAcceso.NotasNoVisibles");
+        var guardado = await handler.Handle(new(id, fin, CambioNotasContrato.Conservar, vista.Version), CancellationToken.None);
+        guardado.EsExitoso.Should().BeTrue();
+
+        await using var lectura = CrearContexto();
+        var contrato = await lectura.ContratosAcceso.SingleAsync(c => c.Id == id);
+        contrato.FechaFin.Should().Be(fin);
+        contrato.Notas.Should().Be(nota);
+        contrato.Version.Should().NotBe(vista.Version);
+        var cambio = await lectura.RegistrosAuditoria.SingleAsync(r =>
+            r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == id && r.Accion == "Modificado");
+        foreach (var datos in new[] { cambio.DatosAntes!, cambio.DatosDespues! })
+        {
+            datos.Should().Contain(nameof(ContratoAcceso.FechaFin)).And.NotContain(nameof(ContratoAcceso.Notas)).And.NotContain(nota);
+        }
+    }
+
+    private sealed class PoliticaEnTransaccion(IPoliticaNotaInterna politica, CaeManagerDbContext db) : IPoliticaNotaInterna
+    {
+        public Task<bool> PuedeLeerAsync(CancellationToken cancellationToken = default)
+        {
+            db.Database.CurrentTransaction.Should().NotBeNull();
+            return politica.PuedeLeerAsync(cancellationToken);
+        }
+
+        public Task<bool> TieneAccesoTotalAlTenantAsync(CancellationToken cancellationToken = default) =>
+            politica.TieneAccesoTotalAlTenantAsync(cancellationToken);
     }
 
     [Fact]
@@ -155,7 +241,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         public override DateTimeOffset GetUtcNow() => ahora;
     }
 
-    private async Task<(Guid PorEmpezar, Guid Empezado)> SembrarContratosAsync(DateOnly hoy)
+    private async Task<(Guid PorEmpezar, Guid Empezado)> SembrarContratosAsync(DateOnly hoy, string? notas = null)
     {
         await using var contexto = CrearContexto();
         var cliente = Empresa.CrearComoCliente("Cliente empresarial auditado", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
@@ -166,7 +252,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
 
         var porEmpezar = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(10), hoy.AddDays(40), null);
-        var empezado = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(-10), null, null);
+        var empezado = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(-10), null, notas);
         contexto.ContratosAcceso.AddRange(porEmpezar, empezado);
         await contexto.SaveChangesAsync();
         return (porEmpezar.Id, empezado.Id);

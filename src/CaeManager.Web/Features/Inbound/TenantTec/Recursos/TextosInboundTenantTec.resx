@@ -237,6 +237,15 @@
   <data name="EstadoPendienteSubir" xml:space="preserve">
     <value>Pendiente de subir</value>
   </data>
+  <data name="EstadoGuardado" xml:space="preserve">
+    <value>Guardado</value>
+  </data>
+  <data name="AvisoSinEntrega" xml:space="preserve">
+    <value>Los documentos que subes para este contrato se guardan en tu organización. Ahora mismo no se entregan ni se validan.</value>
+  </data>
+  <data name="AvisoEntregaDesconocida" xml:space="preserve">
+    <value>Los documentos que subes para este contrato se guardan en tu organización. El estado de la entrega y la validación no está disponible.</value>
+  </data>
   <data name="EstadoPendienteValidar" xml:space="preserve">
     <value>Pendiente de validar</value>
   </data>
@@ -383,6 +392,27 @@
   </data>
   <data name="QlConcedidaEl" xml:space="preserve">
     <value>El {0}</value>
+  </data>
+  <data name="QlAsignacionesSinContrato" xml:space="preserve">
+    <value>Asignaciones de contratos que ya no ves</value>
+  </data>
+  <data name="QlAvisoAsignaciones" xml:space="preserve">
+    <value>Ya no ves estos contratos. Si un contrato vuelve a estar disponible y la lectura está autorizada, las asignaciones confirmadas podrían volver a dar acceso a los documentos de cada Trabajador.</value>
+  </data>
+  <data name="RaFechaAsignacion" xml:space="preserve">
+    <value>Fecha de asignación (hora de Madrid)</value>
+  </data>
+  <data name="RaRetirarConFecha" xml:space="preserve">
+    <value>Retirar asignación de {0} del {1} (hora de Madrid)</value>
+  </data>
+  <data name="QlLecturaRevocada" xml:space="preserve">
+    <value>Lectura revocada</value>
+  </data>
+  <data name="QlAsignacionNoDisponible" xml:space="preserve">
+    <value>La asignación ya no está disponible en esta lista. No se ha enviado la retirada.</value>
+  </data>
+  <data name="RaSinContratoVisible" xml:space="preserve">
+    <value>Si retiras esta asignación, no dará acceso a los documentos aunque el contrato vuelva a estar disponible y la lectura esté autorizada. Las demás asignaciones no cambian.</value>
   </data>
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Cliente sin nombre disponible</value>
@@ -871,10 +901,10 @@
     <value>Ningún contrato de acceso coincide con la búsqueda o el filtro.</value>
   </data>
   <data name="McVacioTitulo" xml:space="preserve">
-    <value>Todavía no tienes contratos de acceso</value>
+    <value>No hay contratos de acceso visibles</value>
   </data>
   <data name="McVacioTexto" xml:space="preserve">
-    <value>Cuando un Cliente te dé de alta en un contrato de acceso, aparecerá aquí.</value>
+    <value>Aquí aparecen los contratos de acceso en los que participa tu Empresa o en los que participará más adelante.</value>
   </data>
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No se han podido cargar los contratos de acceso</value>
@@ -1018,7 +1048,7 @@
     <value>Seleccionar a {0}</value>
   </data>
   <data name="AcAvisoPendientes" xml:space="preserve">
-    <value>Quedarán «Pendiente de confirmar»: {0} confirma o rechaza la asignación. Los documentos que ya tengas se aportan solos al Centro como «Pendiente de validación»; lo que falte lo subes después.</value>
+    <value>Quedarán «Pendiente de confirmar»: {0} confirma o rechaza la asignación.</value>
   </data>
   <data name="AcAsignarN" xml:space="preserve">
     <value>Asignar {0} Trabajadores</value>
@@ -1199,5 +1229,83 @@
   </data>
   <data name="RaMotivoImpagoSoloLectura" xml:space="preserve">
     <value>Esta cuenta está en modo de solo lectura por un impago pendiente. Contacta con nosotros para regularizarlo.</value>
+  </data>
+  <data name="PerfilTitulo" xml:space="preserve">
+    <value>Perfil del trabajador</value>
+  </data>
+  <data name="PerfilDeclarar" xml:space="preserve">
+    <value>Declarar el perfil del trabajador</value>
+  </data>
+  <data name="PerfilEditar" xml:space="preserve">
+    <value>Editar el perfil del trabajador</value>
+  </data>
+  <data name="PerfilGuardar" xml:space="preserve">
+    <value>Guardar el perfil del trabajador</value>
+  </data>
+  <data name="PerfilRecargar" xml:space="preserve">
+    <value>Volver a cargar el perfil del trabajador</value>
+  </data>
+  <data name="PerfilSinDeclarar" xml:space="preserve">
+    <value>Todavía no se ha declarado el perfil del trabajador.</value>
+  </data>
+  <data name="PerfilVigente" xml:space="preserve">
+    <value>Vigente desde el {0}</value>
+  </data>
+  <data name="PerfilProxima" xml:space="preserve">
+    <value>Con efecto desde el {0}</value>
+  </data>
+  <data name="PerfilActualizada" xml:space="preserve">
+    <value>Última declaración guardada, con efecto desde el {0}</value>
+  </data>
+  <data name="PerfilDesdeHoy" xml:space="preserve">
+    <value>La primera declaración entra en vigor hoy.</value>
+  </data>
+  <data name="PerfilDesdeManana" xml:space="preserve">
+    <value>Los cambios entran en vigor mañana. Si ya hay una declaración para mañana, la sustituirás.</value>
+  </data>
+  <data name="PerfilPuesto" xml:space="preserve">
+    <value>Código del puesto</value>
+  </data>
+  <data name="PerfilFormatoPuesto" xml:space="preserve">
+    <value>Indica el código del puesto con letras minúsculas sin acentos, números y guiones entre palabras. Máximo 50 caracteres.</value>
+  </data>
+  <data name="PerfilRiesgos" xml:space="preserve">
+    <value>Riesgos</value>
+  </data>
+  <data name="PerfilSinOpciones" xml:space="preserve">
+    <value>No hay opciones activas.</value>
+  </data>
+  <data name="PerfilInactivo" xml:space="preserve">
+    <value>{0} (ya no está disponible)</value>
+  </data>
+  <data name="PerfilRetirar" xml:space="preserve">
+    <value>Desmarca las opciones que ya no están disponibles antes de guardar el perfil del trabajador.</value>
+  </data>
+  <data name="PerfilConvenio" xml:space="preserve">
+    <value>Código del convenio colectivo (14 dígitos)</value>
+  </data>
+  <data name="PerfilPrivado" xml:space="preserve">
+    <value>El convenio colectivo se guarda solo en la organización donde está registrado el trabajador.</value>
+  </data>
+  <data name="PerfilConservar" xml:space="preserve">
+    <value>Deja el campo en blanco para conservar el convenio de la última declaración.</value>
+  </data>
+  <data name="PerfilFormatoConvenio" xml:space="preserve">
+    <value>Indica los 14 dígitos del código del convenio colectivo.</value>
+  </data>
+  <data name="PerfilConflicto" xml:space="preserve">
+    <value>Puede haber cambiado la declaración o su vigencia. Hemos conservado tus cambios. Revisa la última declaración antes de guardar de nuevo.</value>
+  </data>
+  <data name="PerfilRevisarConvenio" xml:space="preserve">
+    <value>El convenio también puede haber cambiado. Si has escrito un código, revísalo antes de guardar.</value>
+  </data>
+  <data name="PerfilErrorCarga" xml:space="preserve">
+    <value>No hemos podido cargar el perfil del trabajador.</value>
+  </data>
+  <data name="PerfilErrorGuardar" xml:space="preserve">
+    <value>No hemos podido guardar el perfil del trabajador. Revisa los datos y vuelve a intentarlo.</value>
+  </data>
+  <data name="PerfilAltaSinConfirmar" xml:space="preserve">
+    <value>Es posible que el perfil del trabajador se haya guardado. Recarga la página para comprobarlo antes de volver a intentarlo.</value>
   </data>
 </root>

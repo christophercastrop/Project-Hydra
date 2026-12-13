@@ -1,4 +1,6 @@
 @namespace CaeManager.Web.Features.Inbound.Validacion.Components
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
 @* Pastilla de filtro con buscador dentro del desplegable, como en la maqueta «Documentos por validar» (tarjeta 10):
    las listas de Requerimiento, Empresa contratista y Centro son largas y se buscan, no se recorren. La PastillaFiltro del
    sistema de diseño no tiene buscador; esta pastilla lleva el mismo aspecto y solo añade el campo «Buscar». *@
@@ -16,13 +18,13 @@
     {
         <div class="pfb-fondo" @onclick="Cerrar"></div>
         <div class="pfb-panel" role="dialog" aria-label="@Etiqueta">
-            <input class="pfb-buscar" type="search" placeholder="Buscar" aria-label="@($"Buscar en {Etiqueta}")"
+            <input class="pfb-buscar" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarEnFiltro", Etiqueta]"
                    value="@_busca" @oninput="e => _busca = e.Value?.ToString() ?? string.Empty" />
             <ul class="pfb-lista" role="listbox" aria-label="@Etiqueta">
-                @if (Coincide(TextoTodos))
+                @if (Coincide(RotuloTodos))
                 {
                     <li><button type="button" role="option" aria-selected="@(Valor == "" ? "true" : "false")"
-                                class="@("pfb-opcion" + (Valor == "" ? " pfb-opcion-activa" : ""))" @onclick="@(() => ElegirAsync(string.Empty))">@TextoTodos</button></li>
+                                class="@("pfb-opcion" + (Valor == "" ? " pfb-opcion-activa" : ""))" @onclick="@(() => ElegirAsync(string.Empty))">@RotuloTodos</button></li>
                 }
                 @foreach (var opcion in Visibles)
                 {
@@ -31,9 +33,9 @@
                                 class="@("pfb-opcion" + (Valor == valor ? " pfb-opcion-activa" : ""))" @onclick="@(() => ElegirAsync(valor))">@opcion.Texto</button></li>
                 }
             </ul>
-            @if (!Coincide(TextoTodos) && Visibles.Count == 0)
+            @if (!Coincide(RotuloTodos) && Visibles.Count == 0)
             {
-                <p class="pfb-vacio">Ninguna opción coincide.</p>
+                <p class="pfb-vacio">@TextosValidacion["SinOpciones"]</p>
             }
         </div>
     }
@@ -44,11 +46,12 @@
     [Parameter, EditorRequired] public IReadOnlyList<OpcionEstado> Opciones { get; set; } = [];
     [Parameter] public string Valor { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
-    [Parameter] public string TextoTodos { get; set; } = "Todos";
+    [Parameter] public string? TextoTodos { get; set; }
 
     private bool _abierta;
     private string _busca = string.Empty;
 
+    private string RotuloTodos => TextoTodos ?? TextosValidacion["Todos"];
     private string TextoValor => Opciones.FirstOrDefault(o => o.Valor == Valor)?.Texto ?? Valor;
 
     private IReadOnlyList<OpcionEstado> Visibles =>

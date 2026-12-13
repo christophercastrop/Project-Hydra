@@ -52,6 +52,9 @@ public record CrearDocumentoCommand(
 
     /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
     internal bool DifierePublicacion { get; init; }
+
+    /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
+    internal Action<Guid>? RegistrarAlta { get; init; }
 }
 
 public class CrearDocumentoCommandValidator : AbstractValidator<CrearDocumentoCommand>
@@ -278,6 +281,7 @@ public class CrearDocumentoCommandHandler(
                 colaAnalisis.Agregar(new TrabajoAnalisisDocumento(documento.Id, usuarioId, TipoAnalisisDocumento.VerificacionFirmaDigital));
         }
 
+        request.RegistrarAlta?.Invoke(documento.Id);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

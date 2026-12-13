@@ -68,6 +68,9 @@ public class PerfilTrabajadorVisibilidadTests
         public Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken) =>
             Task.FromResult(ReferenceEquals(Perfil, esperada));
 
+        public Task<IReadOnlyList<DeclaracionPerfilTrabajador>> ObtenerDosUltimasAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
             Task.FromResult(Perfil);
 
@@ -77,6 +80,9 @@ public class PerfilTrabajadorVisibilidadTests
     private sealed class Senalizador : ISenalizadorInbound
     {
         public List<Guid> Enviadas { get; } = [];
+
+        public Task RecuperarSenalAsync(Guid eventoId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Solo el despachador recupera señales.");
 
         public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {

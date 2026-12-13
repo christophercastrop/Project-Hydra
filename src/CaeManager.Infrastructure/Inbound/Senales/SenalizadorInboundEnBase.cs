@@ -6,7 +6,7 @@ namespace CaeManager.Infrastructure.Inbound.Senales;
 
 /// <inheritdoc cref="ISenalizadorInbound" />
 /// <remarks>
-/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_senalar(p_tipo, p_id)</c> de la migración <c>AnadeSenalesInbound</c>
+/// Entrega inmediata por la función <c>SECURITY DEFINER</c> <c>app_inbound_senalar(p_tipo, p_id)</c> de la migración <c>AnadeSenalesInbound</c>
 /// y no por EF: la señal es del Tenant TCE y el runtime no tiene INSERT sobre <c>SenalesInbound</c>. Mismo patrón que
 /// <see cref="Autorizacion.LectorRequerimientosTecEnBase"/>: solo pasa el tipo y el id, parametrizados por EF; el Tenant TEC y
 /// el usuario los toma la función del contexto firmado, y sin él falla (42501). Cualquier error se propaga.
@@ -26,6 +26,10 @@ public class SenalizadorInboundEnBase(CaeManagerDbContext dbContext) : ISenaliza
     private const string DocumentoSubido = "DocumentoSubido";
     private const string PerfilTrabajadorCambiado = "PerfilTrabajadorCambiado";
     private const string PuntoDeLaSenal = "senal_inbound";
+
+    // El efecto y la marca del suscriptor se confirman juntos. Un fallo debe abortar esta transacción.
+    public Task RecuperarSenalAsync(Guid eventoId, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlAsync($"SELECT public.app_inbound_recuperar_senal({eventoId})", cancellationToken);
 
     public async Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
     {

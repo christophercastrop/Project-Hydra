@@ -2,10 +2,13 @@ using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
+using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -16,6 +19,212 @@ namespace CaeManager.Web.Tests;
 
 public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 {
+    private static MediadorPorFuncion SinAsignaciones(Func<object, object?> responder) =>
+        new(p => p is ObtenerAsignacionesSinContratoVisibleTecQuery ? Array.Empty<AsignacionSinContratoVisibleTecDto>() : responder(p));
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public void La_retirada_se_agrupa_por_Tenant_TCE_y_solo_se_ofrece_con_autoridad(bool propia, bool puedeRetirar, bool cambia)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        var primero = Guid.NewGuid();
+        var segundo = Guid.NewGuid();
+        var ana = Guid.NewGuid();
+        var panorama = new QuienLeeDto(null,
+        [
+            new TenantTceQuienLeeDto(primero, "Nombre de otro contrato", DateTime.UtcNow, EstadoConfirmacionPar.Confirmado,
+                0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, Guid.NewGuid()),
+            new TenantTceQuienLeeDto(segundo, null, null, EstadoConfirmacionPar.Confirmado,
+                0, null, [], EstadoLecturaTenantTce.SinContratoEnVigor),
+        ], propia);
+        var fecha = new DateTime(2026, 7, 1, 23, 15, 10, DateTimeKind.Utc);
+        var otra = Guid.NewGuid();
+        var filas = new List<AsignacionSinContratoVisibleTecDto>
+        {
+            new(primero, ana, "Ana Pérez", !cambia, fecha),
+            new(primero, otra, "Ana Pérez", !cambia, fecha.AddSeconds(5)),
+            new(segundo, Guid.NewGuid(), "Pau Rius", true, fecha.AddDays(1)),
+        };
+        var mediador = new MediadorPorFuncion(p =>
+        {
+            if (p is ObtenerQuienLeeQuery) return panorama;
+            if (p is ObtenerAsignacionesSinContratoVisibleTecQuery) return puedeRetirar ? filas : new List<AsignacionSinContratoVisibleTecDto>();
+            var retirada = p.Should().BeOfType<RetirarTrabajadorContratoAccesoCommand>().Which;
+            filas.RemoveAll(a => a.AsignacionId == retirada.AsignacionId);
+            return Result.Exito();
+        });
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.WaitForAssertion(() => cut.Find(".ql-autorizacion").Should().NotBeNull());
+        if (!puedeRetirar)
+        {
+            cut.FindAll("[data-asignacion]").Should().BeEmpty();
+            cut.Markup.Should().NotContain("Retirar asignación");
+            return;
+        }
+
+        var bloque = cut.Find("section[aria-labelledby=ql-asignaciones-titulo]");
+        bloque.TextContent.Should().Contain("un contrato vuelve a estar disponible y la lectura está autorizada")
+            .And.NotContain("Nombre de otro contrato");
+        var grupos = bloque.QuerySelectorAll("table");
+        grupos.Should().HaveCount(2);
+        grupos[0].TextContent.Should().Contain("Lectura revocada").And.Contain("Ana Pérez");
+        grupos[1].TextContent.Should().Contain("Pau Rius").And.NotContain("Lectura revocada");
+        foreach (var (id, hora) in new[] { (ana, "02/07/2026 · 01:15:10"), (otra, "02/07/2026 · 01:15:15") })
+        {
+            var fila = cut.Find($"tr[data-asignacion='{id}']");
+            fila.TextContent.Should().Contain(hora);
+            fila.QuerySelector("button")!.GetAttribute("aria-label").Should().Contain("Ana Pérez").And.Contain(hora);
+        }
+        cut.Find($"tr[data-asignacion='{ana}'] button").Click();
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Ana Pérez")
+            .And.Contain("el contrato vuelva a estar disponible y la lectura esté autorizada")
+            .And.Contain("02/07/2026 · 01:15:10").And.NotContain("01:15:15").And.NotContain("Nombre de otro contrato"));
+        cut.FindAll("[role=dialog] dt").Should().HaveCount(2);
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().BeEmpty();
+        void Confirmar() => cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Retirar asignación").Click();
+        if (cambia)
+        {
+            filas[0] = filas[0] with { Confirmada = true };
+            Confirmar();
+            cut.WaitForAssertion(() => cut.Find("[data-retirar-cambio]").TextContent.Should().Contain("confirma otra vez"));
+            mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().BeEmpty();
+        }
+        Confirmar();
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-asignacion]").Should().HaveCount(2);
+            cut.FindAll($"tr[data-asignacion='{ana}']").Should().BeEmpty();
+            cut.Find("[role=status]").TextContent.Should().Contain("Has retirado a Ana Pérez de este contrato.")
+                .And.Contain("ya no lee sus documentos por él").And.NotContain("Nombre de otro contrato");
+        });
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().Equal(new RetirarTrabajadorContratoAccesoCommand(ana));
+    }
+
+    private readonly AsignacionSinContratoVisibleTecDto _fila = new(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", false,
+        new DateTime(2026, 1, 15, 9, 0, 0, DateTimeKind.Utc));
+
+    private (IRenderedComponent<QuienLeeMisDocumentos> Pantalla, MediadorPorFuncion Mediador) AbrirRetirada(
+        Func<int, IReadOnlyList<AsignacionSinContratoVisibleTecDto>> leer, Func<object> retirar)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        var panorama = new QuienLeeDto(null,
+        [
+            new TenantTceQuienLeeDto(_fila.TenantTceId, null, null, EstadoConfirmacionPar.Confirmado,
+                0, null, [], EstadoLecturaTenantTce.SinContratoEnVigor),
+        ], true);
+        var lecturas = 0;
+        var mediador = new MediadorPorFuncion(p => p switch
+        {
+            ObtenerQuienLeeQuery => panorama,
+            ObtenerAsignacionesSinContratoVisibleTecQuery => leer(++lecturas),
+            RetirarTrabajadorContratoAccesoCommand => retirar(),
+            _ => throw new InvalidOperationException(),
+        });
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.WaitForAssertion(() => cut.Find("[data-asignacion]").TextContent.Should().Contain("15/01/2026 · 10:00"));
+        cut.Find("[data-asignacion] button").Click();
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Ana Pérez"));
+        return (cut, mediador);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_segundo_clic_no_duplica_la_retirada_y_el_exito_sobrevive_a_la_recarga(bool fallaRecarga)
+    {
+        var pendiente = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (cut, mediador) = AbrirRetirada(_ => !pendiente.Task.IsCompleted ? [_fila]
+            : fallaRecarga ? throw new InvalidOperationException() : [], () => pendiente.Task);
+        var confirmacion = cut.FindComponent<RetirarAsignacionDialogo>().Instance.OnConfirmar;
+        var confirmar = cut.Find("[role=dialog] .boton-destructivo");
+        confirmar.Click();
+        confirmar.Click();
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=status]").TextContent.Should().Contain("Retirando"));
+        // También puede llegar una confirmación que ya estaba en cola al deshabilitar el botón.
+        var enCola = cut.InvokeAsync(() => confirmacion.InvokeAsync());
+        pendiente.SetResult(Result.Exito());
+        await enCola;
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog], #ql-asignaciones-titulo").Should().BeEmpty();
+            cut.Find("[role=status]").TextContent.Should().Be("Has retirado a Ana Pérez de este contrato.");
+            if (fallaRecarga)
+                cut.Markup.Should().Contain("No se han podido cargar los datos");
+            else
+                cut.Find(".ql-autorizacion").Should().NotBeNull();
+        });
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should()
+            .Equal(new RetirarTrabajadorContratoAccesoCommand(_fila.AsignacionId));
+    }
+
+    [Theory]
+    [InlineData(true, "Esta asignación ya estaba retirada. No se ha cambiado nada.")]
+    [InlineData(false, "La asignación ya no está disponible en esta lista. No se ha enviado la retirada.")]
+    public void Distingue_YaRetirada_de_la_fila_que_desaparece_antes_de_confirmar(bool llegaAlComando, string aviso)
+    {
+        var (cut, mediador) = AbrirRetirada(n => n == 1 || (n == 2 && llegaAlComando) ? [_fila] : [],
+            () => Result.Fallo(DecisionesTenantTecErrores.YaRetirada));
+        cut.Find("[role=dialog] .boton-destructivo").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog], [data-asignacion]").Should().BeEmpty();
+            cut.Find("[role=alert]").TextContent.Should().Be(aviso);
+            cut.Markup.Should().NotContain("Has retirado");
+        });
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().HaveCount(llegaAlComando ? 1 : 0);
+    }
+
+    [Fact]
+    public void Si_falla_la_relectura_no_envia_y_permite_confirmar_de_nuevo()
+    {
+        var (cut, mediador) = AbrirRetirada(n => n switch
+        {
+            2 => throw new InvalidOperationException(),
+            4 => [],
+            _ => [_fila],
+        }, () => Result.Exito());
+        cut.Find("[role=dialog] .boton-destructivo").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-retirar-cambio]").TextContent.Should()
+            .Contain("No hemos podido comprobar el estado actual de la asignación.").And.Contain("No se ha enviado la retirada"));
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().BeEmpty();
+        cut.Find("[role=dialog] .boton-destructivo").Click();
+        cut.WaitForAssertion(() => cut.Find("[role=status]").TextContent.Should().Contain("Has retirado a Ana Pérez"));
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Si_falla_el_comando_avisa_del_resultado_incierto_y_recarga_sin_reenviar()
+    {
+        var (cut, mediador) = AbrirRetirada(_ => [_fila], () => throw new InvalidOperationException());
+        cut.Find("[role=dialog] .boton-destructivo").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            cut.Find("[role=alert]").TextContent.Should().Contain("No hemos podido confirmar si se ha retirado la asignación.")
+                .And.Contain("Comprueba en la tabla si sigue asignada");
+            cut.FindAll("[data-asignacion]").Should().ContainSingle();
+        });
+        mediador.Enviadas.OfType<ObtenerAsignacionesSinContratoVisibleTecQuery>().Should().HaveCount(3);
+        mediador.Enviadas.OfType<RetirarTrabajadorContratoAccesoCommand>().Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -32,7 +241,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             new TenantTceQuienLeeDto(Guid.NewGuid(), "Almacenes Sur", fecha, EstadoConfirmacionPar.Confirmado,
                 0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, Guid.NewGuid()),
         ], cuentaPropia);
-        var mediador = new MediadorPorFuncion(_ => panorama);
+        var mediador = SinAsignaciones(_ => panorama);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
 
@@ -48,7 +257,8 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             cut.Find("button.req-nombre").Click();
             cut.FindAll("[data-registro-no-disponible]").Should().ContainSingle();
         }
-        mediador.Enviadas.Should().ContainSingle().Which.Should().BeOfType<ObtenerQuienLeeQuery>();
+        mediador.Enviadas.OfType<ObtenerQuienLeeQuery>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerAsignacionesSinContratoVisibleTecQuery>().Should().HaveCount(cuentaPropia ? 1 : 0);
     }
 
     [Theory]
@@ -91,7 +301,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
                     EstadoConfirmacionPar.Confirmado, 0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, revocacionElegido),
             ], TieneCuentaPropiaAdministradora: true);
 
-        var mediador = new MediadorPorFuncion(peticion =>
+        var mediador = SinAsignaciones(peticion =>
         {
             if (peticion is ObtenerQuienLeeQuery)
                 return Panorama();
@@ -110,8 +320,10 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 
         mediador.Enviadas.Should().SatisfyRespectively(
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
+            p => p.Should().BeOfType<ObtenerAsignacionesSinContratoVisibleTecQuery>(),
             p => p.Should().Be(new RestablecerLecturaTenantTceCommand(elegido, revocacionElegido)),
-            p => p.Should().BeOfType<ObtenerQuienLeeQuery>());
+            p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
+            p => p.Should().BeOfType<ObtenerAsignacionesSinContratoVisibleTecQuery>());
         cut.FindAll("[role=alert]").Should().Contain(a => a.TextContent.Contains("Solo el Administrador de tu organización"));
         var fila = cut.Find($"tr[data-cliente='{elegido}']");
         fila.TextContent.Should().Contain("Almacenes Sur S.A.");
@@ -143,7 +355,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             RevocacionId = restablecer ? Guid.NewGuid() : null,
         };
         var lecturas = 0;
-        var mediador = new MediadorPorFuncion(peticion =>
+        var mediador = SinAsignaciones(peticion =>
         {
             if (peticion is ObtenerQuienLeeQuery)
                 return new QuienLeeDto(consentimiento, ++lecturas == 1 ? [fila, otra, distinta] : [distinta, otra, fila], true);
@@ -165,7 +377,9 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             rotulo.Should().NotContain("Revocado");
 
         cut.Find($"tr[data-cliente='{segundo}'] .req-accion button").Click();
-        mediador.Enviadas.Should().ContainSingle();
+        mediador.Enviadas.Should().SatisfyRespectively(
+            p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
+            p => p.Should().BeOfType<ObtenerAsignacionesSinContratoVisibleTecQuery>());
         cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain(rotulo);
         cut.Find(restablecer ? "[role=dialog] .boton-primario" : "[role=dialog] .boton-destructivo").Click();
 
@@ -191,7 +405,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         var filas = Enumerable.Range(0, 3).Select(i => new TenantTceQuienLeeDto(
             Guid.NewGuid(), null, null, EstadoConfirmacionPar.Confirmado, 0, null, [],
             EstadoLecturaTenantTce.Lee, ConfirmadaEnUtc: inicio.AddHours(i))).ToArray();
-        var mediador = new MediadorPorFuncion(peticion =>
+        var mediador = SinAsignaciones(peticion =>
         {
             if (peticion is ObtenerQuienLeeQuery)
                 return new QuienLeeDto(consentimiento, filas, true);
@@ -243,7 +457,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         var fila = new TenantTceQuienLeeDto(Guid.NewGuid(), null, null, EstadoConfirmacionPar.SinDecidir,
             0, null, [], EstadoLecturaTenantTce.SinConfirmar);
         var lecturas = 0;
-        var mediador = new MediadorPorFuncion(peticion => peticion is ObtenerQuienLeeQuery
+        var mediador = SinAsignaciones(peticion => peticion is ObtenerQuienLeeQuery
             ? new QuienLeeDto(++lecturas == 1 ? consentimiento : null, [fila], true)
             : Result.Fallo(ConsentimientoLecturaErrores.SinConsentimiento));
         Services.AddScoped<IMediator>(_ => mediador);
@@ -271,7 +485,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         Services.AddLogging();
         var clienteEmpresarialId = Guid.NewGuid();
         var lecturas = 0;
-        var mediador = new MediadorPorFuncion(peticion =>
+        var mediador = SinAsignaciones(peticion =>
         {
             if (peticion is ObtenerQuienLeeQuery)
             {
@@ -296,6 +510,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 
         mediador.Enviadas.Should().SatisfyRespectively(
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
+            p => p.Should().BeOfType<ObtenerAsignacionesSinContratoVisibleTecQuery>(),
             p => p.Should().Be(new RevocarLecturaTenantTceCommand(clienteEmpresarialId)),
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>());
         cut.FindAll("[role=dialog], [role=alertdialog]").Should().BeEmpty();

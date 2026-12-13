@@ -955,6 +955,67 @@ public class DecisionesTenantTecHandlersTests
         (await Detalle().Handle(new(_activo.ContratoAccesoId), default)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Sin_contrato_visible_solo_se_ofrecen_las_asignaciones_propias_pendientes_o_confirmadas_hasta_retirarlas()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        var confirmada = Asignada(ana.Id, _tenantPropio);
+        ConEstado(confirmada, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var pendiente = Asignada(NuevoTrabajador(_tenantPropio).Id, _tenantPropio);
+        Asignada(ana.Id, Guid.NewGuid());
+        Asignada(NuevoTrabajador(Guid.NewGuid()).Id, _tenantPropio);
+        Asignada(NuevoTrabajador(_tenantPropio).Id, _tenantPropio).Retirar(Guid.NewGuid(), DateTime.UtcNow);
+        ConEstado(Asignada(ana.Id, _tenantPropio), EstadoAsignacionTrabajadorContrato.Rechazada);
+        Asignada(ana.Id, _tenantPropio, _pendiente.ContratoAccesoId);
+
+        (await SinContratoVisibleAsync()).Should().BeEmpty();
+        _lector.Contratos.Remove(_activo);
+        (await SinContratoVisibleAsync()).Select(a => (a.TenantTceId, a.AsignacionId, a.Confirmada, a.AsignadaEnUtc))
+            .Should().BeEquivalentTo([(_tenantTce, confirmada.Id, true, confirmada.AsignadaEnUtc),
+                (_tenantTce, pendiente.Id, false, pendiente.AsignadaEnUtc)]);
+
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(confirmada.Id), default)).EsExitoso.Should().BeTrue();
+        (await SinContratoVisibleAsync()).Should().ContainSingle().Which.AsignacionId.Should().Be(pendiente.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_contrato_visible_no_se_lista_al_Trabajador_eliminado_o_anonimizado(bool eliminar)
+    {
+        _lector.Contratos.Remove(_activo);
+        var trabajador = NuevoTrabajador(_tenantPropio);
+        var asignacion = Asignada(trabajador.Id, _tenantPropio);
+        (await SinContratoVisibleAsync()).Should().ContainSingle().Which.AsignacionId.Should().Be(asignacion.Id);
+
+        if (eliminar)
+            trabajador.MarcarComoEliminado(Guid.NewGuid());
+        else
+            trabajador.Anonimizar(DateTime.UtcNow);
+
+        (await SinContratoVisibleAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_autoridad_para_retirar_no_se_consultan_los_contratos_ni_se_ofrecen_asignaciones()
+    {
+        _lector.Contratos.Remove(_activo);
+        Asignada(NuevoTrabajador(_tenantPropio).Id, _tenantPropio);
+        var id = Guid.NewGuid();
+        _cuentas.Con(id, Guid.NewGuid());
+        (await SinContratoVisibleAsync(new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, _tenantPropio)))
+            .Should().BeEmpty();
+        _sesion = new SesionFija(obtener: null, revalidar: SesionActiva(usuarioSimuladoId: null));
+        (await SinContratoVisibleAsync()).Should().BeEmpty();
+        _lector.Llamadas.Should().Be(0);
+    }
+
+    private Task<IReadOnlyList<AsignacionSinContratoVisibleTecDto>> SinContratoVisibleAsync(ICurrentUserService? usuario = null)
+    {
+        MediatR.IRequestHandler<ObtenerAsignacionesSinContratoVisibleTecQuery, IReadOnlyList<AsignacionSinContratoVisibleTecDto>> handler = Detalle(usuario);
+        return handler.Handle(new(), default);
+    }
+
     private ObtenerAsignacionesContratoTecQueryHandler Detalle(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null,
         CaeManager.Application.Empresas.IEmpresasQueryContext? empresas = null) =>
@@ -962,10 +1023,10 @@ public class DecisionesTenantTecHandlersTests
             new TenantActualFalso(_tenantPropio), _cuentas, _lector,
             new AsignacionesLeidas(_repositorio), new TrabajadoresFalsos(_trabajadores), empresas ?? new SinEmpresas());
 
-    private AsignacionTrabajadorContratoAcceso Asignada(Guid trabajadorId, Guid tenantId)
+    private AsignacionTrabajadorContratoAcceso Asignada(Guid trabajadorId, Guid tenantId, Guid? contratoId = null)
     {
         var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
-            _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, trabajadorId, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
+            _tenantTce, contratoId ?? _activo.ContratoAccesoId, _activo.CentroId, trabajadorId, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
         SellarTenant(asignacion, tenantId);
         _repositorio.Asignaciones.Add(asignacion);
         return asignacion;

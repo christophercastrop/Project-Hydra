@@ -20,6 +20,8 @@
     <CabeceraListado Titulo="@Textos["QlTitulo"]"
                      Contador="@(_panorama is null ? null : _panorama.Clientes.Count)" />
 
+    <div role="status">@_confirmacionRetirada</div>
+
     @if (_cargando)
     {
         <EstadoCargando Filas="3" />
@@ -146,6 +148,10 @@
             @* Confirmar a un Cliente «sin confirmar» se hace en «Contratos de acceso», que todavía no tiene entrada de menú. *@
             <p><a href="/inbound/mis-contratos-acceso" data-enlace-contratos>@Textos["McEnlace"]</a></p>
         }
+        @if (_panorama.TieneCuentaPropiaAdministradora && _panorama.Clientes.Any(c => c.AsignacionesSinContratoVisible.Count > 0))
+        {
+            <AsignacionesSinContratoVisible Clientes="_panorama.Clientes" AlTerminar="TrasRetiradaAsync" />
+        }
     }
 
     @if (_errorAccion is not null && _dialogoAutorizacion is null && _lecturaPendiente is null && _consentimientoARevocar is null)
@@ -266,6 +272,7 @@
     private string? _errorAccion;
     private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec Empresa)? _dialogoAutorizacion;
     private string? _confirmacion;
+    private string? _confirmacionRetirada;
     private LecturaClienteTec? _lecturaPendiente;
     private bool Restablecer => _lecturaPendiente?.RevocadoEl is not null;
     private Guid? _consentimientoARevocar;
@@ -283,7 +290,15 @@
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
-    private async Task CargarAsync(bool trasConcesion = false)
+    private async Task TrasRetiradaAsync((string Mensaje, bool Exito) resultado)
+    {
+        _errorAccion = resultado.Exito ? null : resultado.Mensaje;
+        _confirmacionRetirada = resultado.Exito ? resultado.Mensaje : null;
+        _confirmacion = null;
+        await CargarAsync(trasRetirada: true);
+    }
+
+    private async Task CargarAsync(bool trasConcesion = false, bool trasRetirada = false)
     {
         _consentimientoARevocar = null;
         _lecturaPendiente = null;
@@ -297,7 +312,7 @@
                 _dialogoAutorizacion = null;
             }
         }
-        catch (Exception excepcion) when (trasConcesion || excepcion is not OperationCanceledException)
+        catch (Exception excepcion) when (trasConcesion || trasRetirada || excepcion is not OperationCanceledException)
         {
             if (!trasConcesion)
                 Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
@@ -394,6 +409,7 @@
         _enviando = true;
         try
         {
+            _confirmacionRetirada = null;
             RespuestaAccionTec? respuesta;
             try
             {
@@ -452,6 +468,7 @@
 
         _enviando = true;
         _confirmacion = null;
+        _confirmacionRetirada = null;
         _errorAccion = null;
         try
         {

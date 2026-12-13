@@ -7,10 +7,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.Requisitos.Queries;
 
-public record EquivalenciaDocumentalDto(Guid Id, Guid TipoDocumentoId, Guid Version);
+public record EquivalenciaDocumentalDto(
+    Guid Id, Guid TipoDocumentoId, Guid Version, bool TipoRequisitoArchivado = false, bool TipoEquivalenteArchivado = false)
+{
+    public bool SinEfectoPorTipoArchivado => TipoRequisitoArchivado || TipoEquivalenteArchivado;
+}
 
 public record EquivalenciasDocumentalesDto(
-    IReadOnlyList<EquivalenciaDocumentalDto> Activas, bool PuedeEditar, bool AdmiteAlta);
+    IReadOnlyList<EquivalenciaDocumentalDto> Activas, bool PuedeEditar, bool AdmiteAlta, bool TipoRequisitoArchivado = false);
 
 /// <summary>Equivalencias activas de un requisito. Nula si el requisito no existe o su plantilla no es visible.</summary>
 [AreaDelEncargo("TiposDocumento")]
@@ -29,24 +33,33 @@ public class ObtenerEquivalenciasDocumentalesQueryHandler(
         if (filtro is null)
             return null;
 
+        var archivados = contexto.TiposDocumentoArchivadosIds;
         var visible = await (
             from p in PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro)
             join r in contexto.RequisitosPlantilla on p.Id equals r.PlantillaId
             where r.Id == request.RequisitoId
-            select new { Plantilla = p, Requisito = r }).FirstOrDefaultAsync(cancellationToken);
+            let tipoRequisitoArchivado = archivados.Contains(r.TipoDocumentoId)
+            select new
+            {
+                Plantilla = p,
+                Requisito = r,
+                TipoRequisitoArchivado = tipoRequisitoArchivado,
+                // Aunque ya no acredite, la equivalencia sigue activa y se puede retirar.
+                Activas = contexto.EquivalenciasDocumentales
+                    .Where(e => e.RequisitoId == r.Id && e.Activa)
+                    .OrderBy(e => e.Id)
+                    .Select(e => new EquivalenciaDocumentalDto(e.Id, e.TipoDocumentoId, e.Version,
+                        tipoRequisitoArchivado, archivados.Contains(e.TipoDocumentoId)))
+                    .ToList()
+            }).FirstOrDefaultAsync(cancellationToken);
         if (visible is null)
             return null;
-
-        var activas = await contexto.EquivalenciasDocumentales
-            .Where(e => e.RequisitoId == request.RequisitoId && e.Activa)
-            .OrderBy(e => e.Id)
-            .Select(e => new EquivalenciaDocumentalDto(e.Id, e.TipoDocumentoId, e.Version))
-            .ToListAsync(cancellationToken);
 
         // El panel solo edita requisitos activos de plantillas activas. Un ascenso a N1 impide nuevas altas.
         var puedeEditar = visible.Plantilla.Activa && visible.Requisito.Activo
             && await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
             && await PlantillaRequisitosAutorizacion.PuedeEscribirAsync(visible.Plantilla, alcanceDatos, cancellationToken);
-        return new(activas, puedeEditar, puedeEditar && EquivalenciaDocumental.AdmiteEquivalencias(visible.Requisito));
+        var admiteAlta = puedeEditar && !visible.TipoRequisitoArchivado && EquivalenciaDocumental.AdmiteEquivalencias(visible.Requisito);
+        return new(visible.Activas, puedeEditar, admiteAlta, visible.TipoRequisitoArchivado);
     }
 }

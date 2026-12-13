@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using System.Reflection;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Centros;
@@ -17,6 +18,7 @@ using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Subcontratas;
 using CaeManager.Application.Trabajadores.Deteccion;
@@ -35,6 +37,7 @@ public static class ApplicationServiceCollectionExtensions
         var ensamblado = Assembly.GetExecutingAssembly();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(ensamblado));
+        services.AddTransient<CrearContratoAccesoCommandHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Centros.Queries.ObtenerCentroPorId.ObtenerCentroPorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Clientes.Queries.ObtenerClientePorId.ObtenerClientePorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Documentos.Queries.ObtenerDocumentoPorId.ObtenerDocumentoPorIdQueryHandler>();
@@ -55,6 +58,7 @@ public static class ApplicationServiceCollectionExtensions
         // La autorización de Inbound (B-03): capacidades desde el papel activo y el rol; todo handler Inbound la llama.
         services.AddScoped<CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound,
             CaeManager.Application.Inbound.Autorizacion.AutorizacionInbound>();
+        services.AddScoped<IPermisoDeclararPerfilTrabajador, DeclararPerfilTrabajadorCommandHandler>();
         // Coste de acceso a datos del mismo scope (lo lee la cabecera Server-Timing).
         services.AddScoped<CosteCarga>();
         services.AddScoped<CaeManager.Application.Integraciones.ConectoresPlataformaCae.IOperacionesConectorPlataformaCae,

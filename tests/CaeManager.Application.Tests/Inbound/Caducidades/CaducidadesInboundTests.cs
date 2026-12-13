@@ -653,7 +653,7 @@ public class CaducidadesInboundTests
     [InlineData(4, true)]
     public async Task La_renovacion_solo_exige_otra_observacion_si_hubo_un_hueco(int demora, bool hayHueco)
     {
-        _contrato.Actualizar(Hoy.AddDays(2), null, _usuario, AhoraUtc);
+        _contrato.Actualizar(Hoy.AddDays(2), CambioNotasContrato.Conservar, _usuario, AhoraUtc);
         var vencimiento = Hoy.AddDays(30);
         Dar(_seguro, venc: vencimiento);
         var contexto = new CumplimientoFalso();
@@ -695,10 +695,10 @@ public class CaducidadesInboundTests
         var dia = Hoy.AddDays(2);
         var ahora = DiaDeNegocio.InicioEnUtc(dia);
         var suscriptor = CrearSuscriptor(contexto, ahora);
-        _contrato.Actualizar(Hoy, null, _usuario, ahora);
+        _contrato.Actualizar(Hoy, CambioNotasContrato.Conservar, _usuario, ahora);
         var aviso = evento with { Tipo = RecalcularCumplimientoInbound.TipoVigencia };
         await suscriptor.ProcesarAsync(conBaja ? evento : aviso, CancellationToken.None);
-        _contrato.Actualizar(null, null, _usuario, ahora);
+        _contrato.Actualizar(null, CambioNotasContrato.Conservar, _usuario, ahora);
         await suscriptor.ProcesarAsync(aviso, CancellationToken.None);
         var participacion = _contrato.Participaciones.Single().Id;
         var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, Hoy.AddDays(10));

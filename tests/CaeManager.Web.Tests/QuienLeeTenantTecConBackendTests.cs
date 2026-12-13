@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentim
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
@@ -267,6 +268,8 @@ public class QuienLeeTenantTecConBackendTests
         {
             if (request is ObtenerQuienLeeQuery)
                 return Task.FromResult((TResponse)(object?)Panorama!);
+            if (request is ObtenerAsignacionesSinContratoVisibleTecQuery)
+                return Task.FromResult((TResponse)(object)Array.Empty<AsignacionSinContratoVisibleTecDto>());
             Enviados.Add(request);
             return Task.FromResult((TResponse)(object)Resultado);
         }

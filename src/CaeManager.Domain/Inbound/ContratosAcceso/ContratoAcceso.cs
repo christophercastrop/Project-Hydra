@@ -67,10 +67,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// <summary>Longitud máxima de <see cref="ContactoCorreo"/>: la de un correo de la ficha de Empresa (RFC 5321).</summary>
     public const int LongitudMaximaContactoCorreo = 254;
 
-    // El nombre y el correo del contacto de la Empresa contratista son datos personales de un tercero: el historial conserva
-    // que se fijaron, quién y cuándo, nunca el valor (mismo criterio que el contacto de la Visita 360 y de la ficha de Empresa).
+    // El contacto de la Empresa contratista contiene datos personales y las notas tienen visibilidad restringida.
+    // La auditoría conserva qué cambió, quién y cuándo, nunca el valor.
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(ContactoNombre), nameof(ContactoCorreo)];
+        [nameof(ContactoNombre), nameof(ContactoCorreo), nameof(Notas)];
 
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
     private readonly List<ParticipacionContratoAcceso> _participaciones = [];
@@ -83,7 +83,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,
     /// <c>AlcanceEmpresasContratistas</c> y el filtro por Empresa contratista de <c>ObtenerContratosAccesoQuery</c> leen las
     /// participaciones, y desde la parte 2c1 la aptitud y la comprobación de credencial citan la Empresa contratista de la
-    /// participación vigente. El resto de lectores de Application la leen todavía.
+    /// participación vigente. La cola de validación Inbound también resuelve la Empresa contratista por Participación
+    /// vigente del Tenant TEC autorizado. Otros lectores de Application aún usan esta columna.
     /// </summary>
     // shortcut: columna de compatibilidad hasta la parte 2 de IN-44, se retira cuando todos los lectores pasen por la participación
     public Guid EmpresaContratistaId { get; private set; }
@@ -357,7 +358,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.
     /// Para acortarlo hay que cargar las Participaciones. Ninguna activa puede empezar después del nuevo fin.
     /// </summary>
-    public void Actualizar(DateOnly? fechaFin, string? notas, Guid usuarioId, DateTime ahoraUtc)
+    public void Actualizar(DateOnly? fechaFin, CambioNotasContrato notas, Guid usuarioId, DateTime ahoraUtc)
     {
         ExigirEstado("editar", EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
         var cambiaFin = fechaFin != FechaFin;
@@ -367,12 +368,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
             && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
             throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
-        if (notas?.Length > LongitudMaximaNotas)
+        if (notas.Valor?.Length > LongitudMaximaNotas)
             throw new ArgumentException($"Las notas no pueden superar {LongitudMaximaNotas} caracteres.", nameof(notas));
 
         if (cambiaFin)
             CambiarFin(fechaFin, OrigenCambioVigencia.Edicion, usuarioId, ahoraUtc);
-        EstablecerNotas(notas);
+        if (notas.SeFijan)
+            EstablecerNotas(notas.Valor);
     }
 
     /// <summary>

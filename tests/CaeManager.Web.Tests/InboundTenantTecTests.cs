@@ -44,7 +44,7 @@ public sealed class InboundTenantTecTests : BunitContext
             "Certificado con resultado «Apto».", accion, accion == AccionRequerimientoTec.Subir, conDocumento, aptitud,
             [new CriterioLecturaTec("Fecha de emisión", LecturaCampoTec.Correcto), new CriterioLecturaTec("Firma y sello", LecturaCampoTec.Error)],
             niveles ?? [new NivelRequerimientoTec("Legal")],
-            historial ?? []);
+            historial ?? [], Entrega: EstadoEntregaTec.LecturaVigente);
 
     private static IReadOnlyList<RequerimientoTec> Datos() =>
     [
@@ -237,6 +237,58 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void Guardado_se_filtra_y_el_detalle_explica_que_el_documento_no_se_entrega()
+    {
+        var guardado = Datos()[0] with
+        {
+            Estado = EstadoRequerimientoTec.Guardado,
+            Entrega = EstadoEntregaTec.SinEntrega,
+            HayDocumento = true,
+            Accion = AccionRequerimientoTec.Ninguna,
+        };
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, [guardado, Datos()[1]]));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var cut = Render<Requerimientos>();
+
+        cut.Find("[data-estado=Guardado]").Click();
+        cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Guardado");
+        cut.Find(".req-nombre").Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Ahora mismo no se entregan ni se validan.")
+            .And.NotContain("Pendiente de validar");
+    }
+
+    [Fact]
+    public async Task Al_recargar_sin_documentos_guardados_se_quita_solo_el_filtro_Guardado()
+    {
+        var datos = Datos();
+        var guardado = datos[2] with { Estado = EstadoRequerimientoTec.Guardado, Entrega = EstadoEntregaTec.SinEntrega, HayDocumento = true };
+        var lista = new RequerimientosDoble(true, [guardado, datos[0], datos[1]]);
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        var cut = Render<Requerimientos>();
+        cut.Find("[data-estado=Guardado]").Click();
+        cut.Find("[data-estado=PendienteDeSubir]").Click();
+        cut.FindAll("tbody tr").Should().HaveCount(2);
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        lista.Datos =
+        [
+            datos[2],
+            datos[0] with { Estado = EstadoRequerimientoTec.PendienteDeValidar, HayDocumento = true, Accion = AccionRequerimientoTec.Ninguna },
+            datos[1],
+        ];
+        await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+
+        cut.FindAll("[data-estado=Guardado]").Should().BeEmpty();
+        cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
+        cut.Find("[data-estado=PendienteDeSubir]").Click();
+        cut.FindAll("tbody tr").Should().HaveCount(3);
+    }
+
+    [Fact]
     public void Requerimientos_el_filtro_de_estado_acota_la_lista_y_sin_coincidencias_dice_que_ninguna_coincide()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
@@ -400,6 +452,28 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se ha podido subir el documento. Inténtalo de nuevo.");
     }
 
+    [Theory]
+    [InlineData(EstadoEntregaTec.SinEntrega, "Ahora mismo no se entregan ni se validan.")]
+    [InlineData(EstadoEntregaTec.NoDisponible, "El estado de la entrega y la validación no está disponible.")]
+    public void SubirDocumento_avisa_antes_y_despues_de_guardar_el_PDF(EstadoEntregaTec entrega, string mensaje)
+    {
+        var fila = Datos()[0] with { Entrega = entrega };
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, [fila]));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
+        var aviso = $"Los documentos que subes para este contrato se guardan en tu organización. {mensaje}";
+        cut.Find("[role=dialog] p[role=note]").TextContent.Should().Be(aviso);
+
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir").Click();
+
+        subida.Recibida!.RequerimientoId.Should().Be(fila.Id);
+        cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido").And.Contain(aviso)
+            .And.NotContain("Pendiente de validar").And.NotContain("Lo validará");
+    }
+
     [Fact]
     public void SubirDocumento_un_PDF_se_sube_y_el_estado_hecho_dice_que_lo_validara_el_Gestor_CAE_del_Cliente_empresarial()
     {
@@ -407,6 +481,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("se guardan en tu organización");
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
         BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
@@ -418,6 +493,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var dialogo = cut.Find("[role=dialog]").TextContent;
         dialogo.Should().Contain("Pendiente de validar");
         dialogo.Should().Contain("Lo validará Logística Delta Sur S.A.");
+        dialogo.Should().NotContain("se guardan en tu organización");
         dialogo.Should().NotContain("Gestor CAE");
         dialogo.Should().Contain("Siguiente pendiente: Formación en altura");
         cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain(["Más tarde", "Continuar"]);

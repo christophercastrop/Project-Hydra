@@ -1,5 +1,6 @@
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 
@@ -43,6 +44,7 @@ public sealed record NivelContratoDto(
 /// (<see cref="RequisitoId"/>), no sobre el tipo.
 /// </summary>
 /// <param name="Capa">La plantilla de la que sale: del Centro, de exigencias del Cliente empresarial, de una Actividad o de un riesgo.</param>
+/// <param name="TiposContratacion">Los tipos de contratación a los que se aplica el requisito. NivelHoy se resuelve sin un Trabajador concreto.</param>
 /// <param name="AdmiteNoAplica">
 /// Falso en un N1 (Q-9): el dominio y la base lo rechazan. Es la única regla que el servidor aplica sobre el requisito.
 /// </param>
@@ -57,6 +59,7 @@ public sealed record RequisitoNoAplicaContratoDto(
     Guid TipoDocumentoId,
     string TipoDocumentoNombre,
     EntidadRequisito Entidad,
+    TiposContratacion TiposContratacion,
     OrigenRequisito Origen,
     NivelExigencia NivelOrigen,
     bool BloqueaAcceso,
@@ -78,8 +81,8 @@ public sealed record RequisitoNoAplicaContratoDto(
 /// </summary>
 /// <param name="SujetoId">
 /// Nulo: todo el contrato (o la Empresa contratista en un requisito de Empresa). Si no, un Trabajador o un vehículo o máquina,
-/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. El sujeto vive en el Tenant TEC: el Tenant TCE
-/// no tiene su nombre.
+/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. Esta lectura no trae el nombre del Trabajador.
+/// El selector de altas lo obtiene al consultar las asignaciones visibles del contrato.
 /// </param>
 /// <param name="VigenteDesde">Desde que se marca (Q11; DL 2026-11-25): editar no lo cambia.</param>
 /// <param name="VigenteHasta">Último día en que vale, o nulo si es permanente.</param>

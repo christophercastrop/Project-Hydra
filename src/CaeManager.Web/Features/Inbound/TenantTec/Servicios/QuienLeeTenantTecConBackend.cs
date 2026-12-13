@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentim
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
@@ -62,8 +63,14 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             consentimiento?.ConsentimientoId,
             consentimiento?.OtorgadoEnUtc);
 
-        // La confirmación sigue distinguiendo al Tenant TCE aunque su lectura pase al grupo de revocadas.
-        var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null).ToList();
+        var asignaciones = panorama.TieneCuentaPropiaAdministradora && panorama.TenantsTce.Count > 0
+            ? await mediator.Send(new ObtenerAsignacionesSinContratoVisibleTecQuery(), ct)
+            : Array.Empty<AsignacionSinContratoVisibleTecDto>();
+        var porTenantTce = asignaciones.ToLookup(a => a.TenantTceId);
+        var fechasAsignacion = FechasVisibles(asignaciones.Select(a => (DateTime?)a.AsignadaEnUtc), mostrarHora: true);
+
+        // En el bloque de retirada solo identificamos al Tenant TCE por datos propios, incluso si hay otro contrato visible.
+        var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null || porTenantTce.Contains(t.TenantTceId)).ToList();
         var confirmaciones = FechasVisibles(anonimas.Select(t => t.ConfirmadaEnUtc));
         var revocaciones = FechasVisibles(anonimas.Select(t => t.RevocadaEnUtc));
         var sinNombre = anonimas
@@ -87,7 +94,14 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
                 t.UltimaLecturaUtc is { } ultima ? new DateTimeOffset(APeninsular(ultima), TimeSpan.Zero) : null,
                 t.RevocadaEnUtc is { } revocada ? DateOnly.FromDateTime(APeninsular(revocada)) : null,
                 Traducir(t.Estado),
-                t.RevocacionId))
+                t.RevocacionId)
+            {
+                RotuloSinContratoVisible = sinNombre.GetValueOrDefault(t.TenantTceId, string.Empty),
+                AsignacionesSinContratoVisible = porTenantTce[t.TenantTceId]
+                    .Select(a => new AsignacionTec(a.AsignacionId, a.Trabajador, null, string.Empty, false, a.Confirmada,
+                        FechaAsignacion: fechasAsignacion[a.AsignadaEnUtc]))
+                    .ToList(),
+            })
             .ToList();
 
         return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora,
@@ -98,12 +112,12 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
-    private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas)
+    private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas, bool mostrarHora = false)
     {
         var visibles = new Dictionary<DateTime, string>();
         foreach (var dia in fechas.OfType<DateTime>().GroupBy(utc => DateOnly.FromDateTime(APeninsular(utc))))
         {
-            if (dia.Count() == 1)
+            if (!mostrarHora && dia.Count() == 1)
             {
                 visibles[dia.Single()] = PresentacionTenantTec.Fecha(dia.Key);
                 continue;

@@ -181,6 +181,10 @@ public class LecturaInboundAutoridadTests
             return Task.FromResult(Autorizacion);
         }
 
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+            IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("La lectura individual no solicita el listado agrupado.");
+
         public Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
         {
             Llamadas.Add(("Documentos", contratoAccesoId));
