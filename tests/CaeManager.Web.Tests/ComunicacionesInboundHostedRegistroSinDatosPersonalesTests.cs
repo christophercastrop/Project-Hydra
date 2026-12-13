@@ -175,8 +175,8 @@ public class ComunicacionesInboundHostedRegistroSinDatosPersonalesTests
         {
             await servicio.StartAsync(cancellationToken);
             // El líder cancela en su finally. Si falla el ciclo, el servicio registra el error después.
-            // La finalización de ExecuteTask indica que ya se han escrito todas las entradas.
-            await servicio.ExecuteTask!;
+            // La finalización de ExecuteTask indica que ya se han escrito todas las entradas. El límite solo evita un cuelgue.
+            await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
