@@ -159,10 +159,6 @@
 </LimiteDeErrores>
 
 @code {
-    private static readonly string[] CodigosEstado =
-        [nameof(EstadoRequerimientoTec.Rechazado), nameof(EstadoRequerimientoTec.PendienteDeSubir), nameof(EstadoRequerimientoTec.Incompleto),
-         nameof(EstadoRequerimientoTec.PendienteDeValidar), nameof(EstadoRequerimientoTec.Validado)];
-
     private IReadOnlyList<RequerimientoTec> _todos = [];
     private IReadOnlyList<RequerimientoTec> _delCliente = [];
     private IReadOnlyList<RequerimientoTec> _visibles = [];
@@ -211,14 +207,6 @@
             _encargoNoPleno = CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones((await EstadoDeAutenticacion).User);
         }
 
-        _opcionesFranja =
-        [
-            new(Textos["EstadoRechazado"], TonoBadge.Peligro, nameof(EstadoRequerimientoTec.Rechazado)),
-            new(Textos["EstadoPendienteSubir"], TonoBadge.Advertencia, nameof(EstadoRequerimientoTec.PendienteDeSubir)),
-            new(Textos["EstadoIncompleto"], TonoBadge.Advertencia, nameof(EstadoRequerimientoTec.Incompleto)),
-            new(Textos["EstadoPendienteValidar"], TonoBadge.Info, nameof(EstadoRequerimientoTec.PendienteDeValidar)),
-            new(Textos["EstadoValidado"], TonoBadge.Exito, nameof(EstadoRequerimientoTec.Validado)),
-        ];
         _opcionesEntidad =
         [
             new(nameof(EntidadRequerimientoTec.Empresa), Textos["EntidadEmpresa"]),
@@ -239,6 +227,10 @@
         {
             _disponible = Servicio.Disponible;
             _todos = _disponible ? await Servicio.ListarAsync() : [];
+            _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
+                .Where(e => e != EstadoRequerimientoTec.Guardado || _todos.Any(r => r.Estado == e))
+                .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
+                .ToList();
             _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
                 .Select(c => new PestanaDefinicion(c, c)
                 {
@@ -279,7 +271,7 @@
         _opcionesCentro = _delCliente.Select(r => r.Centro).Distinct().Order().Select(c => new OpcionEstado(c, c)).ToList();
 
         var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
-        _recuentos = CodigosEstado.ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
+        _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
         var marcados = string.IsNullOrEmpty(_estado) ? [] : _estado.Split(SeleccionEstados.Separador);
         _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(r.Estado.ToString())).ToList();
     }

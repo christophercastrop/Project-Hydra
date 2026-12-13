@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Inbound.TenantTec;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
@@ -15,10 +16,24 @@ using Xunit;
 
 namespace CaeManager.Web.Tests;
 
+internal static class LecturaParaEntregaTec
+{
+    public static QuienLeeDto Panorama(Guid contratoId, EstadoLecturaTenantTce estado)
+    {
+        var fecha = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var revocada = estado == EstadoLecturaTenantTce.RevocadaPorTi;
+        return new QuienLeeDto(
+            estado == EstadoLecturaTenantTce.SinConsentimiento ? null : new ConsentimientoVigenteDto(Guid.NewGuid(), fecha, "v1", null),
+            [new TenantTceQuienLeeDto(Guid.NewGuid(), null, revocada ? fecha : null, EstadoConfirmacionPar.Confirmado, 0, null,
+                [new ContratoQuienLeeDto(contratoId, Guid.NewGuid(), null, "Activo", DateOnly.FromDateTime(fecha), null, true)], estado)],
+            TieneCuentaPropiaAdministradora: true);
+    }
+}
+
 /// <summary>
 /// El adaptador de Requerimientos del Tenant TEC (demo Inbound, P1): traduce lo que calcula
 /// <see cref="ObtenerRequerimientosTecQuery"/> a las filas de la pantalla: «Pendiente de subir» sin documento vigente propio y,
-/// con documento, el veredicto del Tenant TCE («Validado», «Rechazado» con su motivo) o «Pendiente de validar». El rechazo
+/// con documento, el veredicto del Tenant TCE o, si falta, «Pendiente de validar» con lectura vigente y «Guardado» en otro caso. El rechazo
 /// aparece también en el historial del formulario de subida. Datos ficticios.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackendTests : BunitContext
@@ -37,10 +52,18 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     private sealed class MediadorDePrueba(IReadOnlyList<RequerimientoTecDto> filas, Exception? fallo = null) : IMediator
     {
         public int Consultas { get; private set; }
+        public int ConsultasLectura { get; private set; }
+        public QuienLeeDto? Panorama { get; init; } = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
+        public bool FallaLectura { get; init; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            if (request is ObtenerQuienLeeQuery)
+            {
+                ConsultasLectura++;
+                return FallaLectura ? throw new InvalidOperationException("Fallo de lectura") : (TResponse)(object)Panorama!;
+            }
             Consultas++;
             return request is ObtenerRequerimientosTecQuery
                 ? fallo is null ? (TResponse)(object)filas : throw fallo
@@ -79,6 +102,58 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
     private RequerimientosTenantTecConBackend Adaptador(MediadorDePrueba mediador) =>
         new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, false, EstadoEntregaTec.SinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, false, EstadoEntregaTec.SinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.Lee, false, EstadoEntregaTec.LecturaVigente)]
+    [InlineData(null, false, EstadoEntregaTec.NoDisponible)]
+    [InlineData(null, true, EstadoEntregaTec.NoDisponible)]
+    public async Task La_lectura_informa_sin_impedir_la_subida_ni_alterar_veredictos(
+        EstadoLecturaTenantTce? lectura, bool falla, EstadoEntregaTec entrega)
+    {
+        var fila = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true);
+        var mediador = new MediadorDePrueba([
+            Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: false),
+            fila,
+            fila with { Id = Guid.NewGuid(), Veredicto = Aceptado() },
+        ])
+        {
+            Panorama = lectura is { } estado ? LecturaParaEntregaTec.Panorama(ContratoId, estado) : null,
+            FallaLectura = falla,
+        };
+
+        var filas = await Adaptador(mediador).ListarAsync();
+
+        mediador.ConsultasLectura.Should().Be(1);
+        filas.Should().OnlyContain(f => f.Entrega == entrega);
+        filas[0].Accion.Should().Be(AccionRequerimientoTec.Subir);
+        filas[1].Estado.Should().Be(entrega == EstadoEntregaTec.LecturaVigente
+            ? EstadoRequerimientoTec.PendienteDeValidar : EstadoRequerimientoTec.Guardado);
+        filas[1].Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+        filas[2].Estado.Should().Be(EstadoRequerimientoTec.Validado);
+    }
+
+    [Fact]
+    public async Task La_revocacion_de_un_destinatario_no_afecta_al_otro_con_el_mismo_nombre()
+    {
+        var otro = Guid.NewGuid();
+        var vigente = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
+        var revocado = LecturaParaEntregaTec.Panorama(otro, EstadoLecturaTenantTce.RevocadaPorTi);
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);
+        var mediador = new MediadorDePrueba([
+            fila,
+            fila with { Id = Guid.NewGuid(), ContratoAccesoId = otro },
+            fila with { Id = Guid.NewGuid(), ContratoAccesoId = Guid.NewGuid() },
+        ])
+        {
+            Panorama = vigente with { TenantsTce = [.. vigente.TenantsTce, .. revocado.TenantsTce] },
+        };
+
+        var filas = await Adaptador(mediador).ListarAsync();
+
+        filas.Select(f => f.Entrega).Should().Equal(EstadoEntregaTec.LecturaVigente, EstadoEntregaTec.SinEntrega, EstadoEntregaTec.NoDisponible);
+    }
 
     [Theory]
     [InlineData(true)]
@@ -126,7 +201,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         const string motivo = "Falta la segunda página.";
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
-            veredicto: RechazadoPor(motivo) with { EsIncompleto = true }) with { AdmiteSubida = admiteSubida };
+            veredicto: RechazadoPor(motivo) with { EsIncompleto = true }) with
+        { AdmiteSubida = admiteSubida };
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
 

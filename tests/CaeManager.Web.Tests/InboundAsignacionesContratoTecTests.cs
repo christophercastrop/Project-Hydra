@@ -68,7 +68,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
                 new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", YaAsignado: false),
                 new TrabajadorAsignableTec(AnaId, "Ana Ruiz Sanz", null, YaAsignado: false),
             ],
-            PuedeAsignar: puedeAsignar);
+            PuedeAsignar: puedeAsignar, Entrega: EstadoEntregaTec.LecturaVigente);
 
     private sealed class AsignacionesDoble(DetalleContratoTec? detalle) : IAsignacionesContratoTenantTec
     {
@@ -1367,6 +1367,33 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     }
     // ---------- Drawer (2.2 y 2.4) ----------
 
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, "Todavía no se entregan ni se validan.")]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, "Todavía no se entregan ni se validan.")]
+    [InlineData(null, "El estado de la entrega y la validación no está disponible.")]
+    [InlineData(EstadoLecturaTenantTce.Lee, null)]
+    public async Task El_drawer_informa_de_la_entrega_sin_impedir_asignar(EstadoLecturaTenantTce? lectura, string? aviso)
+    {
+        var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
+            new DateOnly(2026, 12, 14), null, [],
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", null, YaAsignado: false)], PuedeAsignar: true);
+        var mediador = new MediadorFijo(detalle: dto, quienLee: lectura is { } estado
+            ? LecturaParaEntregaTec.Panorama(ContratoId, estado) : null, fallaLectura: lectura is null);
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var detalle = await Services.GetRequiredService<IAsignacionesContratoTenantTec>().ObtenerAsync(ContratoId);
+        var cut = Render<AsignarTrabajadoresDrawer>(p => p.Add(c => c.Visible, true).Add(c => c.Detalle, detalle!));
+
+        var texto = cut.Find(".atd-aviso-info").TextContent;
+        if (aviso is null)
+            texto.Should().Contain("se aportan solos").And.NotContain("se guardan en tu organización");
+        else
+            texto.Should().Contain("se guardan en tu organización").And.Contain(aviso)
+                .And.NotContain("se aportan solos").And.NotContain("Fallo de lectura");
+        Marcar(cut, MarcosId);
+        Primario(cut).HasAttribute("disabled").Should().BeFalse();
+    }
+
     [Fact]
     public void Drawer_lista_los_Trabajadores_de_la_Empresa_con_el_aviso_de_pendientes()
     {
@@ -1600,8 +1627,12 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         var detalle = await Adaptador(mediador).ObtenerAsync(ContratoId);
 
-        mediador.Recibidos.Should().ContainSingle().Which.Should().Be(new ObtenerAsignacionesContratoTecQuery(ContratoId));
-        detalle!.ContratoAccesoId.Should().Be(ContratoId);
+        mediador.Recibidos[0].Should().Be(new ObtenerAsignacionesContratoTecQuery(ContratoId));
+        mediador.Recibidos.Should().HaveCount(puedeAsignar ? 2 : 1);
+        if (puedeAsignar)
+            mediador.Recibidos[1].Should().BeOfType<ObtenerQuienLeeQuery>();
+        detalle!.Entrega.Should().Be(EstadoEntregaTec.NoDisponible);
+        detalle.ContratoAccesoId.Should().Be(ContratoId);
         detalle.CentroId.Should().Be(CentroId);
         detalle.Centro.Should().Be("Centro sin nombre disponible");
         detalle.Estado.Should().Be(EstadoContratoTec.Activo);
@@ -1776,7 +1807,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         AsignacionesContratoTecDto? detalle = null,
         Result<IReadOnlyList<Guid>>? alAsignar = null,
         Result? alRetirar = null,
-        QuienLeeDto? quienLee = null) : IMediator
+        QuienLeeDto? quienLee = null,
+        bool fallaLectura = false) : IMediator
     {
         public List<object> Recibidos { get; } = [];
 
@@ -1788,6 +1820,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
                 ObtenerAsignacionesContratoTecQuery => detalle,
                 AsignarTrabajadoresContratoAccesoCommand => alAsignar,
                 RetirarTrabajadorContratoAccesoCommand => alRetirar,
+                ObtenerQuienLeeQuery when fallaLectura => throw new InvalidOperationException("Fallo de lectura"),
                 ObtenerQuienLeeQuery => quienLee,
                 _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
             };

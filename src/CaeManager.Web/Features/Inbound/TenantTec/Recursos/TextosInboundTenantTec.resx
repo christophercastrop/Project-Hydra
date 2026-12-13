@@ -237,6 +237,15 @@
   <data name="EstadoPendienteSubir" xml:space="preserve">
     <value>Pendiente de subir</value>
   </data>
+  <data name="EstadoGuardado" xml:space="preserve">
+    <value>Guardado</value>
+  </data>
+  <data name="AvisoSinEntrega" xml:space="preserve">
+    <value>Los documentos que subes para este contrato se guardan en tu organización. Todavía no se entregan ni se validan.</value>
+  </data>
+  <data name="AvisoEntregaDesconocida" xml:space="preserve">
+    <value>Los documentos que subes para este contrato se guardan en tu organización. El estado de la entrega y la validación no está disponible.</value>
+  </data>
   <data name="EstadoPendienteValidar" xml:space="preserve">
     <value>Pendiente de validar</value>
   </data>

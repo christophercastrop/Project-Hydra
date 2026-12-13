@@ -45,7 +45,8 @@ public sealed record DetalleContratoTec(
     DateOnly? FechaFin,
     IReadOnlyList<AsignacionTec> Asignaciones,
     IReadOnlyList<TrabajadorAsignableTec> Trabajadores,
-    bool PuedeAsignar = false)
+    bool PuedeAsignar = false,
+    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible)
 {
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada && !a.Rechazada);
 }
@@ -166,7 +167,10 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
                 dto.Trabajadores
                     .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado))
                     .ToList(),
-                dto.PuedeAsignar);
+                dto.PuedeAsignar,
+                dto.PuedeAsignar
+                    ? (await EntregaDocumentalTec.ConsultarAsync(mediator, ct)).ParaContrato(dto.ContratoAccesoId)
+                    : EstadoEntregaTec.NoDisponible);
     }
 
     public async Task<ResultadoAsignacionTec> AsignarAsync(

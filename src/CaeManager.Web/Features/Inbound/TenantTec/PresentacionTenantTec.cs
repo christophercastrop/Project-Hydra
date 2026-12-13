@@ -43,12 +43,20 @@ public static class PresentacionTenantTec
     public static string FechaHoraPeninsular(DateTime instanteUtc) =>
         instanteUtc.EnHoraPeninsular().ToString(FormatoFechaHora, System.Globalization.CultureInfo.InvariantCulture);
 
+    public static string? AvisoEntrega(IStringLocalizer<TextosInboundTenantTec> textos, EstadoEntregaTec entrega) => entrega switch
+    {
+        EstadoEntregaTec.LecturaVigente => null,
+        EstadoEntregaTec.SinEntrega => textos["AvisoSinEntrega"].Value,
+        _ => textos["AvisoEntregaDesconocida"].Value,
+    };
+
     public static string Estado(IStringLocalizer<TextosInboundTenantTec> textos, EstadoRequerimientoTec estado) => estado switch
     {
         EstadoRequerimientoTec.Rechazado => textos["EstadoRechazado"],
         EstadoRequerimientoTec.PendienteDeSubir => textos["EstadoPendienteSubir"],
         EstadoRequerimientoTec.Incompleto => textos["EstadoIncompleto"],
         EstadoRequerimientoTec.PendienteDeValidar => textos["EstadoPendienteValidar"],
+        EstadoRequerimientoTec.Guardado => textos["EstadoGuardado"],
         _ => textos["EstadoValidado"],
     };
 
@@ -58,6 +66,7 @@ public static class PresentacionTenantTec
         EstadoRequerimientoTec.PendienteDeSubir => TonoBadge.Advertencia,
         EstadoRequerimientoTec.Incompleto => TonoBadge.Advertencia,
         EstadoRequerimientoTec.PendienteDeValidar => TonoBadge.Info,
+        EstadoRequerimientoTec.Guardado => TonoBadge.Advertencia,
         _ => TonoBadge.Exito,
     };
 

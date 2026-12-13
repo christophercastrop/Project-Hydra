@@ -12,6 +12,7 @@
    B-20. Sin backend, «Subir» queda deshabilitado y lo dice. *@
 @{
     var r = Requerimiento;
+    var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
 }
 <DrawerFormulario Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
                   HayCambios="HayCambios" Guardando="_subiendo" MensajeError="@_error"
@@ -27,12 +28,15 @@
         {
             <section class="sub-hecho" aria-live="polite">
                 <h3 class="det-titulo">@Textos["SbHechoTitulo"]</h3>
-                <Badge Tono="TonoBadge.Info">@Textos["EstadoPendienteValidar"]</Badge>
+                @if (avisoEntrega is null)
+                {
+                    <Badge Tono="TonoBadge.Info">@Textos["EstadoPendienteValidar"]</Badge>
+                }
                 @if (_seConvierte)
                 {
                     <p class="det-sub">@Textos["SbConversion"]</p>
                 }
-                <p class="det-sub">@Textos["SbLoValidara", r.ClienteEmpresarial]</p>
+                <p class="det-sub">@(avisoEntrega ?? Textos["SbLoValidara", r.ClienteEmpresarial].Value)</p>
                 @if (!string.IsNullOrWhiteSpace(hecho.SiguientePendiente))
                 {
                     <p><strong>@Textos["SbSiguiente", hecho.SiguientePendiente]</strong></p>
@@ -57,6 +61,10 @@
                 <dd>@r.ClienteEmpresarial</dd>
             </dl>
 
+            @if (avisoEntrega is not null)
+            {
+                <p role="note">@avisoEntrega</p>
+            }
             @if (r.Historial.Count > 0 && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
             {
                 var ultimo = r.Historial[0];
