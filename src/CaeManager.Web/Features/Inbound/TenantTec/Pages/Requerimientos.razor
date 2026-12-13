@@ -154,7 +154,7 @@
 <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
                       VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
-<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="ContinuarSubidaAsync" />
+<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSubidaTrasCierre="CargarAsync" OnSiguiente="ContinuarSubidaAsync" />
 
 </LimiteDeErrores>
 

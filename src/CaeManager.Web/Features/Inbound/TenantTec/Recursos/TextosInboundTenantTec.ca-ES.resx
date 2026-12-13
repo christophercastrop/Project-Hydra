@@ -693,11 +693,38 @@
   <data name="SbFirma" xml:space="preserve">
     <value>El contingut no coincideix amb el format admès.</value>
   </data>
-  <data name="SbLectura" xml:space="preserve">
-    <value>No s’ha pogut llegir l’arxiu. Torna’l a seleccionar.</value>
+  <data name="SbComplejo" xml:space="preserve">
+    <value>El PDF és massa complex. Prova de reduir-lo o de dividir-lo.</value>
   </data>
   <data name="SbLongitud" xml:space="preserve">
     <value>La mida real no coincideix amb la indicada.</value>
+  </data>
+  <data name="SbWordOcupado" xml:space="preserve">
+    <value>La conversió de Word està ocupada. Torna-ho a provar d’aquí a un minut o puja l’arxiu en PDF.</value>
+  </data>
+  <data name="SbPaginas" xml:space="preserve">
+    <value>El document supera el màxim de {0} pàgines.</value>
+  </data>
+  <data name="SbAntesArchivo" xml:space="preserve">
+    <value>Mou abans {0}</value>
+  </data>
+  <data name="SbDespuesArchivo" xml:space="preserve">
+    <value>Mou després {0}</value>
+  </data>
+  <data name="SbQuitarArchivo" xml:space="preserve">
+    <value>Treu {0}</value>
+  </data>
+  <data name="SbAnadidos" xml:space="preserve">
+    <value>Arxius afegits: {0}. Total: {1}.</value>
+  </data>
+  <data name="SbQuitado" xml:space="preserve">
+    <value>S’ha tret {0}.</value>
+  </data>
+  <data name="SbPosicion" xml:space="preserve">
+    <value>{0} ocupa la posició {1} de {2}.</value>
+  </data>
+  <data name="SbNoAnadidos" xml:space="preserve">
+    <value>No s’ha afegit cap arxiu. Pots triar fins a {0} arxius en total.</value>
   </data>
   <data name="SbNoConvertido" xml:space="preserve">
     <value>No s’ha pogut incorporar al PDF. Comprova que s’obre sense contrasenya i que conté pàgines llegibles.</value>

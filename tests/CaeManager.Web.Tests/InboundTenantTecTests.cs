@@ -393,6 +393,58 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void SubirDocumento_conserva_el_selector_anterior_hasta_quitar_su_ultimo_archivo()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        var anterior = cut.FindComponent<InputFile>();
+        var referencia = anterior.Instance.Element!.Value;
+        anterior.UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
+            InputFileContent.CreateFromText("%PDF", "dos.pdf"));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
+
+        referencia.ShouldBeElementReferenceTo(cut.FindAll(".sub-zona input").Last());
+        cut.Find("button[aria-label='Quitar uno.pdf']").Click();
+        referencia.ShouldBeElementReferenceTo(cut.FindAll(".sub-zona input").Last());
+        cut.Find("button[aria-label='Quitar dos.pdf']").Click();
+
+        cut.FindAll(".sub-zona input").Should().HaveCount(2);
+        cut.FindComponents<InputFile>().Select(c => c.Instance.Element).Should().NotContain(referencia);
+        cut.Find(".sub-archivos li > span").TextContent.Should().Be("tres.pdf");
+    }
+
+    [Fact]
+    public void SubirDocumento_identifica_las_acciones_anuncia_los_cambios_y_recoloca_el_foco()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        string Anuncio() => cut.Find(".sub-anuncio[aria-live=polite]").TextContent;
+        void ComprobarFoco(int veces, string selector) =>
+            JSInterop.VerifyFocusAsyncInvoke(veces)[^1].Arguments[0].ShouldBeElementReferenceTo(cut.Find(selector));
+
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
+            InputFileContent.CreateFromText("%PDF", "dos.pdf"));
+
+        Anuncio().Should().Contain("Archivos añadidos: 2");
+        ComprobarFoco(1, ".sub-zona input");
+        cut.Find(".sub-archivos li").QuerySelectorAll("button").Select(b => b.GetAttribute("aria-label"))
+            .Should().Equal("Mover antes uno.pdf", "Mover después uno.pdf", "Quitar uno.pdf");
+        cut.Find("button[aria-label='Mover después uno.pdf']").Click();
+        Anuncio().Should().Contain("uno.pdf ocupa la posición 2 de 2");
+        ComprobarFoco(2, ".sub-archivos li:first-child");
+        cut.Find("button[aria-label='Mover antes uno.pdf']").Click();
+        Anuncio().Should().Contain("uno.pdf ocupa la posición 1 de 2");
+        ComprobarFoco(3, ".sub-archivos li:last-child");
+        cut.Find("button[aria-label='Quitar uno.pdf']").Click();
+        Anuncio().Should().Contain("Se ha quitado uno.pdf");
+        ComprobarFoco(4, ".sub-archivos li");
+        cut.Find("button[aria-label='Quitar dos.pdf']").Click();
+        ComprobarFoco(5, ".sub-zona input");
+    }
+
+    [Fact]
     public void SubirDocumento_rechaza_la_seleccion_excesiva_sin_recortarla()
     {
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
@@ -401,24 +453,29 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "primero.pdf"));
-        cut.FindComponent<InputFile>().UploadFiles(Enumerable.Range(1, 21)
+        cut.FindComponent<InputFile>().UploadFiles(Enumerable.Range(1, 20)
             .Select(i => InputFileContent.CreateFromText("%PDF", $"{i}.pdf")).ToArray());
 
-        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("20 archivos");
+        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se ha añadido ningún archivo").And.Contain("20 archivos");
         cut.FindAll(".sub-archivos li").Should().ContainSingle().Which.TextContent.Should().Contain("primero.pdf");
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
-        subida.Envios.Should().Be(0);
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir").Click();
+        subida.Envios.Should().Be(1);
+        subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("primero.pdf");
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task SubirDocumento_ignora_el_doble_clic_y_no_aplica_una_respuesta_a_otro_formulario(bool navegar, bool volver)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task SubirDocumento_ignora_el_doble_clic_y_recarga_sin_aplicar_la_respuesta_a_otro_formulario(
+        bool navegar, bool volver, bool cerrar)
     {
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
-        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        var lista = new RequerimientosDoble(true, Datos());
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
@@ -438,6 +495,17 @@ public sealed class InboundTenantTecTests : BunitContext
             BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Be("Espera a que termine la subida del documento anterior.");
         }
 
+        var drawer = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>();
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        if (cerrar)
+        {
+            await cut.InvokeAsync(() => drawer.Instance.VisibleChanged.InvokeAsync(false));
+            cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+            await cut.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos?origen=lista"));
+        }
+
+        lista.Datos = Datos().Where(r => r.Id != PendienteId).ToArray();
+        cut.Find($"tr[data-requerimiento='{PendienteId}']");
         pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
         await envio;
         subida.Envios.Should().Be(1);
@@ -446,7 +514,12 @@ public sealed class InboundTenantTecTests : BunitContext
         {
             cut.FindAll(".sub-hecho, .sub-archivos li").Should().BeEmpty();
             BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+            await cut.InvokeAsync(() => drawer.Instance.VisibleChanged.InvokeAsync(false));
         }
+        if (cerrar)
+            navegacion.Uri.Should().EndWith("?origen=lista");
+        if (navegar || cerrar)
+            cut.FindAll($"tr[data-requerimiento='{PendienteId}']").Should().BeEmpty();
         else
         {
             cut.Find(".sub-hecho").TextContent.Should().Contain("Otro pendiente");

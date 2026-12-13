@@ -68,11 +68,14 @@
     background-color: var(--color-surface-hover);
 }
 
+.sub-zona:focus-within,
+.sub-archivos li:focus,
 .sub-camara:focus-within {
     outline: var(--border-focus);
     outline-offset: 2px;
 }
 
+.sub-anuncio,
 .sub-zona ::deep input[type="file"],
 .sub-camara ::deep input[type="file"] {
     position: absolute;

@@ -693,11 +693,38 @@
   <data name="SbFirma" xml:space="preserve">
     <value>El contenido no coincide con el formato admitido.</value>
   </data>
-  <data name="SbLectura" xml:space="preserve">
-    <value>No se ha podido leer el archivo. Vuelve a seleccionarlo.</value>
+  <data name="SbComplejo" xml:space="preserve">
+    <value>El PDF es demasiado complejo. Prueba a reducirlo o dividirlo.</value>
   </data>
   <data name="SbLongitud" xml:space="preserve">
     <value>El tamaño real no coincide con el indicado.</value>
+  </data>
+  <data name="SbWordOcupado" xml:space="preserve">
+    <value>La conversión de Word está ocupada. Inténtalo de nuevo en un minuto o sube el archivo en PDF.</value>
+  </data>
+  <data name="SbPaginas" xml:space="preserve">
+    <value>El documento supera el máximo de {0} páginas.</value>
+  </data>
+  <data name="SbAntesArchivo" xml:space="preserve">
+    <value>Mover antes {0}</value>
+  </data>
+  <data name="SbDespuesArchivo" xml:space="preserve">
+    <value>Mover después {0}</value>
+  </data>
+  <data name="SbQuitarArchivo" xml:space="preserve">
+    <value>Quitar {0}</value>
+  </data>
+  <data name="SbAnadidos" xml:space="preserve">
+    <value>Archivos añadidos: {0}. Total: {1}.</value>
+  </data>
+  <data name="SbQuitado" xml:space="preserve">
+    <value>Se ha quitado {0}.</value>
+  </data>
+  <data name="SbPosicion" xml:space="preserve">
+    <value>{0} ocupa la posición {1} de {2}.</value>
+  </data>
+  <data name="SbNoAnadidos" xml:space="preserve">
+    <value>No se ha añadido ningún archivo. Puedes elegir hasta {0} archivos en total.</value>
   </data>
   <data name="SbNoConvertido" xml:space="preserve">
     <value>No se ha podido incorporar al PDF. Comprueba que se abre sin contraseña y que contiene páginas legibles.</value>

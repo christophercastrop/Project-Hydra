@@ -1,11 +1,13 @@
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -121,10 +123,16 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         public List<string> Eliminados { get; } = [];
 
+        public bool FallaAlGuardar { get; init; }
+        public int IntentosDeGuardado { get; private set; }
+
         public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
             using var memoria = new MemoryStream();
+            IntentosDeGuardado++;
             await contenido.CopyToAsync(memoria, cancellationToken);
+            if (FallaAlGuardar)
+                throw new IOException(CorreoPersonal);
             var clave = $"clave-{Guardados.Count + 1}-{nombreArchivoOriginal}";
             Guardados[clave] = memoria.ToArray();
             return clave;
@@ -142,10 +150,62 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         }
     }
 
+    private sealed class LecturaInterrumpida(byte[] contenido, CancellationTokenSource fuente) : MemoryStream(contenido)
+    {
+        public int BytesLeidos { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var leidos = await base.ReadAsync(buffer[..(buffer.Length / 2)], cancellationToken);
+            BytesLeidos += leidos;
+            fuente.Cancel();
+            return leidos;
+        }
+    }
+
     private sealed class ConversorQueNadieDebeTocar : IConversorWordPdfService
     {
         public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Un PDF no pasa por el conversor de Word.");
+    }
+
+    private sealed class UnidorDePrueba : IUnidorPdf
+    {
+        private readonly PdfSharpUnidorPdf _motor = new(NullLogger<PdfSharpUnidorPdf>.Instance);
+        public int Inspecciones { get; private set; }
+        public int Uniones { get; private set; }
+
+        public Task<Result<InfoPdfParaUnir>> InspeccionarAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
+        {
+            Inspecciones++;
+            return Task.FromResult(_motor.Inspeccionar(contenidoPdf));
+        }
+
+        public Task<Result<PdfUnido>> UnirAsync(IReadOnlyList<byte[]> pdfs, CancellationToken cancellationToken)
+        {
+            Uniones++;
+            return Task.FromResult(_motor.Unir(pdfs));
+        }
+    }
+
+    private sealed class ConversorDePrueba(Exception? fallo = null) : IConversorWordPdfService
+    {
+        public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) =>
+            fallo is null ? Task.FromResult(PdfDeUnaPagina(180)) : throw fallo;
+    }
+
+    private static byte[] Word()
+    {
+        using var memoria = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(memoria, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            foreach (var nombre in new[] { "[Content_Types].xml", "word/document.xml" })
+            {
+                using var entrada = zip.CreateEntry(nombre).Open();
+                entrada.Write("<documento/>"u8);
+            }
+        }
+        return memoria.ToArray();
     }
 
     private static IPresupuestoMemoriaDocumentos Presupuesto() =>
@@ -161,8 +221,9 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     private SubidaDocumentoTenantTecConBackend Adaptador(
-        MediadorDePrueba mediador, AlmacenEnMemoria almacen, ILogger<SubidaDocumentoTenantTecConBackend>? registro = null) =>
-        new(mediador, almacen, new ConversorQueNadieDebeTocar(), Presupuesto(),
+        MediadorDePrueba mediador, AlmacenEnMemoria almacen, ILogger<SubidaDocumentoTenantTecConBackend>? registro = null,
+        IConversorWordPdfService? conversor = null, IUnidorPdf? unidor = null) =>
+        new(mediador, almacen, conversor ?? new ConversorQueNadieDebeTocar(), unidor ?? new UnidorDePrueba(), Presupuesto(),
             registro ?? NullLogger<SubidaDocumentoTenantTecConBackend>.Instance,
             Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
@@ -194,6 +255,130 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         pdf.PageCount.Should().Be(2);
         pdf.Pages[0].Rotate.Should().Be(90);
         pdf.Pages[1].Rotate.Should().Be(180);
+    }
+
+    [Fact]
+    public async Task PDF_imagen_y_Word_se_guardan_en_orden_en_un_unico_documento()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var imagen = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", PdfDeUnaPagina(90)), Archivo("foto.png", imagen), Archivo("tres.docx", Word())],
+            null, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen, conversor: new ConversorDePrueba()).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        var comando = mediador.Subidas.Should().ContainSingle().Which;
+        almacen.Guardados.Should().ContainSingle();
+        using var flujo = new MemoryStream(almacen.Guardados[comando.ArchivoUrl]);
+        using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        pdf.PageCount.Should().Be(3);
+        pdf.Pages[0].Rotate.Should().Be(90);
+        pdf.Pages[1].Rotate.Should().Be(0);
+        pdf.Pages[2].Rotate.Should().Be(180);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_guardado_no_se_manda_el_comando_ni_queda_archivo()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria { FallaAlGuardar = true };
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
+
+        var respuesta = await Adaptador(mediador, almacen, registro).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain("Inténtalo de nuevo");
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle().Which.Contenido.Should().Contain("Diagnostico=IOException");
+        almacen.IntentosDeGuardado.Should().Be(1);
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cancelar_a_mitad_de_la_segunda_lectura_no_guarda_ni_registra_un_fallo()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
+        using var fuente = new CancellationTokenSource();
+        var pdf = PdfDeUnaPagina();
+        using var flujo = new LecturaInterrumpida(pdf, fuente);
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", pdf), new ArchivoSubidaTec("dos.pdf", pdf.Length, _ => flujo)], null, null, null);
+
+        var subir = () => Adaptador(mediador, almacen, registro).SubirAsync(solicitud, fuente.Token);
+
+        await subir.Should().ThrowAsync<OperationCanceledException>();
+        flujo.BytesLeidos.Should().Be(pdf.Length / 2);
+        registro.Entradas.Should().BeEmpty();
+        almacen.IntentosDeGuardado.Should().Be(0);
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Un_fallo_transitorio_no_se_atribuye_al_archivo_y_solo_se_registra_el_inesperado(bool ocupado, bool lectura)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
+        const string nombre = "privado.docx";
+        Exception fallo = ocupado ? new ConversionWordPdfOcupadaException() : new IOException(nombre);
+        var archivo = Archivo(nombre, Word());
+        if (lectura)
+            archivo = archivo with { Abrir = _ => throw fallo };
+
+        var respuesta = await Adaptador(mediador, almacen, registro, new ConversorDePrueba(fallo))
+            .SubirAsync(new SolicitudSubidaTec(fila.Id, [archivo], null, null, null));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain(ocupado ? "ocupada" : "Inténtalo de nuevo").And.NotContain(nombre);
+        if (ocupado)
+            registro.Entradas.Should().BeEmpty();
+        else
+        {
+            registro.DebeEstarLimpioDeDatosPersonales(nombre);
+            registro.Entradas.Should().ContainSingle().Which.Contenido.Should()
+                .Contain($"RequerimientoId={fila.Id}").And.Contain("Diagnostico=IOException");
+        }
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_PDF_que_supera_el_limite_de_paginas_se_rechaza_en_la_inspeccion_antes_de_unir()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var unidor = new UnidorDePrueba();
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        for (var i = 0; i <= LimitesUnionPdf.MaximoPaginasTotales; i++)
+            documento.AddPage();
+        using var memoria = new MemoryStream();
+        documento.Save(memoria);
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("largo.pdf", memoria.ToArray())], null, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen, unidor: unidor).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain("2 (largo.pdf)").And.Contain($"{LimitesUnionPdf.MaximoPaginasTotales} páginas");
+        unidor.Inspecciones.Should().Be(2);
+        unidor.Uniones.Should().Be(0);
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
     }
 
     [Theory]
@@ -443,6 +628,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         Services.AddSingleton<IMediator>(mediador);
         Services.AddSingleton<IFileStorageService>(almacen);
         Services.AddSingleton<IConversorWordPdfService>(new ConversorQueNadieDebeTocar());
+        Services.AddSingleton<IUnidorPdf>(new UnidorDePrueba());
         Services.AddSingleton(Presupuesto());
         Services.AddScoped<IRequerimientosTenantTec>(sp => new RequerimientosTenantTecConBackend(
             mediadorListado, sp.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()));
