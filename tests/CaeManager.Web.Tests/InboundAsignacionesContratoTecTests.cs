@@ -68,7 +68,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
                 new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", YaAsignado: false),
                 new TrabajadorAsignableTec(AnaId, "Ana Ruiz Sanz", null, YaAsignado: false),
             ],
-            PuedeAsignar: puedeAsignar);
+            PuedeAsignar: puedeAsignar, Entrega: EstadoEntregaTec.LecturaVigente);
 
     private sealed class AsignacionesDoble(DetalleContratoTec? detalle) : IAsignacionesContratoTenantTec
     {
@@ -123,7 +123,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
             return RetiradaRetenida ?? Task.FromResult(RespuestaRetirada);
         }
 
-        public Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, CancellationToken ct = default)
+        public Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, AsignacionTec? aRetirar = null, CancellationToken ct = default)
         {
             VecesObtenido++;
             if (Cargas.TryDequeue(out var enCola))
@@ -463,6 +463,54 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         doble.Retiradas.Should().BeEmpty();
         doble.VecesObtenido.Should().Be(1);
         Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_relectura_previa_a_retirar_una_asignacion_sin_cambios_omite_la_consulta_de_entrega()
+    {
+        var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
+            new DateOnly(2026, 12, 14), null,
+            [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)],
+            [], PuedeAsignar: true);
+        var mediador = new MediadorFijo(detalle: dto, alRetirar: Result.Exito());
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var cut = Render<DetalleContratoAccesoTec>(p => p.Add(c => c.ContratoAccesoId, ContratoId));
+
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        Confirmar(cut).Click();
+
+        mediador.Recibidos.Select(p => p.GetType()).Should().Equal(
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery),
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(RetirarTrabajadorContratoAccesoCommand),
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery));
+    }
+
+    [Fact]
+    public void Si_cambia_la_confirmacion_antes_de_retirar_el_drawer_muestra_el_aviso_de_entrega_releido()
+    {
+        var pendiente = new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false);
+        var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
+            new DateOnly(2026, 12, 14), null, [pendiente],
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", null, YaAsignado: false)], PuedeAsignar: true);
+        var mediador = new MediadorFijo(detalle: dto, quienLee: LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee));
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var cut = Render<DetalleContratoAccesoTec>(p => p.Add(c => c.ContratoAccesoId, ContratoId));
+        cut.FindComponent<AsignarTrabajadoresDrawer>().Instance.Detalle.Entrega.Should().Be(EstadoEntregaTec.LecturaVigente);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+
+        mediador.Detalle = dto with { Asignaciones = [pendiente with { Confirmada = true }] };
+        mediador.QuienLee = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.RevocadaPorTi);
+        Confirmar(cut).Click();
+
+        mediador.Recibidos.Select(p => p.GetType()).Should().Equal(
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery),
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery));
+        cut.Find("[data-retirar-cambio]").Should().NotBeNull();
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cancelar").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").Click();
+        cut.Find(".atd-aviso-info").TextContent.Should().Contain("Ahora mismo no se entregan ni se validan.");
     }
 
     [Fact]
@@ -1367,6 +1415,40 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     }
     // ---------- Drawer (2.2 y 2.4) ----------
 
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, "Ahora mismo no se entregan ni se validan.")]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, "Ahora mismo no se entregan ni se validan.")]
+    [InlineData(null, "El estado de la entrega y la validación no está disponible.")]
+    [InlineData(EstadoLecturaTenantTce.Lee, null)]
+    public async Task El_drawer_informa_de_la_entrega_sin_impedir_asignar(EstadoLecturaTenantTce? lectura, string? aviso)
+    {
+        var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
+            new DateOnly(2026, 12, 14), null, [],
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", null, YaAsignado: false)], PuedeAsignar: true);
+        var mediador = new MediadorFijo(detalle: dto, quienLee: lectura is { } estado
+            ? LecturaParaEntregaTec.Panorama(ContratoId, estado) : null, fallaLectura: lectura is null);
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var detalle = await Services.GetRequiredService<IAsignacionesContratoTenantTec>().ObtenerAsync(ContratoId);
+        var cut = Render<AsignarTrabajadoresDrawer>(p => p.Add(c => c.Visible, true).Add(c => c.Detalle, detalle!));
+
+        var texto = cut.Find(".atd-aviso-info").TextContent;
+        texto.Should().NotContain("se aportan solos").And.NotContain("Pendiente de validación");
+        if (lectura is EstadoLecturaTenantTce.SinConsentimiento or EstadoLecturaTenantTce.RevocadaPorTi)
+            texto.Should().NotContain("confirma o rechaza la asignación.");
+        else
+            texto.Should().Contain("Quedarán «Pendiente de confirmar»: Conservas Rías Altas S.A. confirma o rechaza la asignación.");
+        if (aviso is null)
+            texto.Should().NotContain("se guardan en tu organización");
+        else
+            texto.Should().Contain("se guardan en tu organización").And.Contain(aviso)
+                .And.NotContain("Fallo de lectura");
+        if (lectura is null)
+            texto.Should().MatchRegex(@"la asignación\.\s+Los documentos", "las dos frases van separadas");
+        Marcar(cut, MarcosId);
+        Primario(cut).HasAttribute("disabled").Should().BeFalse();
+    }
+
     [Fact]
     public void Drawer_lista_los_Trabajadores_de_la_Empresa_con_el_aviso_de_pendientes()
     {
@@ -1600,8 +1682,12 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         var detalle = await Adaptador(mediador).ObtenerAsync(ContratoId);
 
-        mediador.Recibidos.Should().ContainSingle().Which.Should().Be(new ObtenerAsignacionesContratoTecQuery(ContratoId));
-        detalle!.ContratoAccesoId.Should().Be(ContratoId);
+        mediador.Recibidos[0].Should().Be(new ObtenerAsignacionesContratoTecQuery(ContratoId));
+        mediador.Recibidos.Should().HaveCount(puedeAsignar ? 2 : 1);
+        if (puedeAsignar)
+            mediador.Recibidos[1].Should().BeOfType<ObtenerQuienLeeQuery>();
+        detalle!.Entrega.Should().Be(EstadoEntregaTec.NoDisponible);
+        detalle.ContratoAccesoId.Should().Be(ContratoId);
         detalle.CentroId.Should().Be(CentroId);
         detalle.Centro.Should().Be("Centro sin nombre disponible");
         detalle.Estado.Should().Be(EstadoContratoTec.Activo);
@@ -1776,19 +1862,23 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         AsignacionesContratoTecDto? detalle = null,
         Result<IReadOnlyList<Guid>>? alAsignar = null,
         Result? alRetirar = null,
-        QuienLeeDto? quienLee = null) : IMediator
+        QuienLeeDto? quienLee = null,
+        bool fallaLectura = false) : IMediator
     {
         public List<object> Recibidos { get; } = [];
+        public AsignacionesContratoTecDto? Detalle { get; set; } = detalle;
+        public QuienLeeDto? QuienLee { get; set; } = quienLee;
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Recibidos.Add(request);
             object? respuesta = request switch
             {
-                ObtenerAsignacionesContratoTecQuery => detalle,
+                ObtenerAsignacionesContratoTecQuery => Detalle,
                 AsignarTrabajadoresContratoAccesoCommand => alAsignar,
                 RetirarTrabajadorContratoAccesoCommand => alRetirar,
-                ObtenerQuienLeeQuery => quienLee,
+                ObtenerQuienLeeQuery when fallaLectura => throw new InvalidOperationException("Fallo de lectura"),
+                ObtenerQuienLeeQuery => QuienLee,
                 _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
             };
             return Task.FromResult((TResponse)respuesta!);

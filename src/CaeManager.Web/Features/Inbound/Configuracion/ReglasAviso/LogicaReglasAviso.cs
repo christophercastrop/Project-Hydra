@@ -116,8 +116,11 @@ public sealed class BorradorRegla
     public bool Activa { get; set; } = true;
     public string Nombre { get; set; } = string.Empty;
     public DisparadorAviso Disparador { get; set; } = DisparadorAviso.Vencimiento;
-    public int? Dias { get; set; } = 15;
-    public int? Repeticion { get; set; } = 0;
+    // CampoTexto necesita recibir el texto tal cual. Validar y guardar leen el entero sin reescribir «05» como «5».
+    internal string TextoDias { get; set; } = "15";
+    internal string TextoRepeticion { get; set; } = "0";
+    public int? Dias { get => Entero(TextoDias); set => TextoDias = Numero(value); }
+    public int? Repeticion { get => Entero(TextoRepeticion); set => TextoRepeticion = Numero(value); }
     public List<string> Estados { get; set; } = [];
     public string DiaResumen { get; set; } = "lunes";
     public bool ParaEmpresa { get; set; } = true;
@@ -128,6 +131,10 @@ public sealed class BorradorRegla
     public List<string> Centros { get; set; } = [];
     public string Asunto { get; set; } = string.Empty;
     public string Cuerpo { get; set; } = string.Empty;
+
+    private static string Numero(int? n) => n?.ToString() ?? string.Empty;
+
+    private static int? Entero(string v) => int.TryParse(v, out var n) ? n : null;
 
     public static BorradorRegla Nuevo()
     {

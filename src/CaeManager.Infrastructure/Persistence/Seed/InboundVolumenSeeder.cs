@@ -430,7 +430,7 @@ public static class InboundVolumenSeeder
                     PerfilVolumenInbound.NotasDelContrato(plan.Indice));
                 contrato.VincularTenantContratista(tecs[plan.Tec].Id);
                 if (plan.Indice == 0)
-                    contrato.Actualizar(hoy.AddYears(1), contrato.Notas, gestoraId, DateTime.UtcNow);
+                    contrato.Actualizar(hoy.AddYears(1), CambioNotasContrato.Conservar, gestoraId, DateTime.UtcNow);
                 db.ContratosAcceso.Add(contrato);
             }
 

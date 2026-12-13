@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using System.Reflection;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Centros;
@@ -57,6 +58,7 @@ public static class ApplicationServiceCollectionExtensions
         // La autorización de Inbound (B-03): capacidades desde el papel activo y el rol; todo handler Inbound la llama.
         services.AddScoped<CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound,
             CaeManager.Application.Inbound.Autorizacion.AutorizacionInbound>();
+        services.AddScoped<IPermisoDeclararPerfilTrabajador, DeclararPerfilTrabajadorCommandHandler>();
         // Coste de acceso a datos del mismo scope (lo lee la cabecera Server-Timing).
         services.AddScoped<CosteCarga>();
         services.AddScoped<CaeManager.Application.Integraciones.ConectoresPlataformaCae.IOperacionesConectorPlataformaCae,

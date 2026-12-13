@@ -52,7 +52,14 @@
         }
     </div>
     <div class="atd-aviso-info" role="note">
-        <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["AcAvisoPendientes", Detalle.Cliente]</span>
+        <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" />
+        <span>
+            @if (Detalle.Entrega != EstadoEntregaTec.SinEntrega)
+            {
+                <text>@Textos["AcAvisoPendientes", Detalle.Cliente]@(" ")</text>
+            }
+            @PresentacionTenantTec.AvisoEntrega(Textos, Detalle.Entrega)
+        </span>
     </div>
 </DrawerFormulario>
 @code {
