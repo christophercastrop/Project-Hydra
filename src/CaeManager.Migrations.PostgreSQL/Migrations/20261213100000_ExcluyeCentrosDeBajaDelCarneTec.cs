@@ -10,7 +10,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// El Trabajador con una entrada abierta puede salir con el QR que ya tenía. La portería del Tenant TCE
     /// comprueba ese token y la entrada abierta sin volver a consultar el carné del Tenant TEC. Límite: si ya no conserva
     /// ese QR, o su clave de firma se retiró, el carné nuevo no cubre el Centro y la entrada queda abierta hasta que exista
-    /// la salida manual. Es el mismo límite que al finalizar un contrato.
+    /// la salida manual. Es el mismo límite que al finalizar el último contrato que habilita ese Centro.
     /// </summary>
     public partial class ExcluyeCentrosDeBajaDelCarneTec : Migration
     {

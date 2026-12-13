@@ -213,6 +213,9 @@ public class LecturaInboundPorParticipacionTests
         const string filtro = " AND NOT ce.\"EstaEliminado\"";
         Regex.Matches(up, Regex.Escape(filtro)).Should().ContainSingle();
         up.Replace(filtro, "", StringComparison.Ordinal).Should().Be(down, "fuera del filtro, la función es la misma");
+        up.Should().Contain(
+            "JOIN public.\"Centros\" ce ON ce.\"TenantId\" = c.\"TenantId\" AND ce.\"Id\" = c.\"CentroId\"" + filtro,
+            "en la unión excluye el Centro siempre; dentro de otra condición, un contrato con fecha de fin podría saltárselo");
     }
 
     [Fact]
