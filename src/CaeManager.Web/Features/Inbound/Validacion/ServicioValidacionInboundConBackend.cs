@@ -140,8 +140,7 @@ public sealed class ServicioValidacionInboundConBackend(
             cancellationToken);
     }
 
-    // shortcut: sin backend, cablear cuando la evidencia guarde la causa «Incompleto» (K-5 de ADR-013: hoy la evidencia guarda
-    // la causa con el enum de acreditación, que no la tiene); el veredicto previo ya la admite en su CHECK.
+    // shortcut: escritura de Incompleto cerrada, activar el veredicto previo en B-22b cuando todas las instancias lean la causa.
     public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
 
@@ -156,11 +155,11 @@ public sealed class ServicioValidacionInboundConBackend(
             : RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(veredictoId, _veredictos.GetValueOrDefault(veredictoId), Deshacible: false));
     }
 
-    // shortcut: sin backend, cablear cuando entre B-27 (lote con muestreo, R-2).
+    // shortcut: lote sin conectar, conectar cuando B-26 acredite la elegibilidad y se confirme la revisión del original completo.
     public Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
 
-    // shortcut: sin backend, cablear cuando entre B-27 (lote con muestreo, R-2) sobre el Deshacer de B-22.
+    // shortcut: Deshacer sin conectar, conectar al recibir el comprobante del lote tras revisar el original completo.
     public Task<RespuestaValidacion<LoteRegistrado>> DeshacerLoteAsync(Guid loteId, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
 

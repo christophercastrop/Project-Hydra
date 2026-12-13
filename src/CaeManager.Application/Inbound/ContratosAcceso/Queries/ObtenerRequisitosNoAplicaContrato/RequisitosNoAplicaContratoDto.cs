@@ -12,7 +12,30 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisit
 /// </param>
 /// <param name="Hoy">El día de negocio de Europe/Madrid con el que se decidió qué «No aplica» está vigente.</param>
 public sealed record RequisitosNoAplicaContratoDto(
-    Guid ContratoAccesoId, bool ContratoCerrado, DateOnly Hoy, IReadOnlyList<RequisitoNoAplicaContratoDto> Requisitos);
+    Guid ContratoAccesoId, bool ContratoCerrado, DateOnly Hoy, IReadOnlyList<RequisitoNoAplicaContratoDto> Requisitos)
+{
+    public DateOnly FechaInicio { get; init; }
+    public DateOnly? FechaFin { get; init; }
+    // Las inclusiones añaden un nivel propio. No son requisitos de plantilla sobre los que marcar «No aplica».
+    public IReadOnlyList<InclusionContratoDto> Inclusiones { get; init; } = [];
+}
+
+public sealed record InclusionContratoDto(
+    Guid TipoDocumentoId, string TipoDocumentoNombre, EntidadRequisito Entidad, AjusteContratoDto Ajuste)
+{
+    public bool TipoArchivado { get; init; }
+    public bool AdmiteTolerancia { get; init; }
+    public NivelContratoDto? NivelHoy { get; init; }
+}
+
+public sealed record AjusteContratoDto(
+    Guid AjusteId, Guid Version, DateOnly VigenteDesde, DateOnly? VigenteHasta, string Motivo,
+    ValoresModificadosRequisito? Valores, AtributosInclusionRequisito? Atributos);
+
+/// <summary>El nivel de esta fila hoy, sin un sujeto concreto. El recuento y el bloqueo conjunto son nulos
+/// salvo que el ámbito efectivo de quien lee abarque todo el Tenant.</summary>
+public sealed record NivelContratoDto(
+    IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso, int? CubreNiveles, bool? BloqueaAccesoConjunto);
 
 /// <summary>
 /// Un requisito de plantilla que alcanza al contrato, por la capa de la que sale. Un mismo tipo de documento puede salir en
@@ -38,7 +61,16 @@ public sealed record RequisitoNoAplicaContratoDto(
     NivelExigencia NivelOrigen,
     bool BloqueaAcceso,
     bool AdmiteNoAplica,
-    IReadOnlyList<NoAplicaVigenteDto> NoAplica);
+    IReadOnlyList<NoAplicaVigenteDto> NoAplica)
+{
+    public IReadOnlyList<AjusteContratoDto> Ajustes { get; init; } = [];
+    public bool ExcluidoPorPais { get; init; }
+    public NivelContratoDto? NivelHoy { get; init; }
+    public ModoVigenciaRequisito? ModoPlantilla { get; init; }
+    public int? MesesPlantilla { get; init; }
+    public int? ToleranciaPlantilla { get; init; }
+    public bool AdmiteTolerancia { get; init; }
+}
 
 /// <summary>
 /// Un «No aplica» vigente, con todo lo que <c>EditarNoAplicaRequisitoCommand</c> sustituye (motivo, quién lo autoriza, el
@@ -46,8 +78,8 @@ public sealed record RequisitoNoAplicaContratoDto(
 /// </summary>
 /// <param name="SujetoId">
 /// Nulo: todo el contrato (o la Empresa contratista en un requisito de Empresa). Si no, un Trabajador o un vehículo o máquina,
-/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. El sujeto vive en el Tenant TEC: el Tenant TCE
-/// no tiene su nombre.
+/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. Esta lectura no trae el nombre del Trabajador.
+/// El selector de altas lo obtiene al consultar las asignaciones visibles del contrato.
 /// </param>
 /// <param name="VigenteDesde">Desde que se marca (Q11; DL 2026-11-25): editar no lo cambia.</param>
 /// <param name="VigenteHasta">Último día en que vale, o nulo si es permanente.</param>

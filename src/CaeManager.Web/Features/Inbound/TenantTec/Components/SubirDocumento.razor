@@ -57,13 +57,21 @@
                 <dd>@r.ClienteEmpresarial</dd>
             </dl>
 
-            @if (r.Estado == EstadoRequerimientoTec.Rechazado && r.Historial.Count > 0)
+            @if (r.Historial.Count > 0 && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
             {
                 var ultimo = r.Historial[0];
                 var motivo = r.Motivo ?? ultimo.Motivo;
                 @if (!string.IsNullOrWhiteSpace(motivo))
                 {
-                    <p class="det-motivo">@Textos["SbRechazado", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(ultimo.Fecha.DateTime)), motivo]</p>
+                    var fecha = PresentacionTenantTec.Fecha(DateOnly.FromDateTime(ultimo.Fecha.DateTime));
+                    @if (r.Estado == EstadoRequerimientoTec.Incompleto)
+                    {
+                        <p class="det-motivo">@Textos["SbIncompleto", fecha, motivo]</p>
+                    }
+                    else
+                    {
+                        <p class="det-motivo">@Textos["SbRechazado", fecha, motivo]</p>
+                    }
                 }
             }
 

@@ -24,6 +24,7 @@ using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -258,7 +259,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     // ------------------------------------------------------------ Editar requisito (tarjeta 9)
 
     [Fact]
-    public void Editar_requisito_lista_los_requisitos_y_el_panel_marca_lo_que_aun_no_tiene_backend()
+    public async Task Editar_requisito_lista_los_requisitos_y_el_panel_marca_lo_que_aun_no_tiene_backend()
     {
         Preparar();
 
@@ -269,7 +270,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Markup.Should().Contain("Lo pone TALVEG");
         cut.Markup.Should().Contain("Datos que lee la IA");
 
-        cut.Find("button[aria-label='Editar requisito Registro de entrega de EPI']").Click();
+        await cut.Find("button[aria-label='Editar requisito Registro de entrega de EPI']").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tolerancia tras el vencimiento"));
         cut.Markup.Should().Contain("Criterio de aceptación");
@@ -279,20 +280,19 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Anadir_un_requisito_del_catalogo_envia_origen_PropioTenant_y_la_Version_leida()
+    public async Task Anadir_un_requisito_del_catalogo_envia_origen_PropioTenant_y_la_Version_leida()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         // Los tipos que ya están en la plantilla salen deshabilitados; «Formación en altura» es libre.
-        cut.Find("input[type='search']").Input("altura");
+        await cut.Find("input[type='search']").InputAsync(new ChangeEventArgs { Value = "altura" });
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().ContainSingle());
-        cut.Find("button[role='option']").Click();
+        await cut.Find("button[role='option']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
-        cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == "Guardar").Should().NotBeEmpty());
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>()
@@ -317,24 +317,30 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
     // ------------------------------------------------------------ Escritura: errores, versión y opciones que admite el dominio
 
-    private IRenderedComponent<RequisitosPlantilla> AbrirEdicion(string nombre)
+    private static Task PulsarAnadirAsync<T>(IRenderedComponent<T> cut) where T : IComponent =>
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new MouseEventArgs());
+
+    private static async Task ElegirSieteDiasAsync(IRenderedComponent<RequisitosPlantilla> cut)
+    {
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").ClickAsync(new MouseEventArgs());
+        cut.WaitForState(() => cut.FindAll("button[aria-pressed]").Any(b => b.TextContent.Trim() == "7 días"));
+    }
+
+    private async Task<IRenderedComponent<RequisitosPlantilla>> AbrirEdicionAsync(string nombre)
     {
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain(nombre));
-        cut.Find($"button[aria-label='Editar requisito {nombre}']").Click();
+        await cut.WaitForElement($"button[aria-label='Editar requisito {nombre}']").ClickAsync(new MouseEventArgs());
         // Los campos ya se ven durante la lectura de equivalencias. Esperamos al repintado antes de interactuar con ellos.
         cut.WaitForAssertion(() => cut.Find(Documentales).QuerySelector("[aria-busy='true']").Should().BeNull());
         return cut;
     }
 
-    private IRenderedComponent<RequisitosPlantilla> AbrirEdicionDeEpi(bool cambiarTolerancia = true)
+    private async Task<IRenderedComponent<RequisitosPlantilla>> AbrirEdicionDeEpiAsync(bool cambiarTolerancia = true)
     {
-        var cut = AbrirEdicion("Registro de entrega de EPI");
+        var cut = await AbrirEdicionAsync("Registro de entrega de EPI");
         if (cambiarTolerancia)
-        {
-            cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
-            cut.WaitForAssertion(() => cut.FindAll("button[aria-pressed]").Should().Contain(b => b.TextContent.Trim() == "7 días"));
-        }
+            await ElegirSieteDiasAsync(cut);
         return cut;
     }
 
@@ -342,8 +348,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
             .ParentElement!.QuerySelector("textarea")!.InputAsync(new ChangeEventArgs { Value = texto });
 
-    private static void Guardar(IRenderedComponent<RequisitosPlantilla> cut) =>
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
+    private static async Task GuardarAsync(IRenderedComponent<RequisitosPlantilla> cut)
+    {
+        const string botones = "[role=dialog] button:not([disabled])";
+        cut.WaitForState(() => cut.FindAll(botones).Any(b => b.TextContent.Trim() == "Guardar"));
+        await cut.FindAll(botones).Last(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+    }
 
     private const string Documentales = "[data-pieza='equivalencias-documentales']";
     private const string AvisoPanel = ".drawer-aviso .alerta-formulario-panel[role='alert']";
@@ -356,12 +366,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         ConEpi(mediador, DestinatarioRequisito.Todos, TiposContratacion.Todos, ["Texto previo"]);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.WaitForAssertion(() => cut.FindAll($"{Documentales} select").Should().ContainSingle());
         cut.FindAll($"{Documentales} option").Select(o => o.GetAttribute("value")).Should()
             .BeEquivalentTo(new[] { "", TipoLegalId.ToString(), TipoLibreId.ToString() },
                 "se excluyen el tipo propio, los archivados y los de otro sujeto");
-        cut.Find($"{Documentales} select").Change(TipoLibreId.ToString());
+        await cut.Find($"{Documentales} select").ChangeAsync(new ChangeEventArgs { Value = TipoLibreId.ToString() });
         mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid())], true, true);
         if (duplicada) mediador.Escritura = Result.Fallo(EquivalenciaDocumentalErrores.YaExiste);
         await cut.FindAll($"{Documentales} button").Single(b => b.TextContent.Trim() == "Añadir equivalencia").ClickAsync(new());
@@ -379,7 +389,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             cut.FindAll(AvisoPanel).Should().BeEmpty();
         cut.Find(Documentales).TextContent.Should().NotContain("ya cubre el requisito");
         mediador.Escritura = Result.Exito();
-        Guardar(cut);
+        await GuardarAsync(cut);
         EdicionEnviada(cut, mediador).Atributos.Equivalencias.Should().Equal("Texto previo");
     }
 
@@ -391,7 +401,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var mediador = Preparar();
         var fila = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLibreId, Guid.NewGuid());
         mediador.Documentales = new([fila], true, true);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
         await EscribirEquivalenciasAsync(cut, "Texto en edición");
         var actualizada = fila with { Version = Guid.NewGuid() };
@@ -415,7 +425,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         retiradas.Should().HaveCount(conflicto ? 2 : 1);
         retiradas.First().Should().Be(new RetirarEquivalenciaDocumentalCommand(fila.Id, fila.Version));
         if (conflicto) retiradas.Last().Version.Should().Be(actualizada.Version);
-        Guardar(cut);
+        await GuardarAsync(cut);
         var edicion = EdicionEnviada(cut, mediador);
         edicion.Version.Should().Be(VersionPlantilla);
         edicion.Atributos.Equivalencias.Should().Equal("Texto en edición");
@@ -427,7 +437,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         mediador.LecturaEquivalencias = Task.FromException(new InvalidOperationException());
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.WaitForAssertion(() => cut.Find(AvisoPanel).TextContent.Should().Contain("No se han podido consultar las equivalencias"));
         cut.Find(Documentales).TextContent.Should().NotContain("No hay equivalencias");
         var recargar = cut.Find($"{Documentales} button");
@@ -459,12 +469,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         mediador.LecturaEquivalencias = Task.FromException(new InvalidOperationException());
-        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+        var cut = await AbrirEdicionDeEpiAsync(cambiarTolerancia: false);
         cut.WaitForAssertion(() => cut.Find(AvisoPanel).TextContent.Should().Contain("No se han podido consultar"));
 
         const string error = "No se puede guardar este requisito.";
         mediador.Escritura = Result.Fallo(Error.Crear("Requisito.Otro", error));
-        Guardar(cut);
+        await GuardarAsync(cut);
         cut.WaitForAssertion(() => cut.Find(AvisoPanel).TextContent.Should().Contain(error).And.Contain("No se han podido consultar"));
         cut.FindAll(AvisoPanel).Should().ContainSingle();
 
@@ -478,7 +488,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         await cut.Find(".drawer-cerrar").ClickAsync(new());
         cut.FindAll(Documentales).Should().BeEmpty();
-        cut.Find("button[aria-label='Editar requisito Registro de entrega de EPI']").Click();
+        await cut.WaitForElement("button[aria-label='Editar requisito Registro de entrega de EPI']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
         cut.FindAll(AvisoPanel).Should().BeEmpty();
     }
@@ -494,10 +504,10 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var mediador = Preparar();
         if (!alta)
             mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid())], true, true);
-        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+        var cut = await AbrirEdicionDeEpiAsync(cambiarTolerancia: false);
         cut.WaitForAssertion(() => cut.FindAll($"{Documentales} select").Should().ContainSingle());
         if (alta)
-            cut.Find($"{Documentales} select").Change(TipoLibreId.ToString());
+            await cut.Find($"{Documentales} select").ChangeAsync(new ChangeEventArgs { Value = TipoLibreId.ToString() });
 
         var pausa = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (caso == "relectura") mediador.LecturaEquivalencias = pausa.Task;
@@ -515,7 +525,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             await cut.Find(".drawer-cerrar").ClickAsync(new());
             cut.FindAll(Documentales).Should().BeEmpty();
             if (caso == "relectura")
-                cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+                await PulsarAnadirAsync(cut);
             Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
         }
         finally
@@ -548,7 +558,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid())], true, true);
         var escritura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         mediador.EscrituraEquivalencia = escritura.Task;
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
         // Dos eventos ya enviados por el navegador antes de que reciba el botón deshabilitado.
         var retirar = cut.FindComponents<Boton>().Single(b => b.FindAll(RetirarEquivalencia).Count == 1).Instance.OnClick;
@@ -575,7 +585,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid())], true, true);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
         mediador.EscrituraEquivalencia = Task.FromException(new InvalidOperationException());
         mediador.Documentales = new([], true, true);
@@ -593,7 +603,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [InlineData("N1", "Un requisito legal (N1)")]
     [InlineData("invisible", "Requisito no disponible")]
     [InlineData("lectura", "Solo puedes consultar")]
-    public void El_panel_respeta_la_lectura_actual_aunque_la_plantilla_se_abriese_para_editar(string caso, string aviso)
+    public async Task El_panel_respeta_la_lectura_actual_aunque_la_plantilla_se_abriese_para_editar(string caso, string aviso)
     {
         var mediador = Preparar();
         mediador.Documentales = caso switch
@@ -602,7 +612,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             "lectura" => new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid())], false, false),
             _ => null,
         };
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.WaitForAssertion(() => cut.Find(caso == "invisible" ? AvisoPanel : Documentales).TextContent.Should().Contain(aviso));
         cut.FindAll($"{Documentales} select").Should().BeEmpty();
         cut.FindAll(RetirarEquivalencia).Should().BeEmpty();
@@ -610,13 +620,13 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Editar_envia_la_Version_leida_y_un_error_distinto_del_conflicto_deja_el_panel_con_el_mensaje()
+    public async Task Editar_envia_la_Version_leida_y_un_error_distinto_del_conflicto_deja_el_panel_con_el_mensaje()
     {
         var mediador = Preparar();
         mediador.Escritura = Result.Fallo(Error.Crear("Requisito.Otro", "No se puede guardar este requisito."));
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se puede guardar este requisito."));
         var comando = mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla.EditarRequisitoPlantillaCommand>().Single();
@@ -630,17 +640,17 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Un_conflicto_relee_la_plantilla_y_solo_conserva_el_borrador_si_el_requisito_sigue_igual(bool cambioElRequisito)
+    public async Task Un_conflicto_relee_la_plantilla_y_solo_conserva_el_borrador_si_el_requisito_sigue_igual(bool cambioElRequisito)
     {
         var mediador = Preparar();
         mediador.Escritura = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "La plantilla cambió mientras la editabas."));
         ConEpi(mediador, DestinatarioRequisito.Todos, TiposContratacion.Todos, ["Original"]);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         var version = Guid.NewGuid();
         ConEpi(mediador, DestinatarioRequisito.Todos, TiposContratacion.Todos, [cambioElRequisito ? "Otro texto" : "Original"]);
         mediador.Detalle = mediador.Detalle! with { Version = version };
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerPlantillaRequisitosPorIdQuery>().Should().HaveCount(2));
         if (cambioElRequisito)
@@ -651,7 +661,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Hemos conservado tus cambios"));
         cut.WaitForAssertion(() => cut.FindAll($"{Documentales} select").Should().ContainSingle());
         mediador.Escritura = Result.Exito();
-        Guardar(cut);
+        await GuardarAsync(cut);
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().HaveCount(2));
         var reintento = mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Last();
         reintento.Version.Should().Be(version);
@@ -659,16 +669,17 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Retirar_un_requisito_envia_la_Version_y_un_error_ajeno_al_conflicto_se_queda_en_el_dialogo()
+    public async Task Retirar_un_requisito_envia_la_Version_y_un_error_ajeno_al_conflicto_se_queda_en_el_dialogo()
     {
         var mediador = Preparar();
         mediador.Escritura = Result.Fallo(Error.Crear("Requisito.Otro", "No se puede retirar este requisito."));
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
 
-        cut.Find("button[aria-label='Retirar requisito Registro de entrega de EPI']").Click();
-        cut.WaitForAssertion(() => cut.FindAll("button").Count(b => b.TextContent.Trim() == "Retirar").Should().BeGreaterThan(1));
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Retirar").Click();
+        await cut.Find("button[aria-label='Retirar requisito Registro de entrega de EPI']").ClickAsync(new MouseEventArgs());
+        cut.WaitForState(() => cut.FindAll("[role=dialog] button").Any(b => b.TextContent.Trim() == "Retirar"));
+        cut.FindAll("button").Count(b => b.TextContent.Trim() == "Retirar").Should().BeGreaterThan(1);
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Retirar").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se puede retirar este requisito."));
         var comando = mediador.Enviadas.OfType<CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla.RetirarRequisitoPlantillaCommand>().Single();
@@ -677,13 +688,13 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void El_panel_no_ofrece_tipos_archivados_ni_de_ambito_Cliente_o_Proyecto()
+    public async Task El_panel_no_ofrece_tipos_archivados_ni_de_ambito_Cliente_o_Proyecto()
     {
         Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
 
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         var opciones = string.Join("|", cut.FindAll("button[role='option']").Select(b => b.TextContent));
@@ -692,20 +703,20 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void El_formulario_ya_no_ofrece_a_quien_se_pide_y_un_requisito_nuevo_lo_envia_en_Todos()
+    public async Task El_formulario_ya_no_ofrece_a_quien_se_pide_y_un_requisito_nuevo_lo_envia_en_Todos()
     {
         // Desde el 2026-11-17 al extranjero se le pide con la contratación Extranjero: «Se pide a» ni se enseña ni decide.
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
         cut.FindAll("button[role='radio']").Should().BeEmpty();
         cut.Markup.Should().NotContain("A quién se pide").And.NotContain("Nacionales");
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>().Should().ContainSingle());
@@ -714,22 +725,22 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_requisito_propio_no_ofrece_tolerancia_y_no_la_envia()
+    public async Task Un_requisito_propio_no_ofrece_tolerancia_y_no_la_envia()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
         // Una tolerancia elegida antes de pasar a «propio» no se arrastra al comando.
         cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == "7 días").Should().NotBeEmpty());
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
-        cut.Find("input[type='search']").Input("Documento nuevo del Centro");
+        await ElegirSieteDiasAsync(cut);
+        await cut.Find("input[type='search']").InputAsync(new ChangeEventArgs { Value = "Documento nuevo del Centro" });
         cut.WaitForAssertion(() => cut.FindAll("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Should().NotBeEmpty());
-        cut.Find("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
+        await cut.Find("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").HasAttribute("disabled").Should().BeTrue());
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommand>().Should().ContainSingle());
@@ -738,35 +749,38 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Sin_ningun_tipo_de_contratacion_marcado_no_se_puede_guardar_y_dice_por_que()
+    public async Task Sin_ningun_tipo_de_contratacion_marcado_no_se_puede_guardar_y_dice_por_que()
     {
         Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
 
         foreach (var nombre in new[] { "Cuenta ajena", "Autónomo", "Voluntario", "Extranjero" })
-            cut.FindAll("button").First(b => b.TextContent.Trim() == nombre).Click();
+        {
+            await cut.FindAll("button").First(b => b.TextContent.Trim() == nombre).ClickAsync(new MouseEventArgs());
+            cut.WaitForState(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == nombre && !b.HasAttribute("aria-pressed")));
+        }
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Marca al menos un tipo de contratación."));
     }
 
     [Fact]
-    public void En_una_plantilla_de_exigencias_del_Cliente_el_requisito_nuevo_es_una_exigencia_N3()
+    public async Task En_una_plantilla_de_exigencias_del_Cliente_el_requisito_nuevo_es_una_exigencia_N3()
     {
         var mediador = Preparar();
         mediador.Detalle = new PlantillaRequisitosDto(
             PlantillaId, TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, Guid.NewGuid(), true, VersionPlantilla, [], PuedeEditar: true);
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>().Should().ContainSingle());
@@ -787,19 +801,19 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Al_pasar_de_Trabajador_a_Vehiculo_las_equivalencias_escritas_se_envian()
+    public async Task Al_pasar_de_Trabajador_a_Vehiculo_las_equivalencias_escritas_se_envian()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).Click();
-        cut.WaitForAssertion(() => cut.FindAll("textarea").Should().NotBeEmpty());
-        cut.Find("textarea").Input("Certificado equivalente");
-        Guardar(cut);
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).ClickAsync(new MouseEventArgs());
+        cut.WaitForState(() => cut.FindAll("button[role='option'][aria-selected]").Any(b => b.TextContent.Contains("grúa")));
+        await cut.WaitForElement("textarea").InputAsync(new ChangeEventArgs { Value = "Certificado equivalente" });
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>().Should().ContainSingle());
@@ -809,21 +823,21 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_requisito_de_Trabajador_solo_ofrece_equivalencias_si_se_pide_al_Extranjero()
+    public async Task Un_requisito_de_Trabajador_solo_ofrece_equivalencias_si_se_pide_al_Extranjero()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
 
         cut.Markup.Should().Contain("Equivalencias para extranjeros", "la serie por defecto incluye al Extranjero");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Extranjero").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Extranjero").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().NotContain("Equivalencias para extranjeros"));
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>().Should().ContainSingle());
@@ -858,17 +872,17 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Editar_un_requisito_guardado_para_Extranjeros_devuelve_su_SePideA_sin_cambiarlo()
+    public async Task Editar_un_requisito_guardado_para_Extranjeros_devuelve_su_SePideA_sin_cambiarlo()
     {
         // En el Trabajador decide la modalidad de contratación. La edición conserva SePideA sin ofrecer el selector.
         var mediador = Preparar();
         ConEpi(mediador, DestinatarioRequisito.Extranjeros, TiposContratacion.Extranjero, ["NIE"]);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.Markup.Should().Contain("Equivalencias para extranjeros");
         cut.FindAll("#e-ori").Should().BeEmpty();
         cut.FindAll("button[role='radio']").Should().BeEmpty();
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         var atributos = EdicionEnviada(cut, mediador).Atributos;
         atributos.SePideA.Should().Be(DestinatarioRequisito.Extranjeros);
@@ -883,13 +897,13 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         // el drawer envía Todos para que el Command no falle.
         var mediador = Preparar();
         ConEpi(mediador, DestinatarioRequisito.Nacionales, TiposContratacion.CuentaAjena | TiposContratacion.Autonomo, []);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
         cut.Markup.Should().NotContain("Equivalencias para extranjeros", "sin el Extranjero en la máscara no se ofrecen");
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Extranjero").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Extranjero").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Equivalencias para extranjeros"));
         await EscribirEquivalenciasAsync(cut, "Permiso de residencia");
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         var atributos = EdicionEnviada(cut, mediador).Atributos;
         atributos.SePideA.Should().Be(DestinatarioRequisito.Todos);
@@ -898,13 +912,13 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_requisito_Nacionales_sin_equivalencias_sigue_en_Nacionales()
+    public async Task Un_requisito_Nacionales_sin_equivalencias_sigue_en_Nacionales()
     {
         var mediador = Preparar();
         ConEpi(mediador, DestinatarioRequisito.Nacionales, TiposContratacion.CuentaAjena | TiposContratacion.Autonomo, []);
-        var cut = AbrirEdicionDeEpi();
+        var cut = await AbrirEdicionDeEpiAsync();
 
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         var atributos = EdicionEnviada(cut, mediador).Atributos;
         atributos.SePideA.Should().Be(DestinatarioRequisito.Nacionales);
@@ -936,24 +950,24 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_requisito_nuevo_de_la_Empresa_contratista_con_Se_pide_a_Extranjeros_envia_SePideA_Extranjeros()
+    public async Task Un_requisito_nuevo_de_la_Empresa_contratista_con_Se_pide_a_Extranjeros_envia_SePideA_Extranjeros()
     {
         // Solo el Trabajador dejó de leer «Se pide a»: en la Empresa contratista decide el país de la propia Empresa.
         var mediador = Preparar();
         ConTipoDeEmpresa(mediador);
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains(NombreTipoEmpresa)).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains(NombreTipoEmpresa)).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Should().HaveCount(3));
 
-        cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros").Click();
+        await cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros").ClickAsync(new MouseEventArgs());
         // Blazor pinta un bool true como el atributo sin valor y omite el false.
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros")
             .HasAttribute("aria-checked").Should().BeTrue());
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
             .OfType<CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand>().Should().ContainSingle());
@@ -968,30 +982,30 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         ConRequisitoDeEmpresa(mediador, DestinatarioRequisito.Extranjeros);
-        var cut = AbrirEdicion(NombreTipoEmpresa);
+        var cut = await AbrirEdicionAsync(NombreTipoEmpresa);
         await EscribirEquivalenciasAsync(cut, "Texto de la Empresa");
         await cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Nacionales").ClickAsync(new());
         cut.Find("button[role='radio'][aria-checked]").TextContent.Trim().Should().Be("Nacionales");
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("elimina el texto para extranjeros"));
         mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().BeEmpty();
         await cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros").ClickAsync(new());
-        Guardar(cut);
+        await GuardarAsync(cut);
         EdicionEnviada(cut, mediador).Atributos.Equivalencias.Should().Equal("Texto de la Empresa");
     }
 
     [Fact]
-    public void Editar_un_requisito_de_la_Empresa_contratista_guardado_para_Extranjeros_lo_enseña_y_lo_devuelve_sin_cambiarlo()
+    public async Task Editar_un_requisito_de_la_Empresa_contratista_guardado_para_Extranjeros_lo_enseña_y_lo_devuelve_sin_cambiarlo()
     {
         var mediador = Preparar();
         ConRequisitoDeEmpresa(mediador, DestinatarioRequisito.Extranjeros);
-        var cut = AbrirEdicion(NombreTipoEmpresa);
+        var cut = await AbrirEdicionAsync(NombreTipoEmpresa);
 
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Should().HaveCount(3));
         cut.FindAll("button[role='radio']").Single(b => b.HasAttribute("aria-checked")).TextContent.Trim()
             .Should().Be("Extranjeros", "el drawer parte del «Se pide a» guardado de la Empresa contratista");
-        Guardar(cut);
+        await GuardarAsync(cut);
 
         EdicionEnviada(cut, mediador).Atributos.SePideA.Should().Be(DestinatarioRequisito.Extranjeros);
     }
@@ -1024,22 +1038,22 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_nombre_que_ya_es_de_un_tipo_archivado_no_ofrece_crear_uno_propio_y_lo_dice()
+    public async Task Un_nombre_que_ya_es_de_un_tipo_archivado_no_ofrece_crear_uno_propio_y_lo_dice()
     {
         Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
 
-        cut.Find("input[type='search']").Input("Tipo archivado");
+        await cut.Find("input[type='search']").InputAsync(new ChangeEventArgs { Value = "Tipo archivado" });
 
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza='nombre-no-disponible']").Should().ContainSingle());
         cut.FindAll("button[aria-label^='Crear el requisito propio']").Should().BeEmpty();
     }
 
     [Fact]
-    public void Los_parecidos_de_ambito_Cliente_o_archivados_no_ofrecen_Anadir()
+    public async Task Los_parecidos_de_ambito_Cliente_o_archivados_no_ofrecen_Anadir()
     {
         var mediador = Preparar();
         mediador.Parecidos =
@@ -1050,10 +1064,10 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         ];
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
 
-        cut.Find("input[type='search']").Input("parecido");
+        await cut.Find("input[type='search']").InputAsync(new ChangeEventArgs { Value = "parecido" });
 
         cut.WaitForAssertion(() => cut.FindAll("[data-parecido]").Should().ContainSingle());
         cut.Find("[data-parecido]").GetAttribute("data-parecido").Should().Be(TipoLibreId.ToString());
@@ -1136,12 +1150,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
     // Mutación: conservar el panel anterior o dejar «Añadir» en el estado vacío de una plantilla de solo lectura.
     [Fact]
-    public void Pasar_de_un_Centro_editable_a_una_plantilla_sin_requisitos_de_solo_lectura_cierra_la_edicion()
+    public async Task Pasar_de_un_Centro_editable_a_una_plantilla_sin_requisitos_de_solo_lectura_cierra_la_edicion()
     {
         var mediador = Preparar();
         mediador.Detalle = mediador.Detalle! with { Tipo = TipoPlantillaRequisitos.DeCentro };
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
-        cut.Find("button[aria-label='Editar requisito Registro de entrega de EPI']").Click();
+        await cut.WaitForElement("button[aria-label='Editar requisito Registro de entrega de EPI']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().ContainSingle());
 
         var otra = Guid.NewGuid();
@@ -1153,7 +1167,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void La_plantilla_existente_conserva_el_nombre_del_Centro_excluido_del_alta()
+    public async Task La_plantilla_existente_conserva_el_nombre_del_Centro_excluido_del_alta()
     {
         var mediador = Preparar(conDatos: false);
         var existente = Guid.NewGuid();
@@ -1167,34 +1181,34 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Altas = new(false, new HashSet<Guid> { elegible }, null);
         var cut = Cargada(Render<PlantillasRequisitos>());
 
-        cut.Find(".pl-fila-t").TextContent.Should().Contain("Almacén Sur");
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
-        cut.Find("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
+        cut.WaitForElement(".pl-fila-t").TextContent.Should().Contain("Almacén Sur");
+        await PulsarAnadirAsync(cut);
+        cut.WaitForElement("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
     }
 
     // Mutación: ofrecer todos los niveles y todos los Centros visibles, o seleccionar Actividad por defecto.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void El_alta_sin_plantillas_distingue_la_cartera_acotada_de_la_cobertura_del_Tenant(bool completa)
+    public async Task El_alta_sin_plantillas_distingue_la_cartera_acotada_de_la_cobertura_del_Tenant(bool completa)
     {
         var mediador = Preparar(conDatos: false);
         var centro = Guid.NewGuid();
         mediador.Centros = [new(centro, "Planta Norte", "Delta", "Delta"), new(Guid.NewGuid(), "Almacén Sur", "Delta", "Delta")];
         mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, null);
         var cut = Cargada(Render<PlantillasRequisitos>());
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
 
+        cut.WaitForElement("[role=dialog] input[name=alta-nivel]");
         var niveles = cut.FindAll("input[name=alta-nivel]");
         var nombres = niveles.Select(n => n.ParentElement!.TextContent.Trim()).ToList();
         nombres.Contains("Actividad").Should().Be(completa);
         nombres.Contains("Riesgo").Should().Be(completa);
         var opcionCentro = niveles.Single(n => n.ParentElement!.TextContent.Trim() == "Centro");
-        if (completa) opcionCentro.Change(true);
+        if (completa) await opcionCentro.ChangeAsync(true);
         else opcionCentro.HasAttribute("checked").Should().BeTrue();
-        var selector = cut.Find("[role=dialog] select");
-        selector.TextContent.Should().Contain("Planta Norte");
-        selector.TextContent.Contains("Almacén Sur").Should().Be(completa);
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] select").TextContent.Should().Contain("Planta Norte"));
+        cut.Find("[role=dialog] select").TextContent.Contains("Almacén Sur").Should().Be(completa);
     }
 
     // Mutación: descartar la lectura tardía comparando solo el Id. En A → B → A, la primera lectura de A coincide con el Id
@@ -1280,7 +1294,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void El_alta_de_exigencias_solo_ofrece_los_Clientes_empresariales_que_permite_la_Query(bool alguno)
+    public async Task El_alta_de_exigencias_solo_ofrece_los_Clientes_empresariales_que_permite_la_Query(bool alguno)
     {
         var mediador = Preparar(conDatos: false);
         var permitido = Guid.NewGuid();
@@ -1299,9 +1313,10 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             return;
         }
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await PulsarAnadirAsync(cut);
+        cut.WaitForElement("[role=dialog] input[name=alta-nivel]");
         cut.FindAll("input[name=alta-nivel]").Select(n => n.ParentElement!.TextContent.Trim()).Should().Equal("Exigencia del Cliente");
-        var opciones = cut.Find("[role=dialog] select").TextContent;
+        var opciones = cut.WaitForElement("[role=dialog] select").TextContent;
         opciones.Should().Contain("Cliente Gamma");
         opciones.Should().NotContain("Cliente Omega");
     }

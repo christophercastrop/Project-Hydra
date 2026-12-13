@@ -492,7 +492,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 "el listado previo al bloqueo confirma su traza y Registrar también hace un listado inicial");
         var evidencias = await contexto.EvidenciasInbound.AsNoTracking().ToListAsync();
         if (revalidar)
-            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         else
             evidencias.Should().BeEmpty();
     }
@@ -550,7 +550,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await veredicto).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         var evidencias = await contexto.EvidenciasInbound.AsNoTracking().ToListAsync();
         if (revalidar)
-            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         else
             evidencias.Should().BeEmpty();
         var trazas = await AccesosEnElTenantPropietarioAsync();
@@ -603,7 +603,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await veredicto).EsExitoso.Should().BeTrue();
         (await guardado!).Should().BeGreaterThan(0);
         var evidencia = await contexto.EvidenciasInbound.AsNoTracking().SingleAsync();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.FechaVencimiento.Should().Be(fechasVistas.Vencimiento);
         if (soloConclusion)
         {
@@ -916,7 +916,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
         var vista = await LeerEvidenciaAsync(evidencia);
-        var rechazo = new RechazarEvidenciaInboundCommand(evidencia, CausaRechazoAcreditacion.DatosErroneos,
+        var rechazo = new RechazarEvidenciaInboundCommand(evidencia, CausaRechazoEvidenciaInbound.DatosErroneos,
             "El nombre no coincide", vista.Version);
 
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
@@ -931,7 +931,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             versionRechazada = guardada.Version;
             versionRechazada.Should().NotBe(vista.Version);
             (guardada.Estado, guardada.CausaRechazo, guardada.MotivoRechazo, guardada.RechazadaPorUsuarioId)
-                .Should().Be((EstadoAcreditacion.Rechazada, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide", _usuarioLector));
+                .Should().Be((EstadoEvidenciaInbound.Rechazada, CausaRechazoEvidenciaInbound.DatosErroneos, "El nombre no coincide", _usuarioLector));
             (await new ValidarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(contexto), contexto, Alcance(), Usuario(), contexto, TimeProvider.System, new AutorizacionInboundQuePermite(),
                     SerializarFechas(contexto), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
                     .Handle(new(evidencia, Vistas(_formacion), versionRechazada), CancellationToken.None))
@@ -941,7 +941,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
             var actual = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia);
-            actual.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+            actual.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
             actual.Version.Should().NotBe(versionRechazada).And.NotBe(vista.Version);
             (await CrearRechazo(contexto).Handle(rechazo, CancellationToken.None)).Error.Codigo.Should()
                 .Be(ConcurrenciaOptimista.CodigoConflicto);
@@ -984,7 +984,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
             var vista = await LeerEvidenciaAsync(evidencia);
-            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoAcreditacion.DatosErroneos,
+            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
                     "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
@@ -1103,7 +1103,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
             var vista = await LeerEvidenciaAsync(evidencia);
-            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoAcreditacion.DatosErroneos,
+            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
                     "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
@@ -1435,14 +1435,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => throw fallo;
     }
 
-    private sealed class CarteraMemoizada(Guid clienteEmpresarialId) : AlcanceDatosServiceFalso(clienteIds: []),
+    private sealed class CarteraMemoizada(Guid clienteEmpresarialId, params Guid[] permanentes) : AlcanceDatosServiceFalso(clienteIds: []),
         IAlcanceDatosService, IInvalidadorAlcance
     {
         private IReadOnlyList<Guid>? _memo;
         private volatile bool _revocada;
 
         Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Guid>?>(_memo ??= _revocada ? [] : [clienteEmpresarialId]);
+            Task.FromResult<IReadOnlyList<Guid>?>(_memo ??= _revocada ? permanentes : [clienteEmpresarialId, .. permanentes]);
 
         public void Revocar() => _revocada = true;
         public void Invalidar() => _memo = null;
@@ -1523,7 +1523,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(
         Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
-        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false)
+        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false, bool conAuditoria = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -1536,6 +1536,9 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             if (conReintentos)
                 n.EnableRetryOnFailure(maxRetryCount: 1);
         });
+        if (conAuditoria && usuario is { } autor)
+            opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(autor))));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

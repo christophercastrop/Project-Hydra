@@ -76,14 +76,14 @@ public class ObtenerInformeCumplimientoInboundTests
         var pilar = Guid.NewGuid();
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
         Dar(pilar, "Pilar", _formacion, emision)
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(pilar, "Pilar", _formacion, emision, tenantTecId: otroTec);
         var ivan = Guid.NewGuid();
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, ivan, EstadoAsignacionTrabajadorContrato.Rechazada);
         Dar(ivan, "Iván", _formacion, emision);
         var ana = Guid.NewGuid();
         Dar(ana, "Ana", _formacion, emision)
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana).Retirar(_usuario, Ahora.UtcDateTime);
 
         (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 0));
@@ -151,7 +151,7 @@ public class ObtenerInformeCumplimientoInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var recuento = (await Consultar()).Total;
 

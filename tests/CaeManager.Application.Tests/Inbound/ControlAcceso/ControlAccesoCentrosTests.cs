@@ -40,6 +40,22 @@ public class ControlAccesoCentrosTests
     private sealed class Repositorio : IUsuarioControlAccesoCentroRepository
     {
         public Dictionary<Guid, string> ConSalidasPendientes { get; } = [];
+        public Dictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)> DeBaja { get; } = [];
+        public List<Guid> CentrosBloqueados { get; } = [];
+        public Action? AlBloquearVigencia { get; set; }
+
+        public Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> centroIds)
+        {
+            Llamadas.Add("bloquear vigencia");
+            CentrosBloqueados.AddRange(centroIds);
+            AlBloquearVigencia?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>>(DeBaja
+                .Where(c => centrosAsignados.Contains(c.Key)).ToDictionary(c => c.Key, c => c.Value));
 
         public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
             IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
@@ -321,7 +337,8 @@ public class ControlAccesoCentrosTests
 
         (await handler.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default)).EsExitoso.Should().BeTrue();
 
-        repo.Llamadas.Should().Equal("abrir transacción", $"bloquear:{TenantId}:{Portero}", $"leer:{Portero}", "cerrar transacción");
+        repo.Llamadas.Should().Equal("abrir transacción", $"bloquear:{TenantId}:{Portero}", $"leer:{Portero}",
+            "bloquear vigencia", "cerrar transacción");
     }
 
     [Theory]
@@ -382,26 +399,158 @@ public class ControlAccesoCentrosTests
     }
 
     [Fact]
-    public async Task Desmarcar_el_Centro_visible_conserva_las_asignaciones_fuera_del_ambito_de_gestion_y_a_Centros_invisibles()
+    public async Task La_baja_visible_se_conserva_hasta_desmarcarla_y_no_admite_otra_alta()
+    {
+        var (centros, a, b) = DosCentros();
+        centros.ListaCentros.Remove(a);
+        var repo = new Repositorio();
+        repo.DeBaja.Add(a.Id, (a.Nombre, a.ClienteId));
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        var guardado = new Guardado();
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [a.ClienteId, b.ClienteId], centroIdsParaGestion: [b.Id]);
+        var handler = Asignador(repo, DirectorioConPortero(), centros, cartera, guardado);
+
+        var antesDeLaBaja = await handler.Handle(new(Portero, [], [a.Id]), default);
+        antesDeLaBaja.Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        guardado.Guardados.Should().Be(0);
+
+        (await handler.Handle(new(Portero, [b.Id, a.Id], [a.Id]) { CentroIdsDeBajaDePartida = [a.Id] }, default))
+            .EsExitoso.Should().BeTrue();
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
+        (await handler.Handle(new(Portero, [b.Id], [b.Id, a.Id]) { CentroIdsDeBajaDePartida = [a.Id] }, default))
+            .EsExitoso.Should().BeTrue();
+
+        var alta = await handler.Handle(new(Portero, [a.Id], [b.Id]), default);
+        alta.Error.Should().Be(ControlAccesoErrores.CentroNoEncontrado);
+        repo.Filas.Should().ContainSingle().Which.CentroId.Should().Be(b.Id);
+        guardado.Guardados.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task Solo_avisa_de_entradas_abiertas_con_lectura_completa_de_la_bitacora(
+        bool leeInbound, bool sinRecorte, bool avisa)
+    {
+        var (centros, a, b) = DosCentros();
+        centros.ListaCentros.Clear();
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, b.Id));
+        repo.DeBaja.Add(a.Id, (a.Nombre, a.ClienteId));
+        repo.DeBaja.Add(b.Id, (b.Nombre, b.ClienteId));
+        repo.ConSalidasPendientes.Add(a.Id, a.Nombre);
+        var puerta = leeInbound
+            ? new Puerta(CapacidadInbound.GestionarInbound, CapacidadInbound.LeerInbound)
+            : new Puerta(CapacidadInbound.GestionarInbound);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: sinRecorte, clienteIdsVisibles: [a.ClienteId, b.ClienteId]);
+        var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(repo, centros, cartera, puerta);
+
+        var resultado = await lectura.Handle(new(Portero), default);
+
+        resultado.Should().Equal(
+            new CentroDeControlAccesoDto(a.Id, a.Nombre) { SoloSalida = true, HayEntradasAbiertas = avisa },
+            new CentroDeControlAccesoDto(b.Id, b.Nombre) { SoloSalida = true });
+    }
+
+    [Fact]
+    public async Task Desde_el_portal_no_se_ve_ni_se_retira_la_baja_aunque_el_Cliente_empresarial_sea_visible()
+    {
+        var (centros, a, _) = DosCentros();
+        centros.ListaCentros.Remove(a);
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.DeBaja.Add(a.Id, (a.Nombre, a.ClienteId));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [a.ClienteId], centroIdsParaGestion: [], ladoDeGestion: false);
+        // Concedemos la capacidad para aislar la comprobación de OperaDesdeElLadoDeGestionAsync.
+        var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+            repo, centros, cartera, new Puerta(CapacidadInbound.GestionarInbound));
+        (await lectura.Handle(new(Portero), default)).Should().BeEmpty();
+
+        var retirar = new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id]) { CentroIdsDeBajaDePartida = [a.Id] };
+        var resultado = await Asignador(repo, DirectorioConPortero(), centros, cartera, new Guardado()).Handle(retirar, default);
+
+        resultado.Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        repo.CentrosBloqueados.Should().BeEmpty();
+        repo.Filas.Should().ContainSingle().Which.CentroId.Should().Be(a.Id);
+    }
+
+    [Fact]
+    public async Task Si_el_Centro_se_restaura_mientras_se_espera_el_cerrojo_no_se_retira_la_asignacion()
+    {
+        var (centros, a, _) = DosCentros();
+        centros.ListaCentros.Remove(a);
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.DeBaja.Add(a.Id, (a.Nombre, a.ClienteId));
+        repo.AlBloquearVigencia = () =>
+        {
+            repo.DeBaja.Remove(a.Id);
+            centros.ListaCentros.Add(a);
+        };
+        var retirar = new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id]) { CentroIdsDeBajaDePartida = [a.Id] };
+        var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), new Guardado())
+            .Handle(retirar, default);
+
+        repo.CentrosBloqueados.Should().Equal(a.Id);
+        resultado.Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        repo.Filas.Should().ContainSingle().Which.CentroId.Should().Be(a.Id);
+    }
+
+    [Fact]
+    public async Task Si_al_releer_aparece_una_baja_sin_cerrojo_no_se_retira_ninguna_asignacion()
+    {
+        var (centros, a, b) = DosCentros();
+        centros.ListaCentros.Remove(b);
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, b.Id));
+        repo.AlBloquearVigencia = () => repo.DeBaja.Add(b.Id, (b.Nombre, b.ClienteId));
+        var guardado = new Guardado();
+        // Ambas listas de partida coinciden con la segunda lectura. Solo falta el cerrojo de B.
+        var retirar = new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id, b.Id]) { CentroIdsDeBajaDePartida = [b.Id] };
+        var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado)
+            .Handle(retirar, default);
+
+        repo.CentrosBloqueados.Should().Equal(a.Id);
+        resultado.Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
+        guardado.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Desmarcar_los_Centros_visibles_conserva_las_asignaciones_invisibles_incluso_de_baja()
     {
         var (centros, a, b) = DosCentros();
         var repo = new Repositorio();
         repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
         repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, b.Id));
-        var centroBorrado = Guid.NewGuid();
-        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, centroBorrado));
-        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [a.Id, centroBorrado]);
+        var bajaVisible = new Centro(a.ClienteId, a.EmpresaId, "Planta C");
+        var bajaOculta = new Centro(b.ClienteId, b.EmpresaId, "Planta D");
+        var ausente = Guid.NewGuid();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, ausente));
+        foreach (var baja in new[] { bajaVisible, bajaOculta })
+        {
+            repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, baja.Id));
+            repo.DeBaja.Add(baja.Id, (baja.Nombre, baja.ClienteId));
+        }
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [a.ClienteId], centroIdsParaGestion: [a.Id]);
         var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
             repo, centros, alcance, new Puerta(CapacidadInbound.GestionarInbound));
         var partida = (await lectura.Handle(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(Portero), default))
             .Select(centro => centro.CentroId).ToArray();
 
-        partida.Should().Equal(a.Id);
+        partida.Should().Equal(a.Id, bajaVisible.Id);
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, alcance, new Guardado())
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [], partida), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [], partida) { CentroIdsDeBajaDePartida = [bajaVisible.Id] }, default);
 
         resultado.EsExitoso.Should().BeTrue();
-        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([b.Id, centroBorrado]);
+        repo.CentrosBloqueados.Should().BeEquivalentTo([a.Id, bajaVisible.Id]);
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([b.Id, bajaOculta.Id, ausente]);
     }
 
     [Theory]
@@ -460,6 +609,7 @@ public class ControlAccesoCentrosTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ControlAccesoErrores.CentroNoEncontrado.Codigo);
+        repo.CentrosBloqueados.Should().BeEmpty();
         repo.Filas.Should().BeEmpty();
         guardado.Guardados.Should().Be(0);
     }

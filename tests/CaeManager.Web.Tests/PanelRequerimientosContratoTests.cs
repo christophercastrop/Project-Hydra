@@ -4,10 +4,12 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -164,6 +166,186 @@ public class PanelRequerimientosContratoTests : BunitContext
     }
 
     // ── Marcar ───────────────────────────────────────────────────────────────────────
+
+    private static AsignacionContratoAccesoDto Asignacion(string nombre, EstadoAsignacionTrabajadorContrato estado) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), nombre, "Ruiz", null, estado, Guid.NewGuid(), DateTime.UtcNow, null);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_lee_al_abrir_el_selector_y_envia_el_Trabajador_elegido_o_vuelve_a_todo_el_contrato(bool individual)
+    {
+        var pendiente = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        var confirmada = Asignacion("Eva", EstadoAsignacionTrabajadorContrato.Confirmada);
+        var rechazada = Asignacion("Luis", EstadoAsignacionTrabajadorContrato.Rechazada);
+        _mediador.Asignaciones = [pendiente, confirmada, rechazada];
+        Contrato(requisitos: Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().BeEmpty();
+
+        Boton(cut, "individual").Click();
+        Boton(cut, "individual").GetAttribute("aria-pressed").Should().Be("true");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        var selector = cut.Find("[data-pieza=trabajador] select");
+        selector.QuerySelectorAll("option").Select(o => o.TextContent).Should().Equal("Elige un Trabajador", "Ana Ruiz", "Eva Ruiz");
+        selector.Change(rechazada.TrabajadorId.ToString());
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        selector.Change(pendiente.TrabajadorId.ToString());
+        if (!individual) Boton(cut, "todo-contrato").Click();
+        Boton(cut, "registrar").Click();
+
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().SujetoId.Should().Be(individual ? pendiente.TrabajadorId : null);
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Single().ContratoAccesoId.Should().Be(ContratoId);
+    }
+
+    [Fact]
+    public async Task Sin_visibilidad_no_se_puede_registrar_una_excepcion_individual_ni_se_convierte_en_global()
+    {
+        _mediador.Asignaciones = null;
+        Contrato(requisitos: Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+        Boton(cut, "individual").Click();
+
+        cut.Find("[data-pieza=trabajador] [role=status]").TextContent.Should()
+            .Contain("No se muestran Trabajadores").And.Contain("contrato esté vigente");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_falla_la_carga_de_asignaciones_lo_dice_y_permite_reintentar_sin_registrar_para_todos()
+    {
+        _mediador.ErrorAlLeerAsignaciones = new InvalidOperationException("fallo de red");
+        Contrato(requisitos: Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+        Boton(cut, "individual").Click();
+
+        cut.Find("[data-pieza=trabajador] [role=status]").TextContent.Should()
+            .Be("No se han podido cargar las asignaciones. Pulsa «Reintentar».");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        Boton(cut, "reabrir-selector").HasAttribute("disabled").Should().BeFalse();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
+
+        _mediador.ErrorAlLeerAsignaciones = null;
+        _mediador.Asignaciones = [Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada)];
+        Boton(cut, "reabrir-selector").Click();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().HaveCount(2);
+        cut.FindAll("[data-pieza=trabajador] [role=status]").Should().BeEmpty();
+        cut.Find("[data-pieza=trabajador] select").TextContent.Should().Contain("Ana Ruiz");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty();
+    }
+
+    private async Task<IRenderedComponent<PanelRequerimientosContrato>> RechazarPorTrabajadorNoAsignadoAsync(
+        AsignacionContratoAccesoDto asignacion, bool cerradoAlReleer = false)
+    {
+        _mediador.Asignaciones = [asignacion];
+        _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.TrabajadorNoAsignado);
+        var requisito = Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador);
+        Contrato(requisitos: requisito);
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        Boton(cut, "individual").Click();
+        cut.Find("[data-pieza=trabajador] select").Change(asignacion.TrabajadorId.ToString());
+        await RellenarAsync(cut, _acta.DocumentoId);
+        Contrato(cerradoAlReleer, requisito);
+        await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+        return cut;
+    }
+
+    [Fact]
+    public async Task Si_el_contrato_se_cierra_al_releer_no_invita_a_reintentar_ni_habilita_el_boton()
+    {
+        var ana = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada);
+        var cut = await RechazarPorTrabajadorNoAsignadoAsync(ana, cerradoAlReleer: true);
+
+        cut.Find("[data-pieza=error-no-aplica]").TextContent.Should().Be("El contrato de acceso ya no admite cambios");
+        cut.FindAll("[data-pieza=trabajador] [role=status]").Should().BeEmpty();
+        Boton(cut, "reabrir-selector").HasAttribute("disabled").Should().BeTrue();
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Al_cambiar_el_motivo_el_selector_explica_la_seleccion_descartada_sin_repetir_el_error()
+    {
+        var ana = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada);
+        var cut = await RechazarPorTrabajadorNoAsignadoAsync(ana);
+        cut.FindAll("[data-pieza=trabajador] [role=status]").Should().BeEmpty();
+
+        await cut.Find("textarea").InputAsync(new ChangeEventArgs { Value = "Motivo corregido" });
+
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+        cut.Find("[data-pieza=trabajador] [role=status]").TextContent.Should()
+            .Contain("Se ha descartado la selección").And.Contain("«Reintentar»");
+        Boton(cut, "reabrir-selector").HasAttribute("disabled").Should().BeFalse();
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_se_retira_tras_elegirlo_descarta_la_seleccion_sin_pedir_otra_lectura_ni_marcar_para_todos()
+    {
+        var ana = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada);
+        var cut = await RechazarPorTrabajadorNoAsignadoAsync(ana);
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=alert]").TextContent.Should()
+            .Contain("No se ha podido confirmar la asignación").And.Contain("contrato esté vigente")
+            .And.Contain($"«{Boton(cut, "reabrir-selector").TextContent.Trim()}»"));
+        cut.FindAll("[data-pieza=trabajador] [role=status]").Should().BeEmpty();
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("[data-pieza=trabajador] select").Should().BeEmpty();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().SujetoId.Should().Be(ana.TrabajadorId);
+
+        _mediador.Asignaciones = [Asignacion("Eva", EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)];
+        Boton(cut, "reabrir-selector").Click();
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().HaveCount(2);
+        cut.Find("[data-pieza=trabajador] select").TextContent.Should().Contain("Eva Ruiz").And.NotContain("Ana Ruiz");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Un_duplicado_individual_abre_la_edicion_del_mismo_Trabajador_aunque_haya_una_excepcion_global()
+    {
+        var ana = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada);
+        _mediador.Asignaciones = [ana];
+        _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado);
+        var requisito = Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador);
+        Contrato(requisitos: requisito);
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        Boton(cut, "individual").Click();
+        cut.Find("[data-pieza=trabajador] select").Change(ana.TrabajadorId.ToString());
+        await RellenarAsync(cut, _acta.DocumentoId);
+        var individual = NoAplica(_acta.DocumentoId, ana.TrabajadorId) with { Motivo = "Solo trabaja en la oficina" };
+        Contrato(requisitos: requisito with { NoAplica = [NoAplica(_acta.DocumentoId), individual] });
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() => cut.Find("textarea").TextContent.Should().Contain(individual.Motivo));
+        cut.Find("[data-pieza=alcance]").TextContent.Should().Be("un Trabajador concreto");
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void La_edicion_individual_conserva_el_destinatario_sin_leer_asignaciones()
+    {
+        Contrato(requisitos: Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador,
+            noAplica: NoAplica(_acta.DocumentoId, sujeto: Guid.NewGuid())));
+        var cut = Panel();
+        Boton(cut, "editar").Click();
+
+        cut.FindAll("[data-accion=individual]").Should().BeEmpty();
+        _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Marcar_pide_motivo_quien_autoriza_y_respaldo_y_envia_el_Command_de_todo_el_contrato()
@@ -645,7 +827,9 @@ public class PanelRequerimientosContratoTests : BunitContext
         public List<object> Enviados { get; } = [];
         public RequisitosNoAplicaContratoDto? Lectura { get; set; }
         public IReadOnlyList<RespaldoNoAplicaDto>? Respaldos { get; set; } = [];
+        public IReadOnlyList<AsignacionContratoAccesoDto>? Asignaciones { get; set; } = [];
         public Exception? ErrorAlLeer { get; set; }
+        public Exception? ErrorAlLeerAsignaciones { get; set; }
         public Exception? ErrorAlMarcar { get; set; }
         public Result RespuestaEditar { get; set; } = Result.Exito();
         public Result<Guid>? RespuestaMarcar { get; set; }
@@ -658,6 +842,8 @@ public class PanelRequerimientosContratoTests : BunitContext
                 ObtenerRequisitosNoAplicaContratoQuery when ErrorAlLeer is not null => throw ErrorAlLeer,
                 ObtenerRequisitosNoAplicaContratoQuery => Lectura,
                 ObtenerRespaldosNoAplicaContratoQuery => Respaldos,
+                ObtenerAsignacionesContratoAccesoQuery when ErrorAlLeerAsignaciones is not null => throw ErrorAlLeerAsignaciones,
+                ObtenerAsignacionesContratoAccesoQuery => Asignaciones,
                 MarcarNoAplicaRequisitoCommand when ErrorAlMarcar is not null => throw ErrorAlMarcar,
                 MarcarNoAplicaRequisitoCommand => RespuestaMarcar ?? Result.Exito(Guid.NewGuid()),
                 EditarNoAplicaRequisitoCommand => RespuestaEditar,

@@ -68,6 +68,9 @@ public class PerfilTrabajadorVisibilidadTests
         public Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken) =>
             Task.FromResult(ReferenceEquals(Perfil, esperada));
 
+        public Task<IReadOnlyList<DeclaracionPerfilTrabajador>> ObtenerDosUltimasAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
             Task.FromResult(Perfil);
 

@@ -75,8 +75,12 @@ public enum EstadoVeredictoInbound
 /// con la misma tolerancia. La evidencia de la materialización es del mismo par (contrato, Documento original).
 /// </para>
 /// </summary>
-public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
+public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria,
+    CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
 {
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta =>
+        Via == ViaVeredictoInbound.Lote && Tipo == TipoVeredictoInbound.Validado ? "Validado en lote" : null;
+
     // El motivo literal de un rechazo puede describir datos de salud (un certificado de aptitud), como el de la evidencia
     // que materializa: no llega en claro al historial de auditoría.
     IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
@@ -147,7 +151,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     public static VeredictoInbound Rechazar(
         Objeto objeto, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound causa, string motivo, Guid usuarioId, DateTime ahoraUtc)
     {
-        if (!Enum.IsDefined(causa))
+        if (!Enum.IsDefined(causa) || causa == CausaRechazoEvidenciaInbound.Incompleto)
             throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
         if (string.IsNullOrWhiteSpace(motivo))
             throw new ArgumentException("El motivo del rechazo es obligatorio.", nameof(motivo));

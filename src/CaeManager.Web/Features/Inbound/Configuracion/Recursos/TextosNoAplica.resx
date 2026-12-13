@@ -102,6 +102,30 @@
   <data name="EstadoSeExige" xml:space="preserve">
     <value>Se exige</value>
   </data>
+  <data name="UnTrabajador" xml:space="preserve">
+    <value>Un Trabajador</value>
+  </data>
+  <data name="CargandoAsignaciones" xml:space="preserve">
+    <value>Cargando las asignaciones…</value>
+  </data>
+  <data name="ErrorAsignaciones" xml:space="preserve">
+    <value>No se han podido cargar las asignaciones. Pulsa «Reintentar».</value>
+  </data>
+  <data name="SinAsignados" xml:space="preserve">
+    <value>No se muestran Trabajadores. Comprueba que el contrato esté vigente.</value>
+  </data>
+  <data name="SeleccionDescartada" xml:space="preserve">
+    <value>Se ha descartado la selección. Pulsa «Reintentar» para volver a cargar las asignaciones.</value>
+  </data>
+  <data name="EtqTrabajador" xml:space="preserve">
+    <value>Trabajador asignado al contrato</value>
+  </data>
+  <data name="ElegirTrabajador" xml:space="preserve">
+    <value>Elige un Trabajador</value>
+  </data>
+  <data name="ErrorTrabajadorNoAsignado" xml:space="preserve">
+    <value>No se ha podido confirmar la asignación. Comprueba que el contrato esté vigente y pulsa «Reintentar».</value>
+  </data>
   <data name="EtqAQuien" xml:space="preserve">
     <value>A quién se aplica</value>
   </data>

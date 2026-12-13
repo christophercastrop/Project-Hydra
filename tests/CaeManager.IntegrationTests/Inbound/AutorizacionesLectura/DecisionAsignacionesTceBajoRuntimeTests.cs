@@ -380,7 +380,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
                 tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, documento), _hoy.AddDays(-2), _hoy.AddMonths(1),
                 false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
                 _gestorTce, DateTime.UtcNow);
-            evidencia.Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _gestorTce, DateTime.UtcNow);
+            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _gestorTce, DateTime.UtcNow);
             contexto.EvidenciasInbound.Add(evidencia);
         }
     }
