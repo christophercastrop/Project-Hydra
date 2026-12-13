@@ -126,7 +126,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         const string motivo = "Falta la segunda página.";
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
-            veredicto: RechazadoPor(motivo) with { EsIncompleto = true }) with { AdmiteSubida = admiteSubida };
+            veredicto: RechazadoPor(motivo) with { EsIncompleto = true }) with
+        { AdmiteSubida = admiteSubida };
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
 
