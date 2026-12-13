@@ -302,7 +302,9 @@ public class PanelRequerimientosContratoTests : BunitContext
             var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = NivelHoy };
             var otra = fila with
             {
-                RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorActividad,
+                RequisitoId = Guid.NewGuid(),
+                PlantillaId = Guid.NewGuid(),
+                Capa = TipoPlantillaRequisitos.PorActividad,
                 TiposContratacion = tipos,
             };
             Contrato(requisitos: [fila, otra]);
@@ -329,14 +331,18 @@ public class PanelRequerimientosContratoTests : BunitContext
         var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = NivelHoy };
         var otra = fila with
         {
-            RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorActividad,
+            RequisitoId = Guid.NewGuid(),
+            PlantillaId = Guid.NewGuid(),
+            Capa = TipoPlantillaRequisitos.PorActividad,
             TiposContratacion = primera,
         };
         var filas = new List<RequisitoNoAplicaContratoDto> { fila, otra };
         if (segunda is { } tipos)
             filas.Add(fila with
             {
-                RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorRiesgo,
+                RequisitoId = Guid.NewGuid(),
+                PlantillaId = Guid.NewGuid(),
+                Capa = TipoPlantillaRequisitos.PorRiesgo,
                 TiposContratacion = tipos,
             });
         _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, filas)
