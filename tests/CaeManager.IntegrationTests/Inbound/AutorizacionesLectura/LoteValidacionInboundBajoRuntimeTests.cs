@@ -40,10 +40,10 @@ public partial class EvidenciasInboundBajoRuntimeTests
         new AdaptadorAlmacenOriginalesInbound(new LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id)));
 
     private RegistrarVeredictoInboundCommandHandler RegistroPrevio(
-        CaeManagerDbContext db, IAlcanceDatosService? cartera = null, IUnitOfWork? unidad = null) =>
+        CaeManagerDbContext db, IAlcanceDatosService? cartera = null, IUnitOfWork? unidad = null, TimeProvider? reloj = null) =>
         new(new AutorizacionInboundQuePermite(), db, db, cartera ?? AmbasCarteras(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), new LectorDocumentosInboundEnBase(db),
-            Originales(), db, db, new VeredictoInboundRepository(db), unidad ?? db, TimeProvider.System,
+            Originales(), db, db, new VeredictoInboundRepository(db), unidad ?? db, reloj ?? TimeProvider.System,
             SerializarFechas(db, cartera as IInvalidadorAlcance), _lecturaCorrecta, new ProteccionLoteInbound(_proteccion));
 
     private DeshacerVeredictoInboundCommandHandler DeshacerLote(
@@ -219,12 +219,15 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task Con_ambas_carteras_se_deshacen_los_dos_veredictos_y_otro_Tenant_propietario_no_ve_el_lote()
     {
         var comando = await PrepararLoteAsync();
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
         await using var contexto = AbrirContexto();
-        var alta = (await RegistroPrevio(contexto).Handle(comando, CancellationToken.None)).Should().BeOfType<ResultadoLoteInbound>().Subject;
+        var alta = (await RegistroPrevio(contexto, reloj: reloj).Handle(comando, CancellationToken.None))
+            .Should().BeOfType<ResultadoLoteInbound>().Subject;
         var deshacer = new DeshacerVeredictoInboundCommand(alta.Valor) { ComprobanteLote = alta.ComprobanteDeshacer };
-        (await DeshacerLote(contexto).Handle(deshacer, CancellationToken.None)).EsExitoso.Should().BeTrue();
-        (await contexto.VeredictosInbound.AsNoTracking().ToListAsync()).Should().HaveCount(2)
-            .And.OnlyContain(v => v.Estado == EstadoVeredictoInbound.Deshecho);
+        (await DeshacerLote(contexto, reloj: reloj).Handle(deshacer, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var filas = await contexto.VeredictosInbound.AsNoTracking().ToListAsync();
+        filas.Should().HaveCount(2).And.OnlyContain(v => v.Estado == EstadoVeredictoInbound.Deshecho);
+        filas.Select(v => v.ContratoAccesoId).Should().BeEquivalentTo(comando.Lote!.Grupo.Contratos);
         await using var ajeno = Contexto(_otro.Id, _usuarioOtro);
         (await ajeno.VeredictosInbound.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }

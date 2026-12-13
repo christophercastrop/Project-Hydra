@@ -127,12 +127,13 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task La_gestora_lo_registra_y_lo_deshace_dentro_de_la_ventana()
     {
-        var id = await RegistrarAsync(_gestora);
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        var id = await RegistrarAsync(_gestora, momento: reloj.AhoraUtc);
 
         await using (var tce = Contexto(_tce.Id, _gestora))
         {
             var veredicto = await tce.VeredictosInbound.SingleAsync(v => v.Id == id);
-            veredicto.Deshacer(_gestora, DateTime.UtcNow);
+            veredicto.Deshacer(_gestora, reloj.AhoraUtc);
             await tce.SaveChangesAsync();
         }
 
@@ -217,33 +218,14 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Deshacer_dentro_de_la_ventana_con_una_hora_que_no_es_la_de_ahora_no_pasa()
     {
         // Mata: aceptar la hora de la transición que escribe la aplicación (la Auditoría registraría una hora falsa).
-        // El veredicto se siembra con la hora del servidor en la misma orden que el UPDATE: la ventana de 10 s se abre
-        // justo antes, así que solo una parada de más de 10 s haría saltar PlazoDeshacer antes que HoraDeshacer.
-        // La hora falsa queda muy fuera de la tolerancia de 5 s.
+        // El plazo sigue abierto, pero la hora declarada queda fuera de la tolerancia de 5 s.
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        var id = await RegistrarAsync(_gestora, momento: reloj.AhoraUtc, validar: true);
         await using var tce = Contexto(_tce.Id, _gestora);
+        var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id}""");
 
-        PostgresException excepcion = null!;
-        // PlazoDeshacer lee el reloj en vivo: si la CI para la orden más de 10 s salta antes; se repite (nunca cuenta como éxito).
-        for (var intento = 1; intento <= 3; intento++)
-        {
-            var id = Guid.NewGuid();
-            var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO "VeredictosInbound"
-                    ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "FechaEmisionVista",
-                     "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado")
-                VALUES ({id}, {_tce.Id}, {_contrato}, {_otro.Id}, {Guid.NewGuid()}, {_tipo}, 'Validado', 'Manual', DATE '2026-01-01',
-                        {_gestora}, pg_catalog.statement_timestamp(), pg_catalog.statement_timestamp() + interval '10 seconds', 'EnVentana');
-                UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id};
-                """);
-
-            excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
-            if (excepcion.ConstraintName != "TR_VeredictosInbound_PlazoDeshacer")
-            {
-                break;
-            }
-        }
-
+        var excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
         excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_HoraDeshacer");
     }
@@ -318,18 +300,19 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         // Mata: materializar o descartar en ventana, que quitaría a la gestora su Deshacer. La hora es la de ahora, así que
         // solo puede fallar la guarda de la ventana.
         var documento = Guid.NewGuid();
-        var id = await RegistrarAsync(_gestora, documento, validar: true);
-        var evidencia = await EvidenciaAsync(documento);
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        var id = await RegistrarAsync(_gestora, documento, reloj.AhoraUtc, validar: true);
+        var evidencia = await EvidenciaAsync(documento, reloj.AhoraUtc);
         await using var tce = Contexto(_tce.Id, _gestora);
 
         var pronto = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = clock_timestamp(), "EvidenciaId" = {evidencia} WHERE "Id" = {id}""");
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = {reloj.AhoraUtc}, "EvidenciaId" = {evidencia} WHERE "Id" = {id}""");
         var excepcion = (await pronto.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
         excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_MaterializarEnVentana");
 
         var descartar = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Descartado', "DescartadoEnUtc" = clock_timestamp() WHERE "Id" = {id}""");
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Descartado', "DescartadoEnUtc" = {reloj.AhoraUtc} WHERE "Id" = {id}""");
         (await descartar.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_DescartarEnVentana");
     }
 
@@ -436,55 +419,56 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         var (antes, deOtraGestora, otraHuella, otroVencimiento, otroSentido, otroMotivo, rechazoCoherente) =
             (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var (validadaDespues, eliminada) = (Guid.NewGuid(), Guid.NewGuid());
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
         var veredictos = new Dictionary<Guid, Guid>
         {
-            [antes] = await RegistrarAsync(_gestora, antes, validar: true),
-            [validadaDespues] = await RegistrarAsync(_gestora, validadaDespues, validar: true),
-            [eliminada] = await RegistrarAsync(_gestora, eliminada, validar: true),
-            [deOtraGestora] = await RegistrarAsync(_gestora, deOtraGestora, validar: true),
-            [otraHuella] = await RegistrarAsync(_gestora, otraHuella, validar: true),
-            [otroVencimiento] = await RegistrarAsync(_gestora, otroVencimiento, validar: true),
-            [otroSentido] = await RegistrarAsync(_gestora, otroSentido, validar: true),
-            [otroMotivo] = await RegistrarAsync(_gestora, otroMotivo),
-            [rechazoCoherente] = await RegistrarAsync(_gestora, rechazoCoherente),
+            [antes] = await RegistrarAsync(_gestora, antes, reloj.AhoraUtc, validar: true),
+            [validadaDespues] = await RegistrarAsync(_gestora, validadaDespues, reloj.AhoraUtc, validar: true),
+            [eliminada] = await RegistrarAsync(_gestora, eliminada, reloj.AhoraUtc, validar: true),
+            [deOtraGestora] = await RegistrarAsync(_gestora, deOtraGestora, reloj.AhoraUtc, validar: true),
+            [otraHuella] = await RegistrarAsync(_gestora, otraHuella, reloj.AhoraUtc, validar: true),
+            [otroVencimiento] = await RegistrarAsync(_gestora, otroVencimiento, reloj.AhoraUtc, validar: true),
+            [otroSentido] = await RegistrarAsync(_gestora, otroSentido, reloj.AhoraUtc, validar: true),
+            [otroMotivo] = await RegistrarAsync(_gestora, otroMotivo, reloj.AhoraUtc),
+            [rechazoCoherente] = await RegistrarAsync(_gestora, rechazoCoherente, reloj.AhoraUtc),
         };
         // Mata: admitir una evidencia que ya existía antes de que acabara la ventana (no la dejó este veredicto).
         var evidencias = new Dictionary<Guid, Guid>
         {
-            [antes] = await EvidenciaDelVeredictoAsync(antes, _gestora),
-            [validadaDespues] = await EvidenciaDelVeredictoAsync(validadaDespues, _gestora),
+            [antes] = await EvidenciaDelVeredictoAsync(antes, _gestora, reloj.AhoraUtc),
+            [validadaDespues] = await EvidenciaDelVeredictoAsync(validadaDespues, _gestora, reloj.AhoraUtc),
         };
 
-        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        await reloj.AvanzarAsync(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
 
         // Mata: comparar la fecha de validación, que runtime puede reescribir, en vez del alta. La evidencia nació antes de que
         // acabara la ventana; su fecha de validación, reescrita ahora por runtime con su UPDATE por columnas, ya es posterior.
         await using (var tce = Contexto(_tce.Id, _gestora))
         {
             (await tce.Database.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "EvidenciasInbound" SET "ValidadaEnUtc" = clock_timestamp() WHERE "Id" = {evidencias[validadaDespues]}"""))
+                    $"""UPDATE "EvidenciasInbound" SET "ValidadaEnUtc" = {reloj.AhoraUtc} WHERE "Id" = {evidencias[validadaDespues]}"""))
                 .Should().Be(1);
         }
 
         // Mata: quitar la exclusión de las eliminadas. Creada pasada la ventana y coherente en todo lo demás.
-        evidencias[eliminada] = await EvidenciaDelVeredictoAsync(eliminada, _gestora, eliminada: true);
+        evidencias[eliminada] = await EvidenciaDelVeredictoAsync(eliminada, _gestora, reloj.AhoraUtc, eliminada: true);
 
         // Mata: quitar la comparación del autor. Creada pasada la ventana, con la misma huella y las mismas fechas, por otra
         // Gestora CAE del mismo Tenant.
-        evidencias[deOtraGestora] = await EvidenciaDelVeredictoAsync(deOtraGestora, _otroGestor);
+        evidencias[deOtraGestora] = await EvidenciaDelVeredictoAsync(deOtraGestora, _otroGestor, reloj.AhoraUtc);
         // Mata: quitar la comparación de la huella o la del vencimiento.
-        evidencias[otraHuella] = await EvidenciaDelVeredictoAsync(otraHuella, _gestora, huella: new string('a', 64));
-        evidencias[otroVencimiento] = await EvidenciaDelVeredictoAsync(otroVencimiento, _gestora, vencimiento: new DateOnly(2028, 1, 1));
+        evidencias[otraHuella] = await EvidenciaDelVeredictoAsync(otraHuella, _gestora, reloj.AhoraUtc, huella: new string('a', 64));
+        evidencias[otroVencimiento] = await EvidenciaDelVeredictoAsync(otroVencimiento, _gestora, reloj.AhoraUtc, vencimiento: new DateOnly(2028, 1, 1));
         // Mata: quitar la comparación del sentido (un Validar materializado con una evidencia rechazada) o la del motivo.
-        evidencias[otroSentido] = await EvidenciaDelVeredictoAsync(otroSentido, _gestora, rechazo: "No se lee la fecha.");
-        evidencias[otroMotivo] = await EvidenciaDelVeredictoAsync(otroMotivo, _gestora, rechazo: "Otro motivo.");
-        evidencias[rechazoCoherente] = await EvidenciaDelVeredictoAsync(rechazoCoherente, _gestora, rechazo: "No se lee la fecha.");
+        evidencias[otroSentido] = await EvidenciaDelVeredictoAsync(otroSentido, _gestora, reloj.AhoraUtc, rechazo: "No se lee la fecha.");
+        evidencias[otroMotivo] = await EvidenciaDelVeredictoAsync(otroMotivo, _gestora, reloj.AhoraUtc, rechazo: "Otro motivo.");
+        evidencias[rechazoCoherente] = await EvidenciaDelVeredictoAsync(rechazoCoherente, _gestora, reloj.AhoraUtc, rechazo: "No se lee la fecha.");
 
         foreach (var documento in new[] { antes, validadaDespues, eliminada, deOtraGestora, otraHuella, otroVencimiento, otroSentido, otroMotivo })
         {
             await using var tce = Contexto(_tce.Id, _gestora);
             var veredicto = await tce.VeredictosInbound.SingleAsync(v => v.Id == veredictos[documento]);
-            veredicto.Materializar(evidencias[documento], DateTime.UtcNow);
+            veredicto.Materializar(evidencias[documento], reloj.AhoraUtc);
             var guardar = () => tce.SaveChangesAsync();
             var error = ErrorDePostgres((await guardar.Should().ThrowAsync<DbUpdateException>()).Which);
             error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
@@ -495,7 +479,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         await using (var tce = Contexto(_tce.Id, _gestora))
         {
             var veredicto = await tce.VeredictosInbound.SingleAsync(v => v.Id == veredictos[rechazoCoherente]);
-            veredicto.Materializar(evidencias[rechazoCoherente], DateTime.UtcNow);
+            veredicto.Materializar(evidencias[rechazoCoherente], reloj.AhoraUtc);
             await tce.SaveChangesAsync();
         }
 
@@ -619,7 +603,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         return veredicto.Id;
     }
 
-    private async Task<Guid> EvidenciaAsync(Guid documento)
+    private async Task<Guid> EvidenciaAsync(Guid documento, DateTime? momento = null)
     {
         await using var tce = Contexto(_tce.Id, _gestora);
         var evidencia = EvidenciaInbound.Registrar(
@@ -627,7 +611,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
             new EvidenciaInbound.Sujeto(null, "Empresa contratista", "B10380194"), new DateOnly(2026, 1, 1), null,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencia.pdf", new string('a', EvidenciaInbound.LongitudHuellaSha256)),
-            _gestora, DateTime.UtcNow);
+            _gestora, momento ?? DateTime.UtcNow);
         tce.EvidenciasInbound.Add(evidencia);
         await tce.SaveChangesAsync();
         return evidencia.Id;
@@ -636,8 +620,8 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     // La evidencia que dejaría la materialización del veredicto de RegistrarAsync (mismo par, Tenant de origen, tipo, huella
     // y fechas, a nombre de su autor y con la hora de ahora), salvo lo que cambie la prueba. Con rechazo, Rechazada con la
     // causa de RegistrarAsync y ese motivo.
-    private async Task<Guid> EvidenciaDelVeredictoAsync(Guid documento, Guid autor, string? huella = null, DateOnly? vencimiento = null,
-        string? rechazo = null, bool eliminada = false)
+    private async Task<Guid> EvidenciaDelVeredictoAsync(Guid documento, Guid autor, DateTime? momento = null,
+        string? huella = null, DateOnly? vencimiento = null, string? rechazo = null, bool eliminada = false)
     {
         var objeto = Objeto(documento);
         await using var tce = Contexto(_tce.Id, autor);
@@ -646,13 +630,16 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
             new EvidenciaInbound.Sujeto(null, "Empresa contratista", "B10380194"), objeto.FechaEmision, vencimiento ?? objeto.FechaVencimiento,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencia.pdf", huella ?? objeto.HuellaOriginalSha256!),
-            autor, DateTime.UtcNow);
+            autor, momento ?? DateTime.UtcNow);
         if (rechazo is not null)
-            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, rechazo, autor, DateTime.UtcNow);
+            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, rechazo, autor, momento ?? DateTime.UtcNow);
         // Runtime no tiene UPDATE de "EstaEliminado": una eliminada solo puede nacer así.
         if (eliminada)
             evidencia.MarcarComoEliminado(autor);
         tce.EvidenciasInbound.Add(evidencia);
+        // El disparador compara el alta de la evidencia, incluso si después se reescribe la fecha de validación.
+        if (momento.HasValue)
+            tce.Entry(evidencia).Property(e => e.CreadoEnUtc).CurrentValue = momento.Value;
         await tce.SaveChangesAsync();
         return evidencia.Id;
     }
