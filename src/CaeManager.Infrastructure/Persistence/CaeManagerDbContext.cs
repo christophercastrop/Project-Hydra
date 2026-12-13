@@ -386,6 +386,7 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaTrabajadores => AutorizacionesLecturaTrabajadores;
     public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador> PerfilesTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador>();
+    public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador> CorreccionesPerfilTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador>();
     // B-29: Información del Centro del Tenant TCE, sus versiones y los acuses de las Empresas contratistas (estos solo los
     // escribe la función definer del Tenant TEC; el runtime solo los lee).
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> DocumentosInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro>();
