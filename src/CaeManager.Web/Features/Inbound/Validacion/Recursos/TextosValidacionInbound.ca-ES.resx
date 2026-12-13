@@ -22,7 +22,16 @@
     <value>No apte</value>
   </data>
   <data name="AyudaTranscripcion" xml:space="preserve">
-    <value>Transcriu només la conclusió del certificat. No incloguis dades mèdiques en el motiu del rebuig. La decisió es registra a l'instant i no es pot desfer.</value>
+    <value>En validar, la conclusió es registra a l'instant i la validació no es pot desfer.</value>
+  </data>
+  <data name="ValidarConConclusion" xml:space="preserve">
+    <value>Validar amb la conclusió «{0}»</value>
+  </data>
+  <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
+    <value>No es pot rebutjar aquest certificat perquè el rebuig exigiria registrar una conclusió d'aptitud.</value>
+  </data>
+  <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
+    <value>Mentre actues en nom d'un altre usuari no es pot validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
     <value>Descarregar</value>

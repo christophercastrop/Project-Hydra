@@ -947,6 +947,10 @@ public class InformacionCentroHandlersTests : IDisposable
     [InlineData("Ana", "\r\n")]
     [InlineData(" \u00a0\u2003", "Gerente")]
     [InlineData("Ana", "\u202f")]
+    [InlineData("\u200B", "Gerente")]
+    [InlineData("Ana", "\u2060")]
+    [InlineData("\uFEFF", "Gerente")]
+    [InlineData("Ana", "...")]
     [InlineData(null, "Gerente")]
     [InlineData("Ana", "")]
     public async Task El_acuse_rechaza_el_firmante_incompleto_o_en_blanco_antes_de_escribir(string? nombre, string? cargo)

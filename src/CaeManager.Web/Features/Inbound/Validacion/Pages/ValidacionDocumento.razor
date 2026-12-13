@@ -11,7 +11,7 @@
 <LimiteDeErrores Pagina="this">
 @* Tarjeta 8 de la maqueta de Inbound, «Validación»: el Gestor CAE del Tenant TCE decide sobre un documento. En la demo
    mínima (ServicioValidacionInboundConBackend) el documento sale de la cola real, sin páginas y con «Descargar» del
-   original autorizado (ArchivoValidacionInboundEndpoints, demo P6). Validar y Rechazar registran directamente la
+   original autorizado (ArchivoValidacionInboundEndpoints, demo P6). Solo Validar registra directamente la
    transcripción de los certificados de solo conclusión. Los demás documentos admiten Deshacer durante 10 s (B-22). *@
 <PageTitle>@TituloPagina</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@(TituloPagina)" />
@@ -238,7 +238,7 @@
             <aside class="vd-lateral" aria-label="@TextosValidacion["Veredicto"]">
                 @if (doc.Propio)
                 {
-                    @* D-12: Validar queda deshabilitado para quien subió la versión; Rechazar sigue disponible. *@
+                    @* D-12: Validar queda deshabilitado para quien subió la versión. *@
                     <div class="vd-aviso-propio" role="alert">@TextosValidacion["SubidoPorTi"] @TextosValidacion["SubidoPorTiQuienValida"]</div>
                 }
 
@@ -358,7 +358,8 @@
 
                     <div class="vd-botones">
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar || FechaMala || _enviando)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
-                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeActuar || FaltaConclusion)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
+                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazar)"
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : null)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeActuar || _enviando)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {
@@ -368,7 +369,14 @@
 
                     <div class="vd-frontera" role="note" aria-label="@TextosValidacion["RechazadoOIncompleto"]">
                         <strong>@TextosValidacion["RechazadoOIncompleto"]</strong>
-                        <p><b>@TextosValidacion["Rechazar"]</b>@TextosValidacion["CuandoRechazar"]</p>
+                        @if (doc.SoloConclusionAptitud)
+                        {
+                            <p id="vd-rechazo-no-disponible">@TextosValidacion["RechazoNoDisponibleSoloConclusion"]</p>
+                        }
+                        else
+                        {
+                            <p><b>@TextosValidacion["Rechazar"]</b>@TextosValidacion["CuandoRechazar"]</p>
+                        }
                         <p><b>@TextosValidacion["MarcarIncompleto"]</b>@TextosValidacion["CuandoMarcarIncompleto"]</p>
                     </div>
 
@@ -407,7 +415,10 @@
     <ChildContent>
         <dl class="vd-atajos">
             <dt><kbd>@TextosValidacion["Espacio"]</kbd> <kbd>V</kbd></dt><dd>@TextosValidacion["AtajoValidar"]</dd>
-            <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
+            @if (_doc is not { SoloConclusionAptitud: true })
+            {
+                <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
+            }
             <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
             <dt><kbd>E</kbd></dt><dd>@TextosValidacion["AtajoEmision"]</dd>
             <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>@TextosValidacion["AtajoNavegar"]</dd>

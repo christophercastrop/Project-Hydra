@@ -7,6 +7,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
 using FluentAssertions;
 using MediatR;
@@ -229,11 +230,11 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(ConclusionAptitud.Apto, false)]
-    [InlineData(ConclusionAptitud.AptoConRestricciones, false)]
-    [InlineData(ConclusionAptitud.NoApto, true)]
+    [InlineData(ConclusionAptitud.Apto, "Apto")]
+    [InlineData(ConclusionAptitud.AptoConRestricciones, "Apto con restricciones")]
+    [InlineData(ConclusionAptitud.NoApto, "No apto")]
     public void El_certificado_exige_transcribir_la_conclusion_y_se_registra_sin_Deshacer(
-        ConclusionAptitud conclusion, bool rechazar)
+        ConclusionAptitud conclusion, string texto)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true, TipoDocumentoNombre = "Certificado de aptitud" };
         var cut = Detalle(DocA);
@@ -242,23 +243,16 @@ public class ValidacionInboundConBackendTests : BunitContext
         foreach (var accion in new[] { "Validar", "Rechazar" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
         cut.Find("#vd-conclusion").Change(conclusion.ToString());
-        if (rechazar)
-        {
-            Pulsar(cut, "Rechazar");
-            cut.Find("textarea").Input("No se lee la fecha.");
-            Pulsar(cut, "Rechazar");
-        }
-        else
-        {
-            Pulsar(cut, "Validar");
-            _mediador.Transcripciones.Should().BeEmpty();
-            Confirmar(cut);
-        }
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
+        Pulsar(cut, "Validar");
+        cut.Find("[role=dialog]").TextContent.Should().Contain($"Validar con la conclusión «{texto}»")
+            .And.Contain("se registra al instante").And.Contain("no se puede deshacer").And.NotContain("rechazo");
+        _mediador.Transcripciones.Should().BeEmpty();
+        Confirmar(cut);
 
         var comando = _mediador.Transcripciones.Should().ContainSingle().Subject;
         comando.Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
-            new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
-            rechazar ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha.") : null));
+            new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1))));
         _mediador.Comandos.Should().BeEmpty();
         cut.FindAll("#vd-conclusion").Should().BeEmpty();
         cut.Markup.Should().NotContain("Deshacer (");
@@ -274,10 +268,81 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#vd-conclusion").GetAttribute("value").Should().BeNullOrEmpty();
         cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeFalse();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Sin_conclusion_no_se_valida_por_atajo_y_el_certificado_nunca_se_rechaza()
+    {
+        var fila = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Cola[0] = fila;
+        var cut = Detalle(DocA);
+        var atajos = cut.FindComponent<AtajosValidacion>().Instance;
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("v"));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("r"));
+        cut.FindAll("#vd-explicacion-rechazo").Should().BeEmpty();
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("r"));
+        cut.FindAll("#vd-explicacion-rechazo").Should().BeEmpty();
+
+        var boton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar");
+        boton.GetAttribute("aria-describedby").Should().Be("vd-rechazo-no-disponible");
+        var motivo = cut.Find("#vd-rechazo-no-disponible").TextContent;
+        motivo.Should().Contain("No se puede rechazar este certificado");
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var rechazo = await servicio.RechazarAsync(new SolicitudRechazar(Fila(DocA), "Documento ilegible", "No se lee.",
+            fila.FechaEmision, fila.FechaVencimiento));
+        rechazo.Should().Be(RespuestaValidacion<VeredictoRegistrado>.Rechazada(motivo));
+        _mediador.Comandos.Should().BeEmpty();
+        _mediador.Transcripciones.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, ConclusionAptitud.Apto, "No encontramos este documento entre tus pendientes.")]
+    [InlineData(true, (ConclusionAptitud)99, "Selecciona la conclusión del certificado")]
+    public async Task El_servicio_descarta_la_conclusion_que_no_corresponde_o_no_existe(
+        bool soloConclusion, ConclusionAptitud conclusion, string mensaje)
+    {
+        var fila = _mediador.Cola[0] with { SoloConclusionAptitud = soloConclusion };
+        _mediador.Cola[0] = fila;
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+
+        var respuesta = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision,
+            fila.FechaVencimiento, true, [], conclusion));
+
+        respuesta.Should().Be(RespuestaValidacion<VeredictoRegistrado>.Rechazada(mensaje));
+        _mediador.Comandos.Should().BeEmpty();
+        _mediador.Transcripciones.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_falla_la_transcripcion_el_certificado_sigue_pendiente_sin_Deshacer_ni_arrastrar_la_conclusion(bool excepcion)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Cola[1] = _mediador.Cola[1] with { SoloConclusionAptitud = true };
+        if (excepcion)
+            _mediador.Excepcion = new FluentValidation.ValidationException(
+                [new FluentValidation.Results.ValidationFailure("Conclusion", "Conclusión no válida.")]);
+        else
+            _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+        var cut = Detalle(DocA);
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.NoApto));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Transcripciones.Should().ContainSingle();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+        cut.Markup.Should().NotContain("Deshacer (");
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#vd-conclusion").GetAttribute("value").Should().BeNullOrEmpty();
     }
 
     [Fact]
@@ -564,6 +629,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         private Result<Guid> Transcribir(RegistrarEvidenciaInboundCommand comando)
         {
             Transcripciones.Add(comando);
+            if (Excepcion is { } excepcion)
+                throw excepcion;
             return Respuesta;
         }
 

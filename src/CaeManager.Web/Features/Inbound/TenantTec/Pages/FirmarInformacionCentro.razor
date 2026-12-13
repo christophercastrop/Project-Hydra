@@ -205,7 +205,7 @@
         _leido && (!Firmado(fila) || (FirmanteValido(_nombre) && FirmanteValido(_cargo)));
 
     private static bool FirmanteValido(string texto) =>
-        !string.IsNullOrWhiteSpace(texto) && texto.Trim().Length <= AcuseInformacionCentro.LongitudMaximaFirmante;
+        texto.Any(char.IsLetterOrDigit) && texto.Trim().Length <= AcuseInformacionCentro.LongitudMaximaFirmante;
 
     private void Elegir(string id)
     {

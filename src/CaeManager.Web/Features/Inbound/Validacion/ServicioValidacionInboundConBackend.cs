@@ -19,7 +19,7 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
 /// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar y Rechazar, uno a uno, de
 /// <see cref="RegistrarVeredictoInboundCommand"/> (Rechazar, con su causa y su motivo). Los certificados de solo conclusión
-/// se transcriben con <see cref="RegistrarEvidenciaInboundCommand"/>, sin copia ni plazo de Deshacer. La autoridad la
+/// solo admiten Validar con <see cref="RegistrarEvidenciaInboundCommand"/>, sin copia ni plazo de Deshacer. La autoridad la
 /// decide Application en cada llamada; este servicio solo traduce. La cola, el documento, Validar y Rechazar
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo
@@ -125,6 +125,8 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
         if (!_filas.TryGetValue(solicitud.Id, out var fila))
             return NoEncontrado();
+        if (fila.SoloConclusionAptitud)
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["RechazoNoDisponibleSoloConclusion"]);
         if (!Causas.TryGetValue(solicitud.Motivo, out var causa))
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["EligeMotivo"]);
         if (string.IsNullOrWhiteSpace(solicitud.Explicacion))
@@ -136,7 +138,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["FechasNoDisponibles"]);
 
         return await RegistrarAsync(
-            fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento), solicitud.Conclusion,
+            fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento), conclusion: null,
             new RechazoInicialEvidenciaInbound(causa, solicitud.Explicacion.Trim()), VeredictoValidacion.Rechazado,
             cancellationToken);
     }
@@ -191,7 +193,7 @@ public sealed class ServicioValidacionInboundConBackend(
         {
             resultado = fila.SoloConclusionAptitud
                 ? await mediator.Send(new RegistrarEvidenciaInboundCommand(
-                    fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas, rechazo), cancellationToken)
+                    fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas), cancellationToken)
                 : await mediator.Send(new RegistrarVeredictoInboundCommand(
                     fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo), cancellationToken);
         }
@@ -206,7 +208,7 @@ public sealed class ServicioValidacionInboundConBackend(
             // Las fechas del original cambiaron: se olvida la fila para que volver a abrirla relea la cola con las nuevas.
             if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
                 _filas.Remove(id);
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(MensajeDeFallo(resultado.Error));
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(MensajeDeFallo(resultado.Error, fila.SoloConclusionAptitud));
         }
 
         _filas.Remove(id);
@@ -218,10 +220,11 @@ public sealed class ServicioValidacionInboundConBackend(
     }
 
     // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
-    private string MensajeDeFallo(Error error)
+    private string MensajeDeFallo(Error error, bool soloConclusion)
     {
         if (error == EvidenciaInboundErrores.ValidaLoQueSubio) return textos["SubidoPorTi"];
-        if (error == EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible) return textos["ValidarBajoImpersonacion"];
+        if (error == EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible)
+            return soloConclusion ? textos["TranscripcionBajoImpersonacion"] : textos["ValidarBajoImpersonacion"];
         return error.Mensaje;
     }
 

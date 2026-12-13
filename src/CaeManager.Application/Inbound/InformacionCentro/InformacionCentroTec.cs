@@ -57,7 +57,7 @@ public record AcusarInformacionCentroCommand(Guid VersionId, string? FirmanteNom
     // Leído no lleva firmante. La función comprueba la modalidad de la versión.
     internal bool FirmanteValido() =>
         (FirmanteNombre is null && FirmanteCargo is null)
-        || (!string.IsNullOrWhiteSpace(FirmanteNombre) && !string.IsNullOrWhiteSpace(FirmanteCargo));
+        || (FirmanteNombre?.Any(char.IsLetterOrDigit) == true && FirmanteCargo?.Any(char.IsLetterOrDigit) == true);
 }
 
 public class AcusarInformacionCentroCommandValidator : AbstractValidator<AcusarInformacionCentroCommand>
