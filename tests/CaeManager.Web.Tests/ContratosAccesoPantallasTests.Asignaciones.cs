@@ -78,9 +78,12 @@ public partial class ContratosAccesoPantallasTests
         var modulo = JSInterop.SetupModule("./js/seleccion-asignaciones.js");
         modulo.SetupVoid("sincronizarCabecera", _ => true).SetVoidResult();
         var ana = Asignacion("Ana");
-        var cut = await TrabajadoresAsync(new() { Asignaciones = [ana, Asignacion("Eva"),
+        var cut = await TrabajadoresAsync(new()
+        {
+            Asignaciones = [ana, Asignacion("Eva"),
             Asignacion("Sara", EstadoAsignacionTrabajadorContrato.Confirmada),
-            Asignacion("Luz", EstadoAsignacionTrabajadorContrato.Rechazada)] });
+            Asignacion("Luz", EstadoAsignacionTrabajadorContrato.Rechazada)]
+        });
 
         cut.Find(CabeceraAsignaciones).GetAttribute("aria-checked").Should().Be("false");
         cut.Find($"{FilaAsignacion(ana)} input").Change(true);
@@ -171,7 +174,8 @@ public partial class ContratosAccesoPantallasTests
         var eva = Asignacion("Eva", dias: 1);
         var mediador = new MediadorDePrueba
         {
-            Contratos = [Contrato() with { CupoTrabajadores = 1 }], Asignaciones = [eva, ana],
+            Contratos = [Contrato() with { CupoTrabajadores = 1 }],
+            Asignaciones = [eva, ana],
             DecidirAsync = _ => Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada)),
         };
         var cut = await TrabajadoresAsync(mediador);
@@ -311,11 +315,15 @@ public partial class ContratosAccesoPantallasTests
         var enviado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var espera = new TaskCompletionSource<Result<ResultadoDecisionAsignacionTrabajador>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ana = Asignacion("Ana");
-        var mediador = new MediadorDePrueba { Asignaciones = [ana], DecidirAsync = _ =>
+        var mediador = new MediadorDePrueba
+        {
+            Asignaciones = [ana],
+            DecidirAsync = _ =>
         {
             enviado.TrySetResult();
             return espera.Task;
-        } };
+        }
+        };
         var cut = await TrabajadoresAsync(mediador);
         var primero = PulsarAsignacionAsync(cut, "Confirmar asignación");
         await enviado.Task.WaitAsync(TimeSpan.FromSeconds(5));
