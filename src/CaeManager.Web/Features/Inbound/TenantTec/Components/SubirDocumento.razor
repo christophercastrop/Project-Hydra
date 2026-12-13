@@ -511,6 +511,9 @@
         // El aviso consulta los campos antes de que el Router entregue la nueva ruta.
         // Un envío pendiente sigue bloqueando otro, pero su resultado ya es para la lista.
         _versionEnvio = null;
+        // Al vaciarse con el envío en curso, el panel lo tomaría por un guardado terminado y anunciaría «Guardado».
+        if (_subiendo)
+            _versionPanel++;
         ReiniciarFormulario();
     }
 }
