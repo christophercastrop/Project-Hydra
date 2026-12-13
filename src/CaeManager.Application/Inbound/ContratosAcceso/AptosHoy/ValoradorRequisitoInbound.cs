@@ -133,6 +133,28 @@ internal sealed class ExigenciasDelCentro(
 internal static class ValoradorRequisitoInbound
 {
     /// <summary>
+    /// Conserva las evidencias de Empresa y solo las de Trabajadores con asignación confirmada y vigente.
+    /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
+    /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el Centro.
+    /// </summary>
+    public static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarTrabajadoresConfirmadosAsync(
+        IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+    {
+        var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
+        foreach (var tenantTecId in evidencias.Where(e => e.TrabajadorOrigenId is not null).Select(e => e.TenantOrigenId).Distinct())
+        {
+            var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
+                tenantTecId, centroId, trabajadorId, cancellationToken);
+            foreach (var asignacion in asignaciones)
+                asignacionesConfirmadas.Add((tenantTecId, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
+        }
+
+        return evidencias.Where(e => e.TrabajadorOrigenId is not { } trabajador
+            || asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroId))).ToList();
+    }
+
+    /// <summary>
     /// Los contratos de acceso que cuentan en el Centro hoy, del más reciente al más antiguo, con sus participaciones cargadas:
     /// Activos y vigentes, con alguna participación vigente y vinculada con su Tenant TEC (IN-44, parte 2c1; DECISION_LOG
     /// 2026-12-02, D1 y D3). El que no tiene ninguna (retiradas, anuladas, sin empezar o sin vincular) pasa a los que no

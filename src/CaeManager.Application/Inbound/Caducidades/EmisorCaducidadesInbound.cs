@@ -21,8 +21,8 @@ public readonly record struct ResultadoEmisionCaducidades(bool CadenaApagada, in
 
 /// <summary>
 /// Servicio diario de caducidades de Inbound (IN-42) para <b>un</b> Tenant propietario: con el día de negocio que le pasa quien
-/// lo orquesta, recorre lo que el Tenant TCE exige (el mismo universo y el mismo valorador que «Aptos hoy», el informe de
-/// cumplimiento y el selector de reclamación IN-52a: <see cref="ValoracionCumplimientoInbound"/>) y registra en la bandeja de
+/// lo orquesta, recorre lo que el Tenant TCE exige con <see cref="ValoracionCumplimientoInbound"/> sin filtrar las
+/// asignaciones de Trabajadores y registra en la bandeja de
 /// salida transaccional un <see cref="DocumentoCaducado"/> o un <see cref="DocumentoPorVencer"/> por cada requisito al que le
 /// toca (<see cref="ReglaCaducidadInbound"/>). No tiene actor que lo dispare: lo llama el servicio de fondo con un
 /// <c>AmbitoTenantExplicito</c> y un scope por Tenant.
@@ -119,8 +119,10 @@ public sealed class EmisorCaducidadesInbound(
         var eventos = new List<IEventoDominio>();
         foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcance, hoy, cancellationToken))
         {
+            // shortcut: caducidades valora sin filtrar asignaciones, hasta disponer de una lectura autorizada sin usuario.
             var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
-                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcance, centroId, hoy, cancellationToken);
+                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcance, centroId, hoy,
+                soloTrabajadoresConfirmados: false, cancellationToken);
             foreach (var (contrato, requisitos) in contratos)
             {
                 foreach (var r in requisitos)
