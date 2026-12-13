@@ -102,6 +102,29 @@ public class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public void Los_filtros_los_grupos_y_los_tramos_cuentan_tambien_las_paginas_no_cargadas()
+    {
+        var ahora = DateTimeOffset.UtcNow;
+        var fila = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto);
+        var documentos = Enumerable.Range(0, 51).Select(i => fila with
+        {
+            Id = Guid.NewGuid(),
+            EmpresaContratista = i == 50 ? "Otra" : "Montajes",
+            SubidoUtc = ahora.UtcDateTime.AddHours(i < 30 ? -96 : -1)
+        }).ToArray();
+        var filtros = new FiltrosCola(Empresa: "Montajes", Tramo: TramoAntiguedad.MasDeTresDias);
+        var pagina = LogicaValidacionInbound.Paginar(Cola(documentos), new(2, 20, filtros, AgrupacionCola.Requerimiento), ahora);
+
+        pagina.Documentos.Should().HaveCount(10);
+        pagina.Ids.Should().HaveCount(30);
+        pagina.Grupos["Formación"].Should().Equal(pagina.Ids);
+        pagina.Empresas.Should().BeEquivalentTo(["Otra", "Montajes"]);
+        pagina.RecuentosTramo.Values.Sum().Should().Be(50);
+        pagina.RecuentosTramo[nameof(TramoAntiguedad.MenosDe24h)].Should().Be(20);
+        pagina.RecuentosTramo[nameof(TramoAntiguedad.MasDeTresDias)].Should().Be(30);
+    }
+
+    [Fact]
     public void El_tramo_intermedio_incluye_las_24_y_las_72_horas_exactas_desde_la_subida()
     {
         var ahora = new DateTimeOffset(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);
@@ -565,6 +588,9 @@ public class ValidacionInboundTests : BunitContext
     [Fact]
     public void Con_un_veredicto_en_vuelo_no_se_navega_a_otro_documento()
     {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
         Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([IdA, IdB]);
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         _servicio.Pendiente = new TaskCompletionSource<RespuestaValidacion<VeredictoRegistrado>>();
@@ -584,6 +610,9 @@ public class ValidacionInboundTests : BunitContext
     [Fact]
     public void Un_veredicto_que_vuelve_estando_ya_en_otro_documento_no_toca_el_estado_de_ese_otro()
     {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
         Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([IdA, IdB]);
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         _servicio.Pendiente = new TaskCompletionSource<RespuestaValidacion<VeredictoRegistrado>>();
@@ -607,7 +636,10 @@ public class ValidacionInboundTests : BunitContext
         public TaskCompletionSource<RespuestaValidacion<VeredictoRegistrado>>? Pendiente { get; set; }
         public RespuestaValidacion<LoteRegistrado> Lote { get; set; } = RespuestaValidacion<LoteRegistrado>.NoDisponible;
 
-        public Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(CancellationToken cancellationToken = default) => Task.FromResult(Cola);
+        public Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Cola.Valor is { } cola
+                ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), DateTimeOffset.UtcNow))
+                : Cola);
 
         public Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(Documento);
 

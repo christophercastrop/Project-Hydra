@@ -78,12 +78,32 @@ public sealed record DocumentoPorValidar(
     string? ExclusionLote = null,
     bool Propio = false);
 
-/// <summary>La cola del Gestor CAE: sus documentos pendientes y los límites del lote que fija el Administrador del Tenant TCE.</summary>
+public sealed record ConsultaCola(
+    int Numero = 1,
+    int Tamano = 20,
+    FiltrosCola? Filtros = null,
+    AgrupacionCola Agrupacion = AgrupacionCola.SinAgrupar,
+    Guid? Localizar = null,
+    Guid? DocumentoAbierto = null);
+
+/// <summary>Una página y los agregados de la cola completa. Solo los identificadores cruzan los límites de página.</summary>
 public sealed record ColaValidacion(
     IReadOnlyList<DocumentoPorValidar> Documentos,
     int HechosHoy,
     int TopeLote,
-    int MuestraUnoDeCada);
+    int MuestraUnoDeCada)
+{
+    public int Numero { get; init; }
+    public int TotalPaginas { get; init; }
+    public IReadOnlyList<Guid> Ids { get; init; } = [];
+    public IReadOnlyList<Guid>? IdsSinFiltroDelSelector { get; init; }
+    public IReadOnlyDictionary<string, Guid[]> Grupos { get; init; } = new Dictionary<string, Guid[]>();
+    public IReadOnlyDictionary<string, int> RecuentosTramo { get; init; } = new Dictionary<string, int>();
+    public IReadOnlyList<string> Requerimientos { get; init; } = [];
+    public IReadOnlyList<string> Empresas { get; init; } = [];
+    public IReadOnlyList<string> Centros { get; init; } = [];
+    public DateTimeOffset Ahora { get; init; }
+}
 
 /// <summary>Un dato leído en el documento: dónde está en la página, como fracción de la página (0 a 1).</summary>
 public sealed record CajaDato(string Campo, int Pagina, double X, double Y, double Ancho, double Alto, ResultadoLectura Resultado, string? Nota);

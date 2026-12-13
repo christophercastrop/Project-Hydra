@@ -38,6 +38,42 @@ public static class LogicaValidacionInbound
             .ThenBy(d => d.SubidoUtc)
             .ThenBy(d => d.Id)];
 
+    // Se filtra y agrupa antes del corte. El grupo que cruza la página conserva su recuento y su recorrido.
+    public static ColaValidacion Paginar(ColaValidacion cola, ConsultaCola consulta, DateTimeOffset ahora)
+    {
+        var filtros = consulta.Filtros ?? new();
+        var sinTramo = cola.Documentos.Where(d => Pasa(d, filtros, ahora, conTramo: false)).ToList();
+        var grupos = Agrupar(sinTramo.Where(d => filtros.Tramo is null || Tramo(d, ahora) == filtros.Tramo), consulta.Agrupacion);
+        var filas = grupos.SelectMany(g => g.Documentos).ToList();
+        var tamano = Math.Clamp(consulta.Tamano, 1, 100);
+        var paginas = Math.Max(1, (int)Math.Ceiling(filas.Count / (double)tamano));
+        var numero = Math.Clamp(consulta.Numero, 1, paginas);
+        if (consulta.Localizar is { } id)
+        {
+            var indice = filas.FindIndex(d => d.Id == id);
+            if (indice >= 0) numero = indice / tamano + 1;
+        }
+
+        static string[] Opciones(IEnumerable<string> valores) =>
+            valores.Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+
+        return cola with
+        {
+            Documentos = filas.Skip((numero - 1) * tamano).Take(tamano).ToList(),
+            Numero = numero,
+            TotalPaginas = paginas,
+            Ids = filas.Select(d => d.Id).ToArray(),
+            IdsSinFiltroDelSelector = consulta.DocumentoAbierto is not null && filtros.Hay
+                ? Ordenar(cola.Documentos).Select(d => d.Id).ToArray() : null,
+            Grupos = grupos.ToDictionary(g => g.Titulo, g => g.Documentos.Select(d => d.Id).ToArray()),
+            RecuentosTramo = Enum.GetValues<TramoAntiguedad>().ToDictionary(t => t.ToString(), t => sinTramo.Count(d => Tramo(d, ahora) == t)),
+            Requerimientos = Opciones(cola.Documentos.Select(d => d.Requerimiento)),
+            Empresas = Opciones(cola.Documentos.Select(d => d.EmpresaContratista)),
+            Centros = Opciones(cola.Documentos.SelectMany(d => d.Centros)),
+            Ahora = ahora
+        };
+    }
+
     /// <summary>La hora de subida a TALVEG como la ve el Gestor CAE: hora peninsular, «15/11/2026 09:30».</summary>
     public static string TextoSubido(DateTime subidoUtc) =>
         DateTime.SpecifyKind(subidoUtc, DateTimeKind.Utc).EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", Es);
@@ -84,6 +120,7 @@ public static class LogicaValidacionInbound
         return [.. ordenados
             .GroupBy(Clave)
             .OrderBy(g => g.Key, StringComparer.Create(Es, ignoreCase: true))
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => (g.Key, (IReadOnlyList<DocumentoPorValidar>)[.. g]))];
     }
 

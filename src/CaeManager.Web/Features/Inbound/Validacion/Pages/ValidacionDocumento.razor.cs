@@ -85,6 +85,7 @@ public partial class ValidacionDocumento
     private VersionAnterior? _anterior;
     private bool _historialAbierto;
     private bool _criterioExpandido;
+    private static readonly int[] SinOpcionesTamano = [];
     private bool _selectorAbierto;
     private string _busquedaPendientes = string.Empty;
     private string _filtroEntidad = string.Empty;
@@ -194,12 +195,65 @@ public partial class ValidacionDocumento
     }
 
     private IReadOnlyList<DocumentoPorValidar> Pendientes =>
-        _cola is null
-            ? []
-            : [.. LogicaValidacionInbound.Ordenar(_cola.Documentos.Where(d => !_resueltos.Contains(d.Id)))
-                .Where(d => _filtroEntidad == "" || d.Entidad.ToString() == _filtroEntidad)
-                .Where(d => string.IsNullOrWhiteSpace(_busquedaPendientes)
-                    || LogicaValidacionInbound.Contiene($"{d.Requerimiento} {d.Titular} {d.Identificador} {d.EmpresaContratista}", _busquedaPendientes.Trim()))];
+        _cola?.Documentos.Where(d => !_resueltos.Contains(d.Id)).ToList() ?? [];
+
+    private int TotalPorValidar => _ids.Count == 0 && !_resuelto ? 1 : _ids.Count(x => !_resueltos.Contains(x));
+
+    private async Task AlternarSelectorAsync()
+    {
+        _selectorAbierto = !_selectorAbierto;
+        // Si se desmarcó el avance, la ficha sigue abierta pero ya no ocupa una fila en el selector.
+        if (_selectorAbierto && _resuelto)
+            await CambiarPaginaAsync(_cola?.Numero ?? 1);
+    }
+
+    private void ActualizarRecorrido()
+    {
+        var autorizados = _cola?.IdsSinFiltroDelSelector ?? _cola?.Ids ?? [];
+        if (_resuelto)
+        {
+            var restantes = autorizados.ToHashSet();
+            _ids = [.. _ids.Where(x => x == Id || restantes.Contains(x))];
+            return;
+        }
+        var enCurso = ColaEnCurso.Ids;
+        var orden = enCurso.Contains(Id) ? enCurso.Intersect(autorizados) : autorizados;
+        _ids = [.. orden.Where(x => x == Id || !_resueltos.Contains(x))];
+    }
+
+    private async Task BuscarPendientesAsync(ChangeEventArgs cambio)
+    {
+        _busquedaPendientes = cambio.Value?.ToString() ?? string.Empty;
+        var generacion = ++_generacion;
+        await Task.Delay(300);
+        if (generacion == _generacion && _selectorAbierto)
+            await CambiarPaginaAsync(1);
+    }
+
+    private Task CambiarEntidadAsync(string entidad)
+    {
+        _filtroEntidad = entidad;
+        return CambiarPaginaAsync(1);
+    }
+
+    private async Task CambiarPaginaAsync(int numero)
+    {
+        var generacion = ++_generacion;
+        var filtros = new FiltrosCola(_busquedaPendientes,
+            Entidad: Enum.TryParse<EntidadValidable>(_filtroEntidad, out var entidad) ? entidad : null);
+        try
+        {
+            var respuesta = await Servicio.ObtenerColaAsync(new(Numero: numero, Filtros: filtros, DocumentoAbierto: Id));
+            if (generacion != _generacion) return;
+            _cola = respuesta.Valor;
+            ActualizarRecorrido();
+            if (!_ids.Contains(Id)) _doc = null;
+        }
+        catch (Exception)
+        {
+            if (generacion == _generacion) _error = true;
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -220,12 +274,12 @@ public partial class ValidacionDocumento
         ReiniciarFormulario();
         try
         {
-            var colaRespuesta = await Servicio.ObtenerColaAsync();
+            _busquedaPendientes = _filtroEntidad = string.Empty;
+            var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id));
             if (generacion != _generacion) return;
             _cola = colaRespuesta.Valor;
-            var ordenados = _cola is null ? [] : LogicaValidacionInbound.Ordenar(_cola.Documentos).Select(d => d.Id).ToList();
-            var enCurso = ColaEnCurso.Ids;
-            _ids = [.. (enCurso.Contains(Id) ? enCurso : ordenados).Where(x => x == Id || !_resueltos.Contains(x))];
+            ActualizarRecorrido();
+            if (_cola is not null && !_ids.Contains(Id)) return;
 
             var respuesta = await Servicio.ObtenerDocumentoAsync(Id);
             if (generacion != _generacion) return;
@@ -443,9 +497,10 @@ public partial class ValidacionDocumento
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
             if (documentoId != Id) return;
 
-            var siguiente = SiguienteId;
             if (_pasarAlSiguiente)
             {
+                // Desde un enlace a la última fila pueden quedar pendientes anteriores.
+                var siguiente = SiguienteId ?? _ids.Where(x => !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
                 if (siguiente is { } id)
                     Navegacion.NavigateTo($"/inbound/validacion/{id}");
                 else
@@ -454,6 +509,7 @@ public partial class ValidacionDocumento
             else
             {
                 _resuelto = true;
+                _selectorAbierto = false;
             }
         }
         finally

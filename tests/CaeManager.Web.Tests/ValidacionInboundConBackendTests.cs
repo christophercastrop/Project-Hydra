@@ -153,6 +153,132 @@ public class ValidacionInboundConBackendTests : BunitContext
     private void Confirmar(IRenderedComponent<ValidacionDocumento> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click();
 
+    private Guid[] PrepararEmpate(int cantidad)
+    {
+        _mediador.Cola.Clear();
+        for (var i = 0; i < cantidad; i++)
+            _mediador.Cola.Add(Pendiente(Guid.NewGuid(), $"Persona {i}"));
+        return _mediador.Cola.Select(d => Fila(d.DocumentoOrigenId)).Order().ToArray();
+    }
+
+    [Fact]
+    public async Task Las_paginas_desempatan_por_fila_y_releen_la_cola_aunque_cambie_el_orden_de_entrada()
+    {
+        var ids = PrepararEmpate(43);
+        var cut = Render<DocumentosPorValidar>();
+        var vistos = new List<Guid>();
+        for (var numero = 1; numero <= 3; numero++)
+        {
+            if (numero > 1)
+            {
+                _mediador.Cola.Reverse();
+                await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(numero));
+            }
+            var paginador = cut.FindComponent<PaginadorSimple>().Instance;
+            paginador.PaginaActual.Should().Be(numero);
+            paginador.TotalElementos.Should().Be(43);
+            paginador.TotalPaginas.Should().Be(3);
+            var filas = cut.FindAll("tr[data-documento]");
+            filas.Should().HaveCount(numero == 3 ? 3 : 20);
+            vistos.AddRange(filas.Select(f => Guid.Parse(f.GetAttribute("data-documento")!)));
+        }
+        vistos.Should().Equal(ids);
+        _mediador.Consultas.Should().Be(3);
+        cut.Find(".dpv-grupo button").Click();
+        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().Equal(ids);
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_pagina_una_revocacion_vacia_la_cola_y_descarta_las_filas_anteriores()
+    {
+        var ids = PrepararEmpate(21);
+        var cut = Render<DocumentosPorValidar>();
+        cut.FindAll("tr[data-documento]").Should().HaveCount(20);
+        _mediador.Cola.Clear();
+        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+
+        _mediador.Consultas.Should().Be(2);
+        cut.FindAll("tr[data-documento]").Should().BeEmpty();
+        cut.Markup.Should().Contain("No te queda nada por validar");
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        (await servicio.ObtenerDocumentoAsync(ids[0])).Valor.Should().BeNull();
+    }
+
+    [Fact]
+    public void Siguiente_desde_la_ultima_fila_salta_a_la_pagina_siguiente_sin_decidir()
+    {
+        var ids = PrepararEmpate(23);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[19]));
+
+        Pulsar(cut, "Siguiente (J)");
+
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[20].ToString());
+        _mediador.Comandos.Should().BeEmpty();
+        _mediador.Consultas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_enlace_directo_y_el_avance_tras_decidir_cruzan_la_pagina_y_la_ultima_se_reajusta()
+    {
+        var ids = PrepararEmpate(21);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[19]));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[20].ToString());
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var pagina = (await servicio.ObtenerColaAsync(new(Numero: 2))).Valor!;
+        pagina.Numero.Should().Be(1);
+        pagina.Documentos.Should().HaveCount(20);
+        pagina.Documentos.Last().Id.Should().Be(ids[20]);
+        pagina.Ids.Should().NotContain(ids[19]);
+    }
+
+    [Fact]
+    public void Decidir_la_unica_fila_de_la_ultima_pagina_vuelve_a_la_primera_pendiente()
+    {
+        var ids = PrepararEmpate(21);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[20]));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Comandos.Should().ContainSingle();
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[0].ToString());
+    }
+
+    [Fact]
+    public void Sin_avance_automatico_el_selector_reajusta_la_ultima_pagina_al_reabrirlo()
+    {
+        var ids = PrepararEmpate(21);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[20]));
+        cut.FindAll("input[type=checkbox]").Last().Change(false);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        cut.Find(".vd-pendientes-boton").Click();
+
+        var paginador = cut.FindComponent<PaginadorSimple>().Instance;
+        paginador.PaginaActual.Should().Be(1);
+        paginador.TotalElementos.Should().Be(20);
+        cut.FindAll(".vd-pendientes-panel tbody tr").Should().HaveCount(20);
+    }
+
+    [Fact]
+    public void La_ficha_localiza_la_segunda_pagina_en_una_sola_lectura_y_el_selector_vuelve_a_la_primera()
+    {
+        var ids = PrepararEmpate(23);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[21]));
+        _mediador.Consultas.Should().Be(1);
+        cut.Find(".vd-pendientes-boton").Click();
+        var paginador = cut.FindComponent<PaginadorSimple>().Instance;
+        paginador.PaginaActual.Should().Be(2);
+        paginador.TotalElementos.Should().Be(23);
+        cut.Find(".vd-fila-actual a").GetAttribute("href").Should().EndWith(ids[21].ToString());
+        cut.Find(".vd-pendientes-panel .paginador button").Click();
+        cut.FindComponent<PaginadorSimple>().Instance.PaginaActual.Should().Be(1);
+        cut.FindAll(".vd-pendientes-panel tbody tr").Should().HaveCount(20);
+        _mediador.Consultas.Should().Be(2);
+    }
+
     [Fact]
     public async Task La_cola_y_el_detalle_conservan_la_hora_de_subida_aunque_la_emision_invierta_el_orden()
     {

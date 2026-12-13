@@ -489,6 +489,9 @@
   <data name="SinAgrupar" xml:space="preserve">
     <value>Sense agrupar</value>
   </data>
+  <data name="PaginadorEtiqueta" xml:space="preserve">
+    <value>Pàgines dels documents pendents de validació</value>
+  </data>
   <data name="OrdenRequerimiento" xml:space="preserve">
     <value>Per requeriment, després per Empresa contractista i per ordre de pujada</value>
   </data>

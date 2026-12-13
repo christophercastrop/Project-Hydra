@@ -19,7 +19,9 @@ public partial class DocumentosPorValidar
     private readonly HashSet<Guid> _marcados = [];
 
     private ColaValidacion? _cola;
-    private DateTimeOffset _ahora;
+    private int _numeroPagina = 1;
+    private int _tamanoPagina = 20;
+    private int _generacion;
     private bool _cargando = true;
     private bool _noDisponible;
     private bool _error;
@@ -49,12 +51,8 @@ public partial class DocumentosPorValidar
 
     private bool HayFiltrosActivos => Filtros.Hay;
 
-    // La base de los recuentos de antigüedad es la cola sin el filtro de tramo, como en la maqueta.
-    private IReadOnlyList<DocumentoPorValidar> Base =>
-        _cola is null ? [] : [.. _cola.Documentos.Where(d => LogicaValidacionInbound.Pasa(d, Filtros, _ahora, conTramo: false))];
-
-    private IReadOnlyList<DocumentoPorValidar> Visibles =>
-        _cola is null ? [] : [.. _cola.Documentos.Where(d => LogicaValidacionInbound.Pasa(d, Filtros, _ahora))];
+    private IReadOnlyList<DocumentoPorValidar> Visibles => _cola?.Documentos ?? [];
+    private int Total => _cola?.Ids.Count ?? 0;
 
     private IReadOnlyList<(string Titulo, IReadOnlyList<DocumentoPorValidar> Documentos)> Grupos =>
         LogicaValidacionInbound.Agrupar(Visibles, _agrupar);
@@ -62,7 +60,7 @@ public partial class DocumentosPorValidar
     private string TituloPagina => $"{TextosValidacion["DocumentosPorValidar"]} — {Marca.Nombre}";
 
     private string TextoEmpezar => HayFiltrosActivos && HayDatos
-        ? TextosValidacion["EmpezarValidacionFiltrada", Visibles.Count]
+        ? TextosValidacion["EmpezarValidacionFiltrada", Total]
         : TextosValidacion["EmpezarValidacion"];
 
     private string SubtituloCola => LogicaValidacionInbound.Subtitulo(_agrupar, TextosValidacion);
@@ -96,11 +94,12 @@ public partial class DocumentosPorValidar
         ? TextosValidacion["UnDocumentoValidadoEnLote"]
         : TextosValidacion["DocumentosValidadosEnLote", cantidad];
 
-    private IReadOnlyList<OpcionEstado> OpcionesRequerimiento => Distintas(d => d.Requerimiento);
-    private IReadOnlyList<OpcionEstado> OpcionesEmpresa => Distintas(d => d.EmpresaContratista);
+    private static IReadOnlyList<OpcionEstado> Opciones(IReadOnlyList<string>? valores) =>
+        valores?.Select(x => new OpcionEstado(x, x)).ToList() ?? [];
 
-    private IReadOnlyList<OpcionEstado> OpcionesCentro =>
-        _cola is null ? [] : [.. _cola.Documentos.SelectMany(d => d.Centros).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Select(c => new OpcionEstado(c, c))];
+    private IReadOnlyList<OpcionEstado> OpcionesRequerimiento => Opciones(_cola?.Requerimientos);
+    private IReadOnlyList<OpcionEstado> OpcionesEmpresa => Opciones(_cola?.Empresas);
+    private IReadOnlyList<OpcionEstado> OpcionesCentro => Opciones(_cola?.Centros);
 
     private IReadOnlyList<OpcionEstado> OpcionesEntidad =>
         [.. Enum.GetValues<EntidadValidable>().Select(e => new OpcionEstado(e.ToString(), TextoEntidad(e, plural: true)))];
@@ -115,63 +114,52 @@ public partial class DocumentosPorValidar
         new(LogicaValidacionInbound.Texto(TramoAntiguedad.MasDeTresDias, TextosValidacion), TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
     ];
 
-    private IReadOnlyDictionary<string, int> RecuentosTramo
-    {
-        get
-        {
-            var baseSinTramo = Base;
-            return Enum.GetValues<TramoAntiguedad>().ToDictionary(t => t.ToString(), t => baseSinTramo.Count(d => LogicaValidacionInbound.Tramo(d, _ahora) == t));
-        }
-    }
-
-    private IReadOnlyList<OpcionEstado> Distintas(Func<DocumentoPorValidar, string> selector) =>
-        _cola is null ? [] : [.. _cola.Documentos.Select(selector).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Select(x => new OpcionEstado(x, x))];
-
     protected override Task OnInitializedAsync() => CargarAsync();
 
     private async Task CargarAsync()
     {
+        var generacion = ++_generacion;
         _cargando = true;
         _error = false;
         try
         {
-            var respuesta = await Servicio.ObtenerColaAsync();
-            _ahora = TimeProvider.System.GetUtcNow();
+            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, Filtros, _agrupar));
+            if (generacion != _generacion) return;
             _noDisponible = !respuesta.Disponible;
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
             _error = respuesta.Disponible && respuesta.Valor is null;
             _cola = respuesta.Valor;
-            _hayBase = _cola is { Documentos.Count: > 0 };
+            _hayBase = _cola is { Requerimientos.Count: > 0 };
+            _numeroPagina = _cola?.Numero ?? 1;
             PodarMarcas();
         }
         catch (Exception)
         {
-            _error = true;
+            if (generacion == _generacion) _error = true;
         }
         finally
         {
-            _cargando = false;
+            if (generacion == _generacion) _cargando = false;
         }
     }
 
-    private Task BuscarAsync(string texto)
+    private Task CambiarPaginaAsync(int numero)
     {
-        _busqueda = texto;
-        PodarMarcas();
-        return Task.CompletedTask;
+        _numeroPagina = numero;
+        return CargarAsync();
     }
 
-    private void Cambiar(Action cambio)
+    private Task CambiarTamanoAsync(int tamano) => Cambiar(() => _tamanoPagina = tamano);
+    private Task BuscarAsync(string texto) => Cambiar(() => _busqueda = texto);
+
+    private Task Cambiar(Action cambio)
     {
         cambio();
-        PodarMarcas();
+        return CambiarPaginaAsync(1);
     }
 
-    private void LimpiarFiltros()
-    {
-        _busqueda = _req = _entidad = _empresa = _centro = _lectura = _tramo = string.Empty;
-        PodarMarcas();
-    }
+    private Task LimpiarFiltros() => Cambiar(() =>
+        _busqueda = _req = _entidad = _empresa = _centro = _lectura = _tramo = string.Empty);
 
     // Las filas que entran en un lote ahora mismo: las que el Gestor CAE ve con los filtros de ahora y que son elegibles.
     // Es la única definición del lote: marcar, podar y enviar parten de ella.
@@ -186,15 +174,15 @@ public partial class DocumentosPorValidar
         _marcados.RemoveWhere(id => !elegibles.Contains(id));
     }
 
-    private Task EmpezarAsync(IReadOnlyList<DocumentoPorValidar> documentos)
+    private Task EmpezarAsync(IReadOnlyList<Guid> ids)
     {
-        ColaEnCurso.AbrirPrimero(documentos, Navegacion);
+        ColaEnCurso.AbrirPrimero(ids, Navegacion);
         return Task.CompletedTask;
     }
 
     private Task AbrirAsync(Guid id)
     {
-        ColaEnCurso.Fijar(Grupos.SelectMany(g => g.Documentos).Select(d => d.Id));
+        ColaEnCurso.Fijar(_cola!.Ids);
         Navegacion.NavigateTo($"/inbound/validacion/{id}");
         return Task.CompletedTask;
     }

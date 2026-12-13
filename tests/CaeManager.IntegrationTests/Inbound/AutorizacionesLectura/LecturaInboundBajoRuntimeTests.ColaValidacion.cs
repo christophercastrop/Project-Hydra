@@ -248,6 +248,60 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     }
 
     [Fact]
+    public async Task Mas_de_65535_contratos_se_parametrizan_por_lotes_sin_repetir_ni_perder_identificadores()
+    {
+        var ids = Enumerable.Range(0, 65_537).Select(_ => Guid.NewGuid()).ToArray();
+        var captura = new CapturarLotes();
+        await using var db = Contexto(_lector.Id, _usuarioLector, interceptor: captura);
+        var lector = new LectorDocumentosInboundEnBase(db);
+
+        // La forma Contains de los filtros de la cola y del Inicio usa un array en este proveedor.
+        var sql = db.ContratosAcceso.Where(c => ids.Contains(c.Id)).ToQueryString();
+        sql.Should().MatchRegex(@"=\s*ANY\s*\(@");
+
+        await lector.DocumentosAutorizadosAsync([.. ids, ids[0]]);
+
+        captura.Autorizaciones.Order().Should().Equal(ids.Order());
+        captura.Listados.Order().Should().Equal(ids.Order());
+        captura.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
+    }
+
+    // Se inspeccionan los comandos ya traducidos por Npgsql. Se simulan las filas de autorización para
+    // llevar los mismos identificadores hasta el segundo comando sin sembrar 65.537 contratos.
+    private sealed class CapturarLotes : DbCommandInterceptor
+    {
+        public List<Guid> Autorizaciones { get; } = [];
+        public List<Guid> Listados { get; } = [];
+        public HashSet<DbTransaction?> Transacciones { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            var autoriza = command.CommandText.Contains("app_inbound_autorizacion_del_contrato", StringComparison.Ordinal);
+            if (!autoriza && !command.CommandText.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal))
+                return ValueTask.FromResult(result);
+
+            command.Parameters.Count.Should().BeInRange(1, 65_535);
+            var ids = command.Parameters.Cast<DbParameter>().Select(p => (Guid)p.Value!).ToArray();
+            var filas = new System.Data.DataTable();
+            filas.Columns.Add("Id", typeof(Guid));
+            if (autoriza)
+            {
+                Autorizaciones.AddRange(ids);
+                foreach (var id in ids)
+                    filas.Rows.Add(id);
+            }
+            else
+            {
+                Listados.AddRange(ids);
+                Transacciones.Add(command.Transaction);
+            }
+            return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(filas.CreateDataReader()));
+        }
+    }
+
+    [Fact]
     public async Task La_revocacion_entre_la_autorizacion_y_el_listado_agrupado_no_entrega_originales_ni_deja_traza()
     {
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
