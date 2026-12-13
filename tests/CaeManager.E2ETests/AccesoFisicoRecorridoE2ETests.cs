@@ -16,12 +16,19 @@ public class AppCollectionAccesoFisico : ICollectionFixture<WebAppFixtureAccesoF
 
 public sealed class WebAppFixtureAccesoFisico : WebAppFixture
 {
+    public string BuzonAlta { get; } = Path.Combine(Path.GetTempPath(), $"alta-tec-{Guid.NewGuid():N}");
+
     protected override IReadOnlyDictionary<string, string> VariablesDeEntornoAdicionales() =>
         new Dictionary<string, string>
         {
             ["DatosPrueba__Inbound__Activo"] = "true",
             ["DatosPrueba__Inbound__AccesoFisico"] = "true",
             ["Inbound__Validacion__Habilitado"] = "true",
+            ["AltaAutonoma__Habilitada"] = "true",
+            ["AltaAutonoma__DirectorioCorreoDesarrollo"] = BuzonAlta,
+            ["Inbound__InvitacionAltaTec__Habilitada"] = "true",
+            ["Smtp__UrlBasePublica"] = BaseUrl,
+            ["EnvioCorreo__Modo"] = "Cerrado",
         };
 }
 
