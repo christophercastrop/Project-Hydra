@@ -25,6 +25,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Si otra transacción retiene PlantillasRequisitos, falla pronto en vez de bloquear a la versión en marcha.
+            migrationBuilder.Sql("SET LOCAL lock_timeout = '5s';");
             migrationBuilder.AddColumn<Guid>("PuestoId", "PlantillasRequisitos", type: "uuid", nullable: true);
             ReferenciasPlantilla(migrationBuilder, conPuesto: true);
             migrationBuilder.CreateIndex("IX_PlantillasRequisitos_PuestoId", "PlantillasRequisitos", "PuestoId");
