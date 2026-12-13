@@ -4,6 +4,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Senales;
 using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.Senales;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -33,7 +34,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
 
         await using var tce = Runtime(Tce);
         var senal = await tce.SenalesInbound.SingleAsync();
-        (senal.TenantOrigenId, senal.Tipo, senal.ObjetoId).Should().Be((Tec.Id, "DocumentoSubido", evento.AgregadoId));
+        (senal.TenantOrigenId, senal.Tipo, senal.ObjetoId).Should().Be((Tec.Id, TipoSenalInbound.DocumentoSubido, evento.AgregadoId));
         await ComprobarEntregaAsync(evento.Id);
         await using var otro = Runtime(OtroTce);
         (await otro.SenalesInbound.AnyAsync()).Should().BeFalse();
@@ -193,7 +194,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
 
         await using var tce = Runtime(Tce);
         var senal = await tce.SenalesInbound.SingleAsync();
-        (senal.TenantOrigenId, senal.Tipo, senal.ObjetoId).Should().Be((Tec.Id, "DocumentoSubido", evento.AgregadoId));
+        (senal.TenantOrigenId, senal.Tipo, senal.ObjetoId).Should().Be((Tec.Id, TipoSenalInbound.DocumentoSubido, evento.AgregadoId));
     }
 
     [Fact]
@@ -201,18 +202,22 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
     {
         var evento = await SubirConSenalAsync(perder: true);
         var fallo = new FalloTrasRecuperar();
-        await DespacharAsync(fallo: fallo);
+        // El plazo leído de PostgreSQL ya tiene precisión de microsegundos.
+        var primerDespachoUtc = evento.SiguienteIntentoEnUtc.AddMinutes(1);
+        var reintentoEsperadoUtc = primerDespachoUtc + EventoBandejaSalida.EsperaBaseTrasFallo;
+        await DespacharAsync(primerDespachoUtc, fallo);
         fallo.Ejecutado.Should().BeTrue();
         await using var tec = Runtime(Tec);
         var pendiente = await tec.EventosBandejaSalida.AsNoTracking().SingleAsync(e => e.Id == evento.Id);
         pendiente.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
         pendiente.Intentos.Should().Be(1);
+        pendiente.SiguienteIntentoEnUtc.Should().Be(reintentoEsperadoUtc);
         (await tec.ProcesamientosEventoBandejaSalida.AnyAsync(p => p.EventoId == evento.Id)).Should().BeFalse();
         (await SenalesAsync()).Should().Be(0);
 
-        await DespacharAsync(pendiente.SiguienteIntentoEnUtc.AddSeconds(-1));
+        await DespacharAsync(reintentoEsperadoUtc.AddMicroseconds(-1));
         (await SenalesAsync()).Should().Be(0);
-        await DespacharAsync(pendiente.SiguienteIntentoEnUtc);
+        await DespacharAsync(reintentoEsperadoUtc);
         await ComprobarEntregaAsync(evento.Id);
         (await SenalesAsync()).Should().Be(1);
     }
