@@ -272,8 +272,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(moncayo, "mis-ingresos");
         var propio = moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
         await Expect(propio).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
-        var marcas = propio.GetByRole(AriaRole.Cell, new() { NameRegex = new Regex(@"\d{2}/\d{2}/\d{4} · \d{2}:\d{2}") });
-        await Expect(marcas).ToContainTextAsync(entradaYSalida, new() { Timeout = EsperaMs });
+        // Ambas vistas dan la hora peninsular. La salida puede ser de otro día si se cruza la medianoche.
+        var marcas = propio.GetByRole(AriaRole.Cell, new() { Name = "Portería" });
+        var esperadas = entradaYSalida.Select(hora => new Regex(@"^\d{2}\x2F\d{2}\x2F\d{4} · " + hora + @"\s*Portería$"));
+        await Expect(marcas).ToHaveTextAsync(esperadas, new() { UseInnerText = true, Timeout = EsperaMs });
     }
 
     private async Task FinalizarYComprobarCierreAsync(IPage gestora, IPage moncayo, IPage porteria, string contrato, string centro, string token)
