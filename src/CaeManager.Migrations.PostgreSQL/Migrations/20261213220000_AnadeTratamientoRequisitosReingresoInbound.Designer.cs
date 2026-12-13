@@ -10111,6 +10111,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid?>("EliminadoPorUsuarioId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("EsRevalidacionPorCorte")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("EstaEliminado")
                         .HasColumnType("boolean");
 
@@ -10183,7 +10188,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId")
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte")
                         .IsUnique()
                         .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
 

@@ -15,6 +15,34 @@ using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
+internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? Corte)
+{
+    // Antes de la lectura autorizada solo se sabe si cabe comprobar la fecha del original.
+    public bool Cerrado => Registrado && Corte is null;
+    public bool ImpideRegistro(DateTime subida) => Cerrado || subida <= Corte;
+
+    public static async Task<RegistroDelOriginal> LeerAsync(
+        IContratosAccesoQueryContext contratos, IEvidenciasInboundQueryContext evidencias,
+        Guid contratoId, Guid documentoId, CancellationToken ct)
+    {
+        var registros = await evidencias.EvidenciasInbound
+            .Where(e => e.ContratoAccesoId == contratoId && e.DocumentoOrigenId == documentoId)
+            .Select(e => new { e.TenantOrigenId, e.SubidoEnUtc }).ToListAsync(ct);
+        if (registros.Count == 0)
+            return default;
+        if (registros is not [{ SubidoEnUtc: null } anterior])
+            return new(true, null);
+
+        var participaciones = await contratos.ContratosAcceso.AsNoTracking()
+            .Where(c => c.Id == contratoId && c.TenantContratistaId == anterior.TenantOrigenId)
+            .SelectMany(c => c.Participaciones.Where(p => p.TenantContratistaId == anterior.TenantOrigenId))
+            .ToListAsync(ct);
+        var hoy = DiaDeNegocio.Hoy();
+        var vigentes = participaciones.Where(p => p.VigenteEn(hoy)).ToList();
+        return new(true, vigentes is [var unica] ? unica.CorteRequisitosEnUtc : null);
+    }
+}
+
 /// <param name="TipoDocumentoId">Tipo del catálogo del Tenant del Cliente empresarial que elige el validador.</param>
 /// <param name="Conclusion">
 /// La conclusión transcrita del certificado de aptitud. Obligatoria si el tipo elegido o el del original es de «solo
@@ -78,9 +106,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <list type="number">
 /// <item>Autoridad de <see cref="LecturaInboundAutoridad"/> (rol que valida y cartera sobre el Cliente empresarial del
 /// contrato); lo que no pasa, o no se ve, responde «no encontrado».</item>
-/// <item>Una evidencia por Documento original y contrato: si ya hay una, <see cref="EvidenciaInboundErrores.YaRegistrada"/>
-/// sin leer ni copiar nada. Se vuelve a comprobar bajo el bloqueo para detectar otro registro que confirmó durante la
-/// espera. El índice único <c>(TenantId, ContratoAccesoId, DocumentoOrigenId)</c> lo repite en la base.</item>
+/// <item>Un registro por original y contrato. Solo una evidencia sin fecha admite otro registro si el original
+/// supera el corte vigente. Se vuelve a comprobar bajo bloqueo antes de guardar.</item>
 /// <item>B-22: sin <see cref="RegistrarEvidenciaInboundCommand.VeredictoId"/>, un par con un veredicto previo en ventana
 /// responde <see cref="VeredictoInboundErrores.EnVentana"/>, antes de leer y otra vez con el Documento original bloqueado.
 /// Con él, el veredicto tiene que ser materializable (vencido y con los mismos datos, de quien llama o de otro Gestor CAE),
@@ -150,7 +177,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (contrato?.TenantContratistaId is not { } tenantContratista)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
 
-        if (await YaRegistradaAsync(cancellationToken))
+        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+            request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
+        if (previo.Cerrado)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
 
         // B-22, antes de leer el otro Tenant: el registro firme no se cruza con un veredicto en ventana del mismo par, y la
@@ -173,6 +202,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
             .FirstOrDefault(d => d.DocumentoId == request.DocumentoOrigenId);
         if (original is null)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+
+        if (previo.ImpideRegistro(original.SubidoUtc))
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
 
         // D-12: nadie valida la versión que subió él mismo, antes de abrir ni copiar nada. La marca la calcula la lectura
         // en la base con los dos autores de la versión (D-12.2) y un autor nulo no la enciende (D-12.1). Rechazar no se
@@ -279,10 +311,6 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 await BorrarCopiaSinEvidenciaAsync(copia);
         }
 
-        Task<bool> YaRegistradaAsync(CancellationToken ct) =>
-            evidenciasContext.EvidenciasInbound.AnyAsync(
-                e => e.ContratoAccesoId == request.ContratoAccesoId && e.DocumentoOrigenId == request.DocumentoOrigenId, ct);
-
         Task<Result<Guid>> GuardarConOriginalVigenteAsync(
             EvidenciaInbound.ArchivoCopiado? archivoCopiado, string? referenciaArchivoAutorizado) =>
             serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, referenciaArchivoAutorizado,
@@ -292,7 +320,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 {
                     if (listado is null || bloqueado is null)
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
-                    if (await YaRegistradaAsync(ct))
+                    var vigente = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+                        request.ContratoAccesoId, request.DocumentoOrigenId, ct);
+                    if (vigente.ImpideRegistro(listado.SubidoUtc))
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
                     // Con el Documento original bloqueado (FOR UPDATE), el mismo bloqueo que toma RegistrarVeredictoInboundCommand:
                     // ningún veredicto del par puede nacer entre esta comprobación y el COMMIT.
@@ -324,7 +354,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, listado.SubidoUtc);
+                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, listado.SubidoUtc, vigente.Corte);
                     AplicarRechazo(evidencia, request.Rechazo, autor, ahora);
                     veredicto?.Materializar(evidencia.Id, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);

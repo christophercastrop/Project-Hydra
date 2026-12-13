@@ -1005,6 +1005,59 @@ public partial class EvidenciasInboundTests
             empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
 
     [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, 1, false)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, -1, false)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 0, false)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 1, true)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, 1, true)]
+    public async Task Solo_el_original_posterior_al_corte_recupera_una_evidencia_sin_fecha_y_respeta_deshacer(
+        TratamientoRequisitosReingreso tratamiento, int segundos, bool recuperable)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var corte = Ahora.UtcDateTime.AddMinutes(-5);
+        var hoy = DiaDeNegocio.De(corte);
+        var empresa = _contrato.EmpresaContratistaId;
+        _contrato.AnadirParticipacion(Guid.NewGuid(), _contrato.FechaInicio);
+        _contrato.RetirarParticipacion(empresa, hoy.AddDays(-1), _gestor, corte.AddDays(-1));
+        var vigente = _contrato.AnadirParticipacion(empresa, hoy, tratamiento, _gestor, corte);
+        var original = _lector.Documentos[0] with { SubidoUtc = corte.AddSeconds(segundos) };
+        _lector.Documentos[0] = original;
+        var anterior = EvidenciaInbound.Registrar(
+            new(_contrato.Id, _tenantContratista, _documento, Guid.NewGuid()), _tipoFormacion.Id,
+            new(original.TrabajadorId, "Ana Pérez", "12345678Z"), original.FechaEmision, original.FechaVencimiento,
+            false, null, new("copia.pdf", HuellaDelContenido), _gestor, corte.AddMinutes(1));
+        _repositorio.Agregadas.Add(anterior);
+
+        async Task<bool> EnCola() => (await Cola().Handle(new(), CancellationToken.None)).Any(d => d.DocumentoOrigenId == _documento);
+        (await EnCola()).Should().Be(recuperable);
+        var primero = await RegistrarVeredicto().Handle(ComandoVeredicto(), CancellationToken.None);
+        if (!recuperable)
+        {
+            primero.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+            (await Registrar().Handle(Comando(), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+            _originales.Aperturas.Should().BeEmpty();
+            return;
+        }
+
+        vigente.AdmiteSubida(anterior.SubidoEnUtc).Should().BeFalse();
+        primero.EsExitoso.Should().BeTrue();
+        (await EnCola()).Should().BeFalse();
+        (await Registrar().Handle(Comando(), CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.EnVentana);
+        (await Deshacer(Ahora.AddSeconds(1)).Handle(new(primero.Valor), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await EnCola()).Should().BeTrue();
+
+        var segundo = await RegistrarVeredicto(new RelojFijo(Ahora.AddSeconds(2))).Handle(ComandoVeredicto(), CancellationToken.None);
+        segundo.EsExitoso.Should().BeTrue();
+        await Materializar(Ahora.AddSeconds(13)).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var nueva = _repositorio.Agregadas.Should().ContainSingle(e => e.EsRevalidacionPorCorte).Subject;
+        nueva.SubidoEnUtc.Should().Be(original.SubidoUtc);
+        anterior.SubidoEnUtc.Should().BeNull();
+        _veredictos.Lista.Single(v => v.Id == segundo.Valor).EvidenciaId.Should().Be(nueva.Id);
+        (await EnCola()).Should().BeFalse();
+        (await RegistrarVeredicto().Handle(ComandoVeredicto(), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+    }
+
+    [Theory]
     [InlineData(TratamientoRequisitosReingreso.Conservar)]
     [InlineData(TratamientoRequisitosReingreso.Rechazar)]
     [InlineData(TratamientoRequisitosReingreso.Limpiar)]

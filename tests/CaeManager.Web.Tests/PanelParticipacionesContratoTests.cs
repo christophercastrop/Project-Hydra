@@ -277,7 +277,8 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.FindAll($"{opciones}:checked").Should().BeEmpty();
         cut.FindAll($"{opciones}:disabled").Should().BeEmpty();
         cut.Find("fieldset.campo").TextContent.Should().Contain("vigencia original").And.Contain("Rechazar todos").And.Contain("desde cero")
-            .And.Contain("se suban y validen después").And.Contain("«No apto» vigente").And.NotContain("no disponible");
+            .And.Contain("hasta que se valide la nueva documentación").And.Contain("pendientes hasta que se valide")
+            .And.NotContain("pendientes de subir").And.Contain("se suban y validen después").And.Contain("«No apto» vigente").And.NotContain("no disponible");
 
         await cut.Find($"{opciones}[value=Conservar]").ChangeAsync(new ChangeEventArgs { Value = "Conservar" });
         cut.FindAll($"{opciones}:checked").Should().ContainSingle();

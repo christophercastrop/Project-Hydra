@@ -19,8 +19,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// hasta que B-21 traiga el índice de pendientes y la cola paginada. El universo es el mismo que ya define la lectura Inbound,
 /// sin un segundo criterio: por cada contrato de acceso que el usuario puede validar (<see cref="LecturaInboundAutoridad"/>)
 /// y con autorización vigente hoy, los Documentos autorizados por el listado agrupado de <see cref="ILectorDocumentosInbound"/>
-/// que todavía no tienen evidencia en ese contrato, en ningún estado, ni un veredicto previo en su ventana de Deshacer
-/// (B-22). IN-48 excluye las subidas anteriores al reingreso que ya no sirven para ninguna Participación vigente
+/// sin veredicto en ventana (B-22) ni evidencia, salvo la evidencia sin fecha cuyo original supera el corte vigente.
+/// IN-48 excluye las subidas anteriores al reingreso que ya no sirven para ninguna Participación vigente
 /// del Tenant TEC. Cada listado deja su traza en el Tenant de la Empresa
 /// contratista, como cualquier lectura Inbound.
 /// </summary>
@@ -94,6 +94,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 c.Id,
                 c.TenantId,
                 c.CentroId,
+                c.TenantContratistaId,
                 Participaciones = c.Participaciones.Where(p => p.TenantContratistaId == c.TenantContratistaId).ToList()
             })
             .ToListAsync(cancellationToken);
@@ -123,12 +124,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // materialización confirmada entre ellas dejaría el par sin ninguno y lo devolvería a la cola.
         var conVeredictoPorContrato = (await evidenciasContext.EvidenciasInbound
                 .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-                .Select(e => new { e.ContratoAccesoId, e.DocumentoOrigenId })
+                .Select(e => new { e.ContratoAccesoId, e.DocumentoOrigenId, e.TenantOrigenId, SinFecha = e.SubidoEnUtc == null })
                 .Concat(veredictosContext.VeredictosInbound
                     .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
-                    .Select(v => new { v.ContratoAccesoId, v.DocumentoOrigenId }))
+                    .Select(v => new { v.ContratoAccesoId, v.DocumentoOrigenId, v.TenantOrigenId, SinFecha = false }))
                 .ToListAsync(cancellationToken))
-            .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
+            .ToLookup(e => e.ContratoAccesoId);
 
         // SQL autoriza por Tenant TEC distinto. Para presentar la Empresa contratista, todas sus Participaciones
         // vigentes (D3) deben identificar la misma Empresa. Sin acuerdo se conserva cada original sin nombrarla.
@@ -165,7 +166,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 continue;
 
             var vigentes = contrato.Participaciones.Where(p => p.VigenteEn(hoy)).ToList();
-            var conVeredicto = conVeredictoPorContrato[contrato.Id].ToHashSet();
+            // Solo se recupera la evidencia sin fecha de la misma Participación con corte. El filtro
+            // del original exige además una subida posterior. Una ventana o la revalidación cierran el par.
+            var conVeredicto = conVeredictoPorContrato[contrato.Id]
+                .Where(e => !e.SinFecha || e.TenantOrigenId != contrato.TenantContratistaId
+                    || vigentes is not [{ CorteRequisitosEnUtc: not null }])
+                .Select(e => e.DocumentoOrigenId).ToHashSet();
             var empresa = empresaPorContrato[contrato.Id] is { } id ? empresas.GetValueOrDefault(id) : null;
             var centro = centros.GetValueOrDefault(contrato.CentroId);
 

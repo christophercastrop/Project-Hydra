@@ -99,6 +99,8 @@ public class AptitudEInformeCumplimientoCoincidenTests
         if (reincorporaciones > 1)
             Volver(TratamientoRequisitosReingreso.Conservar, ultima);
 
+        Dar(_formacion, hoy); // La versión anterior no escribió la fecha de subida.
+        await ComprobarQueCoinciden(antesDeOtraSubida, "una validación sin fecha de subida no supera el corte");
         Dar(_formacion, hoy, subida: corte.AddDays(-2));
         var fila = await ComprobarQueCoinciden(antesDeOtraSubida, "validar después un documento de la cola anterior no cambia su subida");
         fila.Causa.Should().Be(tratamiento switch
@@ -113,7 +115,8 @@ public class AptitudEInformeCumplimientoCoincidenTests
         var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro));
-        Dar(aptitud, hoy.AddMonths(-1), ConclusionAptitud.NoApto, corte.AddDays(-2));
+        // Con dos reincorporaciones, el corte es heredado y el «No apto» lo registró la versión anterior.
+        Dar(aptitud, hoy.AddMonths(-1), ConclusionAptitud.NoApto, reincorporaciones == 2 ? null : corte.AddDays(-2));
         await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "un «No apto» vigente anterior sigue bloqueando");
     }
 

@@ -83,8 +83,16 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             .Where(a => a.TenantId == tenantId && a.DiaPrevisto >= desde && a.DiaPrevisto <= hoy
                 && a.Entregas.Any(e => e.TenantId == tenantId && e.UsuarioId == usuarioId
                     && e.Canal == CanalAvisoInbound.InicioSesion && e.Estado == EstadoEntregaAvisoInbound.Entregado))
-            .Select(a => new { a.ReglaId, a.HechoId, a.DiaPrevisto, a.GrupoDestinoId, a.ToleranciaHasta,
-                a.PautaProgramada, a.CentrosOrigen })
+            .Select(a => new
+            {
+                a.ReglaId,
+                a.HechoId,
+                a.DiaPrevisto,
+                a.GrupoDestinoId,
+                a.ToleranciaHasta,
+                a.PautaProgramada,
+                a.CentrosOrigen
+            })
             .ToListAsync(cancellationToken);
         var ids = confirmados.Select(a => a.ReglaId).Distinct().ToArray();
         if (ids.Length == 0)

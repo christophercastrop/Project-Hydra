@@ -8,8 +8,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
 public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
 {
+    private const string IndiceOriginal = "IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen";
+
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        // Despliegue: durante el relevo solo la versión nueva debe reincorporar Empresas contratistas.
+        // La anterior puede omitir la elección y perder un corte heredado.
         migrationBuilder.AddColumn<string>(
             name: "TratamientoReingreso", table: "ParticipacionesContratoAcceso",
             type: "character varying(20)", maxLength: 20, nullable: true);
@@ -41,6 +45,42 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
             name: "SubidoEnUtc", table: "EvidenciasInbound",
             type: "timestamp with time zone", nullable: true);
 
+        migrationBuilder.AddColumn<bool>(
+            name: "EsRevalidacionPorCorte", table: "EvidenciasInbound", type: "boolean", nullable: false, defaultValue: false);
+        migrationBuilder.DropIndex(IndiceOriginal, "EvidenciasInbound");
+        migrationBuilder.CreateIndex(IndiceOriginal, "EvidenciasInbound",
+            new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte" }, unique: true);
+
+        // El segundo registro exige el primero sin fecha y el corte vigente del mismo Tenant de origen.
+        // Se ejecuta con la identidad y la RLS de quien inserta. El original se comprueba bajo bloqueo en el comando.
+        migrationBuilder.Sql("""
+            CREATE FUNCTION public.evidencia_inbound_revalidacion_por_corte() RETURNS trigger
+            LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+            DECLARE
+                hoy date := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM public."EvidenciasInbound" e
+                    JOIN public."ParticipacionesContratoAcceso" p ON p."TenantId" = e."TenantId"
+                         AND p."ContratoAccesoId" = e."ContratoAccesoId" AND p."TenantContratistaId" = e."TenantOrigenId"
+                    WHERE e."TenantId" = NEW."TenantId" AND e."ContratoAccesoId" = NEW."ContratoAccesoId"
+                      AND e."DocumentoOrigenId" = NEW."DocumentoOrigenId" AND e."TenantOrigenId" = NEW."TenantOrigenId"
+                      AND NOT e."EstaEliminado" AND e."SubidoEnUtc" IS NULL AND NOT e."EsRevalidacionPorCorte"
+                      AND NOT p."EstaEliminado" AND p."FechaAlta" <= hoy
+                      AND (p."Estado" = 'Activa' OR (p."Estado" = 'Retirada' AND hoy < p."FechaRetirada"))
+                      AND NEW."SubidoEnUtc" > p."CorteRequisitosEnUtc") THEN
+                    RAISE EXCEPTION 'No procede revalidar el documento tras el corte.'
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_EvidenciasInbound_RevalidacionPorCorte';
+                END IF;
+                RETURN NEW;
+            END;
+            $$;
+            REVOKE ALL ON FUNCTION public.evidencia_inbound_revalidacion_por_corte()
+                FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+            CREATE TRIGGER "TR_EvidenciasInbound_RevalidacionPorCorte"
+                BEFORE INSERT ON public."EvidenciasInbound" FOR EACH ROW WHEN (NEW."EsRevalidacionPorCorte")
+                EXECUTE FUNCTION public.evidencia_inbound_revalidacion_por_corte();
+            """);
         migrationBuilder.Sql(Requerimientos(conReingreso: true));
 
         // La fecha de validación puede cambiar. Un documento anterior, incluso si se validó después
@@ -49,6 +89,11 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
         migrationBuilder.Sql(UnaSolaVez(VeredictosAnteriores, tenantTec, tenantTec + """
 
                                       AND (pa."CorteRequisitosEnUtc" IS NULL OR e."SubidoEnUtc" > pa."CorteRequisitosEnUtc")
+                                      AND (e."SubidoEnUtc" IS NOT NULL OR NOT EXISTS (
+                                          SELECT 1 FROM public."EvidenciasInbound" r
+                                           WHERE r."TenantId" = e."TenantId" AND r."ContratoAccesoId" = e."ContratoAccesoId"
+                                             AND r."TenantOrigenId" = e."TenantOrigenId" AND r."DocumentoOrigenId" = e."DocumentoOrigenId"
+                                             AND r."EsRevalidacionPorCorte"))
             """));
     }
 
@@ -56,6 +101,15 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
     {
         migrationBuilder.Sql(VeredictosAnteriores);
         migrationBuilder.Sql(Requerimientos(conReingreso: false));
+        migrationBuilder.Sql("""
+            DROP TRIGGER "TR_EvidenciasInbound_RevalidacionPorCorte" ON public."EvidenciasInbound";
+            DROP FUNCTION public.evidencia_inbound_revalidacion_por_corte();
+            """);
+        // Si ya hay revalidaciones, el índice anterior impide revertir sin perder evidencia.
+        migrationBuilder.DropIndex(IndiceOriginal, "EvidenciasInbound");
+        migrationBuilder.CreateIndex(IndiceOriginal, "EvidenciasInbound",
+            new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId" }, unique: true);
+        migrationBuilder.DropColumn(name: "EsRevalidacionPorCorte", table: "EvidenciasInbound");
         migrationBuilder.DropColumn(name: "SubidoEnUtc", table: "EvidenciasInbound");
         migrationBuilder.DropCheckConstraint(
             name: "CK_ParticipacionesContratoAcceso_ReingresoCoherente", table: "ParticipacionesContratoAcceso");

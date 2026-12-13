@@ -18,6 +18,23 @@ public class EvidenciaInboundTests
     private static readonly EvidenciaInbound.Procedencia Procedencia = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
     private static readonly EvidenciaInbound.Sujeto Trabajador = new(Guid.NewGuid(), "Ana Pérez", "12345678Z");
 
+    [Fact]
+    public void La_revalidacion_exige_la_fecha_del_original_estrictamente_posterior_al_corte()
+    {
+        var corte = new DateTime(2026, 3, 5, 12, 0, 0, DateTimeKind.Utc);
+        EvidenciaInbound Registrar(DateTime? subida) => EvidenciaInbound.Registrar(
+            Procedencia, Guid.NewGuid(), Trabajador, Emision, null, true, ConclusionAptitud.Apto,
+            null, Guid.NewGuid(), corte.AddMinutes(2), subida, corte);
+
+        foreach (var subida in new DateTime?[] { null, corte.AddSeconds(-1), corte })
+            FluentActions.Invoking(() => Registrar(subida)).Should().Throw<ArgumentException>().WithParameterName("subidoEnUtc");
+
+        var nueva = Registrar(corte.AddTicks(10));
+        nueva.EsRevalidacionPorCorte.Should().BeTrue();
+        nueva.SubidoEnUtc.Should().Be(corte.AddTicks(10));
+        NoMedica().EsRevalidacionPorCorte.Should().BeFalse();
+    }
+
     private static EvidenciaInbound NoMedica(EvidenciaInbound.Sujeto? sujeto = null) =>
         EvidenciaInbound.Registrar(
             Procedencia, Guid.NewGuid(), sujeto ?? Trabajador, Emision, Emision.AddYears(1), soloConclusionAptitud: false,

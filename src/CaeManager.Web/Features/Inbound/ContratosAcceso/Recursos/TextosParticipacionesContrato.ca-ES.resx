@@ -70,10 +70,10 @@
     <value>Conservar la vigència original. La documentació validada manté la data de venciment. Els documents caducats continuen caducats. El que es va rebutjar o netejar en una reincorporació anterior continua sense comptar, tret que aquella reincorporació s’anul·lés.</value>
   </data>
   <data name="Rechazar" xml:space="preserve">
-    <value>Rebutjar tots els requisits anteriors. Figuraran com a rebutjats fins que l’Empresa contractista torni a pujar la documentació.</value>
+    <value>Rebutjar tots els requisits anteriors. Figuraran com a rebutjats fins que es validi la nova documentació.</value>
   </data>
   <data name="Limpiar" xml:space="preserve">
-    <value>Netejar els requisits anteriors. Quedaran pendents de pujar i l’Empresa contractista haurà d’aportar la documentació des de zero.</value>
+    <value>Netejar els requisits anteriors. L’Empresa contractista haurà de tornar a aportar la documentació. Els requisits quedaran pendents fins que es validi.</value>
   </data>
   <data name="EfectoReingreso" xml:space="preserve">
     <value>Si rebutges o neteges els requisits, només compten els documents que es pugin i es validin després de la reincorporació. Si conserves els requisits, el que es va rebutjar o netejar en una reincorporació anterior continua sense comptar, tret que s’anul·lés. Un «No apte» vigent sempre bloqueja l’accés.</value>

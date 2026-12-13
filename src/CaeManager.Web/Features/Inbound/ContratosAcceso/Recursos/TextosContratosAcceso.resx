@@ -85,7 +85,10 @@
     <value>Cancelado</value>
   </data>
   <data name="EstadoPendienteDeSubir" xml:space="preserve">
-    <value>Pendiente de subir</value>
+    <value>Sin nueva documentación validada</value>
+  </data>
+  <data name="RequisitoRechazado" xml:space="preserve">
+    <value>Rechazado hasta validar una nueva aportación</value>
   </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rechazado</value>
