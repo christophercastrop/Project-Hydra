@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
@@ -26,6 +27,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -38,6 +40,71 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
 {
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task X2_el_Tenant_TCE_del_contrato_y_las_asignaciones_comparten_una_instantanea(bool conBloqueoDeSubida)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        var observador = new ObservadorDeInstantanea();
+        await using var proveedor = Aplicacion(Tec, servicios =>
+            servicios.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(observador)));
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+
+        async Task<Result> LeerAsync(CancellationToken ct)
+        {
+            var filas = await emisor.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct);
+            filas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
+            return Result.Exito();
+        }
+
+        if (conBloqueoDeSubida)
+        {
+            var bloqueo = ambito.ServiceProvider.GetRequiredService<IBloqueoAsignacionTrabajadorContrato>();
+            var escritura = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var resultado = await bloqueo.EjecutarConAsignacionBloqueadaAsync(fila.ContratoAccesoId, fila.SujetoId, async ct =>
+            {
+                var transaccion = escritura.Database.CurrentTransaction!;
+                transaccion.GetDbTransaction().IsolationLevel.Should().Be(IsolationLevel.ReadCommitted);
+                var lectura = await LeerAsync(ct);
+                escritura.Database.CurrentTransaction.Should().BeSameAs(transaccion);
+                observador.Lecturas.Should().OnlyContain(l => l.Transaccion != transaccion.TransactionId);
+                return lectura;
+            });
+            resultado.EsExitoso.Should().BeTrue();
+        }
+        else
+            await LeerAsync(CancellationToken.None);
+
+        observador.Lecturas.Select(l => l.Origen).Should().BeEquivalentTo(
+            ["app_inbound_tec_requerimientos", "app_inbound_tec_contratos_vinculados", "AsignacionesTrabajadorContratoAcceso"]);
+        observador.Lecturas.Select(l => l.Transaccion).Distinct().Should().ContainSingle();
+        observador.Lecturas.Should().OnlyContain(l => l.Aislamiento == IsolationLevel.RepeatableRead);
+    }
+
+    private sealed class ObservadorDeInstantanea : DbCommandInterceptor
+    {
+        public List<(string Origen, Guid Transaccion, IsolationLevel Aislamiento)> Lecturas { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (var origen in new[] { "app_inbound_tec_requerimientos", "app_inbound_tec_contratos_vinculados", "AsignacionesTrabajadorContratoAcceso" })
+            {
+                if (!command.CommandText.Contains(origen, StringComparison.Ordinal))
+                    continue;
+
+                var transaccion = eventData.Context?.Database.CurrentTransaction
+                    ?? throw new InvalidOperationException($"Lectura de {origen} fuera de la instantánea.");
+                Lecturas.Add((origen, transaccion.TransactionId, transaccion.GetDbTransaction().IsolationLevel));
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
 
     [Theory]
     [InlineData(false)]
@@ -459,8 +526,11 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
             servicios.AddSingleton<INotificationHandler<DocumentacionCambiadaEvent>>(observador);
             servicios.AddSingleton<IDocumentosQueryContext>(lectura);
             servicios.AddSingleton<IBloqueoAsignacionTrabajadorContrato>(reintento);
-            servicios.AddScoped<ILectorRequerimientosTec>(sp => new RequisitoQueCaduca(
-                new LectorRequerimientosTecEnBase(sp.GetRequiredService<CaeManagerDbContext>()), reintento));
+            // El doble mantiene abierta la escritura incluso durante la consulta previa del adaptador.
+            // Las tres lecturas de la instantánea usan la misma conexión de lectura independiente.
+            servicios.AddSingleton<IConsentimientoLecturaQueryContext>(lectura);
+            servicios.AddSingleton<ILectorRequerimientosTec>(new RequisitoQueCaduca(
+                new LectorRequerimientosTecEnBase(lectura), reintento));
         });
         await using var ambito = proveedor.CreateAsyncScope();
         var escritura = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -509,6 +579,12 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
     {
         public Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default) =>
             intento.Reintentando ? Task.FromResult<IReadOnlyList<RequisitoTecDto>>([]) : real.RequisitosAsync(cancellationToken);
+
+        public Task<T> ConRequisitosEnInstantaneaAsync<T>(
+            IConsentimientoLecturaQueryContext contexto,
+            LecturaRequerimientosTec<T> lectura,
+            CancellationToken cancellationToken = default) =>
+            real.ConRequisitosEnInstantaneaAsync(contexto, lectura, cancellationToken);
     }
 
     // EF reintenta después de un COMMIT real cuya respuesta no llega. La retirada ya es visible en el segundo intento.

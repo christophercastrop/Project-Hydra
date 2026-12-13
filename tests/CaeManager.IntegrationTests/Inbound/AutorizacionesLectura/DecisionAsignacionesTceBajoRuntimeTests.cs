@@ -195,6 +195,81 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         await LeeAsync([_deEmpresa]);
     }
 
+    [Theory]
+    [InlineData("Cancelado")]
+    [InlineData("Finalizado")]
+    [InlineData("Suspendido finalizado")]
+    [InlineData("Rechazado")]
+    [InlineData("Participación retirada")]
+    [InlineData("Par rechazado")]
+    public async Task La_base_y_el_comando_impiden_confirmar_pero_permiten_rechazar(string caso)
+    {
+        switch (caso)
+        {
+            case "Cancelado":
+                await EjecutarComoPropietarioAsync(
+                    """UPDATE public."ContratosAcceso" SET "Estado" = 'Cancelado' WHERE "Id" = @id""", _contrato);
+                break;
+            case "Rechazado":
+                // A-6 ampliada (2026-12-12): el contrato Rechazado por el Tenant TEC tampoco admite confirmaciones nuevas.
+                await EjecutarComoPropietarioAsync(
+                    """UPDATE public."ContratosAcceso" SET "Estado" = 'Rechazado' WHERE "Id" = @id""", _contrato);
+                break;
+            case "Finalizado":
+                (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+                await using (var contexto = Contexto(_tce.Id))
+                {
+                    var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+                    contrato.Finalizar(_hoy.AddDays(2), _hoy);
+                    await contexto.SaveChangesAsync();
+                }
+                break;
+            case "Suspendido finalizado":
+                // La columna se queda en Suspendido con el cierre real (EstadoContratoAcceso): solo FechaCierreReal lo bloquea.
+                await using (var contexto = Contexto(_tce.Id))
+                {
+                    var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+                    contrato.Suspender();
+                    contrato.Finalizar(_hoy.AddDays(2), _hoy);
+                    await contexto.SaveChangesAsync();
+                }
+                break;
+            case "Participación retirada":
+                await EjecutarComoPropietarioAsync(
+                    """
+                    UPDATE public."ParticipacionesContratoAcceso"
+                       SET "Estado" = 'Retirada', "FechaRetirada" = (now() AT TIME ZONE 'Europe/Madrid')::date,
+                           "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
+                     WHERE "ContratoAccesoId" = @id AND "Estado" = 'Activa'
+                    """, _contrato, ("usuario", _gestorTce));
+                break;
+            case "Par rechazado":
+                await using (var contexto = Contexto(_tec.Id, _adminTec))
+                {
+                    var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.TenantTceId == _tce.Id);
+                    var rechazo = vigente.CambiarDecision(_adminTec, DateTime.UtcNow);
+                    await contexto.SaveChangesAsync();
+                    contexto.ConfirmacionesTenantTce.Add(rechazo);
+                    await contexto.SaveChangesAsync();
+                }
+                break;
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true, superarCupo: true))
+            .Should().Be("NoEncontrada");
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar);
+        (await HandlerAsync(h => h.Handle(confirmar, default))).Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+        (await EstadoAsync(_ana)).Estado.Should().Be("PendienteDeConfirmar");
+        (await EstadoAsync(_ana)).DecididaEnUtc.Should().BeNull();
+        (await AuditoriasAsync(_tce.Id)).Should().Be(0);
+
+        var rechazar = confirmar with { Decision = DecisionAsignacionTrabajador.Rechazar };
+        (await HandlerAsync(h => h.Handle(rechazar, default))).Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
+        (await EstadoAsync(_ana)).Estado.Should().Be("Rechazada");
+        if (caso == "Finalizado")
+            await LeeAsync([_deEmpresa, _deLuis]);
+    }
+
     [Fact]
     public async Task Una_asignacion_retirada_no_se_decide()
     {

@@ -47,10 +47,19 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
               ORDER BY "Id" FOR SHARE
              """, cancellationToken);
 
-        // Después del bloqueo: en READ COMMITTED, cada lectura de la operación toma una instantánea posterior a la espera.
-        var resultado = await operacion(cancellationToken);
-        if (resultado.EsExitoso)
-            await dbContext.Database.ExecuteSqlAsync($"SELECT 1", cancellationToken);
-        return resultado;
+        // Solo tras la espera se puede abrir la instantánea de X-2 en otra conexión. La escritura
+        // conserva ambos bloqueos en READ COMMITTED hasta el COMMIT, también en cada reintento.
+        dbContext.TransaccionConAsignacionBloqueada = dbContext.Database.CurrentTransaction!.TransactionId;
+        try
+        {
+            var resultado = await operacion(cancellationToken);
+            if (resultado.EsExitoso)
+                await dbContext.Database.ExecuteSqlAsync($"SELECT 1", cancellationToken);
+            return resultado;
+        }
+        finally
+        {
+            dbContext.TransaccionConAsignacionBloqueada = null;
+        }
     }
 }
