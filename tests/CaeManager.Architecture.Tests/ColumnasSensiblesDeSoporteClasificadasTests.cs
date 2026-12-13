@@ -109,6 +109,7 @@ public class ColumnasSensiblesDeSoporteClasificadasTests
         ["EventosBandejaSalida.ClaveIdempotencia"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) y solo concede al runtime y a aprovisionamiento (IN-41); no es un secreto, es la clave determinista del hecho."),
         ["EventosBandejaSalida.Payload"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) (IN-41); por contrato lleva solo referencias, nunca datos personales."),
         ["RegistrosAcceso.CredencialId"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) (AF-06); no es un secreto, es el Id de la credencial de acceso físico leída."),
+        ["ReglasAvisoInbound.Cuerpo"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla concede las demás columnas una a una y deja fuera el cuerpo del aviso, texto libre del Tenant propietario (B-31)."),
         ["RespuestasSugeridas.TextoHash"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea la tabla."),
         ["SesionesUsuario.Sid"] = new(Decision.Retirada, "Retirada por la migración 20261031000000_SoporteSinSidSesionUsuario."),
         ["SolicitudesAlta.HashContrasena"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea la tabla."),

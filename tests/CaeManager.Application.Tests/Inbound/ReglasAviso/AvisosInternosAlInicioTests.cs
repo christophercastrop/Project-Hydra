@@ -34,9 +34,9 @@ public sealed class AvisosInternosAlInicioTests
         ActorAuditoria? actor = null, Guid? origen = null) => (await ConsultarAsync(actor, origen)).Elementos;
 
     private Task<AvisosAlInicioDto> ConsultarAsync(
-        ActorAuditoria? actor = null, Guid? origen = null) =>
+        ActorAuditoria? actor = null, Guid? origen = null, string rolEfectivo = "GestorCae") =>
         new ObtenerAvisosInternosAlInicioQueryHandler(new TenantActualFijo(_tenant),
-            new CurrentUserServiceFalso(_persona, "GestorCae", origen ?? _tenant),
+            new CurrentUserServiceFalso(_persona, rolEfectivo, origen ?? _tenant),
             new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(_persona)), _datos, _datos,
             _datos.Cartera, _datos, _reloj, new(true)).Handle(new(), CancellationToken.None);
 
@@ -125,6 +125,14 @@ public sealed class AvisosInternosAlInicioTests
         var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(null!,
             null!, null!, null!, null!, null!, null!, _reloj, new(false));
         (await consulta.Handle(new(), default)).Elementos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_capacidad_de_gestion_sin_el_rol_efectivo_de_gestor_cae_no_da_avisos()
+    {
+        Entregar();
+        (await ConsultarAsync(rolEfectivo: "CoordinadorCae")).Elementos.Should().BeEmpty();
+        _datos.CentrosConsultados.Should().BeEmpty();
     }
 
     [Fact]

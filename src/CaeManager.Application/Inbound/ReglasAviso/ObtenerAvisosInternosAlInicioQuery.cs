@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -66,8 +67,7 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             || actor.ActorRealUsuarioId is not { } usuarioId || usuarioId == Guid.Empty
             || await usuario.ObtenerUsuarioActualIdAsync() != usuarioId
             || await usuario.ObtenerTenantOrigenIdAsync() != tenantId
-            || await usuario.ObtenerRolOrigenAsync() != "GestorCae"
-            || await usuario.ObtenerRolEfectivoAsync() != "GestorCae"
+            || await usuario.ObtenerRolEfectivoAsync() != AutoridadSobreCuentas.RolGestorCae
             || !await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return AvisosAlInicioDto.Vacio;
 

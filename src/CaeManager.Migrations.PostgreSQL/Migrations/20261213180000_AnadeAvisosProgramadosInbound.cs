@@ -184,6 +184,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 REVOKE ALL ON TABLE public."ReglasAvisoInbound", public."ReglasAvisoCentrosInbound",
                     public."GruposDestinoAvisoInbound", public."AvisosProgramados"
                     FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+                REVOKE SELECT ON TABLE public."ReglasAvisoInbound" FROM cae_app_soporte;
+                GRANT SELECT ("Id", "TenantId", "Nombre", "DeSerie", "Activa", "ActivaDesde", "Disparador",
+                    "DiasUmbral", "RepetirCadaDias", "Estados", "DiaResumen", "TodosLosCentros", "PorCorreo",
+                    "AlIniciarSesion", "Asunto", "Retirada", "RevisionProgramacion", "Revision")
+                    ON TABLE public."ReglasAvisoInbound" TO cae_app_soporte;
                 GRANT SELECT, INSERT, DELETE ON TABLE public."ReglasAvisoCentrosInbound" TO cae_app_runtime;
                 GRANT SELECT, INSERT ON TABLE public."ReglasAvisoInbound", public."GruposDestinoAvisoInbound",
                     public."AvisosProgramados" TO cae_app_runtime;

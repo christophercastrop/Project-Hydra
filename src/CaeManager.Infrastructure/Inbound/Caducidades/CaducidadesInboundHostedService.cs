@@ -151,8 +151,7 @@ public sealed class CaducidadesInboundHostedService(
         foreach (var tenantId in tenants)
         {
             stoppingToken.ThrowIfCancellationRequested();
-            using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
-            await EmitirCaducidadesAsync(tenantId);
+            await EnTenantAsync(tenantId, EmitirCaducidadesAsync);
         }
 
         if (!AvisosHabilitados())
@@ -174,11 +173,10 @@ public sealed class CaducidadesInboundHostedService(
                     if (hoy != DiaDeNegocio.Hoy(reloj) || !AvisosHabilitados())
                         break;
                     var tenantId = tenants[(inicio + i) % tenants.Count];
-                    using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
                     // Solo quien abre el ciclo consume su turno si el plazo corta la llamada.
                     if (i == 0)
                         _ultimoTenantDeAvisos = tenantId;
-                    await ProcesarAvisosInternosAsync(tenantId, hoy, ciclo.Token);
+                    await EnTenantAsync(tenantId, id => ProcesarAvisosInternosAsync(id, hoy, ciclo.Token));
                     ciclo.Token.ThrowIfCancellationRequested();
                     _ultimoTenantDeAvisos = tenantId;
                 }
@@ -189,6 +187,12 @@ public sealed class CaducidadesInboundHostedService(
             }
         }
         return resultados;
+
+        static async Task EnTenantAsync(Guid tenantId, Func<Guid, Task> procesar)
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+            await procesar(tenantId);
+        }
 
         async Task EmitirCaducidadesAsync(Guid tenantId)
         {

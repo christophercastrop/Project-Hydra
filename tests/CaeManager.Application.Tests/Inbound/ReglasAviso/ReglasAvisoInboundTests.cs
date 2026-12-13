@@ -16,8 +16,8 @@ public sealed class ReglasAvisoInboundTests
     private readonly Guid _oculto = Guid.NewGuid();
     private readonly DatosReglasAviso _datos = new();
 
-    private Task<ReglasAvisoDto?> LeerAsync(CursorAvisos? cursor = null) =>
-        _datos.Send(new ObtenerReglasAvisoInboundQuery(cursor));
+    private async Task<ReglasAvisoDto> LeerAsync(CursorAvisos? cursor = null) =>
+        (await _datos.Send(new ObtenerReglasAvisoInboundQuery(cursor))).Valor;
 
     private Task<Result> GuardarAsync(AccionReglaAviso accion, ReglaAvisoDto? regla, AjustesReglaAviso? ajustes = null) =>
         _datos.Send(new GuardarReglaAvisoInboundCommand(accion, regla?.Referencia, ajustes));
@@ -43,7 +43,8 @@ public sealed class ReglasAvisoInboundTests
     {
         _datos.Gestion = gestion;
         _datos.Linea = linea;
-        (await LeerAsync()).Should().BeNull();
+        var lectura = await _datos.Send(new ObtenerReglasAvisoInboundQuery());
+        lectura.Error.Should().Be(gestion ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
         var resultado = await GuardarAsync(AccionReglaAviso.Crear, null);
         resultado.Error.Should().Be(gestion ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
         _datos.Guardados.Should().Be(0);
@@ -215,7 +216,7 @@ public sealed class ReglasAvisoInboundTests
         (await GuardarAsync(AccionReglaAviso.Pausar, vista)).EsFallido.Should().BeTrue();
         regla.Activa.Should().BeTrue();
         _datos.Cartera = new AlcanceDatosServiceFalso(false);
-        (await LeerAsync()).Should().BeNull();
+        (await _datos.Send(new ObtenerReglasAvisoInboundQuery())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         (await GuardarAsync(AccionReglaAviso.Pausar, vista)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
     }
 

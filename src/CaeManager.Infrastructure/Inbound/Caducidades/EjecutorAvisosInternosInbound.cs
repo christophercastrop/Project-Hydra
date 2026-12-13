@@ -199,6 +199,9 @@ internal sealed class EjecutorAvisosInternosInbound(
     }
 
     // Los reintentos de EF solo abarcan escrituras en la base. Cada intento usa un contexto limpio.
+    // Como en DespachadorBandejaSalida, la reserva se confirma antes de contactar con el canal.
+    // Cada reintento necesita un ámbito y un contexto nuevos. ITransaccionDeComando reutiliza el
+    // contexto del comando. Solo escribimos la programación y las entregas, sin entradas del cálculo.
     private async Task<T> EnTransaccionAsync<T>(Func<CaeManagerDbContext, Task<T>> accion, CancellationToken ct)
     {
         await using var raiz = ambitos.CreateAsyncScope();
