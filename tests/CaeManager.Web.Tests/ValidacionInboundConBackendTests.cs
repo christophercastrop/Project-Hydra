@@ -725,6 +725,32 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Cada_pagina_conserva_la_subida_del_original_en_la_fila_y_el_detalle()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var inicio = new DateTime(2026, 12, 13, 8, 0, 0, DateTimeKind.Utc);
+        var originales = Enumerable.Range(0, 5).Select(i =>
+            Pendiente(Guid.NewGuid(), $"Persona {i}") with { SubidoUtc = inicio.AddHours(i) }).ToArray();
+        _mediador.Cola.Clear();
+        _mediador.Cola.AddRange(originales);
+
+        for (var numero = 1; numero <= 3; numero++)
+        {
+            _mediador.Cola.Reverse();
+            var pagina = (await servicio.ObtenerColaAsync(new(Numero: numero, Tamano: 2))).Valor!;
+            var esperados = originales.Skip((numero - 1) * 2).Take(2).ToArray();
+            pagina.Documentos.Select(f => f.Id).Should().Equal(esperados.Select(d => Fila(d.DocumentoOrigenId)));
+            pagina.Documentos.Select(f => f.SubidoUtc).Should().Equal(esperados.Select(d => d.SubidoUtc));
+            foreach (var fila in pagina.Documentos)
+            {
+                var detalle = (await servicio.ObtenerDocumentoAsync(fila.Id)).Valor!;
+                detalle.SubidoUtc.Should().Be(fila.SubidoUtc);
+            }
+        }
+        _mediador.Consultas.Should().Be(3);
+    }
+
+    [Fact]
     public async Task La_cola_y_el_detalle_conservan_la_hora_de_subida_aunque_la_emision_invierta_el_orden()
     {
         var ahora = new DateTimeOffset(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);

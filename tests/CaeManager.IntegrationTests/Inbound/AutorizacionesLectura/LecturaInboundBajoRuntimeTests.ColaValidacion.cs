@@ -221,14 +221,17 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     }
 
     [Theory]
-    [InlineData(4096)]
-    [InlineData(1)]
-    public async Task Si_falla_la_traza_del_segundo_contrato_el_listado_agrupado_no_entrega_originales_ni_confirma_la_primera(int tamanoLote)
+    [InlineData(null, false)]
+    [InlineData(4096, true)]
+    [InlineData(1, true)]
+    public async Task Si_falla_la_traza_del_segundo_contrato_el_listado_agrupado_no_entrega_originales_ni_confirma_la_primera(int? tamanoLote, bool conReintentos)
     {
         var consultas = new List<string>();
-        await using var db = Contexto(_lector.Id, _usuarioLector, consultas: consultas, conReintentos: true);
+        await using var db = Contexto(_lector.Id, _usuarioLector, consultas: consultas, conReintentos: conReintentos);
         (await db.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
-        var lector = new LectorDocumentosInboundEnBase(db) { TamanoLote = tamanoLote };
+        var lector = tamanoLote is { } tamano
+            ? new LectorDocumentosInboundEnBase(db) { TamanoLote = tamano }
+            : new LectorDocumentosInboundEnBase(db);
         Guid[] ids = [_vigente.Id, _sinAutorizacion.Id];
         foreach (var id in ids)
             ((await lector.AutorizacionDelContratoAsync(id))?.VigenteHoy).Should().BeTrue();
