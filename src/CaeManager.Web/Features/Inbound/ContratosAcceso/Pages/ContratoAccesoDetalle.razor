@@ -12,6 +12,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
+@inject IStringLocalizer<TextosActividadesContrato> TextosActividades
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_fila?.EmpresaNombre ?? Textos["TituloPagina"]) — @Marca.Nombre</PageTitle>
@@ -205,11 +206,17 @@
                                            HoraLectura="@_horaAsignaciones" Actualizar="ActualizarTrabajadoresAsync" />
                 <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Revision="_revisionTrabajadores" />
             }
+            else if (_pestanaActiva == PestanaActividades)
+            {
+                <PanelActividadesContrato @key="contrato.Id" @ref="_actividades" Contrato="contrato" PuedeEscribir="_puedeEscribir"
+                                          DialogoCabeceraAbierto="DialogoCabeceraAbierto" AlActualizar="ActualizarActividadesAsync"
+                                          AlReleer="ReleerFichaAsync" />
+            }
             else if (_pestanaActiva == PestanaParticipaciones)
             {
                 <PanelParticipacionesContrato @key="contrato.Id" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
                                               Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
-                                              PuedeEscribir="_puedeEscribir" AlActualizar="ActualizarParticipacionesAsync" />
+                                              PuedeEscribir="_puedeEscribir" AlActualizar="ReleerFichaAsync" />
             }
             else
             {
