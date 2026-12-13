@@ -277,9 +277,13 @@ public partial class InicioGen2Tests : BunitContext
     private sealed class AlertaMudaDeInicio : IAlertaOperativa
     {
         public List<Exception> Capturadas { get; } = [];
-        public void Emitir(string mensaje, NivelAlertaOperativa nivel) { }
+        public List<(Exception Excepcion, string Codigo)> CapturadasSinMensaje { get; } = [];
+        public List<string> Mensajes { get; } = [];
+        public void Emitir(string mensaje, NivelAlertaOperativa nivel) => Mensajes.Add(mensaje);
         public void CapturarExcepcion(Exception excepcion) => Capturadas.Add(excepcion);
-        public void DejarMigaDePan(string mensaje) { }
+        public void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) =>
+            CapturadasSinMensaje.Add((excepcion, codigo));
+        public void DejarMigaDePan(string mensaje) => Mensajes.Add(mensaje);
         public IDisposable IniciarAmbitoDeCaptura() => new Nada();
         private sealed class Nada : IDisposable { public void Dispose() { } }
     }

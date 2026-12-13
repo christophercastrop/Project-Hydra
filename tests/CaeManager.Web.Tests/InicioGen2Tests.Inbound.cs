@@ -164,16 +164,16 @@ public partial class InicioGen2Tests
     }
 
     [Theory]
-    [InlineData("es-ES", "No se pudo cargar la cola", "No se pudo abrir la cola de validación desde el inicio.")]
-    [InlineData("ca-ES", "No s'ha pogut carregar la cua", "No s'ha pogut obrir la cua de validació des de l'inici.")]
+    [InlineData("es-ES", "No se pudo cargar la cola")]
+    [InlineData("ca-ES", "No s'ha pogut carregar la cua")]
     public void Un_fallo_al_pulsar_se_anuncia_en_el_bloque_y_permite_reintentar(
-        string cultura, string mensaje, string aviso)
+        string cultura, string mensaje)
     {
         var mediador = PrepararInicioInbound();
         var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
         Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
         var causa = new PostgresException("persona@ejemplo.test", "ERROR", "ERROR", "57014");
-        var error = new InvalidOperationException("Fallo de la consulta", causa);
+        var error = new InvalidOperationException("otra@ejemplo.test", causa);
         mediador.RespuestaColaInbound = Task.FromException<IReadOnlyList<DocumentoPendienteInboundDto>>(error);
         var cut = Renderizar(mediador, cultura: cultura);
         var bloque = cut.FindComponent<TrabajoDeHoy>();
@@ -186,9 +186,12 @@ public partial class InicioGen2Tests
         entrada.Nivel.Should().Be(LogLevel.Error);
         entrada.Contenido.Should().Contain(diagnostico);
         var alerta = Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>().Which;
-        var excepcion = alerta.Capturadas.Should().ContainSingle().Which;
-        excepcion.Message.Should().Be($"{aviso} {diagnostico}");
-        excepcion.ToString().Should().NotContainAny(error.Message, causa.MessageText);
+        var captura = alerta.CapturadasSinMensaje.Should().ContainSingle().Which;
+        captura.Codigo.Should().Be("Inbound.Inicio.ColaNoAbierta");
+        captura.Excepcion.Should().BeSameAs(error);
+        captura.Excepcion.StackTrace.Should().NotBeNullOrEmpty();
+        alerta.Capturadas.Should().BeEmpty();
+        alerta.Mensajes.Should().BeEmpty();
         cut.FindAll("[data-limite-errores]").Should().BeEmpty();
         bloque.Find("[role=status]").TextContent.Should().Be(mensaje);
         bloque.Find("button").HasAttribute("disabled").Should().BeFalse();
