@@ -1,0 +1,285 @@
+@using CaeManager.Application.Inbound.ContratosAcceso
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
+@using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato
+@using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Documentos
+@using CaeManager.Domain.Inbound.CatalogoBase
+@using CaeManager.Domain.Inbound.Requisitos
+@using CaeManager.Domain.Trabajadores
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using CaeManager.Web.Features.Inbound.Plantillas
+@using CaeManager.Web.Features.Inbound.Plantillas.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosAjustesContrato> Textos
+@inject IStringLocalizer<TextosPlantillasRequisitos> Plantillas
+@inject IStringLocalizer<TextosNoAplica> Comunes
+
+@if (Edicion.Accion is Operacion.Acabar or Operacion.Anular)
+{
+    <ModalFormulario Visible="true" VisibleChanged="CerrarAsync" Titulo="@Accion" Subtitulo="@Nombre"
+                     TextoGuardar="@Accion" TextoCancelar="@Textos["Cancelar"]" GuardarDestructivo="@(Edicion.Accion == Operacion.Anular)"
+                     HayCambios="HayCambios" Guardando="_guardando" MensajeError="@_error"
+                     MotivoGuardarDeshabilitado="@Falta()" OnGuardar="GuardarAsync">
+        @if (Edicion.Accion == Operacion.Acabar)
+        {
+            <p>@Textos["FinInclusivo"]</p>
+            @CampoFin
+        }
+        else
+        {
+            <p>@Textos["ConfirmarAnulacion", MascaraFecha.Formatear(Actual!.VigenteDesde)]</p>
+            <CampoTextarea Etiqueta="@Textos["MotivoAnulacion"]" @bind-Valor="_f.Motivo" />
+        }
+    </ModalFormulario>
+}
+else
+{
+    <DrawerFormulario Visible="true" VisibleChanged="CerrarAsync" Titulo="@Accion" Subtitulo="@Nombre"
+                      TextoGuardar="@Accion" TextoCancelar="@Textos["Cancelar"]" HayCambios="HayCambios"
+                      Guardando="_guardando" MensajeError="@_error" Cargando="_cargando"
+                      MotivoGuardarDeshabilitado="@Falta()" OnGuardar="GuardarAsync">
+        @if (Edicion.Accion == Operacion.Incluir)
+        {
+            <CampoSelect Etiqueta="@Textos["Tipo"]" @bind-Valor="_f.Tipo">
+                <option value="">@Textos["ElegirTipo"]</option>
+                @foreach (var tipo in _tipos)
+                {
+                    <option value="@tipo.Id">@tipo.Nombre</option>
+                }
+            </CampoSelect>
+        }
+        @if (Sustituye)
+        {
+            <p>@Textos["Sustituye", MascaraFecha.Formatear(Minimo)]</p>
+        }
+        else
+        {
+            <CampoFecha Etiqueta="@Textos["Desde"]" @bind-Valor="_f.Desde" Minimo="Minimo" Maximo="Datos.FechaFin"
+                        NoValido="_desdeInvalido" NoValidoChanged="v => _desdeInvalido = v" />
+        }
+        @CampoFin
+        @if (Edicion.Fila is { } fila)
+        {
+            <p class="inbound-secundario">@Textos["Plantilla", VigenciaBase(fila), fila.ToleranciaPlantilla ?? 0,
+                Textos[fila.BloqueaAcceso ? "Bloquea" : "NoBloquea"]]</p>
+            @if (fila.NivelOrigen == NivelExigencia.N1)
+            {
+                <p>@Textos["Legal"]</p>
+            }
+        }
+        <CampoSelect Etiqueta="@Plantillas["CampoVigencia"]" @bind-Valor="_f.Modo">
+            @if (!Inclusion)
+            {
+                <option value="">@Textos["Heredar"]</option>
+            }
+            @foreach (var modo in PlantillaRequisitosUi.ModosVigencia)
+            {
+                <option value="@modo">@Plantillas[PlantillaRequisitosUi.ClaveModoVigencia(modo)]</option>
+            }
+        </CampoSelect>
+        @if (Modo == ModoVigenciaRequisito.Fija)
+        {
+            <CampoTexto Etiqueta="@Plantillas["VigenciaMesesAria"]" @bind-Valor="_f.Meses" inputmode="numeric" />
+        }
+        @if (ConTolerancia)
+        {
+            <CampoTexto Etiqueta="@Textos["Tolerancia"]" @bind-Valor="_f.Dias" inputmode="numeric"
+                        Placeholder="@(Inclusion ? Textos["SinTolerancia"] : Textos["Heredar"])" />
+        }
+        <CampoSelect Etiqueta="@Textos["Acceso"]" @bind-Valor="_f.Bloqueo">
+            @if (!Inclusion)
+            {
+                <option value="">@Textos["Heredar"]</option>
+            }
+            <option value="si">@Textos["Bloquea"]</option>
+            <option value="no">@Textos["NoBloquea"]</option>
+        </CampoSelect>
+        @if (Inclusion)
+        {
+            <CampoSelect Etiqueta="@Textos["Ambito"]" @bind-Valor="_f.Ambito">
+                @foreach (var ambito in Enum.GetValues<AmbitoDocumentoRequisito>())
+                {
+                    <option value="@ambito">@Textos[ambito.ToString()]</option>
+                }
+            </CampoSelect>
+            @if (DeTrabajador)
+            {
+                <fieldset>
+                    <legend>@Textos["Contratacion"]</legend>
+                    @foreach (var tipo in PlantillaRequisitosUi.Contrataciones)
+                    {
+                        <label class="campo-checkbox"><input type="checkbox" checked="@_f.Contrataciones.Incluye(tipo)"
+                                      @onchange="() => _f.Contrataciones ^= tipo.ComoConjunto()" /> @Plantillas[PlantillaRequisitosUi.ClaveContratacion(tipo)]</label>
+                    }
+                </fieldset>
+            }
+            <label class="campo-checkbox"><input type="checkbox" @bind="_f.Pago" /> @Textos["Pago"]</label>
+            <CampoTextarea Etiqueta="@Plantillas["CampoCriterio"]" @bind-Valor="_f.Criterio" />
+        }
+        <CampoTextarea Etiqueta="@Comunes["EtqMotivo"]" @bind-Valor="_f.Motivo" />
+        @if (Falta() is { } ayuda)
+        {
+            <p class="inbound-secundario" aria-live="polite">@ayuda</p>
+        }
+    </DrawerFormulario>
+}
+
+@code {
+    public enum Operacion { Crear, Incluir, Cambiar, Acabar, Anular }
+    public sealed record Solicitud(Operacion Accion, RequisitoNoAplicaContratoDto? Fila, InclusionContratoDto? Inclusion, AjusteContratoDto? Ajuste);
+
+    [Parameter, EditorRequired] public RequisitosNoAplicaContratoDto Datos { get; set; } = default!;
+    [Parameter, EditorRequired] public Solicitud Edicion { get; set; } = default!;
+    [Parameter] public EventCallback AlCerrar { get; set; }
+    [Parameter] public EventCallback<string?> AlRecargar { get; set; }
+
+    private sealed record Formulario
+    {
+        public DateOnly? Desde { get; set; }
+        public DateOnly? Hasta { get; set; }
+        public string Tipo { get; set; } = "";
+        public string Modo { get; set; } = "";
+        public string Meses { get; set; } = "";
+        public string Dias { get; set; } = "";
+        public string Bloqueo { get; set; } = "";
+        public string Motivo { get; set; } = "";
+        public string Ambito { get; set; } = "";
+        public TiposContratacion Contrataciones { get; set; }
+        public bool Pago { get; set; }
+        public string Criterio { get; set; } = "";
+    }
+
+    private readonly Formulario _f = new();
+    private Formulario _inicial = default!;
+    private bool _desdeInvalido, _hastaInvalido, _guardando, _cargando;
+    private string? _error;
+    private IReadOnlyList<TipoDocumentoListaDto> _tipos = [];
+    private AjusteContratoDto? Actual => Edicion.Ajuste;
+    private bool Inclusion => Edicion.Fila is null;
+    private bool DeTrabajador => Edicion.Inclusion?.Entidad == EntidadRequisito.Trabajador
+        || _tipos.Any(t => t.Id.ToString() == _f.Tipo && t.AmbitoAplicacion == AmbitoAplicacion.Trabajador);
+    private string Accion => Textos[Edicion.Accion.ToString()];
+    private string Nombre => Edicion.Fila?.TipoDocumentoNombre ?? Edicion.Inclusion?.TipoDocumentoNombre ?? Textos["NivelPropio"];
+    private bool Sustituye => Edicion.Accion == Operacion.Cambiar && Actual!.VigenteDesde <= Datos.Hoy;
+    private DateOnly Minimo => Sustituye ? Datos.Hoy.AddDays(1)
+        : Maximo(Datos.FechaInicio, Actual is null ? Datos.Hoy : Datos.Hoy.AddDays(1));
+    private static DateOnly Maximo(DateOnly a, DateOnly b) => a > b ? a : b;
+    private ModoVigenciaRequisito? Modo => Enum.TryParse<ModoVigenciaRequisito>(_f.Modo, out var modo) ? modo : null;
+    private bool ConTolerancia => (Modo ?? Edicion.Fila?.ModoPlantilla) != ModoVigenciaRequisito.SinVencimiento;
+    private int? Dias => ConTolerancia && int.TryParse(_f.Dias, out var dias) ? dias : null;
+    private int? Meses => Modo == ModoVigenciaRequisito.Fija && int.TryParse(_f.Meses, out var meses) ? meses : null;
+    private bool? Bloqueo => _f.Bloqueo == "" ? null : _f.Bloqueo == "si";
+    private RenderFragment CampoFin => @<CampoFecha Etiqueta="@Textos["Fin"]" @bind-Valor="_f.Hasta"
+        Minimo="@Maximo(_f.Desde ?? Datos.Hoy, Datos.Hoy)" Maximo="Datos.FechaFin"
+        NoValido="_hastaInvalido" NoValidoChanged="v => _hastaInvalido = v" />;
+
+    private string VigenciaBase(RequisitoNoAplicaContratoDto fila) => fila.ModoPlantilla == ModoVigenciaRequisito.Fija
+        ? fila.MesesPlantilla == 1 ? Plantillas["VigenciaUnMes"] : Plantillas["VigenciaMeses", fila.MesesPlantilla!]
+        : Plantillas[PlantillaRequisitosUi.ClaveModoVigencia(fila.ModoPlantilla!.Value)];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var valores = Actual?.Valores;
+        var atributos = Actual?.Atributos;
+        _f.Desde = Sustituye ? Minimo : Actual?.VigenteDesde ?? Minimo;
+        _f.Hasta = Edicion.Accion == Operacion.Acabar ? Maximo(Datos.Hoy, Actual!.VigenteDesde) : Actual?.VigenteHasta;
+        _f.Motivo = Edicion.Accion == Operacion.Anular ? "" : Actual?.Motivo ?? "";
+        _f.Modo = Inclusion ? (atributos?.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento).ToString() : valores?.ModoVigencia?.ToString() ?? "";
+        _f.Meses = (valores?.VigenciaMeses ?? atributos?.VigenciaMeses)?.ToString() ?? "";
+        _f.Dias = (valores?.ToleranciaDias ?? atributos?.ToleranciaDias)?.ToString() ?? "";
+        _f.Bloqueo = (valores?.BloqueaAcceso ?? atributos?.BloqueaAcceso) switch { true => "si", false => "no", null => Inclusion ? "no" : "" };
+        _f.Ambito = (atributos?.AmbitoDocumento ?? AmbitoDocumentoRequisito.GeneralTec).ToString();
+        _f.Contrataciones = atributos?.TiposContratacion ?? TiposContratacion.Todos;
+        _f.Pago = atributos?.BloqueaPago ?? false;
+        _f.Criterio = atributos?.Criterio ?? "";
+        _inicial = _f with { };
+        if (Edicion.Accion != Operacion.Incluir) return;
+        _cargando = true;
+        try
+        {
+            _tipos = (await Mediator.Send(new ObtenerTiposDocumentoQuery(ParaAltaNueva: true)))
+                .Where(t => t.AmbitoAplicacion is AmbitoAplicacion.Empresa or AmbitoAplicacion.Trabajador or AmbitoAplicacion.Vehiculo)
+                .ToList();
+            if (_tipos.Count == 0) _error = Textos["SinTipos"];
+        }
+        catch (Exception) { _error = Comunes["ErrorCargaDescripcion"]; }
+        finally { _cargando = false; }
+    }
+
+    private bool HayCambios() => _f != _inicial || _desdeInvalido || _hastaInvalido;
+    private Task CerrarAsync(bool visible) => visible || _guardando ? Task.CompletedTask : AlCerrar.InvokeAsync();
+
+    private string? Falta()
+    {
+        if (Edicion.Accion == Operacion.Anular)
+            return string.IsNullOrWhiteSpace(_f.Motivo) || _f.Motivo.Length > AjusteRequisitoContrato.LongitudMaximaMotivoAnulacion
+                ? Textos["IndicarMotivo", AjusteRequisitoContrato.LongitudMaximaMotivoAnulacion].Value : null;
+        if (_hastaInvalido || _f.Hasta < _f.Desde || _f.Hasta < Datos.Hoy || _f.Hasta > Datos.FechaFin) return Textos["FinInvalido"];
+        if (Edicion.Accion == Operacion.Acabar)
+            return _f.Hasta == Actual!.VigenteHasta ? Textos["MismoFin"].Value : null;
+        if (_desdeInvalido || _f.Desde is null || _f.Desde > Datos.FechaFin
+            || (_f.Desde < Minimo && _f.Desde != Actual?.VigenteDesde))
+            return Textos["InicioInvalido", MascaraFecha.Formatear(Minimo)];
+        if (Edicion.Accion == Operacion.Incluir && !_tipos.Any(t => t.Id.ToString() == _f.Tipo)) return Textos["ElegirTipo"];
+        if (Modo == ModoVigenciaRequisito.Fija && Meses is null or < 1 or > AtributosRequisito.VigenciaMaximaMeses)
+            return Plantillas["VigenciaMesesInvalida"];
+        if (ConTolerancia && _f.Dias != "" && (Dias is null or < 0 or > AtributosRequisito.ToleranciaMaximaDias
+            || (Dias > 0 && Edicion.Fila is { AdmiteTolerancia: false }))) return Textos["DiasInvalidos"];
+        if (!Inclusion && Modo is null && Dias is null && Bloqueo is null) return Textos["SinValores"];
+        if (Edicion.Fila is { NivelOrigen: NivelExigencia.N1 } legal
+            && ((Bloqueo == false && legal.BloqueaAcceso) || Dias > (legal.ToleranciaPlantilla ?? 0)
+                || (Modo is { } modo && !new VigenciaNivel(modo, Meses)
+                    .AlMenosTanExigenteQue(new VigenciaNivel(legal.ModoPlantilla!.Value, legal.MesesPlantilla)))))
+            return Textos["Legal"];
+        if (DeTrabajador && _f.Contrataciones == TiposContratacion.Ninguno) return Textos["FaltaContratacion"];
+        if (_f.Criterio.Length > AtributosRequisito.LongitudMaximaCriterio) return Textos["CriterioLargo", AtributosRequisito.LongitudMaximaCriterio];
+        if (string.IsNullOrWhiteSpace(_f.Motivo) || _f.Motivo.Length > AjusteRequisitoContrato.LongitudMaximaMotivo)
+            return Textos["IndicarMotivo", AjusteRequisitoContrato.LongitudMaximaMotivo];
+        return Edicion.Accion == Operacion.Cambiar && !HayCambios() ? Textos["SinCambios"].Value : null;
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando || Falta() is not null) return;
+        _guardando = true;
+        _error = null;
+        try
+        {
+            var resultado = await EnviarAsync();
+            if (resultado.EsExitoso)
+                await AlRecargar.InvokeAsync(null);
+            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Solapado.Codigo)
+                _error = Textos["Solapado"];
+            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Invalido("").Codigo
+                || resultado.Error.Codigo == AjusteRequisitoContratoErrores.DiaCambiado.Codigo
+                || resultado.Error.Codigo == AjusteRequisitoContratoErrores.SinCambios.Codigo
+                || resultado.Error.Codigo == ContratoAccesoErrores.TransicionNoPermitida("").Codigo)
+                _error = resultado.Error.Mensaje;
+            else
+                await AlRecargar.InvokeAsync(Textos[resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
+                    ? "Conflicto" : "Revisar"].Value);
+        }
+        catch (Exception) { _error = Comunes["ErrorGuardar"]; }
+        finally { _guardando = false; }
+    }
+
+    private async Task<Result> EnviarAsync()
+    {
+        if (Edicion.Accion == Operacion.Acabar)
+            return await Mediator.Send(new AcabarAjusteRequisitoContratoCommand(Actual!.AjusteId, _f.Hasta, Actual.Version));
+        if (Edicion.Accion == Operacion.Anular)
+            return await Mediator.Send(new AnularAjusteRequisitoContratoCommand(Actual!.AjusteId, _f.Motivo.Trim(), Actual.Version));
+
+        var valores = Inclusion ? null : new ValoresModificadosRequisito(Modo, Meses, Dias, Bloqueo);
+        var atributos = Inclusion ? new AtributosInclusionRequisito(Modo!.Value, Meses, Dias, Bloqueo!.Value,
+            DeTrabajador ? _f.Contrataciones : TiposContratacion.Todos, _f.Pago, string.IsNullOrWhiteSpace(_f.Criterio) ? null : _f.Criterio.Trim(),
+            Enum.Parse<AmbitoDocumentoRequisito>(_f.Ambito)) : null;
+        if (Actual is { } ajuste)
+            return await Mediator.Send(new CambiarAjusteRequisitoContratoCommand(ajuste.AjusteId, valores, atributos,
+                _f.Motivo.Trim(), _f.Desde, _f.Hasta, ajuste.Version, QuitarFin: _f.Hasta is null && ajuste.VigenteHasta is not null));
+        return await Mediator.Send(new CrearAjusteRequisitoContratoCommand(Datos.ContratoAccesoId, Edicion.Fila?.RequisitoId,
+            valores, Inclusion ? Guid.Parse(_f.Tipo) : null, atributos, _f.Motivo.Trim(), _f.Desde!.Value, _f.Hasta));
+    }
+}
