@@ -15,10 +15,12 @@ using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.Configuracion.Components;
 using CaeManager.Web.Features.Inbound.Configuracion.Gobierno;
+using CaeManager.Web.Features.Inbound.Configuracion.Recursos;
 using CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Tests;
 
@@ -259,6 +261,51 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<ReglasAvisoInbound>();
         cut.FindAll(".ra-historial p").Select(p => p.TextContent.Split('·').Last().Trim())
             .Should().Equal("Regla eliminada", "Regla reanudada", "Regla pausada", "Regla creada");
+    }
+
+    [Theory]
+    [InlineData("es", "7 días antes del vencimiento y cada 2 días hasta que vence", "El día que vence",
+        "Resumen semanal los viernes", "Una vez por rechazo (Rechazado, Incompleto)",
+        "Selecciona al menos un canal.", "Planta Zaragoza Norte {desconocida}")]
+    [InlineData("ca-ES", "7 dies abans del venciment i cada 2 dies fins que venç", "El dia que venç",
+        "Resum setmanal els divendres", "Un cop per rebuig (Rebutjat, Incomplet)",
+        "Selecciona almenys un canal.", "Planta Saragossa Nord {desconocida}")]
+    public void La_logica_de_las_reglas_describe_cuando_avisa_pide_canal_y_conserva_variables_desconocidas(
+        string idioma, string hastaVencer, string alVencer, string semanal, string unaVez, string faltaCanal, string ejemplo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var logica = new LogicaReglasAviso(Services.GetRequiredService<IStringLocalizer<TextosReglasAviso>>());
+            var regla = Regla("Aviso", dias: 7);
+            var ajustes = regla.Ajustes;
+            logica.Cuando(ajustes with { RepetirCadaDias = 2 }).Should().Be(hastaVencer);
+            logica.Cuando(ajustes with { DiasUmbral = 0 }).Should().Be(alVencer);
+            logica.Cuando(ajustes with
+            {
+                Disparador = DisparadorAvisoInbound.ResumenPeriodico,
+                DiasUmbral = 0,
+                DiaResumen = DayOfWeek.Friday,
+            }).Should().Be(semanal);
+            logica.Cuando(ajustes with
+            {
+                DeSerie = true,
+                Disparador = DisparadorAvisoInbound.EstadoDelRequerimiento,
+                DiasUmbral = 0,
+                Estados = [EstadoParaAvisoInbound.Rechazado, EstadoParaAvisoInbound.Incompleto],
+            }).Should().Be(unaVez);
+
+            var borrador = BorradorRegla.De(regla);
+            borrador.PorCorreo = false;
+            borrador.AlIniciarSesion = false;
+            logica.Motivo(borrador).Should().Be(faltaCanal);
+            logica.Sustituir("{Centro} {desconocida}").Should().Be(ejemplo);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Theory]
