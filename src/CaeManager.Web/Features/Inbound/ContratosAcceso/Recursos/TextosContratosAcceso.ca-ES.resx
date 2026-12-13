@@ -459,9 +459,6 @@
   <data name="AltaCentroInvalido" xml:space="preserve">
     <value>El Centre triat no té un Client associat.</value>
   </data>
-  <data name="AltaAvisoAgrupada" xml:space="preserve">
-    <value>L&apos;alta en diversos Centres alhora arribarà més endavant. Avui es dona d&apos;alta un contracte per Centre.</value>
-  </data>
   <data name="AltaTipoContrato" xml:space="preserve">
     <value>Tipus de contracte</value>
   </data>
@@ -1421,5 +1418,29 @@
   </data>
   <data name="HistorialVencimiento" xml:space="preserve">
     <value>Venciment el {0}</value>
+  </data>
+  <data name="AltaAvisoAgrupada" xml:space="preserve">
+    <value>Es crearan {0} contractes d’accés, un per Centre.</value>
+  </data>
+  <data name="AltaOtrosCentros" xml:space="preserve">
+    <value>Altres Centres del mateix Client</value>
+  </data>
+  <data name="AltaBotonAgrupada" xml:space="preserve">
+    <value>Dona d’alta {0} contractes d’accés</value>
+  </data>
+  <data name="AltaMaximoCentros" xml:space="preserve">
+    <value>Pots triar fins a {0} Centres per alta.</value>
+  </data>
+  <data name="AltaFalloCentro" xml:space="preserve">
+    <value>No s’ha pogut donar d’alta el contracte d’accés de «{0}». No s’ha creat cap contracte.</value>
+  </data>
+  <data name="ToastAltaAgrupada" xml:space="preserve">
+    <value>S’han donat d’alta {0} contractes d’accés.</value>
+  </data>
+  <data name="AltaCentroOEmpresaNoEncontrados" xml:space="preserve">
+    <value>No trobem el Centre de treball o l’Empresa contractista seleccionats.</value>
+  </data>
+  <data name="AltaConfirmacionIncierta" xml:space="preserve">
+    <value>No s’ha pogut confirmar l’alta. Tanca el formulari i revisa la llista de contractes abans d’iniciar una altra alta.</value>
   </data>
 </root>
