@@ -9417,6 +9417,50 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EnviadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SolicitadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UltimoIntentoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_InvitacionesAltaTecInbound_Contrato");
+
+                    b.ToTable("InvitacionesAltaTecInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_InvitacionesAltaTecInbound_Estado", "(\"Estado\" = 'Pendiente' AND \"Intentos\" = 0 AND \"UltimoIntentoEnUtc\" IS NULL AND \"EnviadaEnUtc\" IS NULL)\nOR (\"Intentos\" > 0 AND \"UltimoIntentoEnUtc\" IS NOT NULL AND \"UltimoIntentoEnUtc\" >= \"SolicitadaEnUtc\"\n    AND ((\"Estado\" IN ('ResultadoIncierto', 'Fallida') AND \"EnviadaEnUtc\" IS NULL)\n        OR (\"Estado\" = 'Enviada' AND \"EnviadaEnUtc\" IS NOT NULL AND \"EnviadaEnUtc\" >= \"UltimoIntentoEnUtc\")))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10219,6 +10263,57 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("ActividadIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PuestoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<Guid[]>("RiesgoIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajadorOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PuestoId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "TrabajadorOrigenId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CorreccionesPerfilTrabajador_Revision");
+
+                    b.ToTable("CorreccionesPerfilTrabajador", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CorreccionesPerfilTrabajador_Revision", "\"Revision\" > 0");
+
+                            t.HasCheckConstraint("CK_CorreccionesPerfilTrabajador_TecAjeno", "\"TenantOrigenId\" <> \"TenantId\"");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10571,6 +10666,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<bool>("EstaEliminado")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("PuestoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("RiesgoId")
                         .HasColumnType("uuid");
 
@@ -10590,6 +10688,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("ActividadId");
 
+                    b.HasIndex("PuestoId");
+
                     b.HasIndex("RiesgoId");
 
                     b.HasIndex("TenantId", "ActividadId")
@@ -10604,15 +10704,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsUnique()
                         .HasFilter("\"ClienteEmpresarialId\" IS NOT NULL AND \"Activa\"");
 
+                    b.HasIndex("TenantId", "PuestoId")
+                        .IsUnique()
+                        .HasFilter("\"PuestoId\" IS NOT NULL AND \"Activa\"");
+
                     b.HasIndex("TenantId", "RiesgoId")
                         .IsUnique()
                         .HasFilter("\"RiesgoId\" IS NOT NULL AND \"Activa\"");
 
                     b.ToTable("PlantillasRequisitos", null, t =>
                         {
-                            t.HasCheckConstraint("CK_PlantillasRequisitos_Tipo", "\"Tipo\" IN ('PorActividad', 'PorRiesgo', 'DeCentro', 'ExigenciasClienteEmpresarial')");
+                            t.HasCheckConstraint("CK_PlantillasRequisitos_Tipo", "\"Tipo\" IN ('PorActividad', 'PorRiesgo', 'DeCentro', 'ExigenciasClienteEmpresarial', 'PorPuesto')");
 
-                            t.HasCheckConstraint("CK_PlantillasRequisitos_UnaReferenciaSegunTipo", "(\"Tipo\" = 'PorActividad') = (\"ActividadId\" IS NOT NULL) AND (\"Tipo\" = 'PorRiesgo') = (\"RiesgoId\" IS NOT NULL) AND (\"Tipo\" = 'DeCentro') = (\"CentroId\" IS NOT NULL) AND (\"Tipo\" = 'ExigenciasClienteEmpresarial') = (\"ClienteEmpresarialId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_PlantillasRequisitos_UnaReferenciaSegunTipo", "(\"Tipo\" = 'PorPuesto') = (\"PuestoId\" IS NOT NULL) AND (\"Tipo\" = 'PorActividad') = (\"ActividadId\" IS NOT NULL) AND (\"Tipo\" = 'PorRiesgo') = (\"RiesgoId\" IS NOT NULL) AND (\"Tipo\" = 'DeCentro') = (\"CentroId\" IS NOT NULL) AND (\"Tipo\" = 'ExigenciasClienteEmpresarial') = (\"ClienteEmpresarialId\" IS NOT NULL)");
                         });
                 });
 
@@ -16069,6 +16173,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_InvitacionesAltaTecInbound_Contrato");
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", b =>
                 {
                     b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
@@ -16232,6 +16347,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("PuestoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_CorreccionesPerfilTrabajador_Contrato");
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", b =>
                 {
                     b.HasOne("CaeManager.Domain.Trabajadores.Trabajador", null)
@@ -16310,6 +16442,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo", null)
                         .WithMany()
                         .HasForeignKey("ActividadId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("PuestoId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.RiesgoCatalogo", null)
