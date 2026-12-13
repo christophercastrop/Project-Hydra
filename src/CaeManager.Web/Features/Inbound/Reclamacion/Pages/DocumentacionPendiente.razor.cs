@@ -21,6 +21,7 @@ public partial class DocumentacionPendiente
     [Inject] private IMediator Mediator { get; set; } = default!;
 
     private IReadOnlyList<ReclamacionEmpresaContratistaDto> _empresas = [];
+    private int _participacionesSinValorar;
     private readonly HashSet<Guid> _abiertas = [];
     private bool _cargando = true;
     private bool _error;
@@ -51,6 +52,7 @@ public partial class DocumentacionPendiente
         var solicitud = ++_solicitud;
         _cargando = true;
         _error = false;
+        _participacionesSinValorar = 0;
         try
         {
             var datos = await Mediator.Send(Peticion);
@@ -61,6 +63,7 @@ public partial class DocumentacionPendiente
                 _hoy = DiaDeNegocio.Hoy();
                 _error = datos is null;
                 _empresas = datos is null ? [] : LogicaDocumentacionPendiente.Preparar(datos);
+                _participacionesSinValorar = datos?.ParticipacionesSinValorar ?? 0;
             }
         }
         catch (Exception)

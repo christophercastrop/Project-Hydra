@@ -25,7 +25,13 @@
     <value>Documents pendents: {0} · Propers a vèncer: {1}</value>
   </data>
   <data name="AvisoSinEnvio" xml:space="preserve">
-    <value>L&apos;enviament de la reclamació per correu arribarà més endavant. Avui pots veure aquí allò que falta a cada Empresa contractista.</value>
+    <value>L&apos;enviament de la reclamació per correu arribarà més endavant.</value>
+  </data>
+  <data name="SinValorarUna" xml:space="preserve">
+    <value>La revisió de la teva cartera és incompleta. Queda 1 Participació d&apos;Empresa contractista sense valorar.</value>
+  </data>
+  <data name="SinValorarVarias" xml:space="preserve">
+    <value>La revisió de la teva cartera és incompleta. Queden {0} Participacions d&apos;Empreses contractistes sense valorar.</value>
   </data>
   <data name="BuscadorEtiqueta" xml:space="preserve">
     <value>Cercar Empresa contractista</value>
