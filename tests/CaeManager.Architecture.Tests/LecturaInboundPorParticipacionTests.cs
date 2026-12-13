@@ -191,7 +191,28 @@ public class LecturaInboundPorParticipacionTests
             // Posterior (SQL08): parte de EndureceFuncionesDefinerInbound.IngresosEndurecida (por participación) y solo añade
             // el tope de 92 días inclusivos y el descarte de fechas infinitas; lo fija la prueba de abajo.
             nameof(AcotaLecturasYReferenciaInbound),
+            // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
+            // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
             nameof(ExcluyeCentrosDeBajaDelCarneTec));
+    }
+
+    [Fact]
+    public void El_carne_sin_Centros_de_baja_parte_del_texto_por_participacion_y_solo_anade_ese_filtro()
+    {
+        var migracion = new ExcluyeCentrosDeBajaDelCarneTec();
+        var up = migracion.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Subject.Sql;
+        var down = migracion.DownOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Subject.Sql;
+
+        down.Should().Be(AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada, "la última definición anterior del carné");
+        down.Should().StartWith("CREATE OR REPLACE FUNCTION public.app_inbound_tec_credenciales(",
+            "CREATE OR REPLACE conserva propietario y privilegios; un DROP los borraría");
+        Plano(up).Should().NotContain(Plano(LecturaInboundPorParticipacion.FiltroPorContrato));
+        Regex.Matches(Plano(up), Regex.Escape(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)))
+            .Should().ContainSingle();
+
+        const string filtro = " AND NOT ce.\"EstaEliminado\"";
+        Regex.Matches(up, Regex.Escape(filtro)).Should().ContainSingle();
+        up.Replace(filtro, "", StringComparison.Ordinal).Should().Be(down, "fuera del filtro, la función es la misma");
     }
 
     [Fact]
