@@ -1504,6 +1504,9 @@ using (var scope = app.Services.CreateScope())
         // Tenant (ver LineaInboundDemoSeeder y FronteraDeSeedersDeBootstrapTests).
         await LineaInboundDemoSeeder.SeedVolumenAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
+        // El marcador de participante y el CIF del Tenant propietario de los siete TEC, también en bases ya sembradas.
+        await ParticipanteTecDemoSeeder.SeedVolumenAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
         // Las asignaciones de Trabajadores que sembraron las dos siembras Inbound nacen pendientes de confirmar, y cae_app_runtime
         // no puede confirmarlas (es el Tenant TCE quien decide): se confirman con el rol propietario, solo las de la siembra, solo
         // en Development y con la clave de una de las dos (ver ConfirmacionAsignacionesDemoSeeder y FronteraDeSeedersDeBootstrapTests).
