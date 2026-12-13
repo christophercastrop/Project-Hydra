@@ -6,6 +6,9 @@ namespace CaeManager.Web.Components.Layout;
 /// <summary>Un solo turno a la vez. El temporizador no espera dentro del circuito de Blazor.</summary>
 internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro) : IAsyncDisposable
 {
+    private static readonly TimeSpan PlazoJsListado = TimeSpan.FromSeconds(10);
+    private readonly TimeProvider _tiempo = servicios.GetService<TimeProvider>() ?? TimeProvider.System;
+    private bool _falloVisibilidadRegistrado;
     // Sin Dispose: no tiene temporizador, y una lectura en vuelo aún consulta su token después de salir.
     private readonly CancellationTokenSource _salida = new();
     private IJSObjectReference? _modulo;
@@ -15,7 +18,7 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
 
     public void Iniciar(Func<Func<Task>, Task> invocar, Func<Task> refrescar)
     {
-        _reloj = new PeriodicTimer(TimeSpan.FromSeconds(60), servicios.GetService<TimeProvider>() ?? TimeProvider.System);
+        _reloj = new PeriodicTimer(TimeSpan.FromSeconds(60), _tiempo);
         _ = EjecutarAsync(_reloj, invocar, refrescar, Token);
     }
 
@@ -62,7 +65,7 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
                 // La campana conserva el plazo predeterminado de JS y su lectura si vence.
                 const string ruta = "./js/visibilidad-pagina.js";
                 var modulo = esListado
-                    ? await js.InvokeAsync<IJSObjectReference>("import", ct, ruta)
+                    ? await InvocarListadoAsync(token => js.InvokeAsync<IJSObjectReference>("import", token, ruta))
                     : await js.InvokeAsync<IJSObjectReference>("import", ruta);
                 if (ct.IsCancellationRequested)
                 {
@@ -72,8 +75,17 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
                 _modulo = modulo;
             }
             return esListado
-                ? await _modulo.InvokeAsync<bool>("puedeRefrescarListado", ct)
+                ? await InvocarListadoAsync(token => _modulo.InvokeAsync<bool>("puedeRefrescarListado", token))
                 : !await _modulo.InvokeAsync<bool>("estaOculta");
+        }
+        catch (Exception ex) when (esListado && (ex is JSDisconnectedException or OperationCanceledException || EsFalloDeCarga(ex)))
+        {
+            if (!ct.IsCancellationRequested && !_falloVisibilidadRegistrado)
+            {
+                _falloVisibilidadRegistrado = true;
+                registro.LogWarning(ex, "No se pudo comprobar la visibilidad del listado. Se reintentará en el siguiente ciclo.");
+            }
+            return false;
         }
         catch (Exception ex) when (!esListado && (EsFalloDeCarga(ex)
             || (ex is OperationCanceledException && !ct.IsCancellationRequested)))
@@ -81,6 +93,13 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
             // Si falla la consulta de visibilidad, la campana sigue leyendo como antes.
             return true;
         }
+    }
+
+    private async ValueTask<T> InvocarListadoAsync<T>(Func<CancellationToken, ValueTask<T>> invocar)
+    {
+        using var plazo = new CancellationTokenSource(PlazoJsListado, _tiempo);
+        using var espera = CancellationTokenSource.CreateLinkedTokenSource(Token, plazo.Token);
+        return await invocar(espera.Token).AsTask().WaitAsync(espera.Token);
     }
 
     public async ValueTask DisposeAsync()

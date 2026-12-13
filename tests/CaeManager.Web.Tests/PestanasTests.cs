@@ -1,6 +1,9 @@
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -30,6 +33,39 @@ public class PestanasTests : BunitContext
         new("listado", "Listado"),
         new("plantillas", "Plantillas")
     ];
+
+    // bUnit no mantiene el foco del navegador. La clave identifica el nodo que Blazor conserva.
+#pragma warning disable BL0006
+    private IEnumerable<object?> ClavesDeBotones(IRenderedComponent<Pestanas> vista)
+    {
+        var marcos = ClavesDeRender.MarcosActuales(this, vista.ComponentId);
+        return marcos.Array.Take(marcos.Count)
+            .Where(m => m.FrameType == RenderTreeFrameType.Element && m.ElementName == "button")
+            .Select(m => m.ElementKey);
+    }
+#pragma warning restore BL0006
+
+    [Fact]
+    public async Task Al_insertar_una_pestana_delante_el_foco_sigue_en_el_mismo_boton_y_las_flechas_respetan_el_nuevo_orden()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var vista = Render<Pestanas>(p => p
+            .Add(x => x.Definiciones, SinIconos)
+            .Add(x => x.PestanaActiva, "listado"));
+        ClavesDeBotones(vista).Should().Equal("listado", "plantillas");
+        await vista.Find("[role=tab]").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowRight" });
+        var foco = JSInterop.VerifyFocusAsyncInvoke().Arguments[0].Should().BeOfType<ElementReference>().Which;
+        foco.Id.Should().NotBeNullOrEmpty();
+
+        IReadOnlyList<PestanaDefinicion> nuevas = [new("inicio", "Inicio"), .. SinIconos];
+        vista.Render(p => p.Add(x => x.Definiciones, nuevas));
+        var botones = vista.FindAll("[role=tab]");
+        botones[2].TextContent.Trim().Should().Be("Plantillas");
+        ClavesDeBotones(vista).Should().Equal("inicio", "listado", "plantillas");
+        await botones[1].KeyDownAsync(new KeyboardEventArgs { Key = "ArrowRight" });
+        JSInterop.VerifyFocusAsyncInvoke(2);
+        JSInterop.Invocations.Last().Arguments[0].Should().BeOfType<ElementReference>().Which.Id.Should().Be(foco.Id);
+    }
 
     [Fact]
     public void Una_pestana_con_icono_pinta_su_svg_y_conserva_la_etiqueta_como_texto()

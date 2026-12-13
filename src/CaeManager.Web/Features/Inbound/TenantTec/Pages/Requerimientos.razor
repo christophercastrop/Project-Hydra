@@ -269,13 +269,6 @@
 
     private void ActualizarOpciones(bool automatico)
     {
-        var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
-        _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
-            .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
-            .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
-            .ToList();
-        _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
-            .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
         _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
             .Select(c => new PestanaDefinicion(c, c)
             {
@@ -285,8 +278,16 @@
             .ToList();
         if (_pestanas.All(p => p.Id != _cliente))
         {
-            _cliente = RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty;
+            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty);
         }
+
+        var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
+        _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
+            .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
+            .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
+            .ToList();
+        _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
+            .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
     }
 
     private static bool EsUrgente(RequerimientoTec r) =>
@@ -314,11 +315,15 @@
             || r.ReferenciaEntidad.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
             || r.Empresa.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase));
 
-    private Task CambiarClienteAsync(string cliente)
+    private void SeleccionarClienteEmpresarial(string clienteEmpresarial)
     {
-        _cliente = cliente;
-        _busqueda = _filtroEmpresa = _filtroEntidad = _filtroCentro = _filtroVigencia = string.Empty;
-        _estado = null;
+        _cliente = clienteEmpresarial;
+        RestablecerFiltros();
+    }
+
+    private Task CambiarClienteAsync(string clienteEmpresarial)
+    {
+        SeleccionarClienteEmpresarial(clienteEmpresarial);
         Recalcular();
         return Task.CompletedTask;
     }
@@ -337,10 +342,15 @@
         Recalcular();
     }
 
-    private void LimpiarFiltros()
+    private void RestablecerFiltros()
     {
         _busqueda = _filtroEmpresa = _filtroEntidad = _filtroCentro = _filtroVigencia = string.Empty;
         _estado = null;
+    }
+
+    private void LimpiarFiltros()
+    {
+        RestablecerFiltros();
         Recalcular();
     }
 
