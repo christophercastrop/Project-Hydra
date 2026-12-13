@@ -598,7 +598,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                 return "alta";
             }
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UX_AvisosProgramados_Ocurrencia" })
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UX_AvisosProgramados_Ocurrencia" })
             {
                 return "duplicado";
             }
