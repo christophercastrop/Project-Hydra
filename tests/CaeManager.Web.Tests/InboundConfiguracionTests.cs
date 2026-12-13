@@ -55,8 +55,11 @@ public class InboundConfiguracionTests : BunitContext
     // CampoTexto retrasa ValorChanged mientras se escribe y lo entrega al perder el foco.
     private static void Escribir<T>(IRenderedComponent<T> cut, string selector, string texto) where T : Microsoft.AspNetCore.Components.IComponent
     {
-        cut.Find(selector).Input(texto);
-        cut.Find(selector).Blur();
+        // CampoTexto propaga el valor tras una espera o al perder el foco, y su continuación puede correr en otro hilo:
+        // sin aguardar a los dos manejadores, la comprobación siguiente compite con el repintado.
+        var tecleo = cut.Find(selector).InputAsync(texto);
+        cut.Find(selector).BlurAsync().GetAwaiter().GetResult();
+        tecleo.GetAwaiter().GetResult();
     }
 
     private static AngleSharp.Dom.IElement Guardar<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>
