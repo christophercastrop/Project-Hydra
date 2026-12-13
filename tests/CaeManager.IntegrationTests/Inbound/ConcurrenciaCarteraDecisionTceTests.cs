@@ -245,7 +245,7 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
     {
         var actual = await lectura.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().SingleAsync(a => a.Id == asignacion.Id);
         var auditorias = await lectura.RegistrosAuditoria.IgnoreQueryFilters().Where(r =>
-            r.TenantId == asignacion.TenantId && r.EntidadId == asignacion.Id &&
+            r.TenantId == asignacion.TenantTceId && r.EntidadId == asignacion.Id &&
             r.Accion == RegistroAuditoria.AccionAsignacionRechazada).Select(r => r.ActorRealUsuarioId).ToListAsync();
 
         if (pierdeVisibilidad)
