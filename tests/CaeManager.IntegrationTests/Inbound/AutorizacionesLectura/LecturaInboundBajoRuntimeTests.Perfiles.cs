@@ -17,6 +17,7 @@ using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -41,10 +42,11 @@ public partial class LecturaInboundBajoRuntimeTests
         await using var contexto = Contexto(_contratista.Id);
         // Luis es el único Trabajador de Y que no es Ana, Eva ni Iker (el nombre puede ir cifrado: no se filtra por él).
         var luis = await contexto.Trabajadores.Where(t => t.Id != _ana && t.Id != _eva && t.Id != _iker).Select(t => t.Id).SingleAsync();
+        var hoy = await DiaDeLecturaAsync(contexto);
         foreach (var trabajador in new[] { _ana, _eva, luis })
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
                 trabajador, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"], "12345678901234",
-                CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
+                hoy));
         await contexto.SaveChangesAsync();
         return luis;
     }
@@ -53,7 +55,9 @@ public partial class LecturaInboundBajoRuntimeTests
     public async Task La_lectura_de_perfiles_devuelve_la_version_vigente_hoy_y_no_la_de_ayer_ni_la_de_manana()
     {
         // P-6: con versiones de ayer, hoy y mañana, el Tenant TCE lee la de hoy, una sola fila por Trabajador.
-        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        await using var lectura = Contexto(_lector.Id, _usuarioLector, propietarioFirmado: true);
+        await using var transaccion = await lectura.Database.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lectura);
         await using (var contexto = Contexto(_contratista.Id))
         {
             // Reconstruye un historial que ya existía al empezar el día. El disparador queda activo al confirmar la siembra.
@@ -70,7 +74,8 @@ public partial class LecturaInboundBajoRuntimeTests
             await siembra.CommitAsync();
         }
 
-        var filas = await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id);
+        var filas = await PerfilesAsync(lectura, _vigente.Id);
+        await transaccion.CommitAsync();
 
         filas.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new FilaPerfil(_ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"]));
@@ -90,7 +95,13 @@ public partial class LecturaInboundBajoRuntimeTests
     {
         await using var contexto = Contexto(tenant, usuario, propietarioFirmado: true);
         await contexto.Database.OpenConnectionAsync();
+        return await PerfilesAsync(contexto, contrato);
+    }
+
+    private static async Task<List<FilaPerfil>> PerfilesAsync(CaeManagerDbContext contexto, Guid contrato)
+    {
         await using var comando = contexto.Database.GetDbConnection().CreateCommand();
+        comando.Transaction = contexto.Database.CurrentTransaction?.GetDbTransaction();
         comando.CommandText = "SELECT * FROM public.app_inbound_perfiles_del_contrato(@contrato)";
         comando.Parameters.Add(new NpgsqlParameter("contrato", contrato));
         await using var lector = await comando.ExecuteReaderAsync();
@@ -221,16 +232,26 @@ public partial class LecturaInboundBajoRuntimeTests
     {
         // Revisión Codex de la #383, baja 5: la señal usa el mismo corte por día que la lectura. Mata: quitar el corte de
         // app_inbound_trabajadores_con_perfil_del_contrato (avisaría de un perfil que la lectura no da).
+        // La señal y la lectura tienen identidades distintas. La versión empieza después de ambos cortes.
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        await using var senal = await tec.Database.BeginTransactionAsync();
+        var diaSenal = await DiaDeLecturaAsync(tec);
+        await using var lectura = Contexto(_lector.Id, _usuarioLector, propietarioFirmado: true);
+        await using var transaccion = await lectura.Database.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lectura);
+        var manana = (hoy > diaSenal ? hoy : diaSenal).AddDays(1);
         await using (var contexto = Contexto(_contratista.Id))
         {
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
                 _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234",
-                CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1)));
+                manana));
             await contexto.SaveChangesAsync();
         }
 
-        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Should().BeEmpty("la única versión aún no ha empezado");
-        await SenalarPerfilAsync(_ana);
+        (await PerfilesAsync(lectura, _vigente.Id)).Should().BeEmpty("la única versión aún no ha empezado");
+        await transaccion.CommitAsync();
+        await SenalarPerfilAsync(tec, _ana);
+        await senal.CommitAsync();
         (await SenalesDePerfilDelLectorAsync()).Should().BeEmpty("no se avisa de un perfil que la lectura no daría");
 
         // El disparador rechaza una versión desde hoy si ya hay una sucesora futura: el control parte sin ella.
@@ -242,22 +263,28 @@ public partial class LecturaInboundBajoRuntimeTests
             (await borrar.ExecuteNonQueryAsync()).Should().Be(1, "solo existía la versión futura");
         }
 
+        await using var control = await tec.Database.BeginTransactionAsync();
+        var diaControl = await DiaDeLecturaAsync(tec);
         await using (var contexto = Contexto(_contratista.Id))
         {
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
-                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
+                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", diaControl));
             await contexto.SaveChangesAsync();
         }
 
-        await SenalarPerfilAsync(_ana);
+        await SenalarPerfilAsync(tec, _ana);
+        await control.CommitAsync();
         (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: con una versión vigente hoy, sí");
     }
 
     private async Task SenalarPerfilAsync(Guid trabajador)
     {
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
-        await tec.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({"PerfilTrabajadorCambiado"}, {trabajador})");
+        await SenalarPerfilAsync(tec, trabajador);
     }
+
+    private static Task SenalarPerfilAsync(CaeManagerDbContext tec, Guid trabajador) =>
+        tec.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({"PerfilTrabajadorCambiado"}, {trabajador})");
 
     private async Task<List<Guid>> SenalesDePerfilDelLectorAsync()
     {
