@@ -1245,4 +1245,7 @@
   <data name="PerfilErrorGuardar" xml:space="preserve">
     <value>No hemos podido guardar el perfil del trabajador. Revisa los datos y vuelve a intentarlo.</value>
   </data>
+  <data name="PerfilAltaSinConfirmar" xml:space="preserve">
+    <value>Es posible que el perfil del trabajador se haya guardado. Recarga la página para comprobarlo antes de volver a intentarlo.</value>
+  </data>
 </root>

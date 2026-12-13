@@ -1245,4 +1245,7 @@
   <data name="PerfilErrorGuardar" xml:space="preserve">
     <value>No hem pogut desar el perfil del treballador. Revisa les dades i torna-ho a provar.</value>
   </data>
+  <data name="PerfilAltaSinConfirmar" xml:space="preserve">
+    <value>És possible que el perfil del treballador s’hagi desat. Torna a carregar la pàgina per comprovar-ho abans de tornar-ho a provar.</value>
+  </data>
 </root>

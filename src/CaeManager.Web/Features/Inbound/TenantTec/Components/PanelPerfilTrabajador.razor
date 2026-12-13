@@ -59,8 +59,29 @@ else if (_perfil is not null)
             <CampoTexto Etiqueta="@Textos["PerfilPuesto"]" @bind-Valor="_puesto" data-campo="puesto"
                         maxlength="@ReglasCatalogoBase.LongitudMaximaCodigo" />
             <p>@Textos["PerfilFormatoPuesto"]</p>
-            @Opciones("AvActividades", _actividades, _catalogoActividades)
-            @Opciones("PerfilRiesgos", _riesgos, _catalogoRiesgos)
+            @foreach (var (titulo, seleccion, catalogo) in new[]
+            {
+                ("AvActividades", _actividades, _catalogoActividades),
+                ("PerfilRiesgos", _riesgos, _catalogoRiesgos)
+            })
+            {
+                <fieldset>
+                    <legend>@Textos[titulo]</legend>
+                    @if (catalogo.Count == 0)
+                    {
+                        <p>@Textos["PerfilSinOpciones"]</p>
+                    }
+                    @{ var claves = new ClavesDeHermanos(); }
+                    @foreach (var codigo in catalogo.Keys.Union(seleccion).ToList())
+                    {
+                        <label class="campo-checkbox" @key="claves.De(codigo)">
+                            <input type="checkbox" checked="@seleccion.Contains(codigo)" value="@codigo"
+                                   @onchange="e => Alternar(seleccion, codigo, e)" />
+                            @(catalogo.TryGetValue(codigo, out var nombre) ? nombre : Textos["PerfilInactivo", codigo].Value)
+                        </label>
+                    }
+                </fieldset>
+            }
             <CampoTexto Etiqueta="@Textos["PerfilConvenio"]" @bind-Valor="_convenio" data-campo="convenio"
                         inputmode="numeric" maxlength="@PerfilTrabajador.LongitudCodigoConvenio" autocomplete="off" />
             <p>@Textos["PerfilPrivado"]</p>
@@ -99,25 +120,9 @@ else if (_perfil is not null)
     private static string Nombres(string[] codigos, Dictionary<string, string> catalogo) =>
         string.Join(", ", codigos.Select(c => catalogo.GetValueOrDefault(c, c)));
 
-    private RenderFragment Opciones(string titulo, HashSet<string> seleccion, Dictionary<string, string> catalogo) => @<fieldset>
-        <legend>@Textos[titulo]</legend>
-        @if (catalogo.Count == 0)
-        {
-            <p>@Textos["PerfilSinOpciones"]</p>
-        }
-        @foreach (var codigo in catalogo.Keys.Union(seleccion).ToList())
-        {
-            <label class="campo-checkbox" @key="codigo">
-                <input type="checkbox" checked="@seleccion.Contains(codigo)" value="@codigo"
-                       @onchange="e => Alternar(seleccion, codigo, e.Value is true)" />
-                @(catalogo.TryGetValue(codigo, out var nombre) ? nombre : Textos["PerfilInactivo", codigo].Value)
-            </label>
-        }
-    </fieldset>;
-
-    private static void Alternar(HashSet<string> seleccion, string codigo, bool marcado)
+    private static void Alternar(HashSet<string> seleccion, string codigo, ChangeEventArgs e)
     {
-        if (marcado) seleccion.Add(codigo);
+        if (e.Value is true) seleccion.Add(codigo);
         else seleccion.Remove(codigo);
     }
 
@@ -251,8 +256,8 @@ else if (_perfil is not null)
         }
         catch (Exception ex)
         {
-            Logger.LogError("No se pudo guardar el perfil del trabajador: {TipoExcepcion}.", ex.GetType().Name);
-            _error = Textos["PerfilErrorGuardar"];
+            Logger.LogError("Excepción al guardar el perfil del trabajador: {TipoExcepcion}.", ex.GetType().Name);
+            _error = Textos[Ultima is null ? "PerfilAltaSinConfirmar" : "PerfilErrorGuardar"];
         }
         finally
         {

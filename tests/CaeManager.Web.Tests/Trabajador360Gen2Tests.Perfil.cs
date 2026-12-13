@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilT
 using CaeManager.Application.Inbound.PerfilesTrabajador.Queries;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Trabajadores.Components;
@@ -52,6 +53,9 @@ public partial class Trabajador360Gen2Tests
     private static Task PulsarPerfil(IRenderedComponent<PanelPerfilTrabajador> panel, string texto) =>
         panel.FindAll("button").Single(b => b.TextContent.Trim() == texto).ClickAsync(new MouseEventArgs());
 
+    private static string ValorCampoPerfil(IRenderedComponent<PanelPerfilTrabajador> panel, string etiqueta) =>
+        panel.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == etiqueta).Instance.Valor;
+
     [Fact]
     public async Task Declarar_desde_la_ficha_envia_los_codigos_y_recarga_la_declaracion_vigente()
     {
@@ -93,6 +97,8 @@ public partial class Trabajador360Gen2Tests
         {
             mediador.Declarar = _ => throw new TimeoutException();
             await PulsarPerfil(panel, "Guardar el perfil del trabajador");
+            panel.Find("[role=alert]").TextContent.Should().Be("Es posible que el perfil del trabajador se haya guardado. " +
+                "Recarga la página para comprobarlo antes de volver a intentarlo.");
         }
         mediador.Declarar = _ => Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
         await PulsarPerfil(panel, "Guardar el perfil del trabajador");
@@ -100,13 +106,14 @@ public partial class Trabajador360Gen2Tests
         mediador.Enviadas.OfType<DeclararPerfilTrabajadorCommand>().Should().HaveCount(respuestaPerdida ? 2 : 1)
             .And.OnlyContain(c => c.ExigirSinPerfil && c.Version == Guid.Empty);
         panel.Markup.Should().Contain("soldador").And.Contain("El convenio también puede haber cambiado");
-        panel.Find("[data-campo=puesto]").GetAttribute("value").Should().Be("montador");
+        ValorCampoPerfil(panel, "Código del puesto").Should().Be("montador");
 
         mediador.Declarar = _ => Result.Exito(Guid.NewGuid());
         await PulsarPerfil(panel, "Guardar el perfil del trabajador");
         var edicion = mediador.Enviadas.OfType<DeclararPerfilTrabajadorCommand>().Last();
         edicion.ExigirSinPerfil.Should().BeFalse();
         edicion.Version.Should().Be(guardada.Version);
+        edicion.CodigoPuesto.Should().Be("montador");
         edicion.CodigosActividades.Should().Equal("soldadura");
     }
 
@@ -126,9 +133,9 @@ public partial class Trabajador360Gen2Tests
         await PulsarPerfil(panel, "Guardar el perfil del trabajador");
 
         panel.Markup.Should().Contain("Vigente desde el 09/12/2026").And.Contain("o su vigencia")
-            .And.NotContain("Otra persona").And.NotContain("Entra en vigor mañana");
-        panel.Find("[data-campo=convenio]").GetAttribute("value").Should().BeNullOrEmpty();
-        panel.Find("[data-campo=puesto]").GetAttribute("value").Should().Be("gruista");
+            .And.NotContain("Otra persona").And.NotContain("Con efecto desde el 09/12/2026");
+        ValorCampoPerfil(panel, "Código del convenio colectivo (14 dígitos)").Should().BeNullOrEmpty();
+        ValorCampoPerfil(panel, "Código del puesto").Should().Be("gruista");
     }
 
     [Fact]
@@ -145,7 +152,7 @@ public partial class Trabajador360Gen2Tests
         };
         panel.Markup.Should().Contain("montador").And.Contain("Con efecto desde el 09/12/2026").And.Contain("soldador");
         await PulsarPerfil(panel, "Editar el perfil del trabajador");
-        panel.Find("[data-campo=puesto]").GetAttribute("value").Should().Be("soldador");
+        ValorCampoPerfil(panel, "Código del puesto").Should().Be("soldador");
         await panel.Find("[data-campo=puesto]").InputAsync(new ChangeEventArgs { Value = "electricista" });
         await panel.Find("[value=polvo]").ChangeAsync(new ChangeEventArgs { Value = false });
         await panel.Find("[data-campo=convenio]").InputAsync(new ChangeEventArgs { Value = "98765432101234" });
