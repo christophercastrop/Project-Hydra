@@ -17,11 +17,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Tenant TCE sale del contexto firmado, nunca de un parámetro; su línea Inbound vigente (42501 si no); el contrato es del
     /// Tenant TCE del contexto, no eliminado y vinculado; la asignación es de ese contrato, de su Centro actual, del Tenant TEC
     /// con el que está vinculado y nombra a este Tenant TCE. Si algo de eso falla responde <c>NoEncontrada</c>, igual que un Id
-    /// que no existe. La capacidad <c>GestionarInbound</c>, la cartera (el Cliente empresarial del contrato), el lado de
-    /// gestión y la negativa bajo impersonación las comprueba la aplicación antes de llamar
-    /// (<c>DecidirAsignacionTrabajadorCommand</c>): la base no conoce las Asignaciones de Cartera. Por eso la función recibe el
-    /// contrato además de la asignación: la cartera se comprueba sobre ese contrato y la función exige que la asignación sea
-    /// suya, así que no se decide una asignación de un contrato fuera de cartera nombrando otro.
+    /// que no existe. Antes de llamar, <c>DecidirAsignacionTrabajadorCommand</c> comprueba <c>GestionarInbound</c>, el lado de
+    /// gestión, la ausencia de impersonación y el ámbito efectivo sobre el Cliente empresarial del contrato. La función exige
+    /// que la asignación sea de ese contrato. Con papel Inbound en una petición Inbound (Q25), el Gestor CAE y el Coordinador CAE
+    /// externos alcanzan el Tenant TCE entero mientras la Asignación de Operación Inbound de su Operador CAE siga autorizando,
+    /// incluso sin Asignación de Cartera. La cartera Inbound determina la cola por defecto sin limitar el ámbito efectivo.
     /// </para>
     /// <para>
     /// <b>Cupo (D4).</b> <c>ContratosAcceso."CupoTrabajadores"</c> cuenta solo las asignaciones Confirmadas, vigentes, del

@@ -7,8 +7,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// contrato, exige la línea Inbound, cuenta los límites del cotejo de CIF, deja su traza y escribe el vínculo: el
 /// identificador del Tenant TEC no sale de la base. La implementación rechaza transacciones del llamante.
 /// <para>
-/// El único consumidor, <see cref="VincularTenantContratistaCommandHandler"/>, comprueba la capacidad y la Asignación
-/// de Cartera antes de llamar y revalida esta última con el bloqueo tomado, antes de confirmar la transacción propia.
+/// El único consumidor, <see cref="VincularTenantContratistaCommandHandler"/>, comprueba la capacidad y la visibilidad
+/// del contrato antes de llamar y revalida esta última con el bloqueo tomado, antes de confirmar la transacción propia.
 /// </para>
 /// </summary>
 public interface IVinculoContratoPorCif
@@ -42,6 +42,6 @@ public enum ResultadoVinculoPorCif
     /// <summary>La función lo negó (42501): sin contexto firmado o sin la línea Inbound vigente.</summary>
     Denegado,
 
-    /// <summary>Se perdió la Asignación de Cartera durante la espera. Se deshizo la operación.</summary>
+    /// <summary>El contrato dejó de ser visible durante la espera. Se deshizo la operación.</summary>
     FueraDeCartera,
 }

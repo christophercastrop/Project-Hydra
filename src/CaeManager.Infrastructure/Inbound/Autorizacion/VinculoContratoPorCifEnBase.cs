@@ -14,8 +14,8 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// Por la función <c>SECURITY DEFINER</c> de la migración <c>AnadeVinculoContratoPorCifInbound</c> y no por EF, con el patrón de
 /// <see cref="CotejoCifInboundEnBase"/>: solo pasa el contrato y su Version; el Tenant TCE, el Usuario y el CIF los toma la
 /// función. Se rechazan las transacciones del llamante para que no pueda deshacer la traza ni el contador. Una
-/// transacción propia conserva el bloqueo hasta revalidar la Asignación de Cartera y confirma también los cotejos sin
-/// coincidencia. Si se perdió la Asignación de Cartera, se deshace todo sin revelar el resultado del cotejo. El adaptador
+/// transacción propia conserva el bloqueo hasta revalidar la visibilidad del contrato y confirma también los cotejos sin
+/// coincidencia. Si el contrato dejó de ser visible, se deshace todo sin revelar el resultado del cotejo. El adaptador
 /// traduce 54000 a <see cref="ResultadoVinculoPorCif.LimiteSuperado"/> y 42501 a <see cref="ResultadoVinculoPorCif.Denegado"/>;
 /// cualquier otro error se propaga.
 /// <para>

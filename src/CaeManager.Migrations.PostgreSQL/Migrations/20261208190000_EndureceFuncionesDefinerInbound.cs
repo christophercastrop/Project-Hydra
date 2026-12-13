@@ -7,8 +7,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
     /// Endurece las funciones <c>SECURITY DEFINER</c> de Inbound que leen o escriben datos entre Tenants (DECISION_LOG del
-    /// 2026-12-08, «Funciones SQL de Inbound entre Tenants»: solo endurecer). La autorización por capacidad y por Asignación
-    /// de Cartera sigue solo en la aplicación: la base no conoce las Asignaciones de Cartera y esta migración no la repite.
+    /// 2026-12-08, «Funciones SQL de Inbound entre Tenants»: solo endurecer). La aplicación comprueba la capacidad y el ámbito
+    /// efectivo. Con papel Inbound en una petición Inbound (Q25), la cartera Inbound determina solo la cola por defecto.
     /// Ninguna firma, lenguaje, volatilidad, <c>search_path</c> ni propietario cambia; el comportamiento visible tampoco,
     /// porque los handlers ya descartaban lo que ahora descarta la base.
     /// <list type="bullet">

@@ -10,13 +10,13 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignac
 /// Participación siga Activa y que el par Tenant TEC–Tenant TCE no esté rechazado. Rechazar no pasa por esa comprobación.
 /// La auditoría la escribe quien llama, en la misma transacción.
 /// <para>
-/// No comprueba la capacidad, el lado de gestión, la cartera ni la impersonación: eso lo hace el único consumidor,
+/// No comprueba la capacidad, el lado de gestión, el ámbito efectivo ni la impersonación: eso lo hace el único consumidor,
 /// <see cref="DecidirAsignacionTrabajadorCommandHandler"/>, antes de llamar.
 /// </para>
 /// </summary>
 public interface IDecisorAsignacionTrabajadorTce
 {
-    /// <param name="contratoAccesoId">El contrato cuya cartera ya comprobó quien llama: la asignación tiene que ser suya.</param>
+    /// <param name="contratoAccesoId">El contrato cuya visibilidad ya comprobó quien llama: la asignación tiene que ser suya.</param>
     /// <param name="superarCupo">La confirmación explícita de superar el cupo (D4); sin ella, superarlo no escribe.</param>
     Task<RespuestaDecisionAsignacion> DecidirAsync(
         Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default);
