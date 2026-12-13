@@ -24,10 +24,12 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         [Parameter] public bool DialogoCabeceraAbierto { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
         [Parameter] public EventCallback<Guid> AlReleer { get; set; }
+        [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
         [Inject] private IMediator Mediator { get; set; } = default!;
         [Inject] private ToastService Toasts { get; set; } = default!;
 
         private Dictionary<Guid, ActividadCatalogoDto> _catalogo = [];
+        private bool _catalogoSolicitado;
         private bool _leyendo;
         private bool _falloCatalogo;
         private bool _guardando;
@@ -55,13 +57,14 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
         }
 
-        protected override Task OnInitializedAsync() => LeerCatalogoAsync();
+        protected override Task OnParametersSetAsync() => _catalogoSolicitado ? Task.CompletedTask : LeerCatalogoAsync();
 
         private Task ReintentarAsync() => Contrato.Actividades is null ? AlReleer.InvokeAsync(Contrato.Id) : LeerCatalogoAsync();
 
         private async Task LeerCatalogoAsync()
         {
             if (_leyendo || Contrato.Actividades is null) return;
+            _catalogoSolicitado = true;
             _leyendo = true;
             try
             {
@@ -182,7 +185,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                     return;
                 }
                 _accion = null;
-                Toasts.Mostrar(Textos["Guardado"], TonoToast.Exito);
+                Avisar(Textos["Guardado"], TonoToast.Exito);
                 await AlActualizar.InvokeAsync(Contrato.Id);
             }
             catch (Exception)
@@ -197,9 +200,12 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 
         private void MostrarError(string mensaje)
         {
-            if (_accion is null) Toasts.Mostrar(mensaje, TonoToast.Error);
+            if (_accion is null) Avisar(mensaje, TonoToast.Error);
             else _error = mensaje;
         }
+
+        private void Avisar(string mensaje, TonoToast tono) =>
+            Toasts.Mostrar(AvisoDeOtraFicha?.Invoke(mensaje) ?? mensaje, tono);
 
         public void Dispose()
         {

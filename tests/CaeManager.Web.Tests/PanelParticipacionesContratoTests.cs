@@ -209,8 +209,10 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_rechazo_que_llega_tras_releer_la_ficha_se_avisa_fuera_del_dialogo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_rechazo_tras_releer_o_cambiar_de_pestana_conserva_el_aviso_de_la_misma_ficha(bool cambiarPestana)
     {
         var cut = await AbrirAsync([_primera, _segunda]);
         await PulsarAsync(cut, "Retirar Participación", $"{Panel} tbody tr:first-child");
@@ -218,7 +220,8 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         _mediador.Espera = (typeof(RetirarParticipacionContratoAccesoCommand), new TaskCompletionSource());
         var pulsado = PulsarAsync(cut, "Retirar Participación", ".modal-pie");
         cut.WaitForAssertion(() => _mediador.Enviadas.OfType<RetirarParticipacionContratoAccesoCommand>().Should().ContainSingle());
-        Releer(cut);
+        if (cambiarPestana) await VerPestanaAsync(cut, "Trabajadores");
+        else Releer(cut);
         _mediador.Espera.Value.Fin.SetResult();
         await pulsado;
 
@@ -940,6 +943,133 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.FindAll($"{Historial} [role=status]").Should().BeEmpty();
     }
 
+    private void CambiarDeContrato(IRenderedComponent<ContratoAccesoDetalle> cut, bool volver)
+    {
+        var inicial = _mediador.Contrato;
+        _mediador.Contrato = inicial with { Id = Guid.NewGuid(), EmpresaContratistaId = _segunda.EmpresaContratistaId, Participaciones = [_segunda] };
+        _mediador.EmpresaNombre = "Andamios";
+        cut.Render(p => p.Add(c => c.Id, _mediador.Contrato.Id));
+        cut.WaitForAssertion(() => cut.FindComponent<EditarCondicionesContratoDrawer>().Instance.Contrato.Id.Should().Be(_mediador.Contrato.Id));
+        if (!volver) return;
+
+        _mediador.Contrato = inicial;
+        _mediador.EmpresaNombre = "Montajes";
+        cut.Render(p => p.Add(c => c.Id, inicial.Id));
+        cut.WaitForAssertion(() => cut.FindComponent<EditarCondicionesContratoDrawer>().Instance.Contrato.Id.Should().Be(inicial.Id));
+    }
+
+    [Theory]
+    [InlineData("Actividades", false, "éxito", "Se han actualizado las Actividades del contrato.")]
+    [InlineData("Actividades", true, "éxito", "Se han actualizado las Actividades del contrato.")]
+    [InlineData("Actividades", false, "conflicto", "La Actividad ha cambiado. Tus cambios no se han guardado. Vuelve a abrir la ficha del contrato e inténtalo de nuevo.")]
+    [InlineData("Actividades", false, "excepción", "No se pudo completar la acción. Inténtalo de nuevo.")]
+    [InlineData("Participaciones", false, "rechazo", "La retirada no es posible.")]
+    [InlineData("Participaciones", true, "éxito", "Se ha actualizado la Participación.")]
+    public async Task La_retirada_pendiente_identifica_el_contrato_de_origen_sin_tocar_la_ficha_actual(
+        string pestana, bool volver, string resultado, string mensaje)
+    {
+        var cut = await AbrirAsync([_primera, _segunda], actividades: [Fila(-2)]);
+        var actividad = pestana == "Actividades";
+        var comando = actividad ? typeof(QuitarActividadContratoCommand) : typeof(RetirarParticipacionContratoAccesoCommand);
+        var boton = actividad ? Retirada : "Retirar Participación";
+        if (actividad) await VerPestanaAsync(cut, pestana);
+        await PulsarAsync(cut, boton, actividad ? Actividades : $"{Panel} tbody tr:first-child");
+        if (actividad) await cut.Find(Motivo).InputAsync(new ChangeEventArgs { Value = "Fin del montaje" });
+        if (resultado == "conflicto") _mediador.ResultadoSalida = Result.Fallo(ConcurrenciaOptimista.Conflicto("esta Actividad del contrato"));
+        if (resultado == "rechazo") _mediador.ResultadoSalida = Result.Fallo(Error.Crear("Prueba.Rechazo", "La retirada no es posible."));
+        var orden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (comando, orden);
+        var envio = PulsarAsync(cut, boton, ".modal-pie");
+        try
+        {
+            cut.WaitForAssertion(() => _mediador.Enviadas.Should().ContainSingle(p => p.GetType() == comando));
+            CambiarDeContrato(cut, volver);
+            await PulsarAsync(cut, "Finalizar", Cabecera);
+        }
+        finally
+        {
+            if (resultado == "excepción") orden.TrySetException(new InvalidOperationException());
+            else orden.TrySetResult();
+            await envio;
+        }
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which;
+        aviso.Mensaje.Should().Be($"Contrato con Montajes — {mensaje}");
+        aviso.Tono.Should().Be(resultado == "éxito" ? TonoToast.Exito : TonoToast.Error);
+        cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain("Finalizar contrato");
+        cut.FindAll(actividad ? Actividades : Panel).Should().ContainSingle();
+        _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(volver ? 3 : 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Los_eventos_de_la_visita_anterior_no_releen_ni_cambian_la_pestana_el_resultado_o_la_Participacion(bool volver)
+    {
+        var cut = await AbrirAsync([_primera, _segunda], vinculado: true, actividades: []);
+        var id = _mediador.Contrato.Id;
+        var participaciones = cut.FindComponent<PanelParticipacionesContrato>().Instance.AlActualizar;
+        var elegir = cut.FindComponent<HistorialCumplimientoContrato>().Instance.AlElegirParticipacion;
+        await VerPestanaAsync(cut, "Trabajadores");
+        var asignaciones = cut.FindComponent<PanelAsignacionesContrato>().Instance;
+        await VerPestanaAsync(cut, "Actividades");
+        var actividades = cut.FindComponent<PanelActividadesContrato>().Instance;
+
+        CambiarDeContrato(cut, volver);
+        await cut.InvokeAsync(() => actividades.AlActualizar.InvokeAsync(id));
+        await cut.InvokeAsync(() => actividades.AlReleer.InvokeAsync(id));
+        cut.FindAll(Actividades).Should().ContainSingle();
+        await VerPestanaAsync(cut, "Trabajadores");
+        await cut.InvokeAsync(() => asignaciones.Actualizar.InvokeAsync(id));
+        await cut.InvokeAsync(() => asignaciones.AlDecidir.InvokeAsync(new ResultadoAsignaciones(id, ["Anterior"], [], BloqueoDecision.Ninguno, null)));
+        cut.FindComponent<PanelAsignacionesContrato>().Instance.Resultado.Should().BeNull();
+        await VerPestanaAsync(cut, "Participaciones");
+        await cut.InvokeAsync(() => participaciones.InvokeAsync(id));
+        await cut.InvokeAsync(() => elegir.InvokeAsync(_segunda.Id));
+        cut.FindComponent<HistorialCumplimientoContrato>().Instance.ParticipacionInicial.Should().BeNull();
+        _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(volver ? 3 : 2);
+    }
+
+    [Fact]
+    public async Task La_visita_actual_descarta_el_Id_ajeno_antes_de_cambiar_de_pestana_o_publicar_una_decision()
+    {
+        var cut = await VerActividadesAsync([]);
+        var ajeno = Guid.NewGuid();
+        var actividades = cut.FindComponent<PanelActividadesContrato>().Instance;
+        await cut.InvokeAsync(() => actividades.AlActualizar.InvokeAsync(ajeno));
+        cut.FindAll(Actividades).Should().ContainSingle();
+        await VerPestanaAsync(cut, "Trabajadores");
+        var asignaciones = cut.FindComponent<PanelAsignacionesContrato>().Instance;
+        await cut.InvokeAsync(() => asignaciones.Actualizar.InvokeAsync(ajeno));
+        await cut.InvokeAsync(() => asignaciones.AlDecidir.InvokeAsync(new ResultadoAsignaciones(ajeno, ["Ajeno"], [], BloqueoDecision.Ninguno, null)));
+        cut.FindComponent<PanelAsignacionesContrato>().Instance.Resultado.Should().BeNull();
+        _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Una_segunda_confirmacion_mientras_se_finaliza_no_repite_el_comando()
+    {
+        var cut = await AbrirAsync([_primera]);
+        await PulsarAsync(cut, "Finalizar", Cabecera);
+        var confirmar = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible).Instance.OnConfirmar;
+        var orden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(CerrarContratoAccesoCommand), orden);
+        var envio = PulsarAsync(cut, "Finalizar", ".modal-pie");
+        try
+        {
+            cut.WaitForAssertion(() => _mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle());
+            _mediador.Espera = null;
+            // Se entrega la segunda confirmación directamente para probar la guarda de la ficha, además de la del botón.
+            await cut.InvokeAsync(() => confirmar.InvokeAsync());
+        }
+        finally
+        {
+            orden.TrySetResult();
+            await envio;
+        }
+        _mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData("Editar", false)]
     [InlineData("Editar", true)]
@@ -1184,6 +1314,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         public Guid Tipo { get; } = Guid.NewGuid();
         public Func<CumplimientoInboundAFechaDto?> LeerHistorial { get; set; } = () => null;
         public ContratoAccesoDto Contrato { get; set; } = default!;
+        public string EmpresaNombre { get; set; } = "Montajes";
         public Dictionary<Guid, string> NombresPorParticipacion { get; } = [];
         public bool SinDatos { get; set; }
         public (Type Peticion, TaskCompletionSource Fin)? Espera { get; set; }
@@ -1230,7 +1361,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),
                 ObtenerDatosDeFilasContratoAccesoQuery { IncluirNombresDeParticipaciones: true } => new DatosFilaContratoAccesoDto[]
                 {
-                    new(Contrato.Id, "Montajes", "B12345674", "Nave", "Logística")
+                    new(Contrato.Id, EmpresaNombre, "B12345674", "Nave", "Logística")
                     {
                         NombresPorParticipacion = new Dictionary<Guid, string>(NombresPorParticipacion)
                     }

@@ -214,7 +214,7 @@ public sealed partial class PanelParticipacionesContratoTests
     }
 
     private async Task<(IRenderedComponent<ContratoAccesoDetalle> Cut, TaskCompletionSource Lectura, Task Recarga)>
-        VerActividadesConRecargaPendienteAsync(ActividadContratoDto[] actividades)
+        VerActividadesConRecargaPendienteAsync(ActividadContratoDto[]? actividades)
     {
         var cut = await AbrirAsync([_primera, _segunda], vinculado: true, actividades: actividades);
         await VerPestanaAsync(cut, "Trabajadores");
@@ -285,11 +285,15 @@ public sealed partial class PanelParticipacionesContratoTests
     }
 
     [Theory]
-    [InlineData(Roles.Consulta, true)]
-    [InlineData(Roles.GestorCae, false)]
-    public async Task Sin_escritura_o_con_el_contrato_cerrado_solo_se_consultan_las_Actividades(string rol, bool abierto)
+    [InlineData(Roles.Consulta, true, false)]
+    [InlineData(Roles.GestorCae, false, false)]
+    [InlineData(Roles.GestorCae, true, true)]
+    public async Task Sin_escritura_o_con_el_contrato_cerrado_o_vencido_solo_se_consultan_las_Actividades(
+        string rol, bool abierto, bool vencido)
     {
-        var cut = await VerActividadesAsync([Fila(-2), Fila(2)], rol, abierto);
+        var cut = await AbrirAsync([_primera], rol, abierto, fin: vencido ? _hoy.AddDays(-1) : null,
+            actividades: [Fila(-2), Fila(2)]);
+        await VerPestanaAsync(cut, "Actividades");
         cut.Find(Actividades).TextContent.Should().Contain("Montaje");
         cut.FindAll($"{Actividades} button").Should().BeEmpty();
     }
@@ -328,6 +332,22 @@ public sealed partial class PanelParticipacionesContratoTests
     }
 
     [Fact]
+    public async Task Si_las_Actividades_llegan_sin_remontar_el_panel_se_carga_el_catalogo_una_sola_vez()
+    {
+        var (cut, lectura, recarga) = await VerActividadesConRecargaPendienteAsync(null);
+        var panel = cut.FindComponent<PanelActividadesContrato>().Instance;
+        _mediador.Enviadas.OfType<ObtenerCatalogoBaseQuery>().Should().BeEmpty();
+        _mediador.Contrato = _mediador.Contrato with { Actividades = [Fila(-2)] };
+        lectura.SetResult();
+        await recarga;
+
+        cut.WaitForAssertion(() => cut.Find(Actividades).TextContent.Should().Contain("Montaje").And.Contain(Alta));
+        cut.FindComponent<PanelActividadesContrato>().Instance.Should().BeSameAs(panel);
+        await PulsarAsync(cut, "Finalizar", Cabecera);
+        _mediador.Enviadas.OfType<ObtenerCatalogoBaseQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Un_fallo_del_catalogo_no_se_presenta_como_lista_vacia_y_admite_reintentar()
     {
         _mediador.FalloCatalogo = true;
@@ -337,6 +357,47 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.FalloCatalogo = false;
         await PulsarAsync(cut, "Volver a consultar las Actividades", Actividades);
         cut.Find(Actividades).TextContent.Should().Contain("Montaje").And.Contain(Retirada);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Si_se_navega_durante_AlActualizar_o_AlReleer_solo_se_resuelve_la_ultima_ficha(bool guardar, bool volver)
+    {
+        var cut = await AbrirAsync([_primera], actividades: guardar ? [] : null);
+        await VerPestanaAsync(cut, "Actividades");
+        if (guardar)
+        {
+            await PulsarAsync(cut, Alta, Actividades);
+            await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _mediador.Actividad.Id.ToString() });
+        }
+
+        var inicial = _mediador.Contrato;
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ObtenerContratoAccesoPorIdQuery), lectura);
+        var recarga = guardar ? PulsarAsync(cut, Alta, ".modal-pie") : PulsarAsync(cut, "Volver a consultar las Actividades", Actividades);
+        try
+        {
+            cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
+            _mediador.Contrato = inicial with { Id = Guid.NewGuid() };
+            cut.Render(p => p.Add(c => c.Id, _mediador.Contrato.Id));
+            if (volver)
+            {
+                _mediador.Contrato = inicial;
+                cut.Render(p => p.Add(c => c.Id, inicial.Id));
+            }
+        }
+        finally
+        {
+            lectura.TrySetResult();
+            await recarga;
+        }
+
+        cut.WaitForAssertion(() => cut.FindComponent<EditarCondicionesContratoDrawer>().Instance.Contrato.Id.Should().Be(_mediador.Contrato.Id));
+        _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(inicial.Id, inicial.Id, _mediador.Contrato.Id);
+        _mediador.Enviadas.OfType<ObtenerActividadContratosAccesoQuery>().Should().HaveCount(2);
     }
 
     [Fact]

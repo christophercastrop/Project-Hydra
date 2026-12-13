@@ -282,6 +282,9 @@
   <data name="ToastCondiciones" xml:space="preserve">
     <value>Condiciones del contrato guardadas</value>
   </data>
+  <data name="AvisoOtroContrato" xml:space="preserve">
+    <value>Contrato con {0} — {1}</value>
+  </data>
   <data name="ToastFinalizado" xml:space="preserve">
     <value>Contrato finalizado</value>
   </data>

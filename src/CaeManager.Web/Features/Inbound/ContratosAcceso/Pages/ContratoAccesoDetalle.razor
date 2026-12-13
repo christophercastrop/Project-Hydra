@@ -47,6 +47,8 @@
     else
     {
         var contrato = _fila.Contrato;
+        var empresa = EmpresaDelContrato;
+        string? AvisoDeOtraFicha(string mensaje) => visita == _visita ? null : Textos["AvisoOtroContrato", empresa, mensaje].Value;
         <CabeceraIdentidad Titulo="@(_fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)" Kicker="@Textos["Kicker"]">
             <Datos>
                 <div class="inbound-datos-contrato" data-pieza="datos-contrato">
@@ -211,19 +213,21 @@
                                            Filas="_asignaciones" PuedeEscribir="_puedeEscribir" ErrorCarga="_errorAsignaciones"
                                            Resultado="ResultadoPanel" AlDecidir="resultado => SiSigueEnLaFicha(() => TrasDecidirAsync(resultado))"
                                            HoraLectura="@_horaAsignaciones" Actualizar="id => SiSigueEnLaFicha(() => ActualizarTrabajadoresAsync(id))" />
-                <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Revision="_revisionTrabajadores" />
+                <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
+                                           Revision="_revisionTrabajadores" AvisoDeOtraFicha="AvisoDeOtraFicha" />
             }
             else if (_pestanaActiva == PestanaActividades)
             {
                 <PanelActividadesContrato @key="claves.De(contrato.Id)" @ref="_actividades" Contrato="contrato" PuedeEscribir="_puedeEscribir"
                                           DialogoCabeceraAbierto="DialogoCabeceraAbierto" AlActualizar="id => SiSigueEnLaFicha(() => ActualizarActividadesAsync(id))"
-                                          AlReleer="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))" />
+                                          AlReleer="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))" AvisoDeOtraFicha="AvisoDeOtraFicha" />
             }
             else if (_pestanaActiva == PestanaParticipaciones)
             {
                 <PanelParticipacionesContrato @key="claves.De(contrato.Id)" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
                                               Contrato="contrato" Serie="_serie" NombresPorParticipacion="_nombresPorParticipacion"
-                                              PuedeEscribir="_puedeEscribir" AlActualizar="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))" />
+                                              PuedeEscribir="_puedeEscribir" AlActualizar="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))"
+                                              AvisoDeOtraFicha="AvisoDeOtraFicha" />
                 <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
                                                Serie="_serie" Asignaciones="_asignaciones" ParticipacionInicial="_participacionHistorial"
                                                AlElegirParticipacion="id => { if (visita == _visita) _participacionHistorial = id; }" />
