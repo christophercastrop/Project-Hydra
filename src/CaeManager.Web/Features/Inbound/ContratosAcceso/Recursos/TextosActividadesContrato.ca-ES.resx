@@ -114,6 +114,9 @@
   <data name="Conflicto" xml:space="preserve">
     <value>L’Activitat ha canviat. Copia el que vulguis conservar i descarta els canvis per veure la versió actual.</value>
   </data>
+  <data name="ConflictoSinDialogo" xml:space="preserve">
+    <value>L’Activitat ha canviat. Els teus canvis no s’han desat. Torna a obrir la fitxa del contracte i torna-ho a provar.</value>
+  </data>
   <data name="Solapada" xml:space="preserve">
     <value>Aquesta Activitat ja consta al contracte en alguna d’aquestes dates.</value>
   </data>

@@ -163,13 +163,10 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData(false, "Esta Actividad ya figura en el contrato en alguna de esas fechas.")]
-    [InlineData(true, "No se pudo completar la acción. Inténtalo de nuevo.")]
-    public async Task Si_se_desmonta_el_panel_de_Actividades_el_rechazo_o_la_excepcion_se_avisa_una_sola_vez(
-        bool excepcion, string mensaje)
+    private async Task<(IRenderedComponent<ContratoAccesoDetalle> Cut, TaskCompletionSource Lectura, Task Recarga)>
+        VerActividadesConRecargaPendienteAsync(ActividadContratoDto[] actividades)
     {
-        var cut = await AbrirAsync([_primera, _segunda], vinculado: true, actividades: []);
+        var cut = await AbrirAsync([_primera, _segunda], vinculado: true, actividades: actividades);
         await VerPestanaAsync(cut, "Trabajadores");
         var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Espera = (typeof(ObtenerContratoAccesoPorIdQuery), lectura);
@@ -177,6 +174,38 @@ public sealed partial class PanelParticipacionesContratoTests
         cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
 
         await VerPestanaAsync(cut, "Actividades");
+        return (cut, lectura, recarga);
+    }
+
+    [Fact]
+    public async Task Si_la_recarga_desmonta_el_panel_antes_del_conflicto_se_avisa_de_que_no_se_guardo_sin_pedir_copiar()
+    {
+        var (cut, lectura, recarga) = await VerActividadesConRecargaPendienteAsync([Fila(-2)]);
+        await PulsarAsync(cut, Retirada, Actividades);
+        await cut.Find(Motivo).InputAsync(new ChangeEventArgs { Value = "Fin del montaje" });
+        _mediador.ResultadoSalida = Result.Fallo(ConcurrenciaOptimista.Conflicto("esta Actividad del contrato"));
+        var orden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(QuitarActividadContratoCommand), orden);
+        var retirada = PulsarAsync(cut, Retirada, ".modal-pie");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<QuitarActividadContratoCommand>().Should().ContainSingle());
+
+        lectura.SetException(new InvalidOperationException());
+        await recarga;
+        cut.WaitForAssertion(() => cut.FindComponents<PanelActividadesContrato>().Should().BeEmpty());
+        orden.SetResult();
+        await retirada;
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error)
+            .Which.Mensaje.Should().Be("La Actividad ha cambiado. Tus cambios no se han guardado. Vuelve a abrir la ficha del contrato e inténtalo de nuevo.");
+    }
+
+    [Theory]
+    [InlineData(false, "Esta Actividad ya figura en el contrato en alguna de esas fechas.")]
+    [InlineData(true, "No se pudo completar la acción. Inténtalo de nuevo.")]
+    public async Task Si_se_desmonta_el_panel_de_Actividades_el_rechazo_o_la_excepcion_se_avisa_una_sola_vez(
+        bool excepcion, string mensaje)
+    {
+        var (cut, lectura, recarga) = await VerActividadesConRecargaPendienteAsync([]);
         await PulsarAsync(cut, Alta, Actividades);
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _mediador.Actividad.Id.ToString() });
         _mediador.ResultadoAltaActividad = Result.Fallo<Guid>(ActividadContratoErrores.Solapada);

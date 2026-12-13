@@ -169,6 +169,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                     _conflicto = resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto;
                     MostrarError(resultado.Error.Codigo switch
                     {
+                        ConcurrenciaOptimista.CodigoConflicto when _accion is null => Textos["ConflictoSinDialogo"],
                         ConcurrenciaOptimista.CodigoConflicto => Textos["Conflicto"],
                         "ActividadContrato.Solapada" => Textos["Solapada"],
                         "ActividadContrato.Invalida" => Textos["Invalida"],
