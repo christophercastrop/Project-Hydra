@@ -58,6 +58,7 @@ public partial class ValidacionDocumento : IDisposable
     private ColaValidacion? _cola;
     private IReadOnlyList<Guid> _ids = [];
     private Guid _cargadoId;
+    private (Guid Destino, bool ReutilizarCola)? _avance;
     private bool _cargando = true;
     private bool _error;
     private bool _terminado;
@@ -202,6 +203,9 @@ public partial class ValidacionDocumento : IDisposable
 
     private int TotalPorValidar => _ids.Count == 0 && !_resuelto ? 1 : _ids.Count(x => !_resueltos.Contains(x));
 
+    private Guid? PrimerPendiente(Guid? excluir = null) =>
+        _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
+
     private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
 
     private void ActualizarRecorrido()
@@ -277,6 +281,7 @@ public partial class ValidacionDocumento : IDisposable
     protected override async Task OnParametersSetAsync()
     {
         if (_cargadoId == Id && _doc is not null) return;
+        if (_avance?.Destino != Id) _avance = null;
         _cargadoId = Id;
         await CargarAsync();
     }
@@ -295,11 +300,37 @@ public partial class ValidacionDocumento : IDisposable
         try
         {
             _busquedaPendientes = _filtroEntidad = string.Empty;
-            var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id), lectura.Token);
-            if (lectura.IsCancellationRequested) return;
-            _cola = colaRespuesta.Valor;
-            ActualizarRecorrido();
-            if (_cola is not null && !_ids.Contains(Id)) return;
+            if (_avance is { ReutilizarCola: true } && _cola is not null)
+            {
+                _avance = null;
+                _cola = LogicaValidacionInbound.Paginar(_cola, new(Localizar: Id), _cola.Ahora);
+            }
+            else
+            {
+                // Se conserva también la primera alternativa por si queda fuera de la página de destino.
+                var automatico = _avance is not null;
+                var alternativa = automatico ? PrimerPendiente(Id) : null;
+                var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id, DocumentoAbierto: alternativa), lectura.Token);
+                if (lectura.IsCancellationRequested) return;
+                _avance = null;
+                _cola = colaRespuesta.Valor;
+                if (automatico && _cola is not null && !_cola.Ids.Contains(Id))
+                {
+                    _ids = [.. _ids.Intersect(_cola.Ids).Where(x => !_resueltos.Contains(x))];
+                    if (_ids.Count == 0)
+                    {
+                        _terminado = true;
+                        return;
+                    }
+
+                    _avance = (_ids[0], true);
+                    Navegacion.NavigateTo($"/inbound/validacion/{_ids[0]}", replace: true);
+                    return;
+                }
+
+                ActualizarRecorrido();
+                if (_cola is not null && !_ids.Contains(Id)) return;
+            }
 
             var respuesta = await Servicio.ObtenerDocumentoAsync(Id, lectura.Token);
             if (lectura.IsCancellationRequested) return;
@@ -321,7 +352,7 @@ public partial class ValidacionDocumento : IDisposable
             if (_lectura == lectura)
             {
                 _lectura = null;
-                _cargando = false;
+                if (!lectura.IsCancellationRequested && _avance is not { ReutilizarCola: true }) _cargando = false;
             }
         }
     }
@@ -527,12 +558,14 @@ public partial class ValidacionDocumento : IDisposable
             _confirmandoValidar = false;
             StateHasChanged();
 
-            if (_pasarAlSiguiente)
+            var pasarAlSiguiente = _pasarAlSiguiente;
+            if (pasarAlSiguiente)
             {
                 // Desde un enlace a la última fila pueden quedar pendientes anteriores.
-                var siguiente = SiguienteId ?? _ids.Where(x => !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
+                var siguiente = SiguienteId ?? PrimerPendiente();
                 if (siguiente is { } id)
                 {
+                    _avance = (id, false);
                     Navegacion.NavigateTo($"/inbound/validacion/{id}");
                     return;
                 }
@@ -540,7 +573,7 @@ public partial class ValidacionDocumento : IDisposable
 
             await CambiarPaginaAsync(_cola?.Numero ?? 1);
             if (_desechada || documentoId != Id || !_resuelto) return;
-            if (_pasarAlSiguiente) _terminado = true;
+            if (pasarAlSiguiente) _terminado = true;
         }
         finally
         {
@@ -553,11 +586,15 @@ public partial class ValidacionDocumento : IDisposable
         if (_veredicto is not { } veredicto) return;
         // El documento del veredicto se fija antes del await: si entre medias se registra otro, no se toca el equivocado.
         var documentoDelVeredicto = _veredictoDocumentoId;
+        var cargaInterrumpida = _cargando && _lectura is not null ? Id : (Guid?)null;
+        _lectura?.Cancel();
         var respuesta = await Servicio.DeshacerAsync(veredicto.VeredictoId);
         if (!respuesta.Aceptada)
         {
             Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorDeshacer"]);
             if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
+            if (!_desechada && cargaInterrumpida == Id && _doc is null)
+                await CargarAsync();
             return;
         }
 

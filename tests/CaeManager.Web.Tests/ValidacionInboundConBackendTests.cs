@@ -189,6 +189,38 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_reintentar_tras_fallar_la_paginacion_no_se_pintan_el_contador_ni_el_subtitulo_hasta_recuperar_la_cola()
+    {
+        PrepararEmpate(21);
+        var cut = Render<DocumentosPorValidar>();
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("21");
+        cut.FindAll(".dpv-subtitulo").Should().ContainSingle();
+
+        _mediador.RetenerLectura().SetException(new InvalidOperationException());
+        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+        cut.Markup.Should().Contain("No se pudo cargar la cola");
+
+        var espera = _mediador.RetenerLectura();
+        var reintento = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new());
+        await _mediador.InicioLectura;
+        try
+        {
+            await cut.WaitForAssertionAsync(() => cut.FindComponents<EstadoCargando>().Should().ContainSingle());
+            cut.FindAll(".cabecera-listado-contador").Should().BeEmpty();
+            cut.FindAll(".dpv-subtitulo").Should().BeEmpty();
+        }
+        finally
+        {
+            espera.TrySetResult();
+            await reintento;
+        }
+
+        cut.Find(EstadoPagina).TextContent.Should().Be("Página 2 de 2");
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("21");
+        cut.FindAll(".dpv-subtitulo").Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Filtrar_agrupar_y_buscar_reutilizan_la_lectura_incluso_al_quitar_el_filtro()
     {
         PrepararEmpate(23);
@@ -340,6 +372,57 @@ public class ValidacionInboundConBackendTests : BunitContext
         pagina.Ids.Should().NotContain(ids[19]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_desaparece_el_destino_automatico_se_reutiliza_la_lectura_para_el_primer_pendiente_del_recorrido_o_se_termina(bool quedaPendiente)
+    {
+        var ids = PrepararEmpate(25);
+        Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([ids[24], ids[0], ids[1]]);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        navegacion.Uri.Should().EndWith(ids[1].ToString());
+
+        _mediador.Cola.RemoveAll(d => Fila(d.DocumentoOrigenId) == ids[1] ||
+            (!quedaPendiente && Fila(d.DocumentoOrigenId) == ids[24]));
+        cut.Render(p => p.Add(x => x.Id, ids[1]));
+
+        if (quedaPendiente)
+        {
+            navegacion.Uri.Should().EndWith(ids[24].ToString());
+            cut.Render(p => p.Add(x => x.Id, ids[24]));
+            cut.Find(".vd-pendientes-boton").Click();
+            cut.Find(".vd-fila-actual a").GetAttribute("href").Should().EndWith(ids[24].ToString());
+            cut.Find(EstadoPagina).TextContent.Should().Be("Página 2 de 2");
+        }
+        else
+        {
+            navegacion.Uri.Should().EndWith(ids[1].ToString());
+            cut.Markup.Should().Contain("No te queda nada por validar");
+        }
+        _mediador.Consultas.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Un_documento_ausente_abierto_a_mano_o_por_enlace_no_se_sustituye(bool aMano)
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        if (aMano) Pulsar(cut, "Siguiente (J)");
+        var destino = navegacion.Uri;
+        _mediador.Cola.RemoveAll(d => Fila(d.DocumentoOrigenId) == ids[1]);
+        cut.Render(p => p.Add(x => x.Id, ids[1]));
+
+        cut.Markup.Should().Contain("El documento no está disponible");
+        navegacion.Uri.Should().Be(destino);
+        _mediador.Consultas.Should().Be(2);
+    }
+
     [Fact]
     public void Decidir_la_unica_fila_de_la_ultima_pagina_vuelve_a_la_primera_pendiente()
     {
@@ -375,6 +458,7 @@ public class ValidacionInboundConBackendTests : BunitContext
             {
                 _mediador.Espera = null;
                 await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
+                _mediador.LecturaCanceladaAlDeshacer.Should().BeTrue();
                 lectura.IsCancellationRequested.Should().BeTrue();
                 _mediador.Deshechos.Should().ContainSingle();
             }
@@ -390,6 +474,59 @@ public class ValidacionInboundConBackendTests : BunitContext
             cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
         else
             cut.Markup.Should().Contain("No te queda nada por validar");
+    }
+
+    [Fact]
+    public async Task Si_se_rechaza_Deshacer_durante_el_avance_se_recupera_la_ficha_de_destino()
+    {
+        var ids = PrepararEmpate(2);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.RespuestaDeshacer = Result.Fallo(VeredictoInboundErrores.PlazoPasado);
+        var espera = _mediador.RetenerLectura();
+        cut.Render(p => p.Add(x => x.Id, ids[1]));
+        await _mediador.InicioLectura;
+        _mediador.Espera = null;
+        try
+        {
+            await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
+            _mediador.LecturaCanceladaAlDeshacer.Should().BeTrue();
+            _mediador.Consultas.Should().Be(3);
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+            Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
+                .Should().Equal(VeredictoInboundErrores.PlazoPasado.Mensaje);
+        }
+        finally
+        {
+            espera.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Marcar_el_avance_durante_la_relectura_no_da_por_terminada_la_cola_con_pendientes()
+    {
+        var ids = PrepararEmpate(2);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        cut.Find(".vd-destino input").Change(false);
+        Pulsar(cut, "Validar");
+        var espera = _mediador.RetenerLectura();
+        var envio = cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
+        await _mediador.InicioLectura;
+        try
+        {
+            cut.Find(".vd-destino input").Change(true);
+        }
+        finally
+        {
+            espera.TrySetResult();
+            await envio;
+        }
+
+        cut.Markup.Should().NotContain("No te queda nada por validar");
+        cut.Find(".vd-pendientes-boton").Click();
+        cut.Find(".vd-pendientes-panel tbody a").GetAttribute("href").Should().EndWith(ids[1].ToString());
     }
 
     [Fact]
@@ -455,9 +592,11 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Tras_fallar_el_selector_el_Command_decide_si_se_puede_validar_o_rechazar_la_fila_abierta(bool validar)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Tras_fallar_el_selector_el_Command_decide_si_se_puede_validar_o_rechazar_la_fila_abierta(bool validar, bool acepta)
     {
         var ids = PrepararEmpate(21);
         var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
@@ -467,11 +606,12 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[0]);
+        if (!acepta) _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
         var resultado = validar
             ? await servicio.ValidarAsync(new(ids[0], fila.FechaEmision, fila.FechaVencimiento, true, []))
             : await servicio.RechazarAsync(new(ids[0], "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento));
 
-        resultado.Aceptada.Should().BeTrue();
+        resultado.Aceptada.Should().Be(acepta);
         _mediador.Comandos.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(fila.DocumentoOrigenId);
     }
 
@@ -807,6 +947,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         public Task<CancellationToken> InicioLectura => _inicio!.Task.WaitAsync(TimeSpan.FromSeconds(5));
         public TaskCompletionSource? Espera { get; set; }
         public bool RegistroAsincrono { get; set; }
+        private CancellationToken _lecturaRetenida;
+        public bool LecturaCanceladaAlDeshacer { get; private set; }
 
         public TaskCompletionSource RetenerLectura()
         {
@@ -840,6 +982,7 @@ public class ValidacionInboundConBackendTests : BunitContext
                 await Task.Yield();
             if (request is ObtenerColaValidacionInboundQuery && Espera is { } espera)
             {
+                _lecturaRetenida = cancellationToken;
                 _inicio!.SetResult(cancellationToken);
                 await espera.Task.WaitAsync(cancellationToken);
             }
@@ -856,6 +999,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         private Result Deshacer(DeshacerVeredictoInboundCommand comando)
         {
+            LecturaCanceladaAlDeshacer = _lecturaRetenida.IsCancellationRequested;
             Deshechos.Add(comando);
             if (RespuestaDeshacer.EsExitoso)
                 _enVentana.Remove(comando.VeredictoId);
