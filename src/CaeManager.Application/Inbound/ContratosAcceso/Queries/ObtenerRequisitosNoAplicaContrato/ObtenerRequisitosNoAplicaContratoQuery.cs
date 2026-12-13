@@ -7,6 +7,7 @@ using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,8 +31,8 @@ public record ObtenerRequisitosNoAplicaContratoQuery(Guid ContratoAccesoId) : IR
 /// <para>
 /// <b>Universo.</b> Los requisitos sobre los que Marcar admite un «No aplica» (<see cref="RequisitosNoAplicaDelContrato"/>): los
 /// activos de una plantilla visible que alcanza al contrato, de cualquier Entidad y nivel; los N1 salen con
-/// <see cref="RequisitoNoAplicaContratoDto.AdmiteNoAplica"/> falso. No es la resolución por capas de la aptitud: no mira el país
-/// ni el modelo de contratación, ni añade los niveles de un ajuste «Incluir», que no admiten «No aplica». Un «No aplica» vigente
+/// <see cref="RequisitoNoAplicaContratoDto.AdmiteNoAplica"/> falso. La resolución de hoy y los ajustes se muestran sin filtrar
+/// estas filas por país ni añadirles los niveles de «Incluir», que no admiten «No aplica». Un «No aplica» vigente
 /// de un requisito que ya no está en el universo (plantilla retirada o fuera de cartera, Actividad anulada) no sale.
 /// </para>
 /// </summary>
@@ -62,16 +63,27 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
             .Where(r => capas.ContainsKey(r.PlantillaId))
             .ToList();
 
-        var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
-        var nombres = tipoIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await tiposContext.TiposDocumento.AsNoTracking()
-                .Where(t => tipoIds.Contains(t.Id))
-                .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
-
         // Vigente hoy con la misma regla que Marcar (Q12) y la resolución por capas: el día de negocio de Europe/Madrid.
         var hoy = DiaDeNegocio.Hoy(reloj);
         var requisitoIds = requisitos.Select(r => r.Id).ToList();
+        var ajustes = await plantillasContext.AjustesRequisitoContrato.AsNoTracking()
+            .Where(a => a.ContratoAccesoId == contrato.Id && a.AnuladoEnUtc == null
+                && (a.VigenteHasta == null || a.VigenteHasta >= hoy)
+                && (a.Clase == ClaseAjusteRequisito.Incluir || (a.RequisitoId != null && requisitoIds.Contains(a.RequisitoId.Value))))
+            .OrderBy(a => a.VigenteDesde).ThenBy(a => a.Id)
+            .ToListAsync(cancellationToken);
+        var tipoIds = requisitos.Select(r => r.TipoDocumentoId)
+            .Concat(ajustes.Where(a => a.TipoDocumentoId != null).Select(a => a.TipoDocumentoId!.Value)).Distinct().ToList();
+        var tipos = await tiposContext.TiposDocumento.AsNoTracking()
+            .Where(t => tipoIds.Contains(t.Id)).ToListAsync(cancellationToken);
+        var nombres = tipos.ToDictionary(t => t.Id, t => t.Nombre);
+        var archivados = tipos.Where(t => t.Archivado).Select(t => t.Id).ToHashSet();
+        var conTolerancia = tipos.Where(ReglaToleranciaRequisito.AdmiteTolerancia).Select(t => t.Id).ToHashSet();
+        string Nombre(Guid tipoId) => nombres.GetValueOrDefault(tipoId) ?? "Requisito sin nombre";
+        var modificaciones = ajustes.Where(a => a.RequisitoId != null)
+            .ToLookup(a => a.RequisitoId!.Value, a => new AjusteContratoDto(
+                a.Id, a.Version, a.VigenteDesde, a.VigenteHasta, a.Motivo,
+                new ValoresModificadosRequisito(a.ModoVigencia, a.VigenciaMeses, a.ToleranciaDias, a.BloqueaAcceso), null));
         var vigentes = requisitoIds.Count == 0
             ? []
             : (await plantillasContext.ExcepcionesRequisito.AsNoTracking()
@@ -104,17 +116,69 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 e.VigenteDesde, e.VigenteHasta, TipoDelRespaldo(e.DocumentoRespaldoId))))
             .ToLookup(x => x.RequisitoId, x => x.NoAplica);
 
+        // Las equivalencias solo cambian qué documentos acreditan un nivel. Aquí se muestran sus condiciones, no la aptitud.
+        var enCapa = requisitos.Select(r => new RequisitoEnCapa(r, capas[r.PlantillaId])).ToList();
+        var niveles = new Dictionary<Guid, NivelContratoDto>();
+        var incluidos = new Dictionary<Guid, NivelContratoDto>();
+        var noAplican = new HashSet<Guid>();
+        // Depende solo del ámbito efectivo del lector, nunca de si hay otras plantillas en este contrato.
+        var mostrarConjunto = await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken);
+        var efectivos = Enum.GetValues<EntidadRequisito>().SelectMany(entidad =>
+            ResolucionRequisitosPorCapas.ResolverConNoAplica(
+                enCapa, contrato.Id, contrato.PaisEmpresaContratista, vigentes, [], ajustes, entidad, null, null, hoy));
+        foreach (var tipo in efectivos)
+        {
+            noAplican.UnionWith(tipo.NivelesNoAplica.Select(c => c.Requisito.Id));
+            foreach (var nivel in tipo.Niveles)
+            {
+                var efectivo = new NivelContratoDto(nivel.Vigencias, conTolerancia.Contains(tipo.TipoDocumentoId) ? nivel.ToleranciaDias : 0,
+                    nivel.BloqueaAcceso, mostrarConjunto ? tipo.CubreNiveles : null, mostrarConjunto ? tipo.BloqueaAcceso : null);
+                if (nivel.Requisito is { } requisito) niveles[requisito.Id] = efectivo;
+                else incluidos[tipo.TipoDocumentoId] = efectivo;
+            }
+        }
+
+        // Solo una inclusión por tipo puede estar en vigor en un mismo día. Las futuras conservan sus propios valores.
+        var inclusiones = ajustes.Where(a => a.Clase == ClaseAjusteRequisito.Incluir)
+            .Select(a =>
+            {
+                var tipoId = a.TipoDocumentoId!.Value;
+                var atributos = new AtributosInclusionRequisito(a.ModoVigencia!.Value, a.VigenciaMeses, a.ToleranciaDias, a.BloqueaAcceso!.Value,
+                    a.TiposContratacion!.Value, a.BloqueaPago!.Value, a.Criterio, a.AmbitoDocumento!.Value);
+                var ajuste = new AjusteContratoDto(a.Id, a.Version, a.VigenteDesde, a.VigenteHasta, a.Motivo, null, atributos);
+                return new InclusionContratoDto(tipoId, Nombre(tipoId), a.Entidad!.Value, ajuste)
+                {
+                    TipoArchivado = archivados.Contains(tipoId),
+                    AdmiteTolerancia = conTolerancia.Contains(tipoId),
+                    NivelHoy = a.EstaVigente(hoy) ? incluidos.GetValueOrDefault(tipoId) : null,
+                };
+            }).ToList();
         var filas = requisitos
             .Select(r => new RequisitoNoAplicaContratoDto(
                 r.Id, r.PlantillaId, capas[r.PlantillaId], r.TipoDocumentoId,
-                nombres.GetValueOrDefault(r.TipoDocumentoId) ?? "Requisito sin nombre", r.Entidad, r.Origen, r.NivelOrigen,
-                r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList()))
+                Nombre(r.TipoDocumentoId), r.Entidad, r.Origen, r.NivelOrigen,
+                r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList())
+            {
+                Ajustes = modificaciones[r.Id].ToList(),
+                NivelHoy = niveles.GetValueOrDefault(r.Id),
+                // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
+                ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id),
+                ModoPlantilla = r.ModoVigencia,
+                MesesPlantilla = r.VigenciaMeses,
+                ToleranciaPlantilla = r.ToleranciaDias,
+                AdmiteTolerancia = conTolerancia.Contains(r.TipoDocumentoId),
+            })
             .OrderBy(f => f.Entidad).ThenBy(f => f.TipoDocumentoNombre, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(f => f.Capa).ThenBy(f => f.RequisitoId)
             .ToList();
 
         var cerrado = contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado
             or EstadoContratoAcceso.Rechazado;
-        return new RequisitosNoAplicaContratoDto(contrato.Id, cerrado, hoy, filas);
+        return new RequisitosNoAplicaContratoDto(contrato.Id, cerrado, hoy, filas)
+        {
+            FechaInicio = contrato.FechaInicio,
+            FechaFin = contrato.FechaFin,
+            Inclusiones = inclusiones,
+        };
     }
 }

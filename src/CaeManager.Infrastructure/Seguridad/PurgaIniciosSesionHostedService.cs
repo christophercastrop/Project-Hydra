@@ -10,7 +10,9 @@ namespace CaeManager.Infrastructure.Seguridad;
 
 /// <summary>
 /// Retención de 12 meses de <c>RegistrosInicioSesion</c>: una vez al día, el
-/// líder llama a <c>app_purgar_inicios_sesion()</c>.
+/// líder llama a <c>app_purgar_inicios_sesion()</c>. Esta función invoca también
+/// <c>app_purgar_cotejos_cif_inbound()</c> en la misma transacción. Cada purga deja
+/// su propia traza y el recuento devuelto sigue siendo solo el de inicios de sesión.
 ///
 /// <para>
 /// El rol de aplicación no tiene DELETE sobre la tabla (es append-only, como el

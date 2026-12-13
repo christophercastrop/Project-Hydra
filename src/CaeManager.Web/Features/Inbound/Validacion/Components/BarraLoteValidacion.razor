@@ -1,14 +1,16 @@
 @namespace CaeManager.Web.Features.Inbound.Validacion.Components
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
 @* Barra de lote de «Documentos por validar» (tarjeta 10): aparece al marcar filas y dice cuántas se abrirán para revisión.
    La muestra y el tope los fija el Administrador del Tenant TCE; la barra solo los enseña (B-27). *@
-<div class="blv" role="region" aria-label="Validación en lote">
+<div class="blv" role="region" aria-label="@TextosValidacion["ValidacionEnLote"]">
     <div class="blv-textos">
-        <strong>@Seleccionados @(Seleccionados == 1 ? "seleccionado" : "seleccionados")</strong>
-        <span class="blv-nota">Se abrirá 1 de cada @UnoDeCada para revisión (@ParaRevision en este lote). Máximo @Tope por lote.</span>
+        <strong>@TextoSeleccionados</strong>
+        <span class="blv-nota">@TextosValidacion["MuestraLote", UnoDeCada, ParaRevision, Tope]</span>
     </div>
     <div class="blv-acciones">
-        <Boton Variante="VarianteBoton.Primario" OnClick="OnValidar">Validar</Boton>
-        <Boton Variante="VarianteBoton.Fantasma" OnClick="OnCancelar">Cancelar</Boton>
+        <Boton Variante="VarianteBoton.Primario" OnClick="OnValidar">@TextosValidacion["Validar"]</Boton>
+        <Boton Variante="VarianteBoton.Fantasma" OnClick="OnCancelar">@TextosValidacion["Cancelar"]</Boton>
     </div>
 </div>
 
@@ -19,4 +21,8 @@
     [Parameter] public int Tope { get; set; }
     [Parameter] public EventCallback OnValidar { get; set; }
     [Parameter] public EventCallback OnCancelar { get; set; }
+
+    private string TextoSeleccionados => Seleccionados == 1
+        ? TextosValidacion["UnSeleccionado"]
+        : TextosValidacion["VariosSeleccionados", Seleccionados];
 }

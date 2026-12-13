@@ -62,9 +62,9 @@ public static class VinculoTenantContratistaErrores
 
 /// <summary>
 /// Autoridad, en este orden y antes de llamar a la función: la capacidad <see cref="CapacidadInbound.GestionarInbound"/>; el
-/// lado de gestión (un usuario de portal se rechaza igual que sin capacidad); y la cartera, por el Cliente empresarial del
-/// contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>), con el mismo error para un contrato fuera de cartera que
-/// para uno que no existe. La cartera va aquí y no en la función porque la base no conoce las Asignaciones de Cartera; la
+/// lado de gestión (un usuario de portal se rechaza igual que sin capacidad) y el ámbito efectivo sobre el Cliente empresarial
+/// del contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>). Un contrato no visible da el mismo error que uno
+/// inexistente. Con papel Inbound en una petición Inbound (Q25), la cartera Inbound solo fija la cola por defecto. La
 /// autoridad de Tenant (el contrato es del Tenant del contexto) y la línea Inbound las repite la función, que no se fía de la
 /// aplicación. Una vez exigida la versión vista, se comprueba «Ya vinculado» antes de comparar versiones para responder
 /// sin cotejar ni contar. La función repite ambas comprobaciones en el mismo orden con el contrato bloqueado.
