@@ -175,9 +175,12 @@ public sealed class CaducidadesInboundHostedService(
                         break;
                     var tenantId = tenants[(inicio + i) % tenants.Count];
                     using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
-                    // El turno cuenta aunque este Tenant propietario agote el plazo dentro de la llamada.
-                    _ultimoTenantDeAvisos = tenantId;
+                    // Solo quien abre el ciclo consume su turno si el plazo corta la llamada.
+                    if (i == 0)
+                        _ultimoTenantDeAvisos = tenantId;
                     await ProcesarAvisosInternosAsync(tenantId, hoy, ciclo.Token);
+                    ciclo.Token.ThrowIfCancellationRequested();
+                    _ultimoTenantDeAvisos = tenantId;
                 }
             }
             catch (OperationCanceledException) when (plazo.IsCancellationRequested && !stoppingToken.IsCancellationRequested)

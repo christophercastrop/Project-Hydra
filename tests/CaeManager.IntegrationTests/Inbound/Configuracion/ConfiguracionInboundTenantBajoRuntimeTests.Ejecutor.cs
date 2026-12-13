@@ -77,8 +77,10 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         (await lectura.ReglasAvisoInbound.CountAsync()).Should().Be(1);
     }
 
-    [Fact]
-    public async Task Inicio_con_alcance_real_solo_valora_el_cliente_empresarial_de_la_operacion_que_sigue_vigente()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Inicio_solo_valora_el_cliente_empresarial_de_la_operacion_que_sigue_vigente(bool restringirCentros)
     {
         _relojAvisos.Ahora = DateTimeOffset.UtcNow;
         using var calendario = DiaDeNegocio.FijarRelojEnEsteFlujo(_relojAvisos);
@@ -105,7 +107,11 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         lector.LecturasDelCatalogo.Clear();
         var usuario = new CurrentUserServiceFalso(local, Roles.GestorCae, _tceX.Id);
         var tenant = new TenantActualAmbiental { TenantId = _tceX.Id };
-        var alcanceDatos = new AlcanceDatosService(lectura, usuario, tenant, new SesionPrivilegiadaAusente());
+        IAlcanceDatosService alcanceDatos = restringirCentros
+            ? new AlcanceDatosService(lectura, usuario, tenant, new SesionPrivilegiadaAusente())
+            : new AlcanceDatosServiceFalso();
+        if (!restringirCentros)
+            (await alcanceDatos.ObtenerCentroIdsParaGestionAsync()).Should().BeNull();
         var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(tenant, usuario,
             new ActorAvisos(ActorAuditoria.Normal(local)), new AutorizacionInboundQuePermite(), new LineaVigente(),
             alcanceDatos, repositorio, _relojAvisos, new(true));
@@ -477,6 +483,32 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             aviso.Entregas.Single().MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.HechoNoVigente);
             aviso.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.SinDestinatarios);
         }
+    }
+
+    [Fact]
+    public async Task La_espera_del_Centro_conocido_deja_el_segundo_aviso_pendiente_sin_consumir_intentos()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var centroId = await datos.Centros.Select(c => c.Id).SingleAsync();
+        datos.ReglasAvisoInbound.Add(ReglaAvisoTenantInbound.Propia("Segunda", PautaAvisoInbound.Vencimiento(7),
+            DiaDeNegocio.Hoy(_relojAvisos), true));
+        await datos.SaveChangesAsync();
+
+        var espera = new EsperaCentrosAvisos();
+        var canal = new CanalDePrueba(_ =>
+        {
+            espera.Fallo(_tceX.Id, centroId, _relojAvisos.Ahora);
+            return Task.FromResult(true);
+        });
+        (await EjecutarAvisosAsync(_tceX.Id, canal, espera: espera)).Entregados.Should().Be(1);
+        var pendiente = await datos.AvisosProgramados.SingleAsync(a => a.Estado == EstadoEntregaAvisoInbound.Pendiente);
+        pendiente.Intentos.Should().Be(0);
+        pendiente.ReservadoEnUtc.Should().BeNull();
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(5);
+        (await EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba(), espera: espera)).Entregados.Should().Be(1);
     }
 
     [Fact]

@@ -150,7 +150,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             Reserva? reserva;
             try
             {
-                reserva = await EnTransaccionAsync(db => ReservarAsync(db, id, habilitado, intentados, limite, ct), ct);
+                reserva = await EnTransaccionAsync(db => ReservarAsync(db, id, habilitado, intentados, limite, pasada, ct), ct);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -372,11 +372,15 @@ internal sealed class EjecutorAvisosInternosInbound(
     private static Task<DateTime> InstanteReservaAsync(CaeManagerDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<DateTime>($"SELECT statement_timestamp() AS \"Value\"").SingleAsync(ct);
 
-    private static async Task<Reserva?> ReservarAsync(CaeManagerDbContext db, Guid id, Func<bool> habilitado,
-        int intentados, int limite, CancellationToken ct)
+    private async Task<Reserva?> ReservarAsync(CaeManagerDbContext db, Guid id, Func<bool> habilitado,
+        int intentados, int limite, Pasada pasada, CancellationToken ct)
     {
         var aviso = await new AvisosInboundRepository(db).ObtenerAvisoAsync(id, ct);
         if (aviso is null)
+            return null;
+        // Sin Centro de Trabajo conocido, la espera solo se comprueba al revalidar tras la reserva.
+        if (aviso.HechoId is { } hechoId && pasada.CentroPorHecho.TryGetValue(hechoId, out var centro)
+            && pasada.OmitirLectura(centro.CentroId, reloj.GetUtcNow()))
             return null;
         var ahora = await InstanteReservaAsync(db, ct);
         if (aviso.Estado == EstadoEntregaAvisoInbound.EnCurso

@@ -3,6 +3,7 @@ using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Tenants;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Inbound.Caducidades;
@@ -149,7 +150,14 @@ public class CaducidadesInboundHostedServiceTests
     }
 
     [Fact]
-    public async Task Si_un_Tenant_propietario_agota_el_plazo_el_siguiente_abre_el_proximo_ciclo()
+    public Task Si_un_Tenant_propietario_agota_el_plazo_el_siguiente_abre_el_proximo_ciclo() =>
+        ComprobarRotacionAsync(interrumpido: 0);
+
+    [Fact]
+    public Task Si_el_primero_termina_y_el_plazo_corta_al_segundo_el_segundo_abre_el_proximo_ciclo() =>
+        ComprobarRotacionAsync(interrumpido: 1);
+
+    private static async Task ComprobarRotacionAsync(int interrumpido)
     {
         var reloj = new RelojManual(Utc(2026, 12, 5, 10, 0));
         var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
@@ -161,21 +169,21 @@ public class CaducidadesInboundHostedServiceTests
             {
                 var id = AmbitoTenantExplicito.TenantIdActual!.Value;
                 turnos.Add(id);
-                if (id == tenants[0].Id)
+                if (turnos.Count == interrumpido + 1)
                 {
                     reloj.VencerPlazo();
                     throw new OperationCanceledException();
                 }
-                throw new IOException();
+                return new SinLineaInbound();
             }).BuildServiceProvider();
         using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
             eleccionLider: null!, reloj, new RegistroDeErrores(),
             new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" });
 
         await servicio.ProcesarAsync(CancellationToken.None);
-        turnos.Should().Equal(tenants[0].Id);
+        turnos.Should().Equal(tenants.Take(interrumpido + 1).Select(t => t.Id));
         await servicio.ProcesarAsync(CancellationToken.None);
-        turnos.Should().Equal(tenants[0].Id, tenants[1].Id, tenants[0].Id);
+        turnos.Skip(interrumpido + 1).Should().Equal(tenants[1].Id, tenants[0].Id);
     }
 
     [Fact]
@@ -273,6 +281,12 @@ public class CaducidadesInboundHostedServiceTests
                 : throw new NotSupportedException($"El servicio de caducidades no debería pedir {targetMethod?.Name}.");
     }
 
+    private sealed class SinLineaInbound : ILineaInboundQueryContext
+    {
+        public IQueryable<ProductoContratado> ProductosContratados { get; } =
+            new ConsultaAsincrona<ProductoContratado>(Array.Empty<ProductoContratado>().AsQueryable());
+    }
+
     private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
     {
         public Type ElementType => interna.ElementType;
@@ -301,7 +315,9 @@ public class CaducidadesInboundHostedServiceTests
             public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
 
             public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default) =>
-                throw new NotSupportedException("Estos tests solo enumeran.");
+                typeof(TResult) == typeof(Task<bool>)
+                    ? (TResult)(object)Task.FromResult(interno.Execute<bool>(expression))
+                    : throw new NotSupportedException("Estos tests solo enumeran o consultan la existencia.");
         }
     }
 }
