@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
@@ -96,6 +97,8 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
 
         resultado.EsExitoso.Should().BeTrue();
         (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
+        (await contexto.EventosBandejaSalida.CountAsync(e => e.AgregadoId == _contrato
+            && e.Tipo == RecalcularCumplimientoInbound.TipoEstable)).Should().Be(1);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -37,7 +38,7 @@ public sealed class SuscriptorCumplimientoInbound(
         var vigencias = lectura.VigenciasCumplimientoInbound.AsNoTracking()
             .Where(v => v.ContratoAccesoId == evento.AgregadoId).OrderByDescending(v => v.Revision);
         var ultima = await vigencias.FirstOrDefaultAsync(cancellationToken);
-        var soloVigencia = evento.Tipo == RecalcularCumplimientoInbound.TipoVigencia;
+        var soloVigencia = evento.Tipo == RecalcularCumplimientoInbound.TipoVigencia && !RecalculaPorVinculo(evento);
         var estados = lectura.EstadosCumplimientoInbound.Where(e => e.ContratoAccesoId == evento.AgregadoId);
 
         // Se leen todas las entradas antes del instante que compartimos con la marca de despacho.
@@ -65,7 +66,13 @@ public sealed class SuscriptorCumplimientoInbound(
                 escritura.Agregar(nueva);
                 if (ultima is not null && nueva.InicioCobertura > ultima.InicioCobertura)
                 {
-                    foreach (var estado in await estados.AsTracking().Where(e => e.Estado != null).ToListAsync(cancellationToken))
+                    // La ranura anterior puede haber valorado la nueva cobertura antes de despachar la renovación.
+                    // Conservamos esa revisión para que un cierre posterior registre su baja.
+                    var cambios = lectura.CambiosCumplimientoInbound;
+                    var anteriores = estados.AsTracking().Where(e => e.Estado != null
+                        && !cambios.Any(c => c.EstadoCumplimientoId == e.Id && c.Revision == e.Revision
+                            && c.FechaEfecto >= nueva.InicioCobertura));
+                    foreach (var estado in await anteriores.ToListAsync(cancellationToken))
                         estado.InterrumpirCobertura();
                 }
             }
@@ -129,5 +136,11 @@ public sealed class SuscriptorCumplimientoInbound(
         }
 
         return procesadoEnUtc;
+    }
+
+    private static bool RecalculaPorVinculo(EventoBandejaSalidaLeido evento)
+    {
+        using var datos = JsonDocument.Parse(evento.Payload);
+        return datos.RootElement.TryGetProperty("RecalcularPorVinculo", out var recalcular) && recalcular.GetBoolean();
     }
 }

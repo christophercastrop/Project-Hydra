@@ -89,20 +89,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 -- Se conserva la primera fecha sin derecho y se neutraliza también cada valor
                 -- posterior a una baja retroactiva, sin alterar las observaciones originales.
                 WITH limites AS (
-                    SELECT e."TenantId", e."Id", e."Revision",
+                    SELECT e."TenantId", e."Id", e."Revision", e."SoloEstadoActual", e."Estado" IS NOT NULL AS tiene_estado,
                         LEAST(c."FechaCierreReal" + 1, p."FechaRetirada") AS baja
                     FROM public."EstadosCumplimientoInbound" e
                     JOIN public."ContratosAcceso" c ON (c."TenantId", c."Id") = (e."TenantId", e."ContratoAccesoId")
                     JOIN public."ParticipacionesContratoAcceso" p ON (p."TenantId", p."Id") = (e."TenantId", e."ParticipacionId")
-                    WHERE NOT e."SoloEstadoActual"
+                ), vencidos AS (
+                    SELECT * FROM limites WHERE baja <= (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date
                 ), ultimos AS (
                     SELECT DISTINCT ON (l."TenantId", l."Id", GREATEST(l.baja, h."FechaEfecto"))
                         l."TenantId", l."Id", l."Revision", GREATEST(l.baja, h."FechaEfecto") AS fecha,
                         h."Id" IS NULL OR h."Estado" IS NOT NULL AS falta_baja
-                    FROM limites l
+                    FROM vencidos l
                     LEFT JOIN public."CambiosCumplimientoInbound" h
                         ON (h."TenantId", h."EstadoCumplimientoId") = (l."TenantId", l."Id")
-                    WHERE l.baja <= (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date
+                    WHERE NOT l."SoloEstadoActual"
                     ORDER BY l."TenantId", l."Id", GREATEST(l.baja, h."FechaEfecto"), h."FechaEfecto" DESC, h."Revision" DESC
                 ), bajas AS (
                     INSERT INTO public."CambiosCumplimientoInbound"
@@ -115,7 +116,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 UPDATE public."EstadosCumplimientoInbound" e
                 SET "Estado" = NULL, "Causa" = NULL, "Vencimiento" = NULL, "Revision" = b.revision
                 FROM (SELECT "TenantId", "EstadoCumplimientoId", max("Revision") AS revision
-                      FROM bajas GROUP BY "TenantId", "EstadoCumplimientoId") b
+                      FROM bajas GROUP BY "TenantId", "EstadoCumplimientoId"
+                      UNION ALL
+                      -- La baja de salud solo vacía la proyección, sin generar historial.
+                      SELECT "TenantId", "Id", "Revision" + 1
+                      FROM vencidos WHERE "SoloEstadoActual" AND tiene_estado) b
                 WHERE (e."TenantId", e."Id") = (b."TenantId", b."EstadoCumplimientoId");
 
                 -- También cubre altas de los sembradores y escrituras de la ranura anterior.
@@ -123,33 +128,53 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $$
                 DECLARE
                     aviso uuid := uuidv7();
+                    vigencia boolean := TG_OP = 'INSERT' OR NEW."FechaFin" IS DISTINCT FROM OLD."FechaFin";
+                    vinculo boolean := NEW."TenantContratistaId" IS NOT NULL AND NEW."Estado" = 'Activo'
+                        AND (TG_OP = 'INSERT' OR OLD."TenantContratistaId" IS NULL OR OLD."Estado" <> 'Activo');
+                    datos jsonb := jsonb_build_object('ContratoAccesoId', NEW."Id");
                 BEGIN
-                    IF TG_OP = 'UPDATE' AND NEW."FechaFin" IS NOT DISTINCT FROM OLD."FechaFin" THEN
+                    IF NOT vigencia AND NOT vinculo THEN
                         RETURN NEW;
+                    END IF;
+                    -- Un único aviso por contrato, aunque el vínculo se copie a varias Participaciones.
+                    -- Si nace junto con la vigencia, su aviso protegido durante el relevo hace también el recálculo.
+                    IF vigencia AND vinculo THEN
+                        datos := datos || jsonb_build_object('RecalcularPorVinculo', true);
                     END IF;
                     INSERT INTO public."EventosBandejaSalida"
                         ("Id", "TenantId", "AgregadoId", "Tipo", "VersionEsquema", "Payload", "ClaveIdempotencia",
                          "OcurridoEnUtc", "Estado", "Intentos", "SiguienteIntentoEnUtc")
-                    VALUES (aviso, NEW."TenantId", NEW."Id", 'Inbound.VigenciaContratoAcceso', 1,
-                        jsonb_build_object('ContratoAccesoId', NEW."Id"), 'vigencia:' || aviso,
+                    VALUES (aviso, NEW."TenantId", NEW."Id",
+                        CASE WHEN vigencia THEN 'Inbound.VigenciaContratoAcceso' ELSE 'Inbound.RecalcularCumplimiento' END,
+                        1, datos, CASE WHEN vigencia THEN 'vigencia:' ELSE 'vinculo:' END || aviso,
                         clock_timestamp(), 0, 0, '-infinity');
                     RETURN NEW;
                 END
                 $$;
                 REVOKE ALL ON FUNCTION public.avisar_vigencia_inbound() FROM PUBLIC;
-                CREATE TRIGGER avisar_vigencia_inbound AFTER INSERT OR UPDATE OF "FechaFin" ON public."ContratosAcceso"
+                CREATE TRIGGER avisar_vigencia_inbound AFTER INSERT OR UPDATE OF "FechaFin", "TenantContratistaId", "Estado"
+                    ON public."ContratosAcceso"
                     FOR EACH ROW EXECUTE FUNCTION public.avisar_vigencia_inbound();
 
-                -- La retirada es irreversible. También la ranura anterior publica el recálculo
-                -- en la transacción que la confirma, una sola vez por Participación.
+                -- La retirada y la reincorporación publican una sola vez por Participación.
+                -- El alta inicial ya va en el aviso del contrato.
                 CREATE FUNCTION public.avisar_retirada_participacion_inbound() RETURNS trigger
                 LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $$
                 BEGIN
+                    IF TG_OP = 'INSERT' AND NOT EXISTS (
+                        SELECT 1 FROM public."ParticipacionesContratoAcceso" p
+                        JOIN public."ContratosAcceso" c ON (c."TenantId", c."Id") = (p."TenantId", p."ContratoAccesoId")
+                        WHERE (p."TenantId", p."ContratoAccesoId", p."EmpresaContratistaId")
+                            = (NEW."TenantId", NEW."ContratoAccesoId", NEW."EmpresaContratistaId")
+                            AND p."Id" <> NEW."Id" AND c."Estado" = 'Activo') THEN
+                        RETURN NEW;
+                    END IF;
                     INSERT INTO public."EventosBandejaSalida"
                         ("Id", "TenantId", "AgregadoId", "Tipo", "VersionEsquema", "Payload", "ClaveIdempotencia",
                          "OcurridoEnUtc", "Estado", "Intentos", "SiguienteIntentoEnUtc")
                     VALUES (uuidv7(), NEW."TenantId", NEW."ContratoAccesoId", 'Inbound.RecalcularCumplimiento', 1,
-                        jsonb_build_object('ContratoAccesoId', NEW."ContratoAccesoId"), 'retirada:' || NEW."Id",
+                        jsonb_build_object('ContratoAccesoId', NEW."ContratoAccesoId"),
+                        CASE WHEN TG_OP = 'INSERT' THEN 'reincorporacion:' ELSE 'retirada:' END || NEW."Id",
                         clock_timestamp(), 0, 0, '-infinity');
                     RETURN NEW;
                 END
@@ -157,6 +182,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 REVOKE ALL ON FUNCTION public.avisar_retirada_participacion_inbound() FROM PUBLIC;
                 CREATE TRIGGER avisar_retirada_participacion_inbound AFTER UPDATE OF "FechaRetirada" ON public."ParticipacionesContratoAcceso"
                     FOR EACH ROW WHEN (OLD."FechaRetirada" IS NULL AND NEW."FechaRetirada" IS NOT NULL)
+                    EXECUTE FUNCTION public.avisar_retirada_participacion_inbound();
+                CREATE TRIGGER avisar_reincorporacion_inbound AFTER INSERT ON public."ParticipacionesContratoAcceso"
+                    FOR EACH ROW WHEN (NEW."TenantContratistaId" IS NOT NULL AND NEW."Estado" = 'Activa')
                     EXECUTE FUNCTION public.avisar_retirada_participacion_inbound();
 
                 -- La ranura anterior despacha tipos desconocidos sin ejecutar el suscriptor.
@@ -220,6 +248,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 DROP TRIGGER avisar_vigencia_inbound ON public."ContratosAcceso";
                 DROP FUNCTION public.avisar_vigencia_inbound();
                 DROP TRIGGER avisar_retirada_participacion_inbound ON public."ParticipacionesContratoAcceso";
+                DROP TRIGGER avisar_reincorporacion_inbound ON public."ParticipacionesContratoAcceso";
                 DROP FUNCTION public.avisar_retirada_participacion_inbound();
                 DROP TRIGGER conservar_aviso_vigencia_inbound ON public."EventosBandejaSalida";
                 DROP FUNCTION public.conservar_aviso_vigencia_inbound();

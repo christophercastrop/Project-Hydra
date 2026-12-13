@@ -52,14 +52,21 @@ public sealed class AnadeVigenciasCumplimientoInboundTests : IAsyncLifetime
             Guid.NewGuid(), Guid.NewGuid());
         // Había una observación anterior a la protección. No debe originar otra fila.
         var anteriorSalud = salud.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, cerrado.FechaInicio)!;
-        salud.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, cierre, revelaSalud: true);
         db.EstadosCumplimientoInbound.Add(salud);
         db.CambiosCumplimientoInbound.Add(anteriorSalud);
         await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
 
         var migrador = db.GetService<IMigrator>();
         await migrador.MigrateAsync(Anterior);
+        // Ambos estados de salud se guardan como Apto en el esquema anterior, con las bajas aún sin procesar.
+        salud.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, cierre, revelaSalud: true);
+        var saludRetirada = new EstadoCumplimientoInbound(conRetirada.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.NewGuid(), Guid.NewGuid());
+        saludRetirada.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, conRetirada.FechaInicio, revelaSalud: true);
+        db.EstadosCumplimientoInbound.Add(saludRetirada);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
         await migrador.MigrateAsync();
         await ComprobarAsync();
         await migrador.MigrateAsync(Anterior);
@@ -92,10 +99,19 @@ public sealed class AnadeVigenciasCumplimientoInboundTests : IAsyncLifetime
             cambios.Should().HaveCount(6);
             cambios.Single(c => c.EstadoCumplimientoId == sinHistorial.Id && c.Estado == null).FechaEfecto.Should().Be(retirada);
             cambios.Single(c => c.EstadoCumplimientoId == salud.Id).Id.Should().Be(anteriorSalud.Id);
-            (await db.EstadosCumplimientoInbound.AsNoTracking().SingleAsync(e => e.Id == salud.Id))
-                .Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+            cambios.Should().NotContain(c => c.EstadoCumplimientoId == saludRetirada.Id);
             var consulta = new ObtenerCumplimientoInboundAFechaQueryHandler(db, db, new AlcanceDatosServiceFalso(),
                 new AutorizacionInboundQuePermite(), TimeProvider.System);
+            foreach (var protegido in new[] { salud, saludRetirada })
+            {
+                var pregunta = new ObtenerCumplimientoInboundAFechaQuery(protegido.ContratoAccesoId, protegido.ParticipacionId,
+                    protegido.TrabajadorOrigenId, protegido.TipoDocumentoId, _hoy);
+                (await consulta.Handle(pregunta, CancellationToken.None)).Should().BeNull();
+                var actual = await db.EstadosCumplimientoInbound.AsNoTracking().SingleAsync(e => e.Id == protegido.Id);
+                actual.SoloEstadoActual.Should().BeTrue();
+                actual.Estado.Should().BeNull();
+                actual.Revision.Should().Be(protegido.Revision + 1);
+            }
             foreach (var (estado, fecha, revision) in new[] { (delCierre, cierre.AddDays(1), 2), (deRetirada, retirada, 3) })
             {
                 var baja = cambios.Single(c => c.EstadoCumplimientoId == estado.Id && c.Estado == null);
