@@ -16,7 +16,7 @@
     <value>Aviso interno de TALVEG</value>
   </data>
   <data name="Mensaje" xml:space="preserve">
-    <value>Tienes un aviso interno de Inbound. Inicia sesión en TALVEG para revisar la información disponible.</value>
+    <value>Tienes un aviso interno. Inicia sesión en TALVEG para revisar la información disponible.</value>
   </data>
   <data name="Accion" xml:space="preserve">
     <value>Ir al inicio de TALVEG</value>

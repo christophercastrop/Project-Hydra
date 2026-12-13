@@ -225,20 +225,16 @@ public sealed class ServicioValidacionInboundConBackend(
     private static EntidadValidable Entidad(DocumentoPendienteInboundDto fila) =>
         fila.TrabajadorId is null ? EntidadValidable.Empresa : EntidadValidable.Trabajador;
 
-    // Sin fecha de subida en la lectura Inbound, la antigüedad en la cola se cuenta desde la emisión del original.
-    private static DateTime Subido(DocumentoPendienteInboundDto fila) =>
-        DateTime.SpecifyKind(fila.FechaEmision.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
-
     private DocumentoPorValidar AFila(Guid id, DocumentoPendienteInboundDto fila) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
             fila.EmpresaContratista ?? EmpresaNoDisponible,
-            RolEmpresaContratista, [fila.Centro], Subido(fila), ResultadoLectura.SinDetectar, DatosAfectados: 0,
+            RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, ResultadoLectura.SinDetectar, DatosAfectados: 0,
             Propio: fila.SubidoPorQuienValida);
 
     private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
             fila.EmpresaContratista ?? EmpresaNoDisponible,
-            RolEmpresaContratista, fila.CifEmpresaContratista ?? "—", [fila.Centro], Subido(fila),
+            RolEmpresaContratista, fila.CifEmpresaContratista ?? "—", [fila.Centro], fila.SubidoUtc,
             Origen: "Empresa contratista", Requisito: fila.TipoDocumentoNombre, NombreArchivo: fila.TipoDocumentoNombre,
             UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], new CriterioAceptacion(string.Empty, []),
             fila.FechaEmision, fila.FechaVencimiento, VigenciaMeses: null, Vigencia(fila.FechaVencimiento), Anteriores: [],
