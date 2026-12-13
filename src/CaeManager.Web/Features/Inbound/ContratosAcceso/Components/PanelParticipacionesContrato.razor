@@ -51,7 +51,7 @@
                                     @if (Salida(fila) is { } accion)
                                     {
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
-                                               OnClick="() => Abrir(accion, fila)">@TextoAccion(accion)</Boton>
+                                               aria-label="@($"{TextoAccion(accion)}: {Nombre(fila)}")" OnClick="() => Abrir(accion, fila)">@TextoAccion(accion)</Boton>
                                     }
                                     else if (fila.Estado == EstadoParticipacionContrato.Activa)
                                     {

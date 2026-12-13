@@ -240,11 +240,6 @@ public partial class ContratoAccesoDetalle
 
             var (fila, nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
             if (lectura != _lecturaFicha) return;
-            if (fila is null)
-            {
-                _errorCarga = true;
-                return;
-            }
 
             var actividades = await Actividad.ObtenerAsync([contrato.Id]);
             var puedeEscribir = await PuedeEscribirAsync();
@@ -311,9 +306,7 @@ public partial class ContratoAccesoDetalle
         {
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
             if (contrato is null) return;
-            var ficha = await Resolutor.ResolverFichaAsync(contrato);
-            if (ficha.Fila is not null)
-                (_fila, _nombresPorParticipacion) = ficha;
+            (_fila, _nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
         }
         catch (Exception)
         {

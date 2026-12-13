@@ -205,6 +205,26 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         cut.Markup.Should().NotContain("Andamios").And.NotContain("B10380186").And.NotContain(_segunda.EmpresaContratistaId.ToString());
     }
 
+    [Fact]
+    public async Task Sin_datos_de_presentacion_la_ficha_se_abre_sin_nombres()
+    {
+        _mediador.SinDatos = true;
+
+        var cut = await AbrirAsync([_primera, _segunda]);
+
+        cut.Find($"{Panel} tbody tr:first-child").TextContent.Should().Contain("Empresa no disponible · Participación 1");
+        cut.FindAll($"{Panel} tbody tr").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Cada_accion_dice_sobre_que_Participacion_actua()
+    {
+        var cut = await AbrirAsync([_primera, _segunda]);
+
+        cut.FindAll($"{Panel} tbody button").Select(b => b.GetAttribute("aria-label")).Should()
+            .Equal("Retirar Participación: Montajes", "Retirar Participación: Empresa no disponible · Participación 2");
+    }
+
     [Theory]
     [InlineData(Roles.Consulta, true)]
     [InlineData(Roles.GestorCae, false)]
@@ -225,6 +245,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     {
         public ContratoAccesoDto Contrato { get; set; } = default!;
         public Dictionary<Guid, string> NombresPorParticipacion { get; } = [];
+        public bool SinDatos { get; set; }
         public IReadOnlyList<EmpresaContratistaOpcionDto> Opciones { get; set; } = [];
         public Result ResultadoSalida { get; set; } = Result.Exito();
         public string Rol { get; set; } = Roles.GestorCae;
@@ -236,6 +257,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
+                ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),
                 ObtenerDatosDeFilasContratoAccesoQuery { IncluirNombresDeParticipaciones: true } => new DatosFilaContratoAccesoDto[]
                 {
                     new(Contrato.Id, "Montajes", "B12345674", "Nave", "Logística")
