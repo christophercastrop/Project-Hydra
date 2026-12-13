@@ -1,6 +1,8 @@
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
@@ -14,6 +16,8 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
     /// <summary>Nombre exacto del índice único de la clave de idempotencia por Tenant (RegistroAccesoConfiguration).</summary>
     internal const string IndiceUnicoClave = "IX_RegistrosAcceso_TenantId_ClaveIdempotencia";
 
+    private const string EspacioCerrojo = "app.registro_acceso_trabajador_centro:";
+
     public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking().FirstOrDefaultAsync(r => r.ClaveIdempotencia == claveIdempotencia, cancellationToken);
 
@@ -21,11 +25,48 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking()
             .Where(r => r.CentroId == centroId && r.TenantOrigenId == tenantOrigenId && r.TrabajadorOrigenId == trabajadorOrigenId)
-            .OrderByDescending(r => r.OcurridoEnUtc)
-            .ThenByDescending(r => r.HoraCorregida)
-            .ThenByDescending(r => r.RegistradoEnUtc)
-            .ThenByDescending(r => r.Id)
+            .MasRecientesPrimero()
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <remarks>
+    /// Candado de asesoramiento de transacción con espacio propio, como <see cref="BloqueoCarteraUsuario"/>: no depende de que
+    /// exista una fila que bloquear (la primera entrada no tiene ninguna) ni pide privilegio de UPDATE sobre la bitácora, que el
+    /// runtime no tiene. Una colisión de hash solo serializa de más.
+    /// </remarks>
+    public Task BloquearDelTrabajadorEnCentroAsync(
+        Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
+    {
+        ExigirTransaccion();
+
+        var clave = $"{EspacioCerrojo}{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}";
+        return dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
+
+    public Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default)
+    {
+        ExigirTransaccion();
+        cancellationToken.ThrowIfCancellationRequested();
+        return dbContext.BloquearVigenciaDeCentrosAsync([centroId], paraEntrada: true);
+    }
+
+    public async Task<bool> BloquearCredencialAsync(Guid tenantTceId, Guid credencialId, CancellationToken cancellationToken = default)
+    {
+        ExigirTransaccion();
+        var filas = await dbContext.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM public."CredencialesAcceso"
+            WHERE "TenantId" = {tenantTceId} AND "Id" = {credencialId}
+            FOR SHARE
+            """).ToListAsync(cancellationToken);
+        return filas.Count == 1;
+    }
+
+    private void ExigirTransaccion()
+    {
+        // Una instantánea anterior a la espera ocultaría una salida, retirada o regeneración recién confirmada.
+        if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
+            throw new InvalidOperationException("El registro de acceso exige una transacción READ COMMITTED.");
+    }
 
     public void Agregar(RegistroAcceso registro) => dbContext.RegistrosAcceso.Add(registro);
 

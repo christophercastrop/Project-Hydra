@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Pestana" xml:space="preserve">
+    <value>Participaciones</value>
+  </data>
+  <data name="Titulo" xml:space="preserve">
+    <value>Participaciones de Empresas contratistas</value>
+  </data>
+  <data name="SinParticipaciones" xml:space="preserve">
+    <value>No hay Participaciones en este contrato</value>
+  </data>
+  <data name="Empresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="FechaAlta" xml:space="preserve">
+    <value>Fecha de alta</value>
+  </data>
+  <data name="FechaRetirada" xml:space="preserve">
+    <value>Fecha de retirada</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="Activa" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="Futura" xml:space="preserve">
+    <value>Futura</value>
+  </data>
+  <data name="Retirada" xml:space="preserve">
+    <value>Retirada</value>
+  </data>
+  <data name="Anulada" xml:space="preserve">
+    <value>Anulada</value>
+  </data>
+  <data name="Anadir" xml:space="preserve">
+    <value>Añadir Participación</value>
+  </data>
+  <data name="Retirar" xml:space="preserve">
+    <value>Retirar Participación</value>
+  </data>
+  <data name="Anular" xml:space="preserve">
+    <value>Anular Participación</value>
+  </data>
+  <data name="Descartar" xml:space="preserve">
+    <value>Descartar cambios</value>
+  </data>
+  <data name="MensajeAnadir" xml:space="preserve">
+    <value>Elige la Empresa contratista y la fecha de alta. La vinculación del contrato por CIF se mantiene sin cambios.</value>
+  </data>
+  <data name="MensajeRetirar" xml:space="preserve">
+    <value>{0} · Alta del {1}. La Participación dejará de contar el mismo día de la retirada.</value>
+  </data>
+  <data name="MensajeAnular" xml:space="preserve">
+    <value>{0} · Alta prevista para el {1}. La Participación quedará anulada y se conservará en el historial.</value>
+  </data>
+  <data name="SinRelevo" xml:space="preserve">
+    <value>Debe quedar otra Participación activa.</value>
+  </data>
+  <data name="SinOpciones" xml:space="preserve">
+    <value>No hay otras Empresas contratistas disponibles para añadir al contrato.</value>
+  </data>
+  <data name="AltaInvalida" xml:space="preserve">
+    <value>Indica una fecha de alta dentro del contrato y posterior a la última retirada, si la hubo.</value>
+  </data>
+  <data name="RetiradaInvalida" xml:space="preserve">
+    <value>Elige una fecha desde el alta hasta hoy, dentro del contrato y con otra Participación activa ese día.</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>Se ha actualizado la Participación.</value>
+  </data>
+  <data name="SinNombre" xml:space="preserve">
+    <value>Empresa no disponible · Participación {0}</value>
+  </data>
+</root>

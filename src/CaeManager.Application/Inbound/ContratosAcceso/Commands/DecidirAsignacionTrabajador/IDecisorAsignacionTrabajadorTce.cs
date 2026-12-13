@@ -16,6 +16,13 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignac
 /// </summary>
 public interface IDecisorAsignacionTrabajadorTce
 {
+    /// <summary>
+    /// Toma el bloqueo compartido de cartera de la cuenta indicada y de las cuentas de su equipo
+    /// identificadas antes de bloquear. No cubre las cuentas que se incorporen después de esa consulta.
+    /// Dura hasta el final de la transacción. Quien llama debe releer el ámbito efectivo tras la espera.
+    /// </summary>
+    Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+
     /// <param name="contratoAccesoId">El contrato cuya cartera ya comprobó quien llama: la asignación tiene que ser suya.</param>
     /// <param name="superarCupo">La confirmación explícita de superar el cupo (D4); sin ella, superarlo no escribe.</param>
     Task<RespuestaDecisionAsignacion> DecidirAsync(
