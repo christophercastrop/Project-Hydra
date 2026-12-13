@@ -1,3 +1,4 @@
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Tests.Email;
 using Microsoft.Extensions.Logging;
@@ -79,11 +80,14 @@ public sealed class InboundTenantTecTests : BunitContext
         public bool Disponible => disponible;
 
         public SolicitudSubidaTec? Recibida { get; private set; }
+        public int Envios { get; private set; }
+        public Task<RespuestaSubidaTec>? EnCurso { get; init; }
 
         public Task<RespuestaSubidaTec> SubirAsync(SolicitudSubidaTec solicitud, CancellationToken ct = default)
         {
+            Envios++;
             Recibida = solicitud;
-            return Task.FromResult(respuesta);
+            return EnCurso ?? Task.FromResult(respuesta);
         }
     }
 
@@ -355,12 +359,100 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.TextContent.Should().Contain("Aptitud médica");
         dialogo.TextContent.Should().Contain("Cliente");
         dialogo.TextContent.Should().Contain("Sube solo el certificado de aptitud; un informe con datos de salud no se acepta ni se guarda.");
-        dialogo.TextContent.Should().Contain("PDF, Word (.docx) o foto (JPG, PNG), hasta 10 MB.");
+        dialogo.TextContent.Should().Contain("PDF, Word (.docx) o foto (JPG, PNG). Hasta 10 MB por archivo, 20 archivos y 50 MB en total.");
         dialogo.TextContent.Should().Contain("Usar la cámara");
         dialogo.TextContent.Should().Contain("Comprobación al momento");
         var subir = BotonDelDialogo(cut, "Subir");
         subir.HasAttribute("disabled").Should().BeTrue();
         subir.GetAttribute("title").Should().Contain("todavía no está disponible");
+    }
+
+    [Fact]
+    public void SubirDocumento_permite_quitar_el_invalido_anadir_otra_seleccion_y_cambiar_el_orden()
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+
+        cut.Find(".sub-zona input").HasAttribute("multiple").Should().BeTrue();
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
+            InputFileContent.CreateFromText("zip", "datos.zip"));
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("2 (datos.zip)");
+        cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "dos.pdf"));
+        BotonDelDialogo(cut, "Mover después").Click();
+        cut.FindAll(".sub-archivos li > span")
+            .Select(e => e.TextContent).Should().Equal("dos.pdf", "uno.pdf");
+
+        BotonDelDialogo(cut, "Subir").Click();
+
+        subida.Envios.Should().Be(1);
+        subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("dos.pdf", "uno.pdf");
+    }
+
+    [Fact]
+    public void SubirDocumento_rechaza_la_seleccion_excesiva_sin_recortarla()
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "primero.pdf"));
+        cut.FindComponent<InputFile>().UploadFiles(Enumerable.Range(1, 21)
+            .Select(i => InputFileContent.CreateFromText("%PDF", $"{i}.pdf")).ToArray());
+
+        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("20 archivos");
+        cut.FindAll(".sub-archivos li").Should().ContainSingle().Which.TextContent.Should().Contain("primero.pdf");
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        subida.Envios.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SubirDocumento_ignora_el_doble_clic_y_no_aplica_una_respuesta_a_otro_formulario(bool navegar, bool volver)
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
+            InputFileContent.CreateFromText("%PDF", "dos.pdf"));
+
+        var guardar = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.OnGuardar;
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
+        await cut.InvokeAsync(() => guardar.InvokeAsync()).WaitAsync(TimeSpan.FromSeconds(3));
+        if (navegar)
+        {
+            cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+            if (volver)
+                cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+            // La subida en vuelo es de otra visita: bloquea con motivo y no enseña su espera como propia.
+            BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+            BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Be("Espera a que termine la subida del documento anterior.");
+        }
+
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
+        await envio;
+        subida.Envios.Should().Be(1);
+        subida.Recibida!.RequerimientoId.Should().Be(PendienteId);
+        if (navegar)
+        {
+            cut.FindAll(".sub-hecho, .sub-archivos li").Should().BeEmpty();
+            BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        }
+        else
+        {
+            cut.Find(".sub-hecho").TextContent.Should().Contain("Otro pendiente");
+            await cut.InvokeAsync(() => guardar.InvokeAsync());
+            subida.Envios.Should().Be(1);
+        }
     }
 
     [Fact]
@@ -489,7 +581,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         subida.Recibida.Should().NotBeNull();
         subida.Recibida!.RequerimientoId.Should().Be(PendienteId);
-        subida.Recibida.NombreArchivo.Should().Be("aptitud.pdf");
+        subida.Recibida.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("aptitud.pdf");
         var dialogo = cut.Find("[role=dialog]").TextContent;
         dialogo.Should().Contain("Pendiente de validar");
         dialogo.Should().Contain("Lo validará Logística Delta Sur S.A.");
@@ -510,7 +602,8 @@ public sealed class InboundTenantTecTests : BunitContext
             new RespuestaSubidaTec(ResultadoSubidaTec.Subido, siguiente.Id, siguiente.Nombre)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
         cut.FindAll($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Should().BeEmpty();
-        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
+            InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
 
         lista.Datos =
         [

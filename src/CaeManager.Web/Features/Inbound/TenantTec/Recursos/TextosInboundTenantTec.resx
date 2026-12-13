@@ -675,6 +675,42 @@
   <data name="Revocar" xml:space="preserve">
     <value>Revocar</value>
   </data>
+  <data name="SbAntes" xml:space="preserve">
+    <value>Mover antes</value>
+  </data>
+  <data name="SbCantidad" xml:space="preserve">
+    <value>Elige entre 1 y {0} archivos en total.</value>
+  </data>
+  <data name="SbCombinacion" xml:space="preserve">
+    <value>Los archivos se combinan en un único PDF en el orden de la lista.</value>
+  </data>
+  <data name="SbDespues" xml:space="preserve">
+    <value>Mover después</value>
+  </data>
+  <data name="SbFalloArchivo" xml:space="preserve">
+    <value>Archivo {0} ({1}). {2}</value>
+  </data>
+  <data name="SbFirma" xml:space="preserve">
+    <value>El contenido no coincide con el formato admitido.</value>
+  </data>
+  <data name="SbLectura" xml:space="preserve">
+    <value>No se ha podido leer el archivo. Vuelve a seleccionarlo.</value>
+  </data>
+  <data name="SbLongitud" xml:space="preserve">
+    <value>El tamaño real no coincide con el indicado.</value>
+  </data>
+  <data name="SbNoConvertido" xml:space="preserve">
+    <value>No se ha podido incorporar al PDF. Comprueba que se abre sin contraseña y que contiene páginas legibles.</value>
+  </data>
+  <data name="SbQuitar" xml:space="preserve">
+    <value>Quitar</value>
+  </data>
+  <data name="SbTotal" xml:space="preserve">
+    <value>El conjunto supera los {0} MB.</value>
+  </data>
+  <data name="SbVacio" xml:space="preserve">
+    <value>El archivo está vacío.</value>
+  </data>
   <data name="SbAnteriores" xml:space="preserve">
     <value>Documentos subidos antes</value>
   </data>
@@ -709,7 +745,7 @@
     <value>Formato admitido: {0}.</value>
   </data>
   <data name="SbCheckTamano" xml:space="preserve">
-    <value>El archivo supera los 10 MB.</value>
+    <value>El archivo supera los {0} MB.</value>
   </data>
   <data name="SbCliente" xml:space="preserve">
     <value>Cliente</value>
@@ -733,7 +769,7 @@
     <value>No se ha podido subir el documento. Inténtalo de nuevo.</value>
   </data>
   <data name="SbFormatos" xml:space="preserve">
-    <value>PDF, Word (.docx) o foto (JPG, PNG), hasta 10 MB.</value>
+    <value>PDF, Word (.docx) o foto (JPG, PNG). Hasta {0} MB por archivo, {1} archivos y {2} MB en total.</value>
   </data>
   <data name="SbHechoTitulo" xml:space="preserve">
     <value>Documento subido</value>
@@ -775,7 +811,7 @@
     <value>Fecha de vencimiento</value>
   </data>
   <data name="SbZona" xml:space="preserve">
-    <value>Arrastra aquí el archivo o selecciónalo</value>
+    <value>Añadir archivos</value>
   </data>
   <data name="Subir" xml:space="preserve">
     <value>Subir</value>
@@ -1307,5 +1343,8 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>Es posible que el perfil del trabajador se haya guardado. Recarga la página para comprobarlo antes de volver a intentarlo.</value>
+  </data>
+  <data name="SbOtraSubida" xml:space="preserve">
+    <value>Espera a que termine la subida del documento anterior.</value>
   </data>
 </root>

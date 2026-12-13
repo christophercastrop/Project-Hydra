@@ -21,6 +21,17 @@
     background: var(--color-warning-50);
 }
 
+.sub-archivos {
+    padding-inline-start: 24px;
+    overflow-wrap: anywhere;
+}
+
+.sub-archivos li > div {
+    display: flex;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
 .sub-zona {
     display: flex;
     flex-direction: column;

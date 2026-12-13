@@ -151,22 +151,96 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     private static IPresupuestoMemoriaDocumentos Presupuesto() =>
         new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
 
-    private static byte[] PdfDeUnaPagina()
+    private static byte[] PdfDeUnaPagina(int giro = 0)
     {
         using var documento = new PdfSharp.Pdf.PdfDocument();
-        documento.AddPage();
+        documento.AddPage().Rotate = giro;
         using var memoria = new MemoryStream();
         documento.Save(memoria);
         return memoria.ToArray();
     }
 
-    private static SubidaDocumentoTenantTecConBackend Adaptador(
+    private SubidaDocumentoTenantTecConBackend Adaptador(
         MediadorDePrueba mediador, AlmacenEnMemoria almacen, ILogger<SubidaDocumentoTenantTecConBackend>? registro = null) =>
         new(mediador, almacen, new ConversorQueNadieDebeTocar(), Presupuesto(),
-            registro ?? NullLogger<SubidaDocumentoTenantTecConBackend>.Instance);
+            registro ?? NullLogger<SubidaDocumentoTenantTecConBackend>.Instance,
+            Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
     private static SolicitudSubidaTec Solicitud(Guid requerimientoId, byte[] contenido, string nombre = "formacion.pdf", DateOnly? emision = null) =>
-        new(requerimientoId, nombre, "application/pdf", contenido.Length, new MemoryStream(contenido), emision, null, "Curso de 2026");
+        new(requerimientoId, [Archivo(nombre, contenido)], emision, null, "Curso de 2026");
+
+    private static ArchivoSubidaTec Archivo(string nombre, byte[] contenido) =>
+        new(nombre, contenido.Length, _ => new MemoryStream(contenido));
+
+    [Fact]
+    public async Task Dos_archivos_se_guardan_en_orden_en_un_solo_PDF_con_un_comando_y_un_siguiente_pendiente()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var otra = Fila("Entrega de EPI", "Marta Ruiz");
+        var mediador = new MediadorDePrueba([fila, otra]);
+        var almacen = new AlmacenEnMemoria();
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("z.pdf", PdfDeUnaPagina(90)), Archivo("a.pdf", PdfDeUnaPagina(180))], null, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        respuesta.SiguientePendienteId.Should().Be(otra.Id);
+        var comando = mediador.Subidas.Should().ContainSingle().Which;
+        comando.SujetoId.Should().Be(fila.SujetoId);
+        almacen.Guardados.Should().ContainSingle();
+        using var flujo = new MemoryStream(almacen.Guardados[comando.ArchivoUrl]);
+        using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        pdf.PageCount.Should().Be(2);
+        pdf.Pages[0].Rotate.Should().Be(90);
+        pdf.Pages[1].Rotate.Should().Be(180);
+    }
+
+    [Theory]
+    [InlineData("sin firma", 0, "contenido")]
+    [InlineData("%PDF-truncado", 0, "incorporar al PDF")]
+    [InlineData("%PDF-truncado", 1, "tamaño real")]
+    [InlineData("%PDF-truncado", -1, "tamaño real")]
+    public async Task Un_archivo_invalido_entre_dos_identifica_el_fallo_y_no_guarda_nada(string datos, int diferencia, string motivo)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var malo = Archivo("medio.pdf", System.Text.Encoding.UTF8.GetBytes(datos));
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", PdfDeUnaPagina()), malo with { Tamano = malo.Tamano + diferencia },
+                Archivo("tres.pdf", PdfDeUnaPagina())], null, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain("2 (medio.pdf)").And.Contain(motivo);
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(21, 100, "20 archivos")]
+    [InlineData(6, LimitesArchivoSubido.TamanoMaximoBytes, "50 MB")]
+    [InlineData(1, LimitesArchivoSubido.TamanoMaximoBytes + 1, "10 MB")]
+    [InlineData(1, 0, "vacío")]
+    public async Task Los_limites_se_validan_en_el_servidor_antes_de_abrir_flujos(int cantidad, int tamano, string motivo)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var abiertos = 0;
+        var archivo = new ArchivoSubidaTec("origen.pdf", tamano, _ => { abiertos++; return Stream.Null; });
+        var solicitud = new SolicitudSubidaTec(fila.Id, Enumerable.Repeat(archivo, cantidad).ToArray(), null, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain(motivo);
+        abiertos.Should().Be(0);
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Un_PDF_se_guarda_y_se_manda_con_el_trio_del_requerimiento_y_ofrece_el_siguiente_pendiente_subible()
@@ -334,7 +408,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, "esto no es un PDF"u8.ToArray()));
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
-        respuesta.Mensaje.Should().Be(CaeManager.Application.Common.Archivos.ValidadorFirmaArchivo.MensajeDocumentoNoValido);
+        respuesta.Mensaje.Should().Contain("formacion.pdf").And.Contain("contenido");
         mediador.Subidas.Should().BeEmpty();
         almacen.Guardados.Should().BeEmpty();
     }
@@ -380,13 +454,28 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         if (lectura != EstadoLecturaTenantTce.Lee)
             cut.Find("[role=dialog]").TextContent.Should().Contain(mensaje);
 
-        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary(PdfDeUnaPagina(), "formacion.pdf", contentType: "application/pdf"));
+        cut.FindComponent<InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary(PdfDeUnaPagina(90), "anverso.pdf", contentType: "application/pdf"),
+            InputFileContent.CreateFromText("sin firma", "incorrecto.pdf"),
+            InputFileContent.CreateFromBinary(PdfDeUnaPagina(180), "reverso.pdf", contentType: "application/pdf"));
+        BotonDelDialogo(cut, "Subir").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("2 (incorrecto.pdf)"));
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
+        cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
+        BotonDelDialogo(cut, "Mover después").Click();
         BotonDelDialogo(cut, "Subir").Click();
 
         cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));
         almacen.Guardados.Should().ContainSingle();
         mediador.Subidas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
-        mediador.Consultas.Should().Be(2);
+        mediador.Consultas.Should().Be(3, "la lectura inicial de cada intento y la del siguiente pendiente tras el éxito");
+        using var flujo = new MemoryStream(almacen.Guardados.Values.Single());
+        using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        pdf.PageCount.Should().Be(2);
+        pdf.Pages[0].Rotate.Should().Be(180);
+        pdf.Pages[1].Rotate.Should().Be(90);
         var consultasAntesDeCerrar = mediadorListado.Consultas;
 
         BotonDelDialogo(cut, "Más tarde").Click();

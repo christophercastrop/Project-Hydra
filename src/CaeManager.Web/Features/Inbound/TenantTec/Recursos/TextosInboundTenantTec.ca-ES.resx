@@ -675,6 +675,42 @@
   <data name="Revocar" xml:space="preserve">
     <value>Revoca</value>
   </data>
+  <data name="SbAntes" xml:space="preserve">
+    <value>Mou abans</value>
+  </data>
+  <data name="SbCantidad" xml:space="preserve">
+    <value>Tria entre 1 i {0} arxius en total.</value>
+  </data>
+  <data name="SbCombinacion" xml:space="preserve">
+    <value>Els arxius es combinen en un únic PDF en l’ordre de la llista.</value>
+  </data>
+  <data name="SbDespues" xml:space="preserve">
+    <value>Mou després</value>
+  </data>
+  <data name="SbFalloArchivo" xml:space="preserve">
+    <value>Arxiu {0} ({1}). {2}</value>
+  </data>
+  <data name="SbFirma" xml:space="preserve">
+    <value>El contingut no coincideix amb el format admès.</value>
+  </data>
+  <data name="SbLectura" xml:space="preserve">
+    <value>No s’ha pogut llegir l’arxiu. Torna’l a seleccionar.</value>
+  </data>
+  <data name="SbLongitud" xml:space="preserve">
+    <value>La mida real no coincideix amb la indicada.</value>
+  </data>
+  <data name="SbNoConvertido" xml:space="preserve">
+    <value>No s’ha pogut incorporar al PDF. Comprova que s’obre sense contrasenya i que conté pàgines llegibles.</value>
+  </data>
+  <data name="SbQuitar" xml:space="preserve">
+    <value>Treu</value>
+  </data>
+  <data name="SbTotal" xml:space="preserve">
+    <value>El conjunt supera els {0} MB.</value>
+  </data>
+  <data name="SbVacio" xml:space="preserve">
+    <value>L’arxiu és buit.</value>
+  </data>
   <data name="SbAnteriores" xml:space="preserve">
     <value>Documents pujats abans</value>
   </data>
@@ -709,7 +745,7 @@
     <value>Format admès: {0}.</value>
   </data>
   <data name="SbCheckTamano" xml:space="preserve">
-    <value>L&apos;arxiu supera els 10 MB.</value>
+    <value>L’arxiu supera els {0} MB.</value>
   </data>
   <data name="SbCliente" xml:space="preserve">
     <value>Client</value>
@@ -733,7 +769,7 @@
     <value>No s&apos;ha pogut pujar el document. Torna-ho a provar.</value>
   </data>
   <data name="SbFormatos" xml:space="preserve">
-    <value>PDF, Word (.docx) o foto (JPG, PNG), fins a 10 MB.</value>
+    <value>PDF, Word (.docx) o foto (JPG, PNG). Fins a {0} MB per arxiu, {1} arxius i {2} MB en total.</value>
   </data>
   <data name="SbHechoTitulo" xml:space="preserve">
     <value>Document pujat</value>
@@ -775,7 +811,7 @@
     <value>Data de venciment</value>
   </data>
   <data name="SbZona" xml:space="preserve">
-    <value>Arrossega aquí l&apos;arxiu o selecciona&apos;l</value>
+    <value>Afegeix arxius</value>
   </data>
   <data name="Subir" xml:space="preserve">
     <value>Puja</value>
@@ -1307,5 +1343,8 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>És possible que el perfil del treballador s’hagi desat. Torna a carregar la pàgina per comprovar-ho abans de tornar-ho a provar.</value>
+  </data>
+  <data name="SbOtraSubida" xml:space="preserve">
+    <value>Espera que acabi la pujada del document anterior.</value>
   </data>
 </root>
