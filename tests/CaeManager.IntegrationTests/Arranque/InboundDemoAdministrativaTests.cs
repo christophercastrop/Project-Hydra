@@ -3,6 +3,8 @@ using CaeManager.Application.Common;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -93,6 +95,7 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
         fixture.Primera.Escribio.Should().BeTrue();
         fixture.Primera.Tenants.Select(t => t.Nombre).Should().BeEquivalentTo(InboundDemoSeeder.NombresTenants);
         fixture.Primera.Discrepancias.Should().BeEmpty();
+        fixture.Primera.Medido.Should().Contain(m => m.Contains("seguro general sí"));
         fixture.SalidaPrimera.Should().Contain("Autoverificación: el lote es el que la siembra declara");
     }
 
@@ -397,6 +400,74 @@ public class InboundDemoAdministrativaNegativasTests
         reparada.Should().BeFalse();
         (await db.Empresas.AnyAsync()).Should().BeFalse();
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains(motivo));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_orden_solo_repara_el_seguro_intacto_del_lote_antiguo_y_no_repite_la_edicion(bool editado)
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var opciones = InboundDemoAdministrativaFixture.Opciones(directorio);
+            var registro = new Inbound.LoggerQueCaptura();
+            Task<InboundDemoAdministrativa.Resultado> SembrarAsync() =>
+                InboundDemoAdministrativaFixture.SembrarEnAsync(arnes, opciones, registro);
+
+            (await SembrarAsync()).Discrepancias.Should().BeEmpty();
+            var tce = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            const string cobertura = "Cobertura mínima de 600.000 € por siniestro.";
+            var anterior = await arnes.EnTenantAsync(tce, async (db, _) =>
+            {
+                var plantilla = await db.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.ClienteEmpresarialId != null);
+                var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == "Seguro de Responsabilidad Civil");
+                var seguro = plantilla.Requisitos.Single(r => r.TipoDocumentoId == tipo.Id);
+                seguro.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.GeneralTec);
+                seguro.Criterio.Should().Be(cobertura);
+                plantilla.EditarRequisito(seguro.Id, tipo, null, new AtributosRequisito(
+                    OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, cobertura,
+                    DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoTce)
+                { BloqueaPago = editado });
+                await db.SaveChangesAsync();
+                return (seguro.Id, plantilla.Version);
+            });
+
+            Task<Guid> ComprobarAsync() => arnes.EnTenantAsync(tce, async (db, _) =>
+            {
+                var plantilla = await db.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.ClienteEmpresarialId != null);
+                var seguro = plantilla.Requisitos.Single(r => r.Id == anterior.Id);
+                seguro.AmbitoDocumento.Should().Be(editado ? AmbitoDocumentoRequisito.EspecificoTce : AmbitoDocumentoRequisito.GeneralTec);
+                seguro.Criterio.Should().Be(cobertura);
+                seguro.BloqueaPago.Should().Be(editado);
+                return plantilla.Version;
+            });
+
+            var pasada = await SembrarAsync();
+            pasada.Escribio.Should().Be(!editado);
+            var version = await ComprobarAsync();
+            if (editado)
+            {
+                version.Should().Be(anterior.Version);
+                registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains("No se repara el seguro"));
+                pasada.Discrepancias.Should().ContainSingle().Which.Should().Contain("seguro general");
+            }
+            else
+            {
+                version.Should().NotBe(anterior.Version);
+                pasada.Discrepancias.Should().BeEmpty();
+            }
+
+            var repeticion = await SembrarAsync();
+            repeticion.Escribio.Should().BeFalse();
+            repeticion.Discrepancias.Should().Equal(pasada.Discrepancias);
+            (await ComprobarAsync()).Should().Be(version);
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
     }
 
     [Fact]
