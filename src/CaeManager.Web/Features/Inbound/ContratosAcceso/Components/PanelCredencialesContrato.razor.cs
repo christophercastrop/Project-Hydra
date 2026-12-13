@@ -64,6 +64,7 @@ public partial class PanelCredencialesContrato
     };
 
     [Parameter] public Guid ContratoId { get; set; }
+    [Parameter] public int Revision { get; set; }
 
     /// <summary>La razón social de la Empresa contratista del contrato, para los textos que la nombran.</summary>
     [Parameter] public string? Empresa { get; set; }
@@ -79,6 +80,8 @@ public partial class PanelCredencialesContrato
     private bool _cargando = true;
     private bool _errorCarga;
     private Guid _contratoCargado;
+    private int _revisionCargada;
+    private int _ultimaLectura;
 
     // «Por validar» exige los roles de su [Authorize] (ArchivoValidacionInboundEndpoints.RolesQueValidan): sin ellos no se ofrece.
     private bool _puedeIrAPorValidar;
@@ -109,8 +112,9 @@ public partial class PanelCredencialesContrato
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_contratoCargado != ContratoId)
+        if (_contratoCargado != ContratoId || _revisionCargada != Revision)
         {
+            _revisionCargada = Revision;
             _contratoCargado = ContratoId;
             _puedeIrAPorValidar = await TieneAlgunRolAsync(ArchivoValidacionInboundEndpoints.RolesQueValidan);
             await CargarAsync();
@@ -141,13 +145,17 @@ public partial class PanelCredencialesContrato
     /// <summary>Vuelve a leer sin pasar por el esqueleto. Si la lectura falla o no se ve, la pantalla lo dice.</summary>
     private async Task LeerAsync()
     {
+        var lectura = ++_ultimaLectura;
         try
         {
-            _datos = await Mediator.Send(new ObtenerCredencialesContratoAccesoQuery(ContratoId));
+            var datos = await Mediator.Send(new ObtenerCredencialesContratoAccesoQuery(ContratoId));
+            if (lectura != _ultimaLectura) return;
+            _datos = datos;
             _errorCarga = _datos is null;
         }
         catch (Exception)
         {
+            if (lectura != _ultimaLectura) return;
             _datos = null;
             _errorCarga = true;
         }
