@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
@@ -373,25 +374,29 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Si_desaparece_el_destino_automatico_se_reutiliza_la_lectura_para_el_primer_pendiente_del_recorrido_o_se_termina(bool quedaPendiente)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void Si_desaparece_el_destino_automatico_se_vuelve_al_principio_o_se_termina_el_recorrido(bool quedaPendiente, bool colaVacia)
     {
         var ids = PrepararEmpate(25);
         Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([ids[24], ids[0], ids[1]]);
         var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
-        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var navegacion = Services.GetRequiredService<BunitNavigationManager>();
         Pulsar(cut, "Validar");
         Confirmar(cut);
         navegacion.Uri.Should().EndWith(ids[1].ToString());
 
-        _mediador.Cola.RemoveAll(d => Fila(d.DocumentoOrigenId) == ids[1] ||
+        _mediador.Cola.RemoveAll(d => colaVacia || Fila(d.DocumentoOrigenId) == ids[1] ||
             (!quedaPendiente && Fila(d.DocumentoOrigenId) == ids[24]));
         cut.Render(p => p.Add(x => x.Id, ids[1]));
 
         if (quedaPendiente)
         {
             navegacion.Uri.Should().EndWith(ids[24].ToString());
+            navegacion.History.First().Options.ReplaceHistoryEntry.Should().BeTrue();
+            cut.FindComponents<EstadoCargando>().Should().ContainSingle();
+            cut.Markup.Should().NotContain("El documento no está disponible");
             cut.Render(p => p.Add(x => x.Id, ids[24]));
             cut.Find(".vd-pendientes-boton").Click();
             cut.Find(".vd-fila-actual a").GetAttribute("href").Should().EndWith(ids[24].ToString());
@@ -400,8 +405,51 @@ public class ValidacionInboundConBackendTests : BunitContext
         else
         {
             navegacion.Uri.Should().EndWith(ids[1].ToString());
-            cut.Markup.Should().Contain("No te queda nada por validar");
+            if (colaVacia)
+                cut.Markup.Should().Contain("No te queda nada por validar");
+            else
+                cut.Markup.Should().Contain("Has terminado este recorrido.").And.Contain("Quedan 22 documentos por validar en la cola.")
+                    .And.NotContain("No te queda nada por validar");
+            cut.Find("a[href='/inbound/validacion']").TextContent.Should().Contain("Volver a Documentos por validar");
         }
+        _mediador.Consultas.Should().Be(2);
+    }
+
+    [Fact]
+    public void Al_validar_el_ultimo_del_recorrido_se_indica_si_queda_un_documento_en_la_cola()
+    {
+        var ids = PrepararEmpate(2);
+        Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([ids[0]]);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        cut.Markup.Should().Contain("Has terminado este recorrido.").And.Contain("Queda 1 documento por validar en la cola.")
+            .And.NotContain("No te queda nada por validar");
+        Services.GetRequiredService<BunitNavigationManager>().History.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void El_salto_elige_el_primer_posterior_autorizado_aunque_este_en_otra_pagina(bool desapareceTambienElPosterior)
+    {
+        var ids = PrepararEmpate(25);
+        var esperado = desapareceTambienElPosterior ? ids[3] : ids[24];
+        Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([ids[2], ids[0], ids[1], ids[24], ids[3]]);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        _mediador.Cola.RemoveAll(d => Fila(d.DocumentoOrigenId) == ids[1] ||
+            (desapareceTambienElPosterior && Fila(d.DocumentoOrigenId) == ids[24]));
+        cut.Render(p => p.Add(x => x.Id, ids[1]));
+
+        var navegacion = Services.GetRequiredService<BunitNavigationManager>();
+        navegacion.Uri.Should().EndWith(esperado.ToString());
+        navegacion.History.First().Options.ReplaceHistoryEntry.Should().BeTrue();
+        cut.Render(p => p.Add(x => x.Id, esperado));
+        cut.Find(".vd-pendientes-boton").Click();
+        cut.Find(".vd-fila-actual a").GetAttribute("href").Should().EndWith(esperado.ToString());
         _mediador.Consultas.Should().Be(2);
     }
 
@@ -477,7 +525,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public async Task Si_se_rechaza_Deshacer_durante_el_avance_se_recupera_la_ficha_de_destino()
+    public async Task Durante_Deshacer_se_mantiene_la_carga_y_si_se_rechaza_se_recupera_la_ficha_de_destino()
     {
         var ids = PrepararEmpate(2);
         var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
@@ -485,23 +533,34 @@ public class ValidacionInboundConBackendTests : BunitContext
         Confirmar(cut);
 
         _mediador.RespuestaDeshacer = Result.Fallo(VeredictoInboundErrores.PlazoPasado);
-        var espera = _mediador.RetenerLectura();
+        var espera = _mediador.RetenerLectura(inclusoSiSeCancela: true);
         cut.Render(p => p.Add(x => x.Id, ids[1]));
         await _mediador.InicioLectura;
         _mediador.Espera = null;
+        var respuesta = _mediador.EsperaDeshacer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var renders = cut.RenderCount;
+        var deshacer = cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
         try
         {
-            await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
+            await cut.WaitForStateAsync(() => cut.RenderCount > renders, TimeSpan.FromSeconds(5));
             _mediador.LecturaCanceladaAlDeshacer.Should().BeTrue();
-            _mediador.Consultas.Should().Be(3);
-            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
-            Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
-                .Should().Equal(VeredictoInboundErrores.PlazoPasado.Mensaje);
+            // La lectura cancelada termina mientras Deshacer sigue sin respuesta.
+            renders = cut.RenderCount;
+            espera.SetResult();
+            await cut.WaitForStateAsync(() => cut.RenderCount > renders, TimeSpan.FromSeconds(5));
+            cut.FindComponents<EstadoCargando>().Should().ContainSingle();
+            cut.Markup.Should().NotContain("El documento no está disponible");
         }
         finally
         {
             espera.TrySetResult();
+            respuesta.TrySetResult();
+            await deshacer;
         }
+        _mediador.Consultas.Should().Be(3);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
+            .Should().Equal(VeredictoInboundErrores.PlazoPasado.Mensaje);
     }
 
     [Fact]
@@ -946,12 +1005,15 @@ public class ValidacionInboundConBackendTests : BunitContext
         private TaskCompletionSource<CancellationToken>? _inicio;
         public Task<CancellationToken> InicioLectura => _inicio!.Task.WaitAsync(TimeSpan.FromSeconds(5));
         public TaskCompletionSource? Espera { get; set; }
+        public TaskCompletionSource? EsperaDeshacer { get; set; }
         public bool RegistroAsincrono { get; set; }
         private CancellationToken _lecturaRetenida;
+        private bool _retenerInclusoSiSeCancela;
         public bool LecturaCanceladaAlDeshacer { get; private set; }
 
-        public TaskCompletionSource RetenerLectura()
+        public TaskCompletionSource RetenerLectura(bool inclusoSiSeCancela = false)
         {
+            _retenerInclusoSiSeCancela = inclusoSiSeCancela;
             _inicio = new(TaskCreationOptions.RunContinuationsAsynchronously);
             return Espera = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
@@ -980,11 +1042,13 @@ public class ValidacionInboundConBackendTests : BunitContext
             };
             if (request is RegistrarVeredictoInboundCommand && RegistroAsincrono)
                 await Task.Yield();
+            if (request is DeshacerVeredictoInboundCommand && EsperaDeshacer is { } deshacerRetenido)
+                await deshacerRetenido.Task;
             if (request is ObtenerColaValidacionInboundQuery && Espera is { } espera)
             {
                 _lecturaRetenida = cancellationToken;
                 _inicio!.SetResult(cancellationToken);
-                await espera.Task.WaitAsync(cancellationToken);
+                await espera.Task.WaitAsync(_retenerInclusoSiSeCancela ? CancellationToken.None : cancellationToken);
             }
             return (TResponse)respuesta;
         }

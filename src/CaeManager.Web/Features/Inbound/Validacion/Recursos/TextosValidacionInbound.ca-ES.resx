@@ -96,6 +96,15 @@
   <data name="ColaTerminadaDetalle" xml:space="preserve">
     <value>Has acabat la cua. Si les Empreses contractistes pugen més documents de la teva cartera, apareixeran a Documents per validar.</value>
   </data>
+  <data name="RecorridoTerminado" xml:space="preserve">
+    <value>Has acabat aquest recorregut.</value>
+  </data>
+  <data name="QuedaUnDocumento" xml:space="preserve">
+    <value>Queda 1 document per validar a la cua.</value>
+  </data>
+  <data name="QuedanDocumentos" xml:space="preserve">
+    <value>Queden {0} documents per validar a la cua.</value>
+  </data>
   <data name="VolverACola" xml:space="preserve">
     <value>Tornar a Documents per validar</value>
   </data>

@@ -203,6 +203,17 @@ public partial class ValidacionDocumento : IDisposable
 
     private int TotalPorValidar => _ids.Count == 0 && !_resuelto ? 1 : _ids.Count(x => !_resueltos.Contains(x));
 
+    private (string Titulo, string Detalle) FinDelRecorrido()
+    {
+        var pendientes = _cola?.Ids.Count(x => !_resueltos.Contains(x)) ?? 0;
+        if (pendientes == 0)
+            return (TextosValidacion["ColaTerminada"], TextosValidacion["ColaTerminadaDetalle"]);
+
+        return (TextosValidacion["RecorridoTerminado"], pendientes == 1
+            ? TextosValidacion["QuedaUnDocumento"]
+            : TextosValidacion["QuedanDocumentos", pendientes]);
+    }
+
     private Guid? PrimerPendiente(Guid? excluir = null) =>
         _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
 
@@ -307,15 +318,16 @@ public partial class ValidacionDocumento : IDisposable
             }
             else
             {
-                // Se conserva también la primera alternativa por si queda fuera de la página de destino.
+                // Se conserva también la alternativa por si queda fuera de la página de destino.
                 var automatico = _avance is not null;
-                var alternativa = automatico ? PrimerPendiente(Id) : null;
+                var alternativa = automatico ? SiguienteId ?? PrimerPendiente(Id) : null;
                 var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id, DocumentoAbierto: alternativa), lectura.Token);
                 if (lectura.IsCancellationRequested) return;
                 _avance = null;
                 _cola = colaRespuesta.Valor;
                 if (automatico && _cola is not null && !_cola.Ids.Contains(Id))
                 {
+                    var posteriores = _ids.SkipWhile(x => x != Id).Skip(1).ToHashSet();
                     _ids = [.. _ids.Intersect(_cola.Ids).Where(x => !_resueltos.Contains(x))];
                     if (_ids.Count == 0)
                     {
@@ -323,8 +335,9 @@ public partial class ValidacionDocumento : IDisposable
                         return;
                     }
 
-                    _avance = (_ids[0], true);
-                    Navegacion.NavigateTo($"/inbound/validacion/{_ids[0]}", replace: true);
+                    var siguiente = _ids.FirstOrDefault(posteriores.Contains, _ids[0]);
+                    _avance = (siguiente, true);
+                    Navegacion.NavigateTo($"/inbound/validacion/{siguiente}", replace: true);
                     return;
                 }
 
@@ -332,6 +345,7 @@ public partial class ValidacionDocumento : IDisposable
                 if (_cola is not null && !_ids.Contains(Id)) return;
             }
 
+            // Si también desaparece el candidato al reutilizar la cola, se muestra como no disponible sin reintentar.
             var respuesta = await Servicio.ObtenerDocumentoAsync(Id, lectura.Token);
             if (lectura.IsCancellationRequested) return;
             _doc = respuesta.Valor;

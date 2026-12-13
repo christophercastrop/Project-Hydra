@@ -51,8 +51,8 @@
     }
     else if (_terminado)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["ColaTerminada"]"
-                     Descripcion="@TextosValidacion["ColaTerminadaDetalle"]">
+        var (titulo, detalle) = FinDelRecorrido();
+        <EstadoVacio NombreIcono="vacio" Titulo="@titulo" Descripcion="@detalle">
             <Accion>
                 <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
             </Accion>

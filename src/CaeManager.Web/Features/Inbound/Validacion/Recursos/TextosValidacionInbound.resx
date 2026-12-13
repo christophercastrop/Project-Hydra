@@ -96,6 +96,15 @@
   <data name="ColaTerminadaDetalle" xml:space="preserve">
     <value>Has terminado la cola. Si las Empresas contratistas suben más documentos de tu cartera, aparecerán en Documentos por validar.</value>
   </data>
+  <data name="RecorridoTerminado" xml:space="preserve">
+    <value>Has terminado este recorrido.</value>
+  </data>
+  <data name="QuedaUnDocumento" xml:space="preserve">
+    <value>Queda 1 documento por validar en la cola.</value>
+  </data>
+  <data name="QuedanDocumentos" xml:space="preserve">
+    <value>Quedan {0} documentos por validar en la cola.</value>
+  </data>
   <data name="VolverACola" xml:space="preserve">
     <value>Volver a Documentos por validar</value>
   </data>
