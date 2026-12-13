@@ -23,6 +23,23 @@ public class ObtenerTiposDocumentoQueryBusquedaTests
         return (contexto, new CentrosQueryContextFalso());
     }
 
+    [Theory]
+    [InlineData(GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales, true)]
+    [InlineData(GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.CategoriaEspecialSalud, false)]
+    [InlineData(GrupoTipoDocumento.FormacionPrl, SensibilidadDocumental.DatosPersonales, false)]
+    public async Task El_selector_de_alta_indica_si_el_tipo_admite_tolerancia(
+        GrupoTipoDocumento grupo, SensibilidadDocumental sensibilidad, bool admite)
+    {
+        var tipo = new TipoDocumento("Acreditación", 12, true, 1, AmbitoAplicacion.Trabajador, sensibilidad: sensibilidad);
+        tipo.EstablecerGrupo(grupo);
+        var (contexto, centros) = ContextoCon(tipo);
+        var handler = new ObtenerTiposDocumentoQueryHandler(centros, contexto);
+
+        var resultado = await handler.Handle(new ObtenerTiposDocumentoQuery(ParaAltaNueva: true), CancellationToken.None);
+
+        resultado.Single().AdmiteTolerancia.Should().Be(admite);
+    }
+
     [Fact]
     public async Task Encuentra_por_alias_aunque_no_este_en_el_nombre()
     {

@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
@@ -292,6 +293,27 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     }
 
     [Fact]
+    public async Task La_cartera_del_Tenant_entero_sin_acceso_total_ve_el_bloqueo_conjunto()
+    {
+        Ajustar(Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente)), Hoy);
+        Requisito(PlantillaRequisitos.ParaCentro(_centro));
+
+        var lectura = (await Leer(new CarteraUniversal(_cliente, _centro)))!;
+
+        var nivel = lectura.Requisitos.Single(r => r.NivelOrigen == NivelExigencia.N3).NivelHoy!;
+        nivel.BloqueaAcceso.Should().BeFalse();
+        nivel.CubreNiveles.Should().Be(2);
+        nivel.BloqueaAccesoConjunto.Should().BeTrue();
+    }
+
+    private sealed class CarteraUniversal(Guid clienteEmpresarial, Guid centro)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarial], centroIdsVisibles: [centro]),
+            IAlcanceDatosService
+    {
+        public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    [Fact]
     public async Task Una_inclusion_sin_tipo_legible_conserva_su_nivel_y_el_mismo_texto_que_la_plantilla()
     {
         Requisito(PlantillaRequisitos.ParaCentro(_centro));
@@ -366,6 +388,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         sinPlantilla.Requisitos.Should().BeEmpty();
         var incluida = sinPlantilla.Inclusiones.Single();
         incluida.TipoDocumentoId.Should().Be(_formacion.Id);
+        incluida.AdmiteTolerancia.Should().BeTrue();
         incluida.Ajuste.Should().Be(new AjusteContratoDto(ajuste.Id, ajuste.Version, Hoy, null, ajuste.Motivo, null, atributos));
         incluida.NivelHoy!.Vigencias.Single().Meses.Should().Be(4);
         incluida.NivelHoy.ToleranciaDias.Should().Be(7);
@@ -374,6 +397,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         _formacion.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
         var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
         var conPlantilla = (await Leer())!;
+        conPlantilla.Inclusiones.Single().AdmiteTolerancia.Should().BeFalse();
         conPlantilla.Inclusiones.Single().NivelHoy!.ToleranciaDias.Should().Be(0, "la formación obligatoria no admite tolerancia");
         conPlantilla.Inclusiones.Single().Ajuste.Atributos!.ToleranciaDias.Should().Be(7, "el ajuste conserva lo registrado");
         var fila = conPlantilla.Requisitos.Single();

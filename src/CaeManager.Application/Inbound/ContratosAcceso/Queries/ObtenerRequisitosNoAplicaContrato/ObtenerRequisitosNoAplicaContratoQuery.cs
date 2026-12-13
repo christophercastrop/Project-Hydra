@@ -147,6 +147,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 var ajuste = new AjusteContratoDto(a.Id, a.Version, a.VigenteDesde, a.VigenteHasta, a.Motivo, null, atributos);
                 return new InclusionContratoDto(tipoId, Nombre(tipoId), a.Entidad!.Value, ajuste)
                 {
+                    AdmiteTolerancia = conTolerancia.Contains(tipoId),
                     NivelHoy = a.EstaVigente(hoy) ? incluidos.GetValueOrDefault(tipoId) : null,
                 };
             }).ToList();

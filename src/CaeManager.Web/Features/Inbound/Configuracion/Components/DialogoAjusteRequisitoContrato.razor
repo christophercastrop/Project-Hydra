@@ -12,6 +12,7 @@
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
+@inject TimeProvider Reloj
 @inject IStringLocalizer<TextosAjustesContrato> Textos
 @inject IStringLocalizer<TextosPlantillasRequisitos> Plantillas
 @inject IStringLocalizer<TextosNoAplica> Comunes
@@ -158,8 +159,11 @@ else
     private IReadOnlyList<TipoDocumentoListaDto> _tipos = [];
     private AjusteContratoDto? Actual => Edicion.Ajuste;
     private bool Inclusion => Edicion.Fila is null;
+    private TipoDocumentoListaDto? TipoElegido => _tipos.FirstOrDefault(t => t.Id.ToString() == _f.Tipo);
+    private bool AdmiteTolerancia => Edicion.Fila?.AdmiteTolerancia ?? Edicion.Inclusion?.AdmiteTolerancia
+        ?? TipoElegido?.AdmiteTolerancia ?? false;
     private bool DeTrabajador => Edicion.Inclusion?.Entidad == EntidadRequisito.Trabajador
-        || _tipos.Any(t => t.Id.ToString() == _f.Tipo && t.AmbitoAplicacion == AmbitoAplicacion.Trabajador);
+        || TipoElegido?.AmbitoAplicacion == AmbitoAplicacion.Trabajador;
     private string Accion => Textos[Edicion.Accion.ToString()];
     private string Nombre => Edicion.Fila?.TipoDocumentoNombre ?? Edicion.Inclusion?.TipoDocumentoNombre ?? Textos["NivelPropio"];
     private bool Sustituye => Edicion.Accion == Operacion.Cambiar && Actual!.VigenteDesde <= Datos.Hoy;
@@ -222,11 +226,12 @@ else
         if (_desdeInvalido || _f.Desde is null || _f.Desde > Datos.FechaFin
             || (_f.Desde < Minimo && _f.Desde != Actual?.VigenteDesde))
             return Textos["InicioInvalido", MascaraFecha.Formatear(Minimo)];
-        if (Edicion.Accion == Operacion.Incluir && !_tipos.Any(t => t.Id.ToString() == _f.Tipo)) return Textos["ElegirTipo"];
+        if (Edicion.Accion == Operacion.Incluir && TipoElegido is null) return Textos["ElegirTipo"];
         if (Modo == ModoVigenciaRequisito.Fija && Meses is null or < 1 or > AtributosRequisito.VigenciaMaximaMeses)
             return Plantillas["VigenciaMesesInvalida"];
-        if (ConTolerancia && _f.Dias != "" && (Dias is null or < 0 or > AtributosRequisito.ToleranciaMaximaDias
-            || (Dias > 0 && Edicion.Fila is { AdmiteTolerancia: false }))) return Textos["DiasInvalidos"];
+        if (ConTolerancia && _f.Dias != "" && Dias is null or < 0 or > AtributosRequisito.ToleranciaMaximaDias)
+            return Textos["DiasInvalidos"];
+        if (Dias > 0 && !AdmiteTolerancia) return Textos["TipoSinTolerancia"];
         if (!Inclusion && Modo is null && Dias is null && Bloqueo is null) return Textos["SinValores"];
         if (Edicion.Fila is { NivelOrigen: NivelExigencia.N1 } legal
             && ((Bloqueo == false && legal.BloqueaAcceso) || Dias > (legal.ToleranciaPlantilla ?? 0)
@@ -247,16 +252,29 @@ else
         _error = null;
         try
         {
+            if (DiaDeNegocio.Hoy(Reloj) != Datos.Hoy)
+            {
+                await AlRecargar.InvokeAsync(Textos["DiaCambiado"].Value);
+                return;
+            }
             var resultado = await EnviarAsync();
             if (resultado.EsExitoso)
                 await AlRecargar.InvokeAsync(null);
             else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Solapado.Codigo)
                 _error = Textos["Solapado"];
-            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Invalido("").Codigo
-                || resultado.Error.Codigo == AjusteRequisitoContratoErrores.DiaCambiado.Codigo
-                || resultado.Error.Codigo == AjusteRequisitoContratoErrores.SinCambios.Codigo
-                || resultado.Error.Codigo == ContratoAccesoErrores.TransicionNoPermitida("").Codigo)
-                _error = resultado.Error.Mensaje;
+            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.SinCambios.Codigo)
+                _error = Textos["MismoFin"];
+            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Invalido("").Codigo)
+                _error = Textos[Edicion.Accion switch
+                {
+                    Operacion.Acabar => "FinInvalido",
+                    Operacion.Anular => "AnulacionInvalida",
+                    _ => "AjusteInvalido",
+                }];
+            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.DiaCambiado.Codigo)
+                await AlRecargar.InvokeAsync(Textos["DiaCambiado"].Value);
+            else if (resultado.Error.Codigo == ContratoAccesoErrores.TransicionNoPermitida("").Codigo)
+                await AlRecargar.InvokeAsync(Textos["ContratoCerrado"].Value);
             else
                 await AlRecargar.InvokeAsync(Textos[resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
                     ? "Conflicto" : "Revisar"].Value);

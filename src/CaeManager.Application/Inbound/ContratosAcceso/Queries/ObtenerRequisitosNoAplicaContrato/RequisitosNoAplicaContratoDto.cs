@@ -23,6 +23,7 @@ public sealed record RequisitosNoAplicaContratoDto(
 public sealed record InclusionContratoDto(
     Guid TipoDocumentoId, string TipoDocumentoNombre, EntidadRequisito Entidad, AjusteContratoDto Ajuste)
 {
+    public bool AdmiteTolerancia { get; init; }
     public NivelContratoDto? NivelHoy { get; init; }
 }
 
