@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="MisCentros" xml:space="preserve">
+    <value>Mis centros</value>
+  </data>
+  <data name="SubtituloCentros" xml:space="preserve">
+    <value>Los Centros que reciben Empresas contratistas con un contrato de acceso.</value>
+  </data>
+  <data name="ErrorCargaCentros" xml:space="preserve">
+    <value>No se pudieron cargar los Centros</value>
+  </data>
+  <data name="ReintentarDescripcion" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="SinCentros" xml:space="preserve">
+    <value>Todavía no hay Centros con contratos de acceso</value>
+  </data>
+  <data name="SinCentrosDescripcion" xml:space="preserve">
+    <value>Cuando se dé de alta un contrato de acceso, su Centro aparecerá aquí.</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="Cliente" xml:space="preserve">
+    <value>Cliente</value>
+  </data>
+  <data name="EmpresasContratistas" xml:space="preserve">
+    <value>Empresas contratistas</value>
+  </data>
+  <data name="Contratos" xml:space="preserve">
+    <value>Contratos</value>
+  </data>
+  <data name="CentroNoDisponible" xml:space="preserve">
+    <value>Centro no disponible</value>
+  </data>
+  <data name="ConContratoActivo" xml:space="preserve">
+    <value>con contrato activo</value>
+  </data>
+  <data name="Centros" xml:space="preserve">
+    <value>Centros</value>
+  </data>
+  <data name="RutaNavegacion" xml:space="preserve">
+    <value>Ruta de navegación</value>
+  </data>
+  <data name="ErrorCargaCentro" xml:space="preserve">
+    <value>No se pudo cargar el Centro</value>
+  </data>
+  <data name="HoyFecha" xml:space="preserve">
+    <value>Hoy: {0}</value>
+  </data>
+  <data name="IndicadoresCentro" xml:space="preserve">
+    <value>Indicadores del Centro</value>
+  </data>
+  <data name="AptosHoy" xml:space="preserve">
+    <value>Aptos hoy</value>
+  </data>
+  <data name="TodaviaNoDisponible" xml:space="preserve">
+    <value>Todavía no disponible</value>
+  </data>
+  <data name="DeTrabajadores" xml:space="preserve">
+    <value>de {0} Trabajadores</value>
+  </data>
+  <data name="ResumenAptitud" xml:space="preserve">
+    <value>{0} en tolerancia · {1} no aptos</value>
+  </data>
+  <data name="ContadorNoAptos" xml:space="preserve">
+    <value>no aptos</value>
+  </data>
+  <data name="ResumenContratos" xml:space="preserve">
+    <value>{0} pendiente de confirmar · {1} rechazado</value>
+  </data>
+  <data name="RequisitosCentro" xml:space="preserve">
+    <value>Requisitos del Centro</value>
+  </data>
+  <data name="ErrorCargaIndicador" xml:space="preserve">
+    <value>No se pudo cargar</value>
+  </data>
+  <data name="InformacionCentro" xml:space="preserve">
+    <value>Información del Centro</value>
+  </data>
+  <data name="ContadorDocumentos" xml:space="preserve">
+    <value>documentos</value>
+  </data>
+  <data name="ContadorContratos" xml:space="preserve">
+    <value>contratos</value>
+  </data>
+  <data name="ConAcusesPendientes" xml:space="preserve">
+    <value>{0} con acuses pendientes</value>
+  </data>
+  <data name="TodoAlDia" xml:space="preserve">
+    <value>Todo al día</value>
+  </data>
+  <data name="RequisitosNoDisponibles" xml:space="preserve">
+    <value>Los requisitos del Centro no están disponibles</value>
+  </data>
+  <data name="NotaAptos" xml:space="preserve">
+    <value>Consulta informativa del día; no registra entradas.</value>
+  </data>
+  <data name="AptosNoDisponible" xml:space="preserve">
+    <value>Aptos hoy no está disponible</value>
+  </data>
+  <data name="AptosNoDisponibleDescripcion" xml:space="preserve">
+    <value>Todavía no se puede consultar quién puede entrar hoy en este Centro. Cuando esté disponible, aparecerá aquí.</value>
+  </data>
+  <data name="SinTrabajadores" xml:space="preserve">
+    <value>Ningún Trabajador asignado a este Centro</value>
+  </data>
+  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
+    <value>Cuando una Empresa contratista asigne Trabajadores, aparecerán aquí con su estado de hoy.</value>
+  </data>
+  <data name="FiltrarAptos" xml:space="preserve">
+    <value>Filtrar Aptos hoy</value>
+  </data>
+  <data name="FiltrarTrabajador" xml:space="preserve">
+    <value>Filtrar: Trabajador o DNI</value>
+  </data>
+  <data name="EmpresaContratista" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="Todas" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="FiltrarEstado" xml:space="preserve">
+    <value>Filtrar por estado de hoy</value>
+  </data>
+  <data name="SinCoincidencias" xml:space="preserve">
+    <value>Ningún Trabajador coincide con los filtros</value>
+  </data>
+  <data name="SinCoincidenciasDescripcion" xml:space="preserve">
+    <value>Prueba con otra búsqueda o quita algún filtro.</value>
+  </data>
+  <data name="TablaAptos" xml:space="preserve">
+    <value>Aptos hoy en {0}</value>
+  </data>
+  <data name="Trabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="Hoy" xml:space="preserve">
+    <value>Hoy</value>
+  </data>
+  <data name="BloqueoOVencimiento" xml:space="preserve">
+    <value>Lo que bloquea o vence</value>
+  </data>
+  <data name="Aptos" xml:space="preserve">
+    <value>Aptos</value>
+  </data>
+  <data name="EnTolerancia" xml:space="preserve">
+    <value>En tolerancia</value>
+  </data>
+  <data name="NoAptos" xml:space="preserve">
+    <value>No aptos</value>
+  </data>
+  <data name="Apto" xml:space="preserve">
+    <value>Apto</value>
+  </data>
+  <data name="VencidoEnTolerancia" xml:space="preserve">
+    <value>Vencido · en tolerancia</value>
+  </data>
+  <data name="NoApto" xml:space="preserve">
+    <value>No apto</value>
+  </data>
+  <data name="NoPuedeEntrar" xml:space="preserve">
+    <value>No puede entrar hoy</value>
+  </data>
+  <data name="PuedeEntrar" xml:space="preserve">
+    <value>Puede entrar hoy</value>
+  </data>
+  <data name="TodoValidado" xml:space="preserve">
+    <value>Todo validado</value>
+  </data>
+  <data name="SinContratos" xml:space="preserve">
+    <value>Este Centro no tiene contratos de acceso</value>
+  </data>
+  <data name="SinContratosDescripcion" xml:space="preserve">
+    <value>Cuando se dé de alta un contrato de acceso para este Centro, la Empresa contratista aparecerá aquí.</value>
+  </data>
+  <data name="TablaEmpresas" xml:space="preserve">
+    <value>Empresas contratistas del Centro</value>
+  </data>
+  <data name="Tipo" xml:space="preserve">
+    <value>Tipo</value>
+  </data>
+  <data name="Vigencia" xml:space="preserve">
+    <value>Vigencia</value>
+  </data>
+  <data name="Pendiente" xml:space="preserve">
+    <value>Pendiente</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="NotaInformacion" xml:space="preserve">
+    <value>Lo que este Centro entrega a cada Empresa contratista. «Firmado» exige firma; «Leído», acuse de lectura. Una versión nueva vuelve a pedirlo. Se gestiona en</value>
+  </data>
+  <data name="ErrorCargaInformacion" xml:space="preserve">
+    <value>No se pudo cargar la información del Centro</value>
+  </data>
+  <data name="SinInformacion" xml:space="preserve">
+    <value>Este Centro no tiene información publicada</value>
+  </data>
+  <data name="SinInformacionDescripcion" xml:space="preserve">
+    <value>Añade un documento en Información del Centro para pedir su firma o su lectura a las Empresas contratistas.</value>
+  </data>
+  <data name="Documento" xml:space="preserve">
+    <value>Documento</value>
+  </data>
+  <data name="Modalidad" xml:space="preserve">
+    <value>Modalidad</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Versión</value>
+  </data>
+  <data name="Firmado" xml:space="preserve">
+    <value>Firmado</value>
+  </data>
+  <data name="Leido" xml:space="preserve">
+    <value>Leído</value>
+  </data>
+  <data name="PublicadaEl" xml:space="preserve">
+    <value>Publicada el {0}</value>
+  </data>
+  <data name="Firmaron" xml:space="preserve">
+    <value>{0} de {1} firmaron</value>
+  </data>
+  <data name="Leyeron" xml:space="preserve">
+    <value>{0} de {1} leyeron</value>
+  </data>
+  <data name="Faltan" xml:space="preserve">
+    <value>Faltan {0}</value>
+  </data>
+  <data name="TodasAlDia" xml:space="preserve">
+    <value>Todas al día</value>
+  </data>
+</root>
