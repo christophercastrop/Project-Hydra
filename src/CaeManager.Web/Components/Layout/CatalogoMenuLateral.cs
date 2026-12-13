@@ -375,8 +375,7 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundControlAccesoCentros"),
         new("inbound-plantillas", "inbound-config", "inbound/plantillas", "editar", "MenuInboundPlantillas",
             ClaveRotulo: "MenuInboundPlantillas"),
-        // Reglas de aviso (pantalla 18, CA-19): la gestiona el Gestor CAE y quien lo coordina.
-        // shortcut: sin backend, cablear cuando entre B-31 (motor de reglas de aviso con las de serie).
+        // Reglas de aviso (pantalla 18, CA-19). La cartera determina qué reglas se pueden modificar.
         new("inbound-reglas-aviso", "inbound-config", "inbound/reglas-aviso", "correo", "MenuInboundReglasAviso",
             ClaveRotulo: "MenuInboundReglasAviso"),
         // Gobierno de Inbound (pantalla 20, CA-21): solo el Administrador del Tenant TCE, como el resto de la configuración del Tenant.

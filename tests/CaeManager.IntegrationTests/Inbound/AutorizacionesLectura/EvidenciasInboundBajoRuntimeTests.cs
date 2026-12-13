@@ -724,7 +724,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_lector.Id))
         {
             var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id);
-            contrato.Actualizar(ultimoDiaVigente, contrato.Notas, _usuarioLector, DateTime.UtcNow);
+            contrato.Actualizar(ultimoDiaVigente, CambioNotasContrato.Conservar, _usuarioLector, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
         }
 
@@ -1435,14 +1435,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => throw fallo;
     }
 
-    private sealed class CarteraMemoizada(Guid clienteEmpresarialId) : AlcanceDatosServiceFalso(clienteIds: []),
+    private sealed class CarteraMemoizada(Guid clienteEmpresarialId, params Guid[] permanentes) : AlcanceDatosServiceFalso(clienteIds: []),
         IAlcanceDatosService, IInvalidadorAlcance
     {
         private IReadOnlyList<Guid>? _memo;
         private volatile bool _revocada;
 
         Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Guid>?>(_memo ??= _revocada ? [] : [clienteEmpresarialId]);
+            Task.FromResult<IReadOnlyList<Guid>?>(_memo ??= _revocada ? permanentes : [clienteEmpresarialId, .. permanentes]);
 
         public void Revocar() => _revocada = true;
         public void Invalidar() => _memo = null;
@@ -1523,7 +1523,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(
         Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
-        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false)
+        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false, bool conAuditoria = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -1536,6 +1536,9 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             if (conReintentos)
                 n.EnableRetryOnFailure(maxRetryCount: 1);
         });
+        if (conAuditoria && usuario is { } autor)
+            opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(autor))));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

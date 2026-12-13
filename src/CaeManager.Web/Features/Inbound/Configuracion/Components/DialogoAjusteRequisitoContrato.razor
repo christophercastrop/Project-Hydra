@@ -11,6 +11,7 @@
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using CaeManager.Web.Features.Inbound.Plantillas
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
+@using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject TimeProvider Reloj
@@ -133,6 +134,8 @@ else
 
     [Parameter, EditorRequired] public RequisitosNoAplicaContratoDto Datos { get; set; } = default!;
     [Parameter, EditorRequired] public Solicitud Edicion { get; set; } = default!;
+    [Parameter, EditorRequired] public SerieDeLecturas Serie { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<int?> GeneracionActual { get; set; } = default!;
     [Parameter] public EventCallback AlCerrar { get; set; }
     [Parameter] public EventCallback<string?> AlRecargar { get; set; }
 
@@ -208,14 +211,29 @@ else
         _cargando = true;
         try
         {
-            var tipos = await Mediator.Send(new ObtenerTiposDocumentoParaIncluirQuery(Datos.ContratoAccesoId));
-            if (tipos is null)
+            // Si cambia el fin durante la consulta, se repite para la nueva generación sin reiniciar el formulario.
+            // Al salir de esta edición ya no hay generación a la que publicar la respuesta.
+            while (GeneracionActual() is { } generacion)
             {
-                await AlRecargar.InvokeAsync(Comunes["ErrorSinPermiso"].Value);
+                IReadOnlyList<TipoDocumentoParaIncluirDto>? tipos;
+                try
+                {
+                    using var turno = await Serie.TomarAsync(CancellationToken.None);
+                    if (generacion != GeneracionActual()) continue;
+                    tipos = await Mediator.Send(new ObtenerTiposDocumentoParaIncluirQuery(Datos.ContratoAccesoId));
+                }
+                catch (Exception) when (generacion != GeneracionActual()) { continue; }
+                if (generacion != GeneracionActual()) continue;
+                // La relectura del panel necesita el mismo turno, ya liberado.
+                if (tipos is null)
+                {
+                    await AlRecargar.InvokeAsync(Comunes["ErrorSinPermiso"].Value);
+                    return;
+                }
+                _tipos = tipos;
+                if (_tipos.Count == 0) _error = Textos["SinTipos"];
                 return;
             }
-            _tipos = tipos;
-            if (_tipos.Count == 0) _error = Textos["SinTipos"];
         }
         catch (Exception) { _error = Comunes["ErrorCargaDescripcion"]; }
         finally { _cargando = false; }

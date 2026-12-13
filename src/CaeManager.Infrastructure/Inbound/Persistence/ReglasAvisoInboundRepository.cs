@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Infrastructure.Persistence;
@@ -23,8 +24,30 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
             Id = c.Id,
             ReglaId = c.EntidadId,
             FechaUtc = c.FechaUtc,
-            Alta = c.Accion == "Creado",
+            Accion = Describir(c.Accion, c.DatosDespues),
         });
+
+    // El alta incluye todos los campos. Una modificación solo contiene los que cambiaron.
+    private static AccionReglaAviso Describir(string accion, string? despues)
+    {
+        if (despues is null)
+            return AccionReglaAviso.Editar;
+
+        using var documento = JsonDocument.Parse(despues);
+        var datos = documento.RootElement;
+        if (datos.TryGetProperty(nameof(ReglaAvisoTenantInbound.Retirada), out var retirada) && retirada.GetBoolean())
+            return AccionReglaAviso.Retirar;
+        if (accion == "Creado")
+        {
+            if (!datos.GetProperty(nameof(ReglaAvisoTenantInbound.DeSerie)).GetBoolean())
+                return AccionReglaAviso.Crear;
+            return datos.GetProperty(nameof(ReglaAvisoTenantInbound.Activa)).GetBoolean()
+                ? AccionReglaAviso.Editar : AccionReglaAviso.Pausar;
+        }
+        if (datos.TryGetProperty(nameof(ReglaAvisoTenantInbound.Activa), out var activa))
+            return activa.GetBoolean() ? AccionReglaAviso.Reanudar : AccionReglaAviso.Pausar;
+        return AccionReglaAviso.Editar;
+    }
 
     public Task<ReglaAvisoTenantInbound?> ObtenerParaEditarAsync(Guid id, CancellationToken cancellationToken) =>
         _avisos.ObtenerReglaAsync(id, cancellationToken);

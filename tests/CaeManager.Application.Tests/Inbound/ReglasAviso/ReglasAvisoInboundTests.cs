@@ -49,24 +49,97 @@ public sealed class ReglasAvisoInboundTests
         _datos.Guardados.Should().Be(0);
     }
 
-    [Fact]
-    public async Task La_cartera_parcial_recorta_por_id_y_conserva_los_vinculos_ocultos()
+    [Theory]
+    [InlineData(AccionReglaAviso.Editar)]
+    [InlineData(AccionReglaAviso.Pausar)]
+    [InlineData(AccionReglaAviso.Reanudar)]
+    [InlineData(AccionReglaAviso.Retirar)]
+    public async Task La_cartera_parcial_solo_consulta_las_reglas_que_no_cubre_por_entero(AccionReglaAviso accion)
     {
         var regla = Preparar();
+        if (accion == AccionReglaAviso.Reanudar)
+            regla.CambiarEstado(false, DiaDeNegocio.Hoy());
         var pantalla = (await LeerAsync())!;
+        pantalla.PuedeElegirTodos.Should().BeFalse();
         pantalla.Centros.Select(c => c.Id).Should().BeEquivalentTo([_visible, _otro]);
+        pantalla.Reglas.Should().OnlyContain(r => r.SoloLectura);
         var vista = pantalla.Reglas.Single(r => !r.Ajustes.DeSerie);
-        vista.HayCentrosOcultos.Should().BeTrue();
         vista.Ajustes.Centros.Should().Equal(_visible);
+        var ajustes = accion == AccionReglaAviso.Editar
+            ? vista.Ajustes with { DiasUmbral = 20, PorCorreo = false, AlIniciarSesion = true, Cuerpo = "Otro", Centros = [_otro] }
+            : null;
 
-        var todos = vista.Ajustes with { TodosLosCentros = true, Centros = [] };
-        (await GuardarAsync(AccionReglaAviso.Editar, vista, todos)).Error.Should().Be(ErroresReglaAviso.Ocultos);
-        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_oculto] }))
+        (await GuardarAsync(accion, vista, ajustes)).Error.Should().Be(ErroresReglaAviso.Ocultos);
+        regla.Revision.Should().Be(vista.Referencia.Revision);
+        regla.Retirada.Should().BeFalse();
+        regla.Centros.Select(c => c.CentroId).Should().BeEquivalentTo([_visible, _oculto]);
+        _datos.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_regla_sin_centros_vivos_solo_es_accesible_si_se_ven_todos_los_centros_vivos()
+    {
+        var regla = Preparar();
+        _datos.Catalogo.RemoveAll(c => c.Id != _otro);
+        _datos.Catalogo.Add(new() { Id = Guid.NewGuid(), Nombre = "Este" });
+        var referencia = new ReferenciaReglaAviso(regla.Id, null, regla.Revision);
+        (await LeerAsync())!.Reglas.Should().NotContain(r => r.Referencia == referencia);
+        (await _datos.Send(new GuardarReglaAvisoInboundCommand(AccionReglaAviso.Retirar, referencia)))
+            .Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        var vista = (await LeerAsync())!.Reglas.Single(r => r.Referencia == referencia);
+        vista.SoloLectura.Should().BeFalse();
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_otro] })).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Una_serie_inicial_para_todos_no_se_materializa_con_cartera_parcial()
+    {
+        Preparar();
+        var serie = (await LeerAsync())!.Reglas.First(r => r.Ajustes.DeSerie);
+        (await GuardarAsync(AccionReglaAviso.Pausar, serie)).Error.Should().Be(ErroresReglaAviso.Ocultos);
+        _datos.Filas.Should().NotContain(r => r.DeSerie);
+    }
+
+    [Fact]
+    public async Task Una_cartera_parcial_gestiona_su_regla_completa_pero_no_puede_ampliarla_fuera_de_la_cartera()
+    {
+        Preparar();
+        var ajustes = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie).Ajustes with { Nombre = "Local" };
+        (await GuardarAsync(AccionReglaAviso.Crear, null, ajustes)).EsExitoso.Should().BeTrue();
+        async Task<ReglaAvisoDto> LocalAsync() => (await LeerAsync())!.Reglas.Single(r => r.Ajustes.Nombre == "Local");
+        var local = await LocalAsync();
+        local.SoloLectura.Should().BeFalse();
+        (await GuardarAsync(AccionReglaAviso.Editar, local, ajustes with { Centros = [_oculto] }))
             .Error.Should().Be(ErroresReglaAviso.Seleccion);
-        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_otro] }))
+        (await GuardarAsync(AccionReglaAviso.Editar, local, ajustes with { Centros = [_otro] })).EsExitoso.Should().BeTrue();
+        (await LocalAsync()).Ajustes.Centros.Should().Equal(_otro);
+        (await GuardarAsync(AccionReglaAviso.Pausar, await LocalAsync())).EsExitoso.Should().BeTrue();
+        (await GuardarAsync(AccionReglaAviso.Reanudar, await LocalAsync())).EsExitoso.Should().BeTrue();
+        (await GuardarAsync(AccionReglaAviso.Retirar, await LocalAsync())).EsExitoso.Should().BeTrue();
+        _datos.Filas.Single(r => r.Nombre == "Local").Retirada.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Las_bajas_no_cuentan_como_seleccion_y_sus_vinculos_solo_se_quitan_al_elegir_todos()
+    {
+        var regla = Preparar();
+        _datos.Catalogo.RemoveAll(c => c.Id != _otro);
+        var pantalla = (await LeerAsync())!;
+        pantalla.PuedeElegirTodos.Should().BeTrue();
+        var vista = pantalla.Reglas.Single(r => !r.Ajustes.DeSerie);
+        vista.SoloLectura.Should().BeFalse();
+        vista.Ajustes.Centros.Should().BeEmpty();
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes)).Error.Should().Be(ErroresReglaAviso.Seleccion);
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_visible] }))
+            .Error.Should().Be(ErroresReglaAviso.Seleccion);
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_otro] })).EsExitoso.Should().BeTrue();
+        regla.Centros.Select(c => c.CentroId).Should().BeEquivalentTo([_visible, _oculto, _otro]);
+        var actual = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie);
+        actual.Ajustes.Centros.Should().Equal(_otro);
+        (await GuardarAsync(AccionReglaAviso.Editar, actual, actual.Ajustes with { TodosLosCentros = true, Centros = [] }))
             .EsExitoso.Should().BeTrue();
-        regla.Centros.Select(c => c.CentroId).Should().BeEquivalentTo([_otro, _oculto]);
-        _datos.Guardados.Should().Be(1);
+        regla.Centros.Should().BeEmpty();
     }
 
     [Fact]
@@ -116,6 +189,7 @@ public sealed class ReglasAvisoInboundTests
     public async Task El_nombre_admite_200_caracteres_unicode_y_rechaza_exceso_y_controles_antes_de_modificar()
     {
         var regla = Preparar();
+        _datos.Cartera = new AlcanceDatosServiceFalso();
         var vista = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie);
         var limite = new string('a', 199) + "\U0001F4C5";
         foreach (var nombre in new[] { limite + "a", "Aviso\t", "Aviso\u0085hoy", " " })
@@ -152,6 +226,7 @@ public sealed class ReglasAvisoInboundTests
             .Ajustes with { Nombre = "Propia", DeSerie = false };
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { DeSerie = true })).EsFallido.Should().BeTrue();
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { ParaEmpresa = true })).Error.Should().Be(ErroresReglaAviso.Empresa);
+        (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { Centros = [_visible] })).Error.Should().Be(ErroresReglaAviso.Invalida);
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { TodosLosCentros = false })).Error.Should().Be(ErroresReglaAviso.Seleccion);
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios)).EsExitoso.Should().BeTrue();
         _datos.Filas.Should().ContainSingle().Which.DeSerie.Should().BeFalse();
@@ -185,6 +260,7 @@ public sealed class ReglasAvisoInboundTests
     public async Task Un_cambio_identico_no_guarda_ni_genera_historial_y_la_version_obsoleta_no_sobrescribe()
     {
         var regla = Preparar();
+        _datos.Cartera = new AlcanceDatosServiceFalso();
         var vista = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie);
         (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes)).EsExitoso.Should().BeTrue();
         _datos.Guardados.Should().Be(0);
@@ -200,6 +276,7 @@ public sealed class ReglasAvisoInboundTests
     public async Task La_carrera_al_guardar_descarta_los_cambios_y_devuelve_conflicto()
     {
         Preparar();
+        _datos.Cartera = new AlcanceDatosServiceFalso();
         var vista = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie);
         _datos.Conflicto = true;
         (await GuardarAsync(AccionReglaAviso.Pausar, vista)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
@@ -211,7 +288,7 @@ public sealed class ReglasAvisoInboundTests
     {
         var regla = Preparar();
         for (var i = 0; i <= ObtenerReglasAvisoInboundQuery.TamanoPagina; i++)
-            _datos.Historial.Add(new() { Id = Guid.NewGuid(), ReglaId = regla.Id, FechaUtc = DateTime.UnixEpoch });
+            _datos.Historial.Add(new() { Id = Guid.NewGuid(), ReglaId = regla.Id, FechaUtc = DateTime.UnixEpoch, Accion = AccionReglaAviso.Editar });
 
         var primera = (await LeerAsync())!;
         primera.Siguiente.Should().NotBeNull();

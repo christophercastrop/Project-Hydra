@@ -22,7 +22,7 @@
     <value>Les regles es desen, però encara no s’envien avisos.</value>
   </data>
   <data name="SerieAyuda" xml:space="preserve">
-    <value>Les regles de sèrie conserven el nom i el desencadenant. Pots ajustar-les o posar-les en pausa.</value>
+    <value>Les regles de sèrie conserven el nom i el desencadenant. Pots ajustar-les o posar-les en pausa si veus tots els seus Centres de Treball.</value>
   </data>
   <data name="NotaCentro" xml:space="preserve">
     <value>Cada Centre de Treball afegit només genera avisos des del dia que s’afegeix.</value>
@@ -261,11 +261,38 @@
   <data name="SinCentros" xml:space="preserve">
     <value>Cap Centre de Treball coincideix amb la cerca.</value>
   </data>
-  <data name="Ocultos" xml:space="preserve">
-    <value>Es conserven els Centres de Treball que no pots veure.</value>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>Només lectura. La teva cartera no inclou tots els Centres de Treball d’aquesta regla.</value>
   </data>
-  <data name="TodosConOcultos" xml:space="preserve">
-    <value>Per activar o desactivar l’opció «Tots», cal que puguis veure tots els Centres de Treball.</value>
+  <data name="Ocultos" xml:space="preserve">
+    <value>Cal que puguis veure tots els Centres de Treball als quals s’aplica la regla.</value>
+  </data>
+  <data name="SoloAlgunos" xml:space="preserve">
+    <value>Només pots triar Centres de Treball de la teva cartera.</value>
+  </data>
+  <data name="SinCentrosActivos" xml:space="preserve">
+    <value>Sense Centres de Treball actius</value>
+  </data>
+  <data name="CambioPausa" xml:space="preserve">
+    <value>Regla en pausa</value>
+  </data>
+  <data name="CambioReanudacion" xml:space="preserve">
+    <value>Regla represa</value>
+  </data>
+  <data name="Resumen semanal" xml:space="preserve">
+    <value>Resum setmanal</value>
+  </data>
+  <data name="Rechazo inmediato" xml:space="preserve">
+    <value>Rebuig immediat</value>
+  </data>
+  <data name="Vencimiento a 30 días" xml:space="preserve">
+    <value>Venciment a 30 dies</value>
+  </data>
+  <data name="Vencimiento a 15 días" xml:space="preserve">
+    <value>Venciment a 15 dies</value>
+  </data>
+  <data name="Vencimiento a 7 días" xml:space="preserve">
+    <value>Venciment a 7 dies</value>
   </data>
   <data name="NombreInvalido" xml:space="preserve">
     <value>El nom de la regla admet fins a 200 caràcters i no pot contenir caràcters de control.</value>

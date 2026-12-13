@@ -1,0 +1,168 @@
+@using CaeManager.Application.Common
+@using CaeManager.Application.Inbound.ContratosAcceso
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+@inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
+
+<DrawerFormulario Visible="true" VisibleChanged="VisibleChanged" Titulo="@Titulo"
+                  Subtitulo="@ContratoAccesoUi.Rango(Contrato.FechaInicio, Contrato.FechaFin, Textos)"
+                  TextoGuardar="@Textos["GuardarCambios"]" TextoCancelar="@Textos["BotonCancelar"]"
+                  HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_error"
+                  MotivoGuardarDeshabilitado="@MotivoBloqueo" OnGuardar="GuardarAsync">
+    @if (RecargaPendiente)
+    {
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardando" OnClick="RecargarAsync">@Textos["RecargarContrato"]</Boton>
+    }
+    @* Al bloquear los campos, @key repone los valores enviados aunque el navegador ya muestre otra pulsación. *@
+    @{ var claves = new ClavesDeHermanos(); }
+    @if (PuedeCambiarFin)
+    {
+        <div>
+            <CampoFecha @key="claves.De((nameof(_fin), _guardando))" Etiqueta="@Textos["FinContratado"]" Valor="_fin" ValorChanged="v => _fin = v"
+                        NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
+                        Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
+            <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
+            @if (FinPasado)
+            {
+                <p class="inbound-aviso" role="status">@Textos["AvisoFinPasado"]</p>
+            }
+        </div>
+    }
+    @if (PuedeCambiarNotas)
+    {
+        <CampoTexto @key="claves.De((nameof(_notas), _guardando))" Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
+                    maxlength="@ContratoAcceso.LongitudMaximaNotas" data-campo="notas-contrato" />
+        @if (_hayConflicto && CambianNotas)
+        {
+            <p class="inbound-secundario">@Textos["NotasActuales", Contrato.Notas ?? string.Empty]</p>
+        }
+    }
+    else
+    {
+        <p class="inbound-secundario">@Textos["NotasOcultas"]</p>
+    }
+</DrawerFormulario>
+
+@code {
+    [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
+    [Parameter, EditorRequired] public string Titulo { get; set; } = string.Empty;
+    [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public EventCallback<Guid> OnGuardado { get; set; }
+    [Parameter] public EventCallback<Guid> OnRecargar { get; set; }
+
+    private ContratoAccesoDto? _lectura;
+    private DateOnly? _fin;
+    private bool _finNoValido;
+    private string _notas = string.Empty;
+    private string? _error;
+    private bool _guardando;
+    private bool _hayConflicto;
+    private Guid? _versionRechazada;
+    private bool _notasDenegadas;
+
+    private bool PuedeCambiarFin => Contrato.Estado == EstadoContratoAcceso.Activo;
+    private bool FinPasado => !_finNoValido && _fin != Contrato.FechaFin && _fin < DiaDeNegocio.Hoy();
+    private bool PuedeCambiarNotas => Contrato.NotasVisibles && !_notasDenegadas;
+    private bool CambianNotas => PuedeCambiarNotas && _notas != (Contrato.Notas ?? string.Empty);
+    private bool HayCambios => CambianNotas || (PuedeCambiarFin && (_finNoValido || _fin != Contrato.FechaFin));
+    private bool RecargaPendiente => _versionRechazada == Contrato.Version || _notasDenegadas;
+    private string? MotivoBloqueo => RecargaPendiente ? Textos["RecargaNecesaria"].Value
+        : _finNoValido || _fin < Contrato.FechaInicio ? Textos["FinInvalido"].Value
+        : !HayCambios ? Textos["SinCambios"].Value : null;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_lectura, Contrato)) return;
+
+        // Al releer se conservan solo los campos editados que siguen disponibles. Los demás toman el valor vigente.
+        if (_lectura is null || !PuedeCambiarFin || (!_finNoValido && _fin == _lectura.FechaFin))
+        {
+            _fin = Contrato.FechaFin;
+            _finNoValido = false;
+        }
+        if (!Contrato.NotasVisibles)
+            _notas = string.Empty;
+        else if (_notasDenegadas || _lectura is null || !_lectura.NotasVisibles || _notas == (_lectura.Notas ?? string.Empty))
+            _notas = Contrato.Notas ?? string.Empty;
+
+        if (_lectura is not null && _lectura.Version != Contrato.Version)
+        {
+            _hayConflicto = true;
+            if (!_notasDenegadas) _error = Textos["ConflictoEdicion"];
+        }
+        _notasDenegadas = false;
+        _lectura = Contrato;
+    }
+
+    private Task RecargarAsync() => OnRecargar.InvokeAsync(Contrato.Id);
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando || !Contrato.EstaAbierto || MotivoBloqueo is not null) return;
+
+        var notas = CambianNotas ? CambioNotasContrato.Fijar(_notas.Length == 0 ? null : _notas) : CambioNotasContrato.Conservar;
+        var comando = new ActualizarContratoAccesoCommand(Contrato.Id, _fin, notas, Contrato.Version);
+        _guardando = true;
+        _error = null;
+        try
+        {
+            var resultado = await Mediator.Send(comando);
+            if (resultado.EsExitoso)
+            {
+                await OnGuardado.InvokeAsync(comando.Id);
+                return;
+            }
+
+            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            {
+                _versionRechazada = comando.Version;
+                _error = Textos["RecargaNecesaria"];
+            }
+            else if (resultado.Error.Codigo == ContratoAccesoErrores.NotasNoVisibles.Codigo)
+            {
+                _notasDenegadas = true;
+                _notas = string.Empty;
+                _error = Textos["CambioNotasDenegado"];
+            }
+            else if (resultado.Error.Codigo == ContratoAccesoErrores.FinAnteriorAUnaParticipacion.Codigo)
+            {
+                _error = ErrorDeFin();
+                return;
+            }
+            else
+                _error = Textos["ErrorGuardar"];
+
+            await RecargarAsync();
+        }
+        catch (Exception)
+        {
+            _error = Textos["ErrorGuardar"];
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private string ErrorDeFin()
+    {
+        if (_fin is not { } fin) return Textos["ErrorGuardar"];
+        for (var i = 0; i < Contrato.Participaciones.Count; i++)
+        {
+            var fila = Contrato.Participaciones[i];
+            if (fila.Estado != EstadoParticipacionContrato.Activa || fila.FechaAlta <= fin) continue;
+
+            var empresa = NombresPorParticipacion?.GetValueOrDefault(fila.Id) ?? TextosParticipaciones["SinNombre", i + 1].Value;
+            return Textos["FinAnteriorAParticipacion", empresa, ContratoAccesoUi.Fecha(fila.FechaAlta)];
+        }
+
+        return Textos["ErrorGuardar"];
+    }
+}

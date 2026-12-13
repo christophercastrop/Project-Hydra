@@ -114,22 +114,21 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
         DateOnly hoy, bool visibilidadCompleta)
     {
         ExigirEditable();
-        if (TodosLosCentros && !todosLosCentros && !visibilidadCompleta)
-            throw new InvalidOperationException("No puedes limitar la regla mientras haya Centros de Trabajo que no puedes ver.");
+        if ((TodosLosCentros || todosLosCentros) && !visibilidadCompleta)
+            throw new InvalidOperationException("Necesitas ver todos los Centros de Trabajo para cambiar esta selección.");
         if (AplicarCentros(todosLosCentros, seleccion, visibles, hoy))
             Revision++;
     }
 
     private bool AplicarCentros(bool todosLosCentros, IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles, DateOnly hoy)
     {
-        if (todosLosCentros && ContarCentrosNoVisibles(visibles) != 0)
-            throw new InvalidOperationException("No puedes elegir todos los Centros mientras haya vínculos que no puedes ver.");
         var pendientes = todosLosCentros ? new HashSet<Guid>() : seleccion.ToHashSet();
         if (pendientes.Contains(Guid.Empty) || !pendientes.IsSubsetOf(visibles))
             throw new ArgumentException("La selección contiene un Centro de Trabajo no válido.", nameof(seleccion));
         if (!todosLosCentros && pendientes.Count == 0 && ContarCentrosNoVisibles(visibles) == 0)
             throw new ArgumentException("Selecciona al menos un Centro de Trabajo.", nameof(seleccion));
-        var bajas = _centros.RemoveAll(c => visibles.Contains(c.CentroId) && !pendientes.Contains(c.CentroId));
+        // Al elegir todos sobran también los vínculos a Centros de baja. En una selección se conservan.
+        var bajas = _centros.RemoveAll(c => todosLosCentros || (visibles.Contains(c.CentroId) && !pendientes.Contains(c.CentroId)));
         pendientes.ExceptWith(_centros.Select(c => c.CentroId));
         if (TodosLosCentros == todosLosCentros && bajas == 0 && pendientes.Count == 0)
             return false;

@@ -74,9 +74,11 @@
                 @foreach (var r in Visibles)
                 {
                     var a = r.Ajustes;
+                    var nombre = Logica.Nombre(a.Nombre, a.DeSerie);
+                    var bloqueada = r.SoloLectura || _guardando || _conflicto;
                     <tr @key="r.Referencia" class="@(r.Activa ? null : "ra-pausada")" data-regla="@r.Referencia.Id">
                         <td>
-                            <span class="ra-nombre" title="@a.Nombre">@a.Nombre</span>
+                            <span class="ra-nombre" title="@nombre">@nombre</span>
                             <div class="inbound-secundario">@T[a.Disparador.ToString()]</div>
                             @if (a.DeSerie)
                             {
@@ -88,9 +90,9 @@
                         <td>@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</td>
                         <td>
                             @Ambito(a)
-                            @if (r.HayCentrosOcultos)
+                            @if (r.SoloLectura)
                             {
-                                <div class="inbound-secundario">@T["Ocultos"]</div>
+                                <div class="inbound-secundario">@T["SoloLectura"]</div>
                             }
                         </td>
                         <td>
@@ -98,7 +100,7 @@
                             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
                                 <Authorized>
                                     <button type="button" class="ra-sw" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
-                                            aria-label="@(r.Activa ? T["Pausar", a.Nombre] : T["Reanudar", a.Nombre])" disabled="@(_guardando || _conflicto)"
+                                            aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])" disabled="@bloqueada"
                                             @onclick="() => CambiarEstadoAsync(r)">
                                         <span class="ra-sw-pista"></span>@(r.Activa ? T["Activa"] : T["Pausada"])
                                     </button>
@@ -108,10 +110,10 @@
                         </td>
                         <td class="ra-acciones">
                             <SoloConEscritura>
-                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EditarNombre", a.Nombre]" Deshabilitado="@(_guardando || _conflicto)" OnClick="() => Editar(r)">@T["Editar"]</Boton>
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EditarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => Editar(r)">@T["Editar"]</Boton>
                                 @if (!a.DeSerie)
                                 {
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EliminarNombre", a.Nombre]" Deshabilitado="@(_guardando || _conflicto)" OnClick="() => _aEliminar = r">@T["Eliminar"]</Boton>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EliminarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => _aEliminar = r">@T["Eliminar"]</Boton>
                                 }
                             </SoloConEscritura>
                         </td>
@@ -166,7 +168,7 @@
             {
                 <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@T["Recargar"]</Boton>
             }
-            <CampoTexto Etiqueta="@T["Nombre"]" Valor="@d.Nombre" ValorChanged="v => Editado(() => d.Nombre = v)" Deshabilitado="d.DeSerie" />
+            <CampoTexto Etiqueta="@T["Nombre"]" Valor="@Logica.Nombre(d.Nombre, d.DeSerie)" ValorChanged="v => Editado(() => d.Nombre = v)" Deshabilitado="d.DeSerie" />
             @if (d.DeSerie)
             {
                 <p class="ra-ayuda">@T["SerieAyuda"]</p>
@@ -262,18 +264,14 @@
                 <span class="ra-etiqueta" id="ra-amb">@T["Ambito"]</span>
                 <div class="ra-segmentos">
                     <button type="button" role="radio" aria-checked="@(d.TodosLosCentros ? "true" : "false")"
-                            @onclick="() => Editado(() => d.TodosLosCentros = true)">@T["Todos"]</button>
+                            disabled="@(_datos?.PuedeElegirTodos != true)" @onclick="() => Editado(() => d.TodosLosCentros = true)">@T["Todos"]</button>
                     <button type="button" role="radio" aria-checked="@(!d.TodosLosCentros ? "true" : "false")"
                             @onclick="() => Editado(() => d.TodosLosCentros = false)">@T["Algunos"]</button>
                 </div>
                 <p class="ra-ayuda">@T["NotaCentro"]</p>
-                @if (d.HayCentrosOcultos)
+                @if (_datos?.PuedeElegirTodos != true)
                 {
-                    <p class="ra-ayuda">@T["Ocultos"]</p>
-                    @if (d.TodosLosCentros)
-                    {
-                        <p role="alert">@T["TodosConOcultos"]</p>
-                    }
+                    <p class="ra-ayuda">@T["SoloAlgunos"]</p>
                 }
                 @if (!d.TodosLosCentros)
                 {
@@ -354,6 +352,7 @@
 
     private string Ambito(AjustesReglaAviso ajustes) => ajustes.TodosLosCentros
         ? T["Todos"]
+        : ajustes.Centros.Count == 0 ? T["SinCentrosActivos"]
         : string.Join(", ", _datos!.Centros.Where(c => ajustes.Centros.Contains(c.Id)).Select(c => c.Nombre));
 
     private string Destinatarios(AjustesReglaAviso ajustes) =>
@@ -361,9 +360,17 @@
 
     private string DescripcionCambio(CambioReglaAvisoDto cambio)
     {
-        var nombre = _datos!.Reglas.FirstOrDefault(r => r.Referencia.Id == cambio.ReglaId)?.Ajustes.Nombre;
-        var accion = cambio.Alta ? T["Alta"] : T["Cambio"];
-        return $"{cambio.FechaUtc:g} UTC · {accion} · {nombre ?? T["Retirada"].Value}";
+        var regla = _datos!.Reglas.FirstOrDefault(r => r.Referencia.Id == cambio.ReglaId)?.Ajustes;
+        var accion = cambio.Accion switch
+        {
+            AccionReglaAviso.Crear => T["Alta"],
+            AccionReglaAviso.Pausar => T["CambioPausa"],
+            AccionReglaAviso.Reanudar => T["CambioReanudacion"],
+            AccionReglaAviso.Retirar => T["Retirada"],
+            _ => T["Cambio"],
+        };
+        var hecho = $"{cambio.FechaUtc:g} UTC · {accion}";
+        return regla is null ? hecho : $"{hecho} · {Logica.Nombre(regla.Nombre, regla.DeSerie)}";
     }
 
     private bool HayFiltrosActivos => _busqueda.Trim().Length > 0 || _estado is not null;
@@ -374,7 +381,7 @@
         {
             if (_datos is null) return [];
             var q = _busqueda.Trim();
-            return _datos.Reglas.Where(r => q.Length == 0 || string.Join(' ', r.Ajustes.Nombre, Ambito(r.Ajustes),
+            return _datos.Reglas.Where(r => q.Length == 0 || string.Join(' ', Logica.Nombre(r.Ajustes.Nombre, r.Ajustes.DeSerie), Ambito(r.Ajustes),
                 Destinatarios(r.Ajustes), Logica.Cuando(r.Ajustes))
                 .Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
         }
@@ -455,7 +462,12 @@
     private void Anadir()
     {
         var plantilla = Logica.Plantilla(DisparadorAvisoInbound.Vencimiento);
-        Abrir(new BorradorRegla { Asunto = plantilla.Asunto, Cuerpo = plantilla.Cuerpo });
+        Abrir(new BorradorRegla
+        {
+            TodosLosCentros = _datos?.PuedeElegirTodos == true,
+            Asunto = plantilla.Asunto,
+            Cuerpo = plantilla.Cuerpo,
+        });
     }
 
     private void Editar(ReglaAvisoDto regla) => Abrir(BorradorRegla.De(regla));
@@ -519,12 +531,12 @@
     {
         if (_borrador is not { } d || Logica.Motivo(d) is not null) return;
         var accion = d.Nueva ? AccionReglaAviso.Crear : AccionReglaAviso.Editar;
-        await AplicarAsync(new(accion, d.Referencia, d.APublica()), T["Guardada", d.Nombre.Trim()]);
+        await AplicarAsync(new(accion, d.Referencia, d.APublica()), T["Guardada", Logica.Nombre(d.Nombre.Trim(), d.DeSerie)]);
     }
 
     private Task CambiarEstadoAsync(ReglaAvisoDto regla) =>
         AplicarAsync(new(regla.Activa ? AccionReglaAviso.Pausar : AccionReglaAviso.Reanudar, regla.Referencia),
-            regla.Activa ? T["Pausa", regla.Ajustes.Nombre] : T["Reanudacion", regla.Ajustes.Nombre]);
+            T[regla.Activa ? "Pausa" : "Reanudacion", Logica.Nombre(regla.Ajustes.Nombre, regla.Ajustes.DeSerie)]);
 
     private async Task ConfirmarEliminarAsync()
     {
