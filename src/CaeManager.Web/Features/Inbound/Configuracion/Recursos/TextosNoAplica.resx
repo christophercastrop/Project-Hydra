@@ -109,10 +109,10 @@
     <value>Cargando las asignaciones…</value>
   </data>
   <data name="ErrorAsignaciones" xml:space="preserve">
-    <value>No se han podido cargar las asignaciones. Vuelve a abrir el selector.</value>
+    <value>No se han podido cargar las asignaciones. Pulsa «Reintentar».</value>
   </data>
   <data name="SinAsignados" xml:space="preserve">
-    <value>No hay Trabajadores disponibles para seleccionar.</value>
+    <value>No se muestran Trabajadores. Comprueba que el contrato esté vigente.</value>
   </data>
   <data name="EtqTrabajador" xml:space="preserve">
     <value>Trabajador asignado al contrato</value>
@@ -121,7 +121,7 @@
     <value>Elige un Trabajador</value>
   </data>
   <data name="ErrorTrabajadorNoAsignado" xml:space="preserve">
-    <value>No se ha podido confirmar la asignación al contrato. Vuelve a abrir el selector.</value>
+    <value>No se ha podido confirmar la asignación. Comprueba que el contrato esté vigente y pulsa «Reintentar».</value>
   </data>
   <data name="EtqAQuien" xml:space="preserve">
     <value>A quién se aplica</value>

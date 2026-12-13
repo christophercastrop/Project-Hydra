@@ -109,10 +109,10 @@
     <value>S’estan carregant les assignacions…</value>
   </data>
   <data name="ErrorAsignaciones" xml:space="preserve">
-    <value>No s’han pogut carregar les assignacions. Torna a obrir el selector.</value>
+    <value>No s’han pogut carregar les assignacions. Prem «Torna-ho a provar».</value>
   </data>
   <data name="SinAsignados" xml:space="preserve">
-    <value>No hi ha treballadors disponibles per seleccionar.</value>
+    <value>No es mostren treballadors. Comprova que el contracte estigui vigent.</value>
   </data>
   <data name="EtqTrabajador" xml:space="preserve">
     <value>Treballador assignat al contracte</value>
@@ -121,7 +121,7 @@
     <value>Tria un treballador</value>
   </data>
   <data name="ErrorTrabajadorNoAsignado" xml:space="preserve">
-    <value>No s’ha pogut confirmar l’assignació al contracte. Torna a obrir el selector.</value>
+    <value>No s’ha pogut confirmar l’assignació. Comprova que el contracte estigui vigent i prem «Torna-ho a provar».</value>
   </data>
   <data name="EtqAQuien" xml:space="preserve">
     <value>A qui s'aplica</value>

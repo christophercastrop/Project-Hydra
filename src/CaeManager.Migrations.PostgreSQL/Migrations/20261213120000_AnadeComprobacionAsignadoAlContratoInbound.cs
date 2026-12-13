@@ -10,7 +10,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         {
             // C-2. FOR SHARE espera una retirada o un rechazo en curso y vuelve a comprobar la fila actualizada.
             // Si gana el marcado, el UPDATE espera al fin de su transacción. Tras la espera se vuelve a evaluar C1-C3
-            // con una instantánea nueva. El consentimiento no queda bloqueado hasta el COMMIT.
+            // con una instantánea nueva. Ni la revocación del consentimiento ni la baja del Trabajador se serializan
+            // con el marcado: solo se bloquea la fila de la asignación en esta función.
             migrationBuilder.Sql("""
                 CREATE FUNCTION public.app_inbound_tce_trabajador_asignado(p_contrato uuid, p_trabajador uuid)
                     RETURNS boolean

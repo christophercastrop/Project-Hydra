@@ -142,7 +142,10 @@ else
                                         <div data-pieza="trabajador">
                                             @if (f.Trabajadores.Count == 0)
                                             {
-                                                <p class="na-ayuda" role="status">@Textos[f.EstadoSelector]</p>
+                                                @if (f.EstadoSelector is { } estadoSelector)
+                                                {
+                                                    <p class="na-ayuda" role="status">@Textos[estadoSelector]</p>
+                                                }
                                                 @if (!f.CargandoAsignaciones)
                                                 {
                                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@f.Guardando"
@@ -712,6 +715,7 @@ else
         {
             f.TrabajadorId = null;
             f.Trabajadores = [];
+            f.EstadoSelector = null; // Se descartó la selección sin volver a consultar las asignaciones.
         }
         await CargarAsync(conEsqueleto: false);
 
@@ -754,7 +758,7 @@ else
         public NoAplicaVigenteDto? Excepcion { get; init; }
         public bool Individual { get; set; }
         public bool CargandoAsignaciones { get; set; }
-        public string EstadoSelector { get; set; } = "SinAsignados";
+        public string? EstadoSelector { get; set; }
         public IReadOnlyList<(Guid Id, string Texto)> Trabajadores { get; set; } = [];
         public Guid? TrabajadorId { get; set; }
         public DateOnly Desde { get; init; }

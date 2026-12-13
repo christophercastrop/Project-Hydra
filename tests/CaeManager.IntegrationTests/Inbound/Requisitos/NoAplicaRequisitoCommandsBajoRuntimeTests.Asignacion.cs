@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
@@ -53,24 +54,98 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         (await tec.AccesosLecturaInbound.AnyAsync()).Should().BeFalse("la comprobación confirmada no lee datos personales");
     }
 
+    private async Task DecidirAsync(CaeManagerDbContext contexto, bool confirmar)
+    {
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var id = (await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
+        var decision = await contexto.Database.SqlQuery<string>($"""
+            SELECT public.app_inbound_tce_decidir_asignacion({_contrato}, {id}, {confirmar}, false) AS "Value"
+            """).ToListAsync();
+        decision.Single().Should().Be(confirmar ? "Confirmada" : "Rechazada");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task El_marcado_admite_la_Confirmada_y_descarta_la_Rechazada(bool confirmar)
     {
-        await using var tec = Contexto(_tec.Id, _usuarioTec);
-        var id = (await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
-        var decision = await contexto.Database.SqlQuery<string>($"""
-            SELECT public.app_inbound_tce_decidir_asignacion({_contrato}, {id}, {confirmar}, false) AS "Value"
-            """).ToListAsync();
-        decision.Single().Should().Be(confirmar ? "Confirmada" : "Rechazada");
+        await DecidirAsync(contexto, confirmar);
 
         var marcado = await Marcar(contexto).Handle(Individual(_trabajador), CancellationToken.None);
 
         marcado.EsExitoso.Should().Be(confirmar);
         if (!confirmar) marcado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo);
         (await contexto.ExcepcionesRequisito.AnyAsync()).Should().Be(confirmar);
+    }
+
+    [Fact]
+    public async Task Comprobar_la_asignacion_sin_transaccion_lanza()
+    {
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var comprobar = () => new ContratoAccesoRepository(contexto).ComprobarAsignacionBloqueandoRetiradaAsync(_contrato, _trabajador);
+
+        await comprobar.Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción del marcado*");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_vigencia_por_suspension_o_inicio_futuro_ni_la_asignacion_confirmada_permite_el_marcado_individual(bool suspendido)
+    {
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        await DecidirAsync(contexto, confirmar: true);
+        (await AsignadoAsync(contexto, _contrato, _trabajador)).Should().BeTrue();
+
+        await using var tce = Contexto(_tceX.Id);
+        var contrato = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+        if (suspendido)
+            contrato.Suspender();
+        else
+            // Aislamos la fecha del contrato sin desplazar también el alta de la Participación.
+            tce.Entry(contrato).Property(c => c.FechaInicio).CurrentValue = Hoy.AddDays(10);
+        await tce.SaveChangesAsync();
+
+        await ExigirDenegacionIndividualAsync(contexto, _trabajador);
+        (await Marcar(contexto).Handle(Individual(_trabajador) with { SujetoId = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_marcado_descarta_al_Trabajador_eliminado_o_anonimizado_aunque_siga_asignado(bool anonimizar)
+    {
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        (await AsignadoAsync(contexto, _contrato, _trabajador)).Should().BeTrue();
+        await using var tec = Contexto(_tec.Id);
+        var trabajador = await tec.Trabajadores.SingleAsync(t => t.Id == _trabajador);
+        if (anonimizar)
+            trabajador.Anonimizar(DateTime.UtcNow);
+        else
+            trabajador.MarcarComoEliminado(_usuarioTec);
+        await tec.SaveChangesAsync();
+
+        await ExigirDenegacionIndividualAsync(contexto, _trabajador);
+    }
+
+    [Fact]
+    public async Task El_marcado_descarta_la_asignacion_al_mismo_contrato_con_otro_Centro()
+    {
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var otroCentro = await contexto.ContratosAcceso.Where(c => c.Id == _otroContrato).Select(c => c.CentroId).SingleAsync();
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tceX.Id, _contrato, otroCentro, _sinAsignar, _usuarioTec, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
+
+        await ExigirDenegacionIndividualAsync(contexto, _sinAsignar);
+    }
+
+    private async Task ExigirDenegacionIndividualAsync(CaeManagerDbContext contexto, Guid trabajador)
+    {
+        var marcado = await Marcar(contexto).Handle(Individual(trabajador), CancellationToken.None);
+        marcado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo);
+        (await contexto.ExcepcionesRequisito.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -88,6 +163,26 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         denegado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo);
         (await Marcar(contexto).Handle(individual with { SujetoId = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await contexto.ExcepcionesRequisito.SingleAsync()).SujetoId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_comprobacion_espera_al_rechazo_en_curso_y_al_confirmarse_descarta_la_asignacion()
+    {
+        await using var decision = Contexto(_tceX.Id, _usuarioX);
+        await using var rechazo = await decision.Database.BeginTransactionAsync();
+        await DecidirAsync(decision, confirmar: false);
+
+        // El rechazo también bloquea el contrato. Aislamos el FOR SHARE de la asignación sin tomar el del contrato.
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        var pid = await contexto.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+        var comprobacion = new ContratoAccesoRepository(contexto).ComprobarAsignacionBloqueandoRetiradaAsync(_contrato, _trabajador);
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
+        await EsperarAQueEspereAOtraTransaccionAsync(observadora, pid, comprobacion);
+        await rechazo.CommitAsync();
+
+        (await comprobacion.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeFalse();
     }
 
     [Fact]

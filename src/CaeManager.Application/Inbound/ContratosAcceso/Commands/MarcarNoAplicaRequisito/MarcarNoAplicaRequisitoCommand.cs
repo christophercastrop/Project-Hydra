@@ -21,7 +21,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplica
 /// Devuelve el id del «No aplica» creado.
 ///
 /// <para>
-/// Un Trabajador concreto debe estar asignado al contrato al marcar, pendiente de confirmar o con asignación confirmada.
+/// Para marcar a un Trabajador concreto, su asignación al Centro actual del contrato debe estar pendiente de confirmar o
+/// confirmada. La comprobación de sí o no exige que el Cliente empresarial esté en cartera, sin exigir visibilidad del Centro.
+/// Si el contrato aún no ha empezado o está suspendido, C1-C3 impide comprobar la asignación y el marcado individual devuelve
+/// <see cref="NoAplicaRequisitoErrores.TrabajadorNoAsignado"/> incluso con una asignación confirmada.
 /// Los vehículos y las máquinas aún carecen de modelo de asignación.
 /// El requisito tiene que ser de una plantilla que quien marca ve, con el criterio de las lecturas de
 /// plantillas (<see cref="PlantillaRequisitosAutorizacion"/>), y que alcanza al contrato (<see cref="PlantillasQueAlcanzanContrato"/>). El

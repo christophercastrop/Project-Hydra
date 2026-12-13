@@ -210,7 +210,8 @@ public class PanelRequerimientosContratoTests : BunitContext
         await RellenarAsync(cut, _acta.DocumentoId);
         Boton(cut, "individual").Click();
 
-        cut.Find("[data-pieza=trabajador] [role=status]").TextContent.Should().Contain("No hay Trabajadores disponibles");
+        cut.Find("[data-pieza=trabajador] [role=status]").TextContent.Should()
+            .Contain("No se muestran Trabajadores").And.Contain("contrato esté vigente");
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
         _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty();
     }
@@ -229,7 +230,10 @@ public class PanelRequerimientosContratoTests : BunitContext
         await RellenarAsync(cut, _acta.DocumentoId);
         Boton(cut, "registrar").Click();
 
-        await cut.WaitForAssertionAsync(() => cut.Find("[role=alert]").TextContent.Should().Contain("No se ha podido confirmar la asignación"));
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=alert]").TextContent.Should()
+            .Contain("No se ha podido confirmar la asignación").And.Contain("contrato esté vigente")
+            .And.Contain($"«{Boton(cut, "reabrir-selector").TextContent.Trim()}»"));
+        cut.FindAll("[data-pieza=trabajador] [role=status]").Should().BeEmpty();
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("[data-pieza=trabajador] select").Should().BeEmpty();
         _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
@@ -237,6 +241,7 @@ public class PanelRequerimientosContratoTests : BunitContext
 
         _mediador.Asignaciones = [Asignacion("Eva", EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)];
         Boton(cut, "reabrir-selector").Click();
+        cut.FindAll("[role=alert]").Should().BeEmpty();
         _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().HaveCount(2);
         cut.Find("[data-pieza=trabajador] select").TextContent.Should().Contain("Eva Ruiz").And.NotContain("Ana Ruiz");
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
