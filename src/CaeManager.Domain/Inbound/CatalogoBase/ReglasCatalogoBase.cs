@@ -51,8 +51,10 @@ public static class ReglasCatalogoBase
 
     // En .NET, «$» también casa delante de un salto de línea final («obra\n» pasaría); «\z» es el final real de la
     // cadena. Los patrones públicos conservan «$» porque son los de los CHECK de PostgreSQL, donde «\z» no existe.
-    private static readonly Regex Codigo = new(HastaElFinal(PatronCodigo), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    private static readonly Regex CodigoOficialValido = new(HastaElFinal(PatronCodigoOficial), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    // NonBacktracking garantiza un tiempo lineal sin límite de reloj: con 100 ms, una pausa del proceso hacía fallar un código
+    // válido.
+    private static readonly Regex Codigo = new(HastaElFinal(PatronCodigo), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex CodigoOficialValido = new(HastaElFinal(PatronCodigoOficial), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static string HastaElFinal(string patronConDolar) => patronConDolar[..^1] + @"\z";
 

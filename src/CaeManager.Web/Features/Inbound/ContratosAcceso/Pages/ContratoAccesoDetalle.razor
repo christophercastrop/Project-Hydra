@@ -11,6 +11,7 @@
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosContratosAcceso> Textos
+@inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_fila?.EmpresaNombre ?? Textos["TituloPagina"]) — @Marca.Nombre</PageTitle>
@@ -80,11 +81,11 @@
                     }
                     @if (PuedeVincular && PuedeRenovar)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => _renovando = true">@Textos["AccionRenovar"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _renovando = true; }">@Textos["AccionRenovar"]</Boton>
                     }
                     @if (PuedeEditarCondiciones)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => _editandoCondiciones = true">@Textos["AccionEditar"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _editandoCondiciones = true; }">@Textos["AccionEditar"]</Boton>
                     }
                     @if (PuedeFinalizar)
                     {
@@ -195,6 +196,12 @@
                                            Resultado="ResultadoPanel" AlDecidir="TrasDecidirAsync"
                                            HoraLectura="@_horaAsignaciones" Actualizar="ActualizarTrabajadoresAsync" />
                 <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Revision="_revisionTrabajadores" />
+            }
+            else if (_pestanaActiva == PestanaParticipaciones)
+            {
+                <PanelParticipacionesContrato @key="contrato.Id" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
+                                              Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
+                                              PuedeEscribir="_puedeEscribir" AlActualizar="ActualizarParticipacionesAsync" />
             }
             else
             {

@@ -448,7 +448,8 @@ public class UltimoAdministradorBajoRuntimeTests
         var sp = ambito.ServiceProvider;
         return await new EditarUsuarioCommandHandler(
                 Puerto(sp), sp.GetRequiredService<ICurrentUserService>(), sp.GetRequiredService<ITenantActual>(),
-                new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()), null!, Administradores(sp))
+                new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()), null!, Administradores(sp),
+                new BloqueoCarteraUsuario(sp.GetRequiredService<CaeManagerDbContext>()))
             .Handle(new EditarUsuarioCommand(usuarioId, nombre, rol, null, null, false), default);
     }
 

@@ -16,14 +16,14 @@ namespace CaeManager.Application.Clientes;
 public interface IBloqueoCarteraUsuario
 {
     /// <summary>
-    /// Exclusivo: nadie más reasigna hacia ni desde esta cuenta hasta el final de la
-    /// transacción. Lo toma quien la desactiva pasando su cartera.
+    /// Exclusivo hasta el final de la transacción. Lo toman, entre otros, la desactivación
+    /// y <c>EditarUsuarioCommand</c> sobre la cuenta editada, aun si conserva su rol.
     /// </summary>
     Task BloquearExclusivoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Compartido: dos reasignaciones que tocan la misma cuenta no se esperan entre sí, pero
-    /// sí esperan a una desactivación con traspaso en curso sobre ella.
+    /// Compartido: dos reasignaciones que tocan la misma cuenta no se esperan entre sí.
+    /// Tanto ellas como la decisión del Tenant TCE esperan al exclusivo de cada cuenta indicada.
     /// </summary>
     Task BloquearCompartidoAsync(IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default);
 }

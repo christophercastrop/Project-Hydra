@@ -474,16 +474,21 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
         otraInclusion.ConstraintName.Should().Be("EX_AjustesRequisitoContrato_UnaInclusionVigente");
 
         // Retirada hoy, la modificación sigue vigente hoy (fin inclusivo): la que la sustituye empieza mañana, no hoy.
+        DateOnly hoy;
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
-            (await contexto.AjustesRequisitoContrato.SingleAsync(a => a.Id == _modificacion)).Retirar(Hoy);
+            // El disparador usa el now() de esta misma transacción.
+            await using var transaccion = await contexto.Database.BeginTransactionAsync();
+            hoy = await contexto.Database.SqlQueryRaw<DateOnly>("SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"").SingleAsync();
+            (await contexto.AjustesRequisitoContrato.SingleAsync(a => a.Id == _modificacion)).Retirar(hoy);
             await contexto.SaveChangesAsync();
+            await transaccion.CommitAsync();
         }
         (await GuardarAsync(AjusteRequisitoContrato.Modificar(
-            _contratoX, _requisitoX, _tipoX, SinBloqueo, "Desde hoy", _usuarioX, Hoy, null, Hoy)))
+            _contratoX, _requisitoX, _tipoX, SinBloqueo, "Desde hoy", _usuarioX, hoy, null, hoy)))
             !.SqlState.Should().Be(PostgresErrorCodes.ExclusionViolation);
         (await GuardarAsync(AjusteRequisitoContrato.Modificar(
-            _contratoX, _requisitoX, _tipoX, SinBloqueo, "Desde mañana", _usuarioX, Hoy.AddDays(1), null, Hoy)))
+            _contratoX, _requisitoX, _tipoX, SinBloqueo, "Desde mañana", _usuarioX, hoy.AddDays(1), null, hoy)))
             .Should().BeNull("control: sin solape la base la acepta");
     }
 

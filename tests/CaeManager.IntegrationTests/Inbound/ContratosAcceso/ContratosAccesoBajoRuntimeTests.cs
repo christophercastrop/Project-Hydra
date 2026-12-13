@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
@@ -35,6 +36,7 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly DateOnly _diaDeSiembra = DiaDeNegocio.Hoy();
     private readonly Tenant _propietario = new("Tenant propietario del Cliente empresarial");
     private readonly Tenant _ajeno = new("Tenant propietario ajeno");
     private readonly Guid _administrador = Guid.NewGuid();
@@ -51,7 +53,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = _diaDeSiembra;
         await using (var contexto = Contexto(_propietario.Id))
         {
             await contexto.Database.MigrateAsync();
@@ -332,6 +334,68 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_ficha_lee_los_nombres_en_una_consulta_y_solo_del_Tenant_TCE_actual()
+    {
+        Guid inicial, segunda;
+        await using (var escritura = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await escritura.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            inicial = contrato.Participaciones.Single().Id;
+            segunda = contrato.AnadirParticipacion(_segundaContratista, DiaDeNegocio.Hoy()).Id;
+            await escritura.SaveChangesAsync();
+        }
+
+        async Task<DatosFilaContratoAccesoDto> LeerAsync(Guid tenantId, Guid usuarioId, params Guid[] empresasVisibles)
+        {
+            var contador = new ContadorLecturas();
+            await using var contexto = Contexto(tenantId, usuarioId, contador);
+            var usuario = new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: tenantId,
+                papel: PapelActivo.TenantDeOrigen);
+            var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(contexto, contexto, contexto,
+                new AlcanceDatosServiceFalso(empresaIds: empresasVisibles), new AutorizacionInboundQuePermite(),
+                new TenantActualAmbiental { TenantId = tenantId }, usuario);
+            var consulta = new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoAjeno])
+            {
+                IncluirNombresDeParticipaciones = true
+            };
+
+            var filas = await handler.Handle(consulta, CancellationToken.None);
+
+            contador.Lecturas.Should().Be(1);
+            return filas.Should().ContainSingle().Which;
+        }
+
+        var propia = await LeerAsync(_propietario.Id, _administrador, _contratista, _segundaContratista, _contratistaAjena);
+        propia.ContratoAccesoId.Should().Be(_contratoVigente);
+        propia.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [inicial] = "Empresa contratista",
+            [segunda] = "Segunda Empresa contratista"
+        });
+
+        var acotada = await LeerAsync(_propietario.Id, _administrador, _segundaContratista);
+        acotada.EmpresaNombre.Should().BeNull();
+        acotada.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string> { [segunda] = "Segunda Empresa contratista" });
+
+        var ajena = await LeerAsync(_ajeno.Id, _administradorAjeno, _contratista, _segundaContratista, _contratistaAjena);
+        ajena.ContratoAccesoId.Should().Be(_contratoAjeno);
+        ajena.NombresPorParticipacion!.Values.Should().Equal("Empresa contratista ajena");
+    }
+
+    private sealed class ContadorLecturas : DbCommandInterceptor
+    {
+        public int Lecturas { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Lecturas++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task Los_datos_de_las_filas_se_traducen_a_SQL_y_no_cruzan_de_Tenant()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
@@ -451,7 +515,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         // Lo que vio Codex en la ronda 3: un contrato cuyo fin fue ayer se finaliza con cierre futuro (la ranura nueva lo
         // admite) y después el Actualizar de la ranura anterior, que no mira el cierre, amplía FechaFin. Sin el disparador,
         // la auxiliar volvería a dar lectura entre Tenants hasta el cierre.
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = _diaDeSiembra;
         await using (var contexto = Contexto(_propietario.Id, _administrador))
         {
             var caducado = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoCaducado);
@@ -658,7 +722,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Renovar_bajo_runtime_guarda_el_historial_y_otro_Tenant_no_lo_ve_ni_lo_escribe()
     {
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = _diaDeSiembra;
         await using (var contexto = Contexto(_propietario.Id, _administrador))
         {
             var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);

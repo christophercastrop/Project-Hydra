@@ -675,10 +675,13 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         public Task<bool> ConexionIntegracionVisibleAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) => Actual.ConexionIntegracionVisibleAsync(conexionIntegracionId, cancellationToken);
     }
 
-    /// <summary>La función real; justo después, con sus bloqueos tomados, otra transacción retira la cartera.</summary>
+    /// <summary>La función real y una pérdida simulada de visibilidad tras la espera, por ejemplo por vencimiento.</summary>
     private sealed class DecisorQueRetiraLaCartera(IDecisorAsignacionTrabajadorTce real, CarteraQueSeRetiraAlDecidir cartera)
         : IDecisorAsignacionTrabajadorTce
     {
+        public Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            real.BloquearCarteraAsync(usuarioId, cancellationToken);
+
         public async Task<RespuestaDecisionAsignacion> DecidirAsync(
             Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
         {

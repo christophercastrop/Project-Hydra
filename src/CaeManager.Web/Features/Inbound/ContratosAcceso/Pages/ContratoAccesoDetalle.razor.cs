@@ -44,6 +44,7 @@ public partial class ContratoAccesoDetalle
     [Inject] private ToastService ToastService { get; set; } = default!;
 
     private ContratoAccesoFila? _fila;
+    private IReadOnlyDictionary<Guid, string>? _nombresPorParticipacion;
     private ActividadDeContrato? _actividad;
     private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
     private bool _asignacionesReleidas;
@@ -78,12 +79,14 @@ public partial class ContratoAccesoDetalle
     private bool _editandoCondiciones;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
+    private PanelParticipacionesContrato? _participaciones;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
 
     private const string PestanaSolicitudes = "Solicitudes";
     private const string PestanaTrabajadores = "Trabajadores";
+    private const string PestanaParticipaciones = "Participaciones";
     private const string PestanaEmpresas = "Empresas";
     private const string PestanaRequerimientos = "Requerimientos";
 
@@ -91,6 +94,9 @@ public partial class ContratoAccesoDetalle
         [new BreadcrumbElemento(Textos["TituloPagina"]), new BreadcrumbElemento(_fila?.CentroNombre ?? "…")];
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
+
+    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones;
+    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
 
@@ -186,6 +192,7 @@ public partial class ContratoAccesoDetalle
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
+                new PestanaDefinicion(PestanaParticipaciones, TextosParticipaciones["Pestana"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];
@@ -200,6 +207,8 @@ public partial class ContratoAccesoDetalle
     }
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
+
+    private Task ActualizarParticipacionesAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
 
     // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
     private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
@@ -229,16 +238,12 @@ public partial class ContratoAccesoDetalle
                 // Fuera de alcance o inexistente: la Query devuelve null y la página no distingue una cosa de la otra.
                 _noEncontrado = true;
                 _fila = null;
+                _nombresPorParticipacion = null;
                 return;
             }
 
-            var fila = (await Resolutor.ResolverAsync([contrato])).FirstOrDefault();
+            var (fila, nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
             if (lectura != _lecturaFicha) return;
-            if (fila is null)
-            {
-                _errorCarga = true;
-                return;
-            }
 
             var actividades = await Actividad.ObtenerAsync([contrato.Id]);
             var puedeEscribir = await PuedeEscribirAsync();
@@ -259,6 +264,7 @@ public partial class ContratoAccesoDetalle
 
             if (lectura != _lecturaFicha) return;
             _fila = fila;
+            _nombresPorParticipacion = nombresPorParticipacion;
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
             _asignaciones = asignaciones;
@@ -272,7 +278,7 @@ public partial class ContratoAccesoDetalle
             }).ToArray();
 
             // ?editar=true solo abre la edición a quien puede escribir: la autoridad es la del Command, pero la pantalla no ofrece lo que no puede ejecutar.
-            if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && _puedeEscribir)
+            if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && _puedeEscribir && PuedeAbrirDialogo)
             {
                 _editarYaAbierto = true;
                 _editandoCondiciones = true;
@@ -303,8 +309,8 @@ public partial class ContratoAccesoDetalle
         try
         {
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
-            if (contrato is not null)
-                _fila = (await Resolutor.ResolverAsync([contrato])).FirstOrDefault() ?? _fila;
+            if (contrato is null) return;
+            (_fila, _nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
         }
         catch (Exception)
         {
@@ -329,6 +335,7 @@ public partial class ContratoAccesoDetalle
 
     private void AccionPrincipal()
     {
+        if (!PuedeAbrirDialogo) return;
         if (PuedeVincular)
             _vinculando = true;
         else
@@ -376,6 +383,7 @@ public partial class ContratoAccesoDetalle
 
     private void PedirAccion(AccionContrato accion)
     {
+        if (!PuedeAbrirDialogo) return;
         _errorAccion = null;
         _accion = accion;
     }
