@@ -208,7 +208,11 @@ public class LecturaInboundPorParticipacionTests
         const string inicio = "CREATE FUNCTION public.app_inbound_tec_requerimientos()";
         var bloque = new AnadeTratamientoRequisitosReingresoInbound().UpOperations.OfType<SqlOperation>()
             .Single(o => o.Sql.Contains(inicio, StringComparison.Ordinal)).Sql.ReplaceLineEndings("\n");
-        var anterior = LecturaInboundPorParticipacion.PorContrato(bloque[bloque.IndexOf(inicio, StringComparison.Ordinal)..]);
+        const string reemplazo = "CREATE OR REPLACE FUNCTION public.app_inbound_tec_requerimientos()";
+        const string cierre = "\nEND;\n$$;";
+        var cuerpo = bloque.IndexOf(inicio, StringComparison.Ordinal) + inicio.Length;
+        var fin = bloque.IndexOf(cierre, cuerpo, StringComparison.Ordinal) + cierre.Length;
+        var anterior = reemplazo + bloque[cuerpo..fin];
         const string trabajador = """AND t."AnonimizadoEnUtc" IS NULL""";
         var filtro = """
 
@@ -220,9 +224,15 @@ public class LecturaInboundPorParticipacionTests
                                        AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada'))
             """.ReplaceLineEndings("\n");
         var up = SqlDe(migracion.UpOperations).Single();
+        var down = SqlDe(migracion.DownOperations).Single();
+        foreach (var sql in new[] { up, down })
+        {
+            sql.Should().StartWith(reemplazo).And.EndWith(cierre)
+                .And.NotMatchRegex(@"(?i)\b(DROP|GRANT|REVOKE|ALTER|DO)\b|\$migracion\$");
+        }
         Regex.Matches(up, Regex.Escape(trabajador + filtro)).Should().ContainSingle();
         up.Replace(trabajador + filtro, trabajador, StringComparison.Ordinal).Should().Be(anterior);
-        SqlDe(migracion.DownOperations).Single().Should().Be(anterior);
+        down.Should().Be(anterior);
     }
 
     [Fact]

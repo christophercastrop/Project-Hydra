@@ -408,6 +408,12 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(1);
         (await SujetosExentosAsync()).Should().Equal([_pilar], "confirmada");
 
+        await RechazarConfirmadaAsync(asignacion.Id);
+        (await SujetosExentosAsync()).Should().BeEmpty("el rechazo no pone fecha de retirada");
+    }
+
+    private async Task RechazarConfirmadaAsync(Guid asignacionId)
+    {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -416,11 +422,9 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         await using var rechazo = new NpgsqlCommand(
             "SELECT public.app_inbound_tce_decidir_asignacion(@contrato, @asignacion, false, false)", conexion, transaccion);
         rechazo.Parameters.AddWithValue("contrato", _espana);
-        rechazo.Parameters.AddWithValue("asignacion", asignacion.Id);
+        rechazo.Parameters.AddWithValue("asignacion", asignacionId);
         (await rechazo.ExecuteScalarAsync()).Should().Be("RechazadaTrasConfirmar");
         await transaccion.CommitAsync();
-
-        (await SujetosExentosAsync()).Should().BeEmpty("el rechazo no pone fecha de retirada");
     }
 
     [Fact]
@@ -448,9 +452,53 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         (await SujetosExentosAsync()).Should().BeEmpty();
     }
 
+    private async Task<(Guid[] ConFiltro, Guid[] SinFiltro)> PrepararExentosPorAsignacionAsync()
+    {
+        await using var tec = Contexto(_tec.Id);
+        var empresa = await tec.Empresas.SingleAsync();
+        AsignacionTrabajadorContratoAcceso Asignar(string nombre, string dni)
+        {
+            var trabajador = Trabajador.DeEmpresa(empresa.Id, nombre, "Díaz Gil", dni);
+            tec.Trabajadores.Add(trabajador);
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _espana, _centro, trabajador.Id, _usuarioTec, DateTime.UtcNow);
+            tec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            return asignacion;
+        }
+
+        var rechazada = Asignar("Ana", "22222222J");
+        var confirmada = Asignar("Luis", "33333333P");
+        await tec.SaveChangesAsync();
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(2);
+        await RechazarConfirmadaAsync(rechazada.Id);
+
+        var pendiente = Asignar("Eva", "44444444A");
+        var retirada = Asignar("Juan", "55555555K");
+        await tec.SaveChangesAsync();
+        retirada.Retirar(_usuarioTec, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+
+        await using var tce = Contexto(_tce.Id);
+        var requisitoId = _requisitos["no aplica sujeto"];
+        var requisito = await tce.RequisitosPlantilla.SingleAsync(r => r.Id == requisitoId);
+        var respaldoId = await tce.ExcepcionesRequisito
+            .Where(e => e.ContratoAccesoId == _espana && e.RequisitoId == requisitoId && e.SujetoId == _pilar)
+            .Select(e => e.DocumentoRespaldoId).SingleAsync();
+        Guid[] sujetos = [rechazada.TrabajadorId, retirada.TrabajadorId, pendiente.TrabajadorId, confirmada.TrabajadorId];
+        foreach (var sujeto in sujetos)
+            tce.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(
+                _espana, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz", "Directora de PRL", respaldoId, _usuarioTce,
+                _hoy.AddDays(-2), null, _hoy.AddDays(-2)));
+        await tce.SaveChangesAsync();
+
+        // Pilar ya tiene un «No aplica» y sigue sin asignación al contrato.
+        return ([pendiente.TrabajadorId, confirmada.TrabajadorId], [_pilar, .. sujetos]);
+    }
+
     [Fact]
     public async Task El_Down_restaura_la_funcion_de_reingreso_y_el_Up_solo_acota_los_sujetos_exentos()
     {
+        var exentos = await PrepararExentosPorAsignacionAsync();
         var migracion = new RestringeNoAplicaALasAsignacionesDelContratoTec();
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -475,25 +523,25 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         // El clon es exclusivo. Cada cambio debe ser visible desde la conexión de cae_app_runtime.
         var migrada = await CatalogoAsync();
-        (await SujetosExentosAsync()).Should().BeEmpty();
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
         var anterior = new AnadeTratamientoRequisitosReingresoInbound().UpOperations.OfType<SqlOperation>()
             .Single(o => o.Sql.Contains("CREATE FUNCTION public.app_inbound_tec_requerimientos()", StringComparison.Ordinal));
         await AplicarAsync(anterior.Sql);
         var conReingreso = await CatalogoAsync();
         migrada.Propietario.Should().Be(conReingreso.Propietario);
         migrada.Permisos.Should().Be(conReingreso.Permisos);
-        (await SujetosExentosAsync()).Should().Equal([_pilar], "la definición anterior no exige asignación");
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.SinFiltro, "la definición anterior no exige asignación");
 
         var up = migracion.UpOperations.Cast<SqlOperation>().Single().Sql;
         await AplicarAsync(up);
         (await CatalogoAsync()).Should().Be(migrada);
-        (await SujetosExentosAsync()).Should().BeEmpty();
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
         await AplicarAsync(migracion.DownOperations.Cast<SqlOperation>().Single().Sql);
         (await CatalogoAsync()).Should().Be(conReingreso);
-        (await SujetosExentosAsync()).Should().Equal([_pilar]);
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.SinFiltro);
         await AplicarAsync(up);
         (await CatalogoAsync()).Should().Be(migrada);
-        (await SujetosExentosAsync()).Should().BeEmpty();
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
     }
 
     [Fact]
