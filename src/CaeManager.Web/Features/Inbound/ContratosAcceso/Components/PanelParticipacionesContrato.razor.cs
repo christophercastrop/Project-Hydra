@@ -125,11 +125,14 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private async Task AbrirAltaAsync()
         {
             if (!Editable || _ocupado) return;
+            var leido = Contrato;
             _ocupado = true;
             _aviso = null;
             try
             {
                 var empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
+                // La ficha se releyó mientras tanto: las opciones y el diálogo serían de la lectura anterior.
+                if (!ReferenceEquals(leido, Contrato)) return;
                 var activas = Activas.Select(p => p.EmpresaContratistaId).ToHashSet();
                 _opciones = [.. empresas.Where(e => e.Id != Contrato.ClienteEmpresarialId && !activas.Contains(e.Id))];
                 if (_opciones.Count == 0)
@@ -142,7 +145,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
             catch (Exception)
             {
-                _aviso = Comunes["ErrorAccion"];
+                if (ReferenceEquals(leido, Contrato)) _aviso = Comunes["ErrorAccion"];
             }
             finally
             {
@@ -193,7 +196,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                 };
                 if (resultado.EsFallido && resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
                 {
-                    _error = resultado.Error.Mensaje;
+                    MostrarError(resultado.Error.Mensaje);
                     return;
                 }
 
@@ -206,12 +209,19 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
             catch (Exception)
             {
-                _error = Comunes["ErrorAccion"];
+                MostrarError(Comunes["ErrorAccion"]);
             }
             finally
             {
                 _ocupado = false;
             }
+        }
+
+        // Si la ficha se releyó durante el envío, el diálogo ya no está: el error va a un aviso que no depende de él.
+        private void MostrarError(string mensaje)
+        {
+            if (_accion is null) Toasts.Mostrar(mensaje, TonoToast.Error);
+            else _error = mensaje;
         }
     }
 }
