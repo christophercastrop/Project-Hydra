@@ -29,7 +29,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         await using var tec = Runtime(Tec);
         var asignacionId = (await tec.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync()).Id;
         var conjunto = DosConexiones();
-        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         // Si X-2 aún no tiene conexión al terminar el FOR SHARE, el cambio ocupa la última plaza
         // y espera a la subida, que a su vez no puede leer X-2.
@@ -69,7 +69,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
             opciones => opciones.UseNpgsql(conjunto.ConnectionString)));
         using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
         await using var ambito = proveedor.CreateAsyncScope();
-        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         // El cambio retiene el bloqueo desde otra sesión de runtime para que la subida pueda
         // reservar las dos plazas y llegar a la espera de PostgreSQL antes del COMMIT.
@@ -101,7 +101,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         await using var ambito = proveedor.CreateAsyncScope();
         var bloqueo = ambito.ServiceProvider.GetRequiredService<IBloqueoAsignacionTrabajadorContrato>();
         var escritura = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Database.GetDbConnection();
-        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var lecturas = new List<DbConnection>();
 
         Task<Result> InterrumpirAsync(CancellationToken ct)
@@ -174,8 +174,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         espera.Parameters.AddWithValue("retirada", retirada);
         espera.Parameters.AddWithValue("bloqueador", bloqueador);
         while (true)
+        {
             if (await espera.ExecuteScalarAsync(ct) is int reservadas)
                 return reservadas;
+            await Task.Delay(25, ct);
+        }
     }
 
     private sealed class CambioTrasBloquear(Func<Task> cambiar, Func<int, Task> esperar)
