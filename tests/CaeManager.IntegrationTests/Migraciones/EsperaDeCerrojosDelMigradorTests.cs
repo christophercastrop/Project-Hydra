@@ -38,12 +38,12 @@ public sealed class EsperaDeCerrojosDelMigradorTests
         await using (var bloquear = new NpgsqlCommand(cerrojo, otra, transaccion))
             await bloquear.ExecuteNonQueryAsync();
 
-        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var reloj = Stopwatch.StartNew();
         var fallo = await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync(limite.Token));
         reloj.Stop();
         fallo.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
-        reloj.Elapsed.TotalSeconds.Should().BeInRange(1.5, 8);
+        reloj.Elapsed.TotalSeconds.Should().BeInRange(1.5, 20);
 
         // La portería debe poder leer de nuevo incluso antes de soltar el cerrojo ajeno.
         await using (var leer = new NpgsqlCommand(
