@@ -107,11 +107,9 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
         if (!_filas.TryGetValue(solicitud.Id, out var fila))
             return NoEncontrado();
-        // La evidencia toma las fechas del original: corregirlas al validar no tiene backend todavía, y validarlas en
-        // silencio con otras fechas que las que ve el Gestor CAE sería engañoso.
+        // Las fechas vistas deben coincidir con la cola. El comando las vuelve a comparar con el original.
         if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
-                textos["FechasNoDisponibles"]);
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]);
         if (solicitud.DestinosAdicionales.Count > 0)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
@@ -159,7 +157,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["ExplicacionLarga", LongitudMaximaExplicacion - prefijo.Length]);
         if (emision is null || emision != fila.FechaEmision || vencimiento != fila.FechaVencimiento)
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["FechasNoDisponibles"]);
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]);
 
         return await RegistrarAsync(
             fila, id, new FechasDocumentoVistas(emision.Value, vencimiento), conclusion: null,
@@ -225,9 +223,12 @@ public sealed class ServicioValidacionInboundConBackend(
         // D-12: el bloqueo lo decide el Command; aquí solo se dice en el idioma de la pantalla.
         if (resultado.EsFallido)
         {
-            // Las fechas del original cambiaron: se olvida la fila para que volver a abrirla relea la cola con las nuevas.
+            // Al reabrir el documento tras un conflicto se relee el original desde la cola.
             if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            {
                 _filas.Remove(id);
+                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]);
+            }
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(MensajeDeFallo(resultado.Error, fila.SoloConclusionAptitud));
         }
 

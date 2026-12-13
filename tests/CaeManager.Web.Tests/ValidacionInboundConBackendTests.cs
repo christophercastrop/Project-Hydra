@@ -334,7 +334,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         await cut.InvokeAsync(() => atajos.RecibirAtajo("?"));
 
         var teclas = cut.FindAll(".vd-atajos kbd").Select(k => k.TextContent).ToArray();
-        teclas.Should().Contain("V");
+        teclas.Should().Contain("V").And.NotContain("E");
         teclas.Contains("R").Should().Be(!soloConclusion);
         teclas.Contains("I").Should().Be(!soloConclusion);
     }
@@ -497,20 +497,67 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Las_fechas_del_original_son_de_solo_lectura_y_la_ayuda_solo_ofrece_acciones_admitidas(bool soloConclusion)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = soloConclusion };
+        var cut = Detalle(DocA);
+
+        var fechas = cut.Find("section[aria-labelledby=vd-fechas]");
+        fechas.GetAttribute("tabindex").Should().Be("0");
+        fechas.GetAttribute("aria-describedby").Should().Be("vd-fechas-original vd-ayuda-fechas");
+        fechas.QuerySelectorAll("input, select, button, textarea, [contenteditable]").Should().BeEmpty();
+        cut.FindAll("#vd-fechas-original dt").Select(d => d.TextContent).Should().Equal("Emisión", "Vencimiento");
+        cut.FindAll("#vd-fechas-original dd").Select(d => d.TextContent).Should().Equal("01/03/2026", "01/03/2027");
+        var ayuda = cut.Find("#vd-ayuda-fechas").TextContent;
+        if (soloConclusion)
+            ayuda.Should().Contain("no lo valides").And.NotContain("Rechazar").And.NotContain("Marcar incompleto");
+        else
+            ayuda.Should().Contain("Rechazar").And.Contain("Marcar incompleto").And.Contain("explica el motivo");
+    }
+
+    [Theory]
+    [InlineData("Validar")]
     [InlineData("Rechazar")]
     [InlineData("Marcar incompleto")]
-    public void El_rechazo_con_el_vencimiento_editado_en_la_ficha_no_registra_el_veredicto(string accion)
+    public void La_decision_conserva_la_emision_y_la_ausencia_de_vencimiento_del_original(string accion)
     {
+        var emision = new DateOnly(2025, 11, 23);
+        _mediador.Cola[0] = _mediador.Cola[0] with
+        {
+            FechaEmision = emision,
+            FechaVencimiento = null,
+            EstadoVigencia = EstadoVigenciaDocumento.SinConfirmar
+        };
         var cut = Detalle(DocA);
-        cut.FindAll("section.vd-bloque input.campo-fecha-input").Last().Input("01/06/2027");
-
+        cut.FindAll("#vd-fechas-original dd").Select(d => d.TextContent).Should().Equal("23/11/2025", "Sin fecha indicada");
         Pulsar(cut, accion);
-        cut.Find("textarea").Input("Falta la firma.");
-        Pulsar(cut, accion);
+        if (accion == "Validar")
+            Confirmar(cut);
+        else
+        {
+            cut.Find("textarea").Input("Falta la firma.");
+            Pulsar(cut, accion);
+        }
 
-        _mediador.Comandos.Should().BeEmpty("el rechazo debe exigir las fechas mostradas en la ficha");
-        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
-            .Should().Contain(mensaje => mensaje.Contains("deja las del documento original", StringComparison.Ordinal));
+        _mediador.Comandos.Should().ContainSingle().Which.FechasVistas.Should().Be(new FechasDocumentoVistas(emision, null));
+    }
+
+    [Fact]
+    public async Task Si_las_fechas_vistas_difieren_de_la_cola_ninguna_decision_llega_al_comando()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var fila = _mediador.Cola[0];
+        var id = Fila(DocA);
+        var validar = await servicio.ValidarAsync(new SolicitudValidar(id, fila.FechaEmision.AddDays(-1), fila.FechaVencimiento, true, []));
+        var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Datos erróneos", "Revisa la fecha.", fila.FechaEmision, null));
+        var incompleto = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(id, "Falta un anexo", "El segundo.", fila.FechaEmision, null));
+
+        foreach (var respuesta in new[] { validar, rechazar, incompleto })
+            respuesta.Mensaje.Should().Contain("Vuelve a abrirlo");
+        _mediador.Comandos.Should().BeEmpty();
     }
 
     [Fact]
@@ -617,6 +664,7 @@ public class ValidacionInboundConBackendTests : BunitContext
                 new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: []));
 
         veredicto.Valor.Should().BeNull("el veredicto no se registró");
+        veredicto.Mensaje.Should().Contain("Vuelve a abrirlo");
         var documento = await servicio.ObtenerDocumentoAsync(Fila(DocA));
         documento.Valor!.Vencimiento.Should().Be(vencimientoCorregido,
             "la ficha vuelve a leer el original en vez de seguir mostrando el vencimiento anterior");

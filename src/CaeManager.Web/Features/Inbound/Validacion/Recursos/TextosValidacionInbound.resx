@@ -63,8 +63,8 @@
   <data name="ExplicacionLarga" xml:space="preserve">
     <value>La explicación no puede superar {0} caracteres.</value>
   </data>
-  <data name="FechasNoDisponibles" xml:space="preserve">
-    <value>Corregir las fechas al validar no está disponible todavía: deja las del documento original.</value>
+  <data name="ConflictoOriginal" xml:space="preserve">
+    <value>El documento original ha cambiado. Vuelve a abrirlo y revísalo antes de decidir.</value>
   </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No encontramos este documento entre tus pendientes.</value>
@@ -237,6 +237,15 @@
   <data name="Fechas" xml:space="preserve">
     <value>Fechas</value>
   </data>
+  <data name="FechasOriginal" xml:space="preserve">
+    <value>Son las fechas del original. Si son incorrectas, elige «Rechazar» o «Marcar incompleto» y explica el motivo.</value>
+  </data>
+  <data name="FechasCertificado" xml:space="preserve">
+    <value>Son las fechas del certificado original. Si son incorrectas, no lo valides.</value>
+  </data>
+  <data name="SinFechaIndicada" xml:space="preserve">
+    <value>Sin fecha indicada</value>
+  </data>
   <data name="Emision" xml:space="preserve">
     <value>Emisión</value>
   </data>
@@ -330,9 +339,6 @@
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar incompleto (otra vez I para confirmar)</value>
   </data>
-  <data name="AtajoEmision" xml:space="preserve">
-    <value>Ir a la fecha de emisión</value>
-  </data>
   <data name="AtajoNavegar" xml:space="preserve">
     <value>Siguiente y anterior</value>
   </data>
@@ -411,9 +417,6 @@
   <data name="DatosSinDetectar" xml:space="preserve">
     <value>Hay datos sin detectar en el documento</value>
   </data>
-  <data name="FormatoFecha" xml:space="preserve">
-    <value>Escribe la fecha como dd/mm/aaaa.</value>
-  </data>
   <data name="EmisionFutura" xml:space="preserve">
     <value>La fecha de emisión no puede ser futura.</value>
   </data>
@@ -427,7 +430,7 @@
     <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
-    <value>Corrige la fecha para poder validar.</value>
+    <value>No se puede validar con las fechas del original.</value>
   </data>
   <data name="AyudaCorrecto" xml:space="preserve">
     <value>Todo correcto: pulsa Espacio para validar.</value>

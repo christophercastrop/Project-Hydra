@@ -59,11 +59,6 @@ public partial class ValidacionDocumento
     private bool _resuelto;
     private bool _enviando;
 
-    private DateOnly? _emision;
-    private DateOnly? _vencimiento;
-    private bool _emisionNoValida;
-    private bool _vencimientoNoValido;
-
     private ModoVeredicto _modo;
     private string _motivo = MotivosRechazo[0].Valor;
     private string _falta = Faltas[0].Valor;
@@ -151,9 +146,9 @@ public partial class ValidacionDocumento
     {
         get
         {
-            if (_emisionNoValida || _vencimientoNoValido) return TextosValidacion["FormatoFecha"];
-            if (_emision is { } emision && emision > DiaDeNegocio.Hoy()) return TextosValidacion["EmisionFutura"];
-            if (_emision is { } e && _vencimiento is { } v && v < e) return TextosValidacion["VencimientoAnterior"];
+            if (_doc?.Emision is not { } emision) return null;
+            if (emision > DiaDeNegocio.Hoy()) return TextosValidacion["EmisionFutura"];
+            if (_doc.Vencimiento is { } vencimiento && vencimiento < emision) return TextosValidacion["VencimientoAnterior"];
             return null;
         }
     }
@@ -233,8 +228,6 @@ public partial class ValidacionDocumento
             _doc = respuesta.Valor;
             if (_doc is not null)
             {
-                _emision = _doc.Emision;
-                _vencimiento = _doc.Vencimiento;
                 _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
                 _falta = Contiene(Faltas, _doc.FaltaSugerida) ?? Faltas[0].Valor;
             }
@@ -261,8 +254,6 @@ public partial class ValidacionDocumento
         _pagina = 0;
         _anterior = null;
         _confirmandoValidar = false;
-        _emisionNoValida = false;
-        _vencimientoNoValido = false;
         _selectorAbierto = false;
     }
 
@@ -290,14 +281,6 @@ public partial class ValidacionDocumento
     {
         _selectorAbierto = false;
         if (!_enviando) Navegacion.NavigateTo($"/inbound/validacion/{id}");
-    }
-
-    private void CambiarEmision(DateOnly? emision)
-    {
-        _emision = emision;
-        // Con vigencia fija el vencimiento se calcula; sin ella, lo escribe el Gestor CAE.
-        if (_doc?.VigenciaMeses is { } meses)
-            _vencimiento = emision is { } e ? LogicaValidacionInbound.SumarMeses(e, meses) : null;
     }
 
     private void AlternarDestino(Guid id, bool marcado)
@@ -347,7 +330,7 @@ public partial class ValidacionDocumento
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _emision, _vencimiento, confirmado, [.. _destinos], _conclusion)),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion)),
             confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
         _confirmandoValidar = false;
     }
@@ -369,14 +352,8 @@ public partial class ValidacionDocumento
             return;
         }
 
-        if (_emisionNoValida || _vencimientoNoValido)
-        {
-            Toast.Mostrar(TextoFechaMala!);
-            return;
-        }
-
         await Registrar(
-            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _emision, _vencimiento)),
+            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento)),
             null);
     }
 
@@ -396,13 +373,7 @@ public partial class ValidacionDocumento
             return;
         }
 
-        if (_emisionNoValida || _vencimientoNoValido)
-        {
-            Toast.Mostrar(TextoFechaMala!);
-            return;
-        }
-
-        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _emision, _vencimiento);
+        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento);
         var etiqueta = SolicitudMarcarIncompleto.EtiquetaDe(_falta);
         await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
             etiqueta is null ? null : $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
