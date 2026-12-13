@@ -22,7 +22,7 @@ namespace CaeManager.Architecture.Tests;
 /// <c>LectorPerfilesInboundFueraDeTransaccionTests</c> ve que se quite la llamada o una de sus dos condiciones, pero no un
 /// <c>return</c> anticipado antes de ella (revisión de la #349). Este trinquete usa Roslyn en Debug y Release para
 /// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
-/// Solo el listado documental guardado puede usar <c>FromExpression</c> y las expresiones de lectura documental.
+/// Solo el listado documental agrupado con guarda puede usar <c>FromExpression</c> y las expresiones de lectura documental.
 /// Admite las validaciones iniciales de argumento del cotejo y del registro, y comprueba que la auditoría privada
 /// del vínculo por CIF solo se invoca en la operación transaccional inmediata, tras revalidar la Asignación de
 /// Cartera y solo para el resultado Vinculado.
@@ -139,6 +139,55 @@ public class LectoresInboundGuardadosTests
         Analizar(mutado, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEquivalentTo(
             SinTransaccionesFueraDeEfTests.Configuraciones.Select(c =>
                 $"{c.Nombre}: LectorDocumentosInboundEnBase.AutorizacionDelContratoAsync usa {nombre} fuera del listado documental guardado"));
+    }
+
+    [Theory]
+    [InlineData("var filas = await dbContext.Database.SqlQuery<FilaDocumento>", "DocumentosAutorizadosAsync")]
+    [InlineData("var fila = await dbContext.Database.SqlQuery<FilaArchivo>", "ArchivoAutorizadoAsync")]
+    public void Control_ni_el_listado_de_un_contrato_ni_el_archivo_admiten_FromExpression_con_guarda(string original, string metodo)
+    {
+        const string lectura = "var adicional = await dbContext.FromExpression(ContratosVigentes([contratoAccesoId])).ToListAsync(cancellationToken);";
+        var fuente = Fuente(typeof(LectorDocumentosInboundEnBase));
+        fuente.Should().Contain($"ExigirFueraDeTransaccion();\n        {original}");
+
+        var mutado = fuente.Replace(original, $"{lectura}\n        {original}", StringComparison.Ordinal);
+        Analizar(mutado, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEquivalentTo(
+            SinTransaccionesFueraDeEfTests.Configuraciones.Select(c =>
+                $"{c.Nombre}: LectorDocumentosInboundEnBase.{metodo} usa FromExpression fuera del listado documental guardado"));
+    }
+
+    [Fact]
+    public void Control_el_listado_agrupado_sin_guarda_pierde_la_exencion_de_FromExpression()
+    {
+        const string original = "ExigirFueraDeTransaccion();\n        cancellationToken.ThrowIfCancellationRequested();";
+        var fuente = Fuente(typeof(LectorDocumentosInboundEnBase));
+        fuente.Should().Contain(original);
+
+        var mutado = fuente.Replace(original, "cancellationToken.ThrowIfCancellationRequested();", StringComparison.Ordinal);
+        const string clave = "LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync";
+        Analizar(mutado, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEquivalentTo(
+            SinTransaccionesFueraDeEfTests.Configuraciones.SelectMany(c => new[]
+            {
+                $"{c.Nombre}: {clave} usa FromExpression fuera del listado documental guardado",
+                $"{c.Nombre}: {clave} toca la base sin empezar por la guarda de transacción",
+            }));
+    }
+
+    [Theory]
+    [InlineData("OtroLector", "DocumentosAutorizadosAsync")]
+    [InlineData(nameof(LectorDocumentosInboundEnBase), "OtroListadoAsync")]
+    public void Control_el_listado_agrupado_con_guarda_no_admite_FromExpression_en_otra_clase_o_metodo(string clase, string metodo)
+    {
+        // Al cambiar el nombre del método, el lector deja de implementar la interfaz.
+        var mutado = Fuente(typeof(LectorDocumentosInboundEnBase))
+            .Replace(", ILectorDocumentosInbound", "", StringComparison.Ordinal)
+            .Replace(nameof(LectorDocumentosInboundEnBase), clase, StringComparison.Ordinal)
+            .Replace(nameof(LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync), metodo, StringComparison.Ordinal);
+
+        // Otra clase también pierde la excepción de AutorizacionDelContratoAsync. Exigimos el fallo del listado.
+        var fallos = Analizar(mutado, clase).Fallos;
+        foreach (var (configuracion, _) in SinTransaccionesFueraDeEfTests.Configuraciones)
+            fallos.Should().Contain($"{configuracion}: {clase}.{metodo} usa FromExpression fuera del listado documental guardado");
     }
 
     /// <summary>
@@ -427,6 +476,7 @@ public class LectoresInboundGuardadosTests
         Analizar(fuente, nameof(LectorDocumentosInboundEnBase)).Fallos.Should().BeEmpty();
     }
 
+    // El escaneo no ve una llamada por reflexión si el nombre se arma en tiempo de ejecución.
     private static List<int> UsosDeFromExpression(string texto, bool razor) =>
         texto.Contains("FromExpression", StringComparison.Ordinal)
             || texto.Contains(@"\u", StringComparison.Ordinal)
@@ -622,7 +672,10 @@ public class LectoresInboundGuardadosTests
                 var empiezaPorLaGuarda = EmpiezaPorLaGuarda(modelo, metodo, clave, simboloGuarda);
 
                 if (!empiezaPorLaGuarda || clase != nameof(LectorDocumentosInboundEnBase)
-                    || nombre != nameof(LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync))
+                    || nombre != nameof(LectorDocumentosInboundEnBase.DocumentosAutorizadosAsync)
+                    || modelo.GetDeclaredSymbol(metodo) is not { Arity: 0, Parameters: [{ Type: var ids }, { Type: var cancelacion }] }
+                    || ids.ToDisplayString() != "System.Collections.Generic.IReadOnlyCollection<System.Guid>"
+                    || cancelacion.ToDisplayString() != "System.Threading.CancellationToken")
                 {
                     var lectura = metodo.DescendantNodes().OfType<SimpleNameSyntax>().FirstOrDefault(n =>
                         modelo.GetSymbolInfo(n).Symbol is IMethodSymbol { Name: "FromExpression" }
