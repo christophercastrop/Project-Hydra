@@ -15,8 +15,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
 /// <summary>
 /// Cuántos requisitos están al día y cuántos no, de la Empresa contratista y de sus Trabajadores. La unidad es un requisito
-/// exigido a un sujeto en un contrato de acceso: un requisito de Empresa cuenta una vez por contrato, y uno de Trabajador una
-/// vez por cada Trabajador con alguna evidencia en ese contrato.
+/// exigido a un sujeto en una participación vigente del contrato de acceso. Un requisito de Empresa cuenta incluso sin
+/// evidencias, y uno de Trabajador cuenta por cada Trabajador con alguna evidencia de ese Tenant TEC en el contrato.
 /// </summary>
 public record RecuentoCumplimientoInbound(
     int RequisitosEmpresaAlDia, int RequisitosEmpresaNoAlDia, int RequisitosTrabajadorAlDia, int RequisitosTrabajadorNoAlDia)
@@ -81,13 +81,9 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// cuenta una vez, con los niveles que siguen exigidos. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1
 /// de «Aptos hoy»). (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
 /// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir». Como el gate, no cuenta una Actividad que no vale hoy en el contrato (B15b-5). (4) La unidad es el
-/// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
-/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por varias plantillas cuenta
-/// una vez, con el peor nivel, como el gate. (5) Dentro de un contrato que cuenta, el recuento no
-/// separa por Tenant TEC ni pide a cada uno su participación vigente (<c>ContratoAcceso.ParticipacionVigenteDe</c>), como sí
-/// hace el gate: junta las evidencias del contrato y las atribuye a <c>ContratoAcceso.EmpresaContratistaId</c>. Hoy no cambia
-/// nada, porque solo la participación de esa Empresa contratista admite vínculo y solo se registran evidencias del Tenant TEC
-/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones. (6) <c>SePideA</c> en los requisitos
+/// requisito por sujeto y participación: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
+/// mismo requisito. Dentro de una participación, un mismo tipo de documento exigido por varias plantillas cuenta
+/// una vez, con el peor nivel, como el gate. (5) <c>SePideA</c> en los requisitos
 /// de la Empresa contratista se lee con <c>ContratoAcceso.PaisEmpresaContratista</c>: el país es el del contrato, no el de cada
 /// Empresa contratista participante (hueco 10 de «Aptos hoy»). Hoy no es reproducible, porque solo se copia el vínculo de
 /// <c>ContratoAcceso.EmpresaContratistaId</c>; hay que resolverlo antes de abrir la segunda vinculación.
@@ -114,7 +110,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             return InformeCumplimientoInboundDto.Vacio;
 
         var hoy = DiaDeNegocio.Hoy();
-        var centroIds = await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
+        var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
         if (centroIds.Count == 0)
             return InformeCumplimientoInboundDto.Vacio;
 
@@ -166,18 +162,18 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
         Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
+        var participaciones = await ValoracionCumplimientoInbound.ValorarPorParticipacionAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
-        foreach (var (contrato, requisitos) in contratos)
+        foreach (var (empresaContratistaId, requisitos) in participaciones)
         {
             var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
             var deTrabajadores = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
             var recuento = new RecuentoCumplimientoInbound(
                 deEmpresa.Count(ValoracionCumplimientoInbound.AlDia), deEmpresa.Count(e => !ValoracionCumplimientoInbound.AlDia(e)),
                 deTrabajadores.Count(ValoracionCumplimientoInbound.AlDia), deTrabajadores.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
-            porEmpresa[contrato.EmpresaContratistaId] =
-                porEmpresa.TryGetValue(contrato.EmpresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
+            porEmpresa[empresaContratistaId] =
+                porEmpresa.TryGetValue(empresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }
 
         return porEmpresa;

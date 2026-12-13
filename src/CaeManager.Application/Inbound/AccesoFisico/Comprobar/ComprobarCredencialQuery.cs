@@ -232,7 +232,8 @@ public class ComprobarCredencialQueryHandler(
                 .ContainsKey(request.CentroId))
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, cancellationToken, deBaja) is not { } comprobada)
+        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, DiaDeNegocio.Hoy(), cancellationToken, deBaja)
+            is not { } comprobada)
             return Denegar();
 
         if (deBaja || comprobada.SoloSalida)

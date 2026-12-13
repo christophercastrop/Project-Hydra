@@ -354,6 +354,43 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (await ListarAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es Empresa contratista de sus propios Centros");
     }
 
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(-1, false)]
+    public async Task El_contrato_Finalizado_solo_da_lectura_y_acuse_al_Tenant_TEC_vinculado_hasta_el_cierre_real(
+        int diasHastaElCierre, bool conservaLectura)
+    {
+        var (version, _) = await PublicarPdfRealAsync();
+        (await SeDescargaAsync(_tec.Id, _usuarioTec, version)).Should().BeTrue("con el contrato Activo descarga ese PDF");
+
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.CentroId == _centroNorte);
+            contrato.Finalizar(_hoy.AddDays(diasHastaElCierre), _hoy);
+            contrato.Estado.Should().Be(EstadoContratoAcceso.Finalizado);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await ListarAsync(_otroTec.Id, _usuarioOtroTec)).Select(f => f.VersionId).Should().Equal([_versionSur]);
+        (await SeDescargaAsync(_otroTec.Id, _usuarioOtroTec, version)).Should().BeFalse();
+        (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_otroTec.Id, _usuarioOtroTec, version, "Eva", "Jefa")))
+            .SqlState.Should().Be("P0002");
+
+        (await SeDescargaAsync(_tec.Id, _usuarioTec, version)).Should().Be(conservaLectura);
+        if (conservaLectura)
+        {
+            (await ListarAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which.VersionId.Should().Be(version);
+            await AcusarAsync(_tec.Id, _usuarioTec, version, "Ana", "Gerente");
+            (await ListarAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which.AcusadoEnUtc.Should().NotBeNull();
+        }
+        else
+        {
+            (await ListarAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
+            (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, version, "Ana", "Gerente")))
+                .SqlState.Should().Be("P0002");
+        }
+    }
+
     [Fact]
     public async Task El_Tenant_TEC_acusa_con_nombre_y_cargo_y_el_acuse_es_del_Tenant_TCE()
     {
