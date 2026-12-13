@@ -3,6 +3,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -71,7 +72,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// en cada Tenant TEC; cada Tenant se siembra en una transacción: una pasada cortada no deja nada a medias y la siguiente lo
 /// siembra entero. Lo que el revisor edite después (el rol o la cartera de la Gestora CAE, las notas de un contrato, las bajas
 /// de un Tenant TEC) no se vuelve a tocar. Las únicas reparaciones son completar el rol y la aceptación de términos de una
-/// cuenta que una pasada cortada dejó sin rol, añadir la Empresa propia que faltaba en el Tenant TCE de la demo antigua
+/// cuenta que una pasada cortada dejó sin rol, añadir la Empresa propia que faltaba en el Tenant TCE de la demo antigua,
+/// pasar a general el requisito de seguro intacto de ese lote
 /// y adjuntar el PDF de prueba a un Documento vivo del Tenant TEC Montajes Moncayo sin archivo.
 /// Para empezar de cero, se retiran los Tenants de la demo.
 /// </para>
@@ -118,6 +120,7 @@ public static class InboundDemoSeeder
     private const string RazonSocialTce = "Logística Delta Sur S.A.";
     private static readonly string CifTce = DatosPruebaSeeder.GenerarCifValido(8_300_100);
     public const string ClienteEmpresarial = "Centros Delta Sur S.A.";
+    private static readonly string CifClienteEmpresarial = DatosPruebaSeeder.GenerarCifValido(8_300_000);
     public const string Moncayo = "Montajes Moncayo S.L.";
     public const string Ribera = "Electricidad Ribera Baja S.L.";
     public const string Somontano = "Limpiezas Somontano S.L.";
@@ -152,6 +155,7 @@ public static class InboundDemoSeeder
     private const string CorrienteSeguridadSocial = "Certificado de estar al corriente con la Seguridad Social";
     private const string CorrienteHacienda = "Certificado de estar al corriente con Hacienda";
     private const string SeguroResponsabilidadCivil = "Seguro de Responsabilidad Civil";
+    private const string CoberturaSeguro = "Cobertura mínima de 600.000 € por siniestro.";
 
     /// <summary>
     /// El sustituto de <see cref="AptitudMedica"/> en el lote sin tipos de salud (D7, DECISION_LOG 2026-11-17: los tipos
@@ -240,7 +244,7 @@ public static class InboundDemoSeeder
     /// lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). No envía correo ni llama a ningún Command de aprovisionamiento:
     /// las cuentas nacen confirmadas y con su contraseña, sin invitación.
     /// </summary>
-    /// <returns>Si esta pasada reparó la Empresa propia del Tenant TCE.</returns>
+    /// <returns>Si esta pasada reparó la Empresa propia o el requisito de seguro del Tenant TCE.</returns>
     internal static async Task<bool> SembrarLoteInboundAsync(
         CaeManagerDbContext dbContext,
         UserManager<ApplicationUser> userManager,
@@ -319,7 +323,7 @@ public static class InboundDemoSeeder
         // revisor ha repetido unas Notas en otro contrato, el más antiguo: las Notas son un campo libre y editable.
         var contratosPorTec = new Dictionary<Guid, Dictionary<string, ContratoSembrado>>();
         bool tceSembrado;
-        var reparoEmpresaPropia = false;
+        var reparoTce = false;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             // Sembrado ya si tiene historial de vigencia: ninguna pantalla lo edita ni lo borra (cae_app_runtime solo lo lee
@@ -340,8 +344,11 @@ public static class InboundDemoSeeder
                     await new ConstructorTce(dbContext, hoy, administradorTce.Id, tecs, parametros.Bloqueante).ConstruirAsync(c);
                 }, cancellationToken);
             else
-                reparoEmpresaPropia = await SiembraEmpresaPropia.RepararTceInboundAsync(
+            {
+                reparoTce = await SiembraEmpresaPropia.RepararTceInboundAsync(
                     dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Delta Sur, S.A.", CifTce, logger, cancellationToken);
+                reparoTce |= await RepararSeguroAsync(dbContext, tceId, logger, cancellationToken);
+            }
 
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             var deLaSiembra = await dbContext.ContratosAcceso
@@ -362,7 +369,7 @@ public static class InboundDemoSeeder
         if (!tceSembrado)
         {
             logger.LogWarning("La siembra Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
-            return reparoEmpresaPropia;
+            return reparoTce;
         }
 
         foreach (var tec in tecs)
@@ -390,7 +397,73 @@ public static class InboundDemoSeeder
         logger.LogInformation(
             "Siembra Inbound lista en {Entorno}: {Tce} y sus Tenants TEC {Tecs}.",
             entorno.EnvironmentName, NombreTenantTce, string.Join(", ", tecs.Select(t => t.RazonSocial)));
-        return reparoEmpresaPropia;
+        return reparoTce;
+    }
+
+    // El Cliente empresarial cambió de razón social al separar la Empresa propia, pero conserva su CIF.
+    // Si hay un requisito retirado y otro de sustitución, ninguno se considera el original.
+    private static async Task<(PlantillaRequisitos Plantilla, TipoDocumento Tipo, RequisitoPlantilla Seguro)?> SeguroDelLoteAsync(
+        CaeManagerDbContext db, CancellationToken ct)
+    {
+        var tipo = await db.TiposDocumento.SingleOrDefaultAsync(t => t.Nombre == SeguroResponsabilidadCivil, ct);
+        if (tipo is null || tipo.Archivado || tipo.AmbitoAplicacion != AmbitoAplicacion.Empresa)
+            return null;
+
+        var plantillas = await db.PlantillasRequisitos.Include(p => p.Requisitos)
+            .Where(p => p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
+                && db.Empresas.Any(e => e.Id == p.ClienteEmpresarialId && e.Cif == CifClienteEmpresarial))
+            .ToListAsync(ct);
+        if (plantillas is not [{ Activa: true } plantilla]
+            || plantilla.Requisitos.Where(r => r.TipoDocumentoId == tipo.Id).ToList() is not [var seguro])
+            return null;
+
+        if (seguro is not
+            {
+                Activo: true, RequisitoBaseId: null, Entidad: EntidadRequisito.Empresa,
+                Origen: OrigenRequisito.ExigenciaN3, NivelOrigen: NivelExigencia.N3, BaseNormativa: null, ReferenciaNormativa: null,
+                ModoVigencia: ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,
+                BloqueaAcceso: true, BloqueaPago: false, Criterio: CoberturaSeguro, SePideA: DestinatarioRequisito.Todos,
+                TiposContratacion: TiposContratacion.Todos, Equivalencias.Count: 0
+            })
+            return null;
+
+        return (plantilla, tipo, seguro);
+    }
+
+    internal static async Task<bool> SeguroGeneralAsync(CaeManagerDbContext db, CancellationToken ct) =>
+        (await SeguroDelLoteAsync(db, ct))?.Seguro.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec;
+
+    private static async Task<bool> RepararSeguroAsync(CaeManagerDbContext db, Guid tceId, ILogger logger, CancellationToken ct)
+    {
+        if (db.TenantPropietarioId != tceId || !await db.Tenants.AnyAsync(
+                t => t.Id == tceId && t.Nombre == NombreTenantTce && t.DatosDemoCompletadosEnUtc != null, ct))
+        {
+            logger.LogWarning("No se repara el seguro de la demo: no coinciden el ámbito, el nombre o el marcador del Tenant TCE.");
+            return false;
+        }
+
+        var lote = await SeguroDelLoteAsync(db, ct);
+        if (lote?.Seguro.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec)
+            return false;
+        if (lote is not { } original || original.Seguro.AmbitoDocumento != AmbitoDocumentoRequisito.EspecificoTce)
+        {
+            logger.LogWarning("No se repara el seguro de la demo: falta el requisito original o se ha editado.");
+            return false;
+        }
+
+        original.Plantilla.EditarRequisito(original.Seguro.Id, original.Tipo, null, new AtributosRequisito(
+            OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, CoberturaSeguro,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            logger.LogWarning("No se repara el seguro de la demo: la plantilla cambió durante la pasada.");
+            return false;
+        }
     }
 
     private sealed record TenantTec(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
@@ -513,7 +586,7 @@ public static class InboundDemoSeeder
             // Reconciliador por artefacto, no por Tenant: cada pieza se busca antes de crearla, así que una pasada cortada a
             // medias se completa en la siguiente en vez de volver a crear lo que ya está (y chocar con sus índices únicos).
             var cliente = await EmpresaAsync(ClienteEmpresarial, () => Empresa.CrearComoCliente(
-                ClienteEmpresarial, DatosPruebaSeeder.GenerarCifValido(8_300_000), esCritico: true, notas: null, ejecutivoUsuarioId: null), cancellationToken);
+                ClienteEmpresarial, CifClienteEmpresarial, esCritico: true, notas: null, ejecutivoUsuarioId: null), cancellationToken);
 
             // Cada Empresa contratista tiene en el Tenant TCE su Empresa contraparte local, con el mismo CIF que su Empresa
             // propia en el Tenant TEC: es la que nombra el contrato (EmpresaContratistaId), no el Tenant TEC. Se da de alta
@@ -657,7 +730,7 @@ public static class InboundDemoSeeder
             {
                 var exigencias = PlantillaRequisitos.ParaExigenciasDe(cliente.Id);
                 Requisito(exigencias, SeguroResponsabilidadCivil, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, true,
-                    "Cobertura mínima de 600.000 € por siniestro.", AmbitoDocumentoRequisito.EspecificoTce);
+                    CoberturaSeguro, AmbitoDocumentoRequisito.GeneralTec);
                 Requisito(exigencias, CorrienteSeguridadSocial, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 1, true,
                     null, AmbitoDocumentoRequisito.GeneralTec);
                 Requisito(exigencias, CorrienteHacienda, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, false,

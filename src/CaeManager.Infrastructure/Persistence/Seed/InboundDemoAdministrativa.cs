@@ -50,9 +50,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// </para>
 ///
 /// <para>
-/// <b>Idempotente.</b> El núcleo (<see cref="InboundDemoSeeder.SembrarLoteInboundAsync"/>) no toca lo ya sembrado y siembra lo que
-/// falta, así que una ejecución cortada se reanuda repitiendo la orden. Las cuentas que ya existen no se tocan y su
-/// contraseña no se vuelve a entregar.
+/// <b>Idempotente.</b> El núcleo (<see cref="InboundDemoSeeder.SembrarLoteInboundAsync"/>) completa lo que falta y
+/// corrige el ámbito del seguro solo si conserva los atributos del lote antiguo. Repetir la orden reanuda una ejecución
+/// cortada sin volver a entregar las contraseñas de las cuentas existentes.
 /// </para>
 ///
 /// <para>
@@ -93,7 +93,7 @@ public static class InboundDemoAdministrativa
     /// <summary>Lo que quien lanza el modo puede ver y registrar: ningún dato secreto.</summary>
     /// <param name="Escribio">
     /// Si quedaba algo por sembrar al empezar (un Tenant pendiente o una cuenta del lote por crear) o si esta ejecución ha
-    /// reparado la Empresa propia del Tenant TCE, marcado un Tenant TEC participante, declarado un CIF o confirmado
+    /// reparado la Empresa propia o el seguro del Tenant TCE, marcado un Tenant TEC participante, declarado un CIF o confirmado
     /// asignaciones. HUECO declarado: un PDF de prueba que falte en un lote completo se vuelve a adjuntar sin que esto lo cuente.
     /// </param>
     /// <param name="Medido">Una línea por Tenant con lo medido, para la salida.</param>
@@ -270,7 +270,7 @@ public static class InboundDemoAdministrativa
             email => new CredencialesDemo(contrasenas.GetValueOrDefault(email, string.Empty), string.Empty, string.Empty),
             cuentas, opciones.FechaDemostracion, SinTiposDeSalud: true);
 
-        var reparoEmpresaPropia = await InboundDemoSeeder.SembrarLoteInboundAsync(dbContext, userManager, userStore, almacen,
+        var reparoTce = await InboundDemoSeeder.SembrarLoteInboundAsync(dbContext, userManager, userStore, almacen,
             entorno, parametros, logger, cancellationToken);
 
         // Con la identidad de bootstrap, como en el arranque: la línea Inbound del Tenant TCE (D10 y DN-7) y, como en el
@@ -306,7 +306,7 @@ public static class InboundDemoAdministrativa
 
         return new Resultado(
             pendientes.Count > 0 || correosNuevos.Count > 0 || tenantsTecMarcados > 0 || cifsDeclarados > 0
-                || asignacionesConfirmadas > 0 || reparoEmpresaPropia,
+                || asignacionesConfirmadas > 0 || reparoTce,
             tenants, cuentasSembradas, rutaFichero, medido, discrepancias);
     }
 
@@ -543,6 +543,8 @@ public static class InboundDemoAdministrativa
 
                     var plantillas = await dbContext.PlantillasRequisitos.CountAsync(cancellationToken);
                     Esperar(nombre, "plantillas de requisitos", plantillas, 2);
+                    var seguroGeneral = await InboundDemoSeeder.SeguroGeneralAsync(dbContext, cancellationToken);
+                    Esperar(nombre, "seguro general con la cobertura de la demo", seguroGeneral, true);
 
                     var ahora = DateTime.UtcNow;
                     var lineaVigente = (await dbContext.ProductosContratados
@@ -551,7 +553,7 @@ public static class InboundDemoAdministrativa
                     Esperar(nombre, "línea Inbound vigente", lineaVigente, true);
 
                     medido.Add($"  Tenant TCE «{nombre}»: Empresas propias vivas {propias}, contratos de acceso {porEstado.Values.Sum()}, plantillas {plantillas}, " +
-                               $"línea Inbound vigente {(lineaVigente ? "sí" : "no")}, tipos de salud {tiposDeSalud}.");
+                               $"seguro general {(seguroGeneral ? "sí" : "no")}, línea Inbound vigente {(lineaVigente ? "sí" : "no")}, tipos de salud {tiposDeSalud}.");
                 }
                 else
                 {

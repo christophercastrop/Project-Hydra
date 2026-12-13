@@ -1,21 +1,31 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Seed;
+using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using System.Text;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -119,6 +129,116 @@ public sealed class InboundDemoSeederFixture : IAsyncLifetime
     }
 
     public Task DisposeAsync() => Arnes.DisposeAsync().AsTask();
+}
+
+// Base propia: la renovación y el veredicto no deben alterar el lote que miden las pruebas de idempotencia.
+public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFixture<InboundDemoSeederFixture>
+{
+    private sealed class Originales(AlmacenDeSiembraInboundEnMemoria almacen) : IAlmacenOriginalesInbound
+    {
+        public Task<Stream> AbrirOriginalAsync(ArchivoInboundDto archivo, CancellationToken cancellationToken = default) =>
+            almacen.AbrirAsync(archivo.ArchivoUrl!, cancellationToken);
+    }
+
+    [Fact]
+    public async Task El_Tenant_TEC_renueva_el_seguro_desde_Requerimientos_y_ve_el_mismo_vencimiento_que_la_aptitud_del_Tenant_TCE()
+    {
+        const string nombre = "Seguro de Responsabilidad Civil";
+        var hoy = DiaDeNegocio.Hoy();
+        var vence = hoy.AddYears(1);
+        await using var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        var cuentas = await bootstrap.Users.IgnoreQueryFilters()
+            .Where(u => u.Email == InboundDemoSeeder.EmailUsuarioMoncayo || u.Email == InboundDemoSeeder.EmailGestoraTce)
+            .Select(u => new { u.Email, u.Id, u.TenantId }).ToDictionaryAsync(u => u.Email!);
+        var moncayo = cuentas[InboundDemoSeeder.EmailUsuarioMoncayo];
+        var gestora = cuentas[InboundDemoSeeder.EmailGestoraTce];
+
+        ServiceProvider Aplicacion(Guid tenant, Guid usuario, string rol) =>
+            AplicacionLecturasInbound.Crear(fixture.Arnes.CadenaPropietario, tenant, usuario,
+                new CurrentUserServiceFalso(usuario, rol, tenant, papel: PapelActivo.TenantDeOrigen),
+                new AlcanceDatosServiceFalso(), servicios =>
+                {
+                    servicios.AddLocalization();
+                    servicios.AddSingleton<IFileStorageService>(fixture.Almacen);
+                    servicios.AddSingleton<IAlmacenOriginalesInbound>(new Originales(fixture.Almacen));
+                });
+
+        await using var tec = Aplicacion(moncayo.TenantId, moncayo.Id, Roles.Administrador);
+        await using var tce = Aplicacion(gestora.TenantId, gestora.Id, Roles.GestorCae);
+        // El PDF genérico de la siembra está vigente. Hasta que se rechaza, la pantalla no ofrece «Subir».
+        Guid contratoId, tipoId, anterior;
+        using (AmbitoTenantExplicito.Establecer(gestora.TenantId))
+        using (var ambito = tce.CreateScope())
+        {
+            var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            contratoId = await db.ContratosAcceso.Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo)
+                .Select(c => c.Id).SingleAsync();
+            tipoId = await db.TiposDocumento.Where(t => t.Nombre == nombre).Select(t => t.Id).SingleAsync();
+            var originales = await new LectorDocumentosInboundEnBase(db).DocumentosAutorizadosAsync(contratoId);
+            var generico = originales.Single(d => d.TipoDocumentoNombre == nombre);
+            anterior = generico.DocumentoId;
+            var rechazo = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new RegistrarEvidenciaInboundCommand(
+                contratoId, anterior, tipoId, null, new FechasDocumentoVistas(generico.FechaEmision, generico.FechaVencimiento),
+                new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DocumentoEquivocado, "Falta la póliza con la cobertura.")));
+            rechazo.EsExitoso.Should().BeTrue(rechazo.Error.Mensaje);
+        }
+
+        Guid requerimientoId;
+        using (AmbitoTenantExplicito.Establecer(moncayo.TenantId))
+        using (var ambito = tec.CreateScope())
+        {
+            var lista = ActivatorUtilities.CreateInstance<RequerimientosTenantTecConBackend>(ambito.ServiceProvider);
+            var seguro = (await lista.ListarAsync()).Single(r => r.Nombre == nombre);
+            requerimientoId = seguro.Id;
+            seguro.Estado.Should().Be(EstadoRequerimientoTec.Rechazado);
+            seguro.Accion.Should().Be(AccionRequerimientoTec.Subir);
+            seguro.Criterio.Should().Be("Cobertura mínima de 600.000 € por siniestro.");
+            var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(ambito.ServiceProvider);
+            using var pdf = new MemoryStream(InboundDemoPdf.Generar("Seguro RC de prueba: 600.000 EUR por siniestro"));
+            var respuesta = await subida.SubirAsync(new(seguro.Id, "seguro-rc.pdf", "application/pdf", pdf.Length, pdf, hoy, vence, null));
+            respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
+        }
+
+        ResultadoRequisito aptitud;
+        Guid documentoId;
+        using (AmbitoTenantExplicito.Establecer(gestora.TenantId))
+        using (var ambito = tce.CreateScope())
+        {
+            var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+            var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var originales = await new LectorDocumentosInboundEnBase(db).DocumentosAutorizadosAsync(contratoId);
+            documentoId = originales.Single(d => d.TipoDocumentoNombre == nombre && d.DocumentoId != anterior).DocumentoId;
+            var validacion = await emisor.Send(new RegistrarEvidenciaInboundCommand(
+                contratoId, documentoId, tipoId, null, new FechasDocumentoVistas(hoy, vence)));
+            validacion.EsExitoso.Should().BeTrue(validacion.Error.Mensaje);
+            var contrato = await db.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
+            var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+                db, db, db, contrato.CentroId, [contrato], hoy, false, CancellationToken.None);
+            var evidencias = await db.EvidenciasInbound.Where(e => e.ContratoAccesoId == contrato.Id
+                && e.TenantOrigenId == moncayo.TenantId && e.TrabajadorOrigenId == null).ToListAsync();
+            aptitud = ValoradorRequisitoInbound.Evaluar(exigencias.De(contrato, EntidadRequisito.Empresa, null),
+                evidencias, hoy, SujetoDelRequisitoInbound.EmpresaContratista).Single(r => r.Nombre == nombre).Resultado;
+            aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
+            aptitud.Vencimiento.Should().Be(vence);
+        }
+
+        using (AmbitoTenantExplicito.Establecer(moncayo.TenantId))
+        using (var ambito = tec.CreateScope())
+        {
+            var filas = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery());
+            var renovado = filas.Single(r => r.Id == requerimientoId);
+            renovado.Sujeto.Should().Be(SujetoRequerimientoTec.Empresa);
+            renovado.BloqueaAcceso.Should().BeTrue();
+            renovado.Veredicto!.DocumentoOrigenId.Should().Be(documentoId);
+            renovado.Veredicto.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+            renovado.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
+            renovado.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
+            var lista = ActivatorUtilities.CreateInstance<RequerimientosTenantTecConBackend>(ambito.ServiceProvider);
+            var visible = (await lista.ListarAsync()).Single(r => r.Id == requerimientoId);
+            visible.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+            visible.Hasta.Should().Be(aptitud.Vencimiento);
+        }
+    }
 }
 
 public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFixture<InboundDemoSeederFixture>
@@ -794,7 +914,7 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_demo_antigua_recibe_una_Empresa_propia_sin_cambiar_la_titularidad_ni_los_contratos_ni_las_plantillas()
+    public async Task La_demo_antigua_recibe_la_Empresa_propia_y_el_seguro_general_sin_cambiar_la_titularidad_ni_los_contratos_ni_las_plantillas_de_origen()
     {
         var tceId = await SembrarComoEnLaVersionAntiguaAsync();
         await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
@@ -807,9 +927,13 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
         var centrosAntes = await centros.ToListAsync();
         var contratosAntes = await contratos.ToListAsync();
         var plantillasAntes = await plantillas.ToListAsync();
+        var seguro = db.RequisitosPlantilla.Where(r => r.Criterio == "Cobertura mínima de 600.000 € por siniestro.");
+        (await seguro.ExecuteUpdateAsync(s => s.SetProperty(r => r.AmbitoDocumento, AmbitoDocumentoRequisito.EspecificoTce)))
+            .Should().Be(1);
 
         await SembrarAsync();
 
+        (await seguro.Select(r => r.AmbitoDocumento).SingleAsync()).Should().Be(AmbitoDocumentoRequisito.GeneralTec);
         var propia = await db.Empresas.SingleAsync(e => e.EsPropia);
         propia.RazonSocial.Should().Be("Logística Delta Sur, S.A.");
         propia.Cif.Should().NotBeNullOrEmpty();
