@@ -72,7 +72,8 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
     // Formulario de alta — solo en modo creación (sin PlantillaDocumentoVersionId en la ruta).
     private string _nombre = string.Empty;
-    private string? _descripcion;
+    private string _descripcion = string.Empty;
+    private string? DescripcionParaGuardar => string.IsNullOrWhiteSpace(_descripcion) ? null : _descripcion;
     private AmbitoAplicacion _ambitoAplicacion = AmbitoAplicacion.Trabajador;
     private FormatoOrigenPlantilla _formatoOrigenSeleccionado = FormatoOrigenPlantilla.PdfConCampos;
     private Guid? _centroId;
@@ -521,7 +522,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         {
             var resultado = await Mediator.Send(new CrearPlantillaDocumentoCommand(
                 _nombre, _ambitoAplicacion, _formatoOrigenSeleccionado, tipoDocumentoId, contenidoPdf,
-                _nombreArchivoSeleccionado ?? "plantilla.pdf", _descripcion, _centroId, _clienteId));
+                _nombreArchivoSeleccionado ?? "plantilla.pdf", DescripcionParaGuardar, _centroId, _clienteId));
 
             if (resultado.EsFallido)
             {
@@ -1239,7 +1240,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
     private object?[] ValoresFormulario() =>
     [
-        _nombre, _descripcion, _ambitoAplicacion, _tipoDocumentoId, _formatoOrigenSeleccionado, _centroId, _clienteId,
+        _nombre, DescripcionParaGuardar, _ambitoAplicacion, _tipoDocumentoId, _formatoOrigenSeleccionado, _centroId, _clienteId,
         _nombreArchivoSeleccionado,
         _elementos.Select(DescribirElemento).ToList(),
         _modoLote, _ownerIdGeneracion, _centroIdGeneracion, _trabajadoresSeleccionadosLote.ToList(),

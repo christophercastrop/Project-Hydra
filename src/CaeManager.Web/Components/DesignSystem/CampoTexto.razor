@@ -24,13 +24,9 @@ else
     {
         <label for="@_id">@Etiqueta</label>
     }
-    @* @key cambia SOLO cuando el padre reescribe el valor por su cuenta (ver
-       OnParametersSet) y sirve para forzar que el navegador reciba el valor
-       nuevo. Hace falta porque _valorMostrado no se toca al teclear: el DOM
-       del navegador se ha ido por su lado, y devolverlo al mismo valor que
-       Blazor ya tenía renderizado no produce diff ninguno — el <input> se
-       quedaría con lo tecleado pese a que el padre lo acaba de limpiar. Con
-       @key el elemento se recrea y nace con el valor correcto. *@
+    @* Al teclear solo cambia el DOM. Si el padre restablece el valor o se descarta
+       una pulsación, Blazor puede tener ya ese valor en su árbol. Cambiar la
+       @key fuerza al navegador a mostrarlo incluso en ese caso. *@
     <input @key="_generacionValor"
            id="@_id"
            type="@Type"
@@ -85,12 +81,7 @@ else
     private string _ultimoValor = string.Empty;
     private string _valorMostrado = string.Empty;
     private string _ultimoValorNotificado = string.Empty;
-
-    /// <summary>
-    /// Se incrementa en cada resincronización venida del padre — ver el @key
-    /// del &lt;input&gt;. No cuenta pulsaciones: solo las veces que el valor
-    /// cambió por una razón ajena a lo que el usuario está escribiendo.
-    /// </summary>
+    private bool _pulsacionDescartada;
     private int _generacionValor;
 
     [Parameter] public string? Etiqueta { get; set; }
@@ -161,20 +152,20 @@ else
     }
 
     /// <summary>
-    /// El valor mostrado en el input solo se resincroniza con el
-    /// parámetro Valor cuando este cambia por una razón ajena a nuestro
-    /// propio debounce (p. ej. el padre limpia el filtro) — si se
-    /// resincronizara en cada render, un re-render disparado mientras el
-    /// debounce todavía está pendiente (p. ej. al cancelarse el delay de
-    /// una tecla anterior por escritura rápida) reescribiría el input con
-    /// el valor todavía viejo del padre y borraría lo que el usuario
-    /// acaba de teclear.
+    /// Solo se impone Valor si el padre lo cambia por su cuenta o si se vuelve
+    /// a habilitar el campo tras descartar texto. Hacerlo en cada render borraría
+    /// lo que se acaba de teclear mientras el debounce sigue pendiente.
     /// </summary>
     protected override void OnParametersSet()
     {
-        if (Deshabilitado) _debounceCts?.Cancel();
-        if (Valor != _ultimoValorNotificado)
+        if (Deshabilitado)
         {
+            _debounceCts?.Cancel();
+            _pulsacionDescartada |= _ultimoValor != _ultimoValorNotificado;
+        }
+        if (Valor != _ultimoValorNotificado || (!Deshabilitado && _pulsacionDescartada))
+        {
+            _pulsacionDescartada = false;
             _valorMostrado = Valor;
             _ultimoValor = Valor;
             _ultimoValorNotificado = Valor;
@@ -184,7 +175,12 @@ else
 
     private async Task ManejarCambioAsync(ChangeEventArgs e)
     {
-        if (Deshabilitado) return;
+        if (Deshabilitado)
+        {
+            // El navegador ya aplicó la pulsación antes de recibir disabled.
+            _pulsacionDescartada = true;
+            return;
+        }
         // _valorMostrado (lo que se re-pinta en el <input>) NO se toca aquí
         // a propósito: el navegador ya tiene el valor correcto en su propio
         // DOM porque el usuario lo acaba de teclear. Si lo reflejáramos de

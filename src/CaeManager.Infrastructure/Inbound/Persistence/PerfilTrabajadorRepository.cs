@@ -6,6 +6,16 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public class PerfilTrabajadorRepository(CaeManagerDbContext dbContext) : IPerfilTrabajadorRepository
 {
+    // P-6: solo puede haber una versión futura. El convenio nunca sale en la proyección.
+    public async Task<IReadOnlyList<DeclaracionPerfilTrabajador>> ObtenerDosUltimasAsync(
+        Guid trabajadorId, CancellationToken cancellationToken) =>
+        await dbContext.PerfilesTrabajador.AsNoTracking()
+            .Where(p => p.TrabajadorId == trabajadorId)
+            .OrderByDescending(p => p.VigenteDesde).Take(2)
+            .Select(p => new DeclaracionPerfilTrabajador(p.VigenteDesde, p.CodigoPuesto,
+                p.CodigosActividades, p.CodigosRiesgos, p.Version))
+            .ToListAsync(cancellationToken);
+
     public Task<bool> ExisteTrabajadorDelTenantAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
         dbContext.Trabajadores.AnyAsync(t => t.Id == trabajadorId && t.AnonimizadoEnUtc == null, cancellationToken);
 
