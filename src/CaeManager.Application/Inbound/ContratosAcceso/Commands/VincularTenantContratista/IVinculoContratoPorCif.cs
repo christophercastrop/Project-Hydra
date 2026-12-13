@@ -5,16 +5,17 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// 2026-12-05), por la función <c>app_inbound_vincular_contrato_por_cif</c> de la migración
 /// <c>AnadeVinculoContratoPorCifInbound</c>. La función toma el Tenant TCE y el Usuario del contexto firmado, el CIF del propio
 /// contrato, exige la línea Inbound, cuenta los límites del cotejo de CIF, deja su traza y escribe el vínculo: el
-/// identificador del Tenant TEC no sale de la base. La implementación la llama fuera de toda transacción, como el cotejo.
+/// identificador del Tenant TEC no sale de la base. La implementación rechaza transacciones del llamante.
 /// <para>
-/// No comprueba la capacidad ni la cartera del Gestor CAE: eso lo hace el único consumidor,
-/// <see cref="VincularTenantContratistaCommandHandler"/>, antes de llamar.
+/// El único consumidor, <see cref="VincularTenantContratistaCommandHandler"/>, comprueba la capacidad y la Asignación
+/// de Cartera antes de llamar y revalida esta última con el bloqueo tomado, antes de confirmar la transacción propia.
 /// </para>
 /// </summary>
 public interface IVinculoContratoPorCif
 {
     /// <param name="version">La Version del contrato que el Gestor CAE tenía delante: otra da <see cref="ResultadoVinculoPorCif.ConflictoVersion"/>.</param>
-    Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, CancellationToken cancellationToken = default);
+    Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version,
+        Func<CancellationToken, Task<bool>> revalidarCartera, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Qué respondió la función, sin más detalle del que ella misma da. Nunca el Tenant TEC.</summary>
@@ -40,4 +41,7 @@ public enum ResultadoVinculoPorCif
 
     /// <summary>La función lo negó (42501): sin contexto firmado o sin la línea Inbound vigente.</summary>
     Denegado,
+
+    /// <summary>Se perdió la Asignación de Cartera durante la espera. Se deshizo la operación.</summary>
+    FueraDeCartera,
 }
