@@ -61,6 +61,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence.Seed;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -1031,6 +1032,7 @@ public partial class CaeManagerDbContext(
         builder.MapearTextoDeBusqueda();
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
+        FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
 
         // Cifrado en reposo de credenciales de plataformas externas (ver Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Datos sensibles").
         var conversorCredenciales = new ValueConverter<string?, string?>(

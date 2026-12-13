@@ -1220,8 +1220,8 @@ public partial class EvidenciasInboundTests
         var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 
         cola.Should().NotBeEmpty().And.OnlyContain(c => c.ContratoAccesoId == _contrato.Id);
-        _lector.ContratosLeidos.Should().NotContain(ajeno.Id, "el contrato fuera de cartera no se lee ni deja traza")
-            .And.Contain(_contrato.Id, "el de la cartera sí, esté antes o después");
+        _lector.Llamadas.Should().Equal("ListadoAgrupado");
+        _lector.ContratosLeidos.Should().Equal(_contrato.Id, "el contrato fuera de cartera no se lee ni deja traza");
     }
 
     [Fact]
@@ -1277,7 +1277,8 @@ public partial class EvidenciasInboundTests
             .Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 
         cola.Select(c => c.ContratoAccesoId).Should().Contain([_contrato.Id, ajeno.Id]);
-        _lector.ContratosLeidos.Should().Contain([_contrato.Id, ajeno.Id]);
+        _lector.Llamadas.Should().Equal("ListadoAgrupado");
+        _lector.ContratosLeidos.Should().BeEquivalentTo([_contrato.Id, ajeno.Id]);
     }
 
     [Fact]
@@ -1362,7 +1363,8 @@ public partial class EvidenciasInboundTests
         var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 
         cola.Should().BeEmpty();
-        _lector.Llamadas.Should().Equal("Autorizacion");
+        _lector.Llamadas.Should().Equal("ListadoAgrupado");
+        _lector.ContratosLeidos.Should().Equal(_contrato.Id);
     }
 
     private sealed class SerializacionFechasFalsa(LectorFalso lector) : ISerializacionFechasDocumentoOriginal
@@ -1447,6 +1449,16 @@ public partial class EvidenciasInboundTests
             Apuntar("Documentos");
             ContratosLeidos.Add(contratoAccesoId);
             return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(Documentos.ToList());
+        }
+
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+            IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default)
+        {
+            Apuntar("ListadoAgrupado");
+            ContratosLeidos.AddRange(contratoAccesoIds);
+            return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>>(contratoAccesoIds
+                .Where(id => Autorizacion is { VigenteHoy: true } && !ContratosSinAutorizacion.Contains(id) && Documentos.Count > 0)
+                .ToDictionary(id => id, _ => (IReadOnlyList<DocumentoInboundDto>)Documentos.ToList()));
         }
 
         /// <summary>La apertura ya no está autorizada (sin fila): la autorización o la cartera cambiaron tras el listado.</summary>
