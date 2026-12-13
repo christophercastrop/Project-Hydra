@@ -134,7 +134,8 @@ public class ValidacionInboundConBackendTests : BunitContext
     private static DocumentoPendienteInboundDto Pendiente(Guid documento, string titular, Guid? tipo = null) =>
         new(Contrato, documento, "Formación PRL", tipo ?? TipoTce, Guid.NewGuid(), titular, "12345678Z", "Montajes Moncayo S.L.",
             "B12345674", "Planta Zaragoza Norte", new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1),
-            EstadoVigenciaDocumento.VenceEnFecha, SoloConclusionAptitud: false, SubidoPorQuienValida: false);
+            EstadoVigenciaDocumento.VenceEnFecha, SoloConclusionAptitud: false, SubidoPorQuienValida: false,
+            SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private static Guid Fila(Guid documento) => ServicioValidacionInboundConBackend.IdDeFila(Contrato, documento);
 
@@ -151,6 +152,29 @@ public class ValidacionInboundConBackendTests : BunitContext
 
     private void Confirmar(IRenderedComponent<ValidacionDocumento> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click();
+
+    [Fact]
+    public async Task La_cola_y_el_detalle_conservan_la_hora_de_subida_aunque_la_emision_invierta_el_orden()
+    {
+        var ahora = new DateTimeOffset(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);
+        var subidaA = ahora.AddHours(-1).UtcDateTime;
+        var subidaB = ahora.AddHours(-13).UtcDateTime;
+        _mediador.Cola[0] = _mediador.Cola[0] with { FechaEmision = new DateOnly(2026, 11, 1), SubidoUtc = subidaA };
+        _mediador.Cola[1] = _mediador.Cola[1] with { FechaEmision = new DateOnly(2026, 12, 12), SubidoUtc = subidaB };
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+
+        var cola = (await servicio.ObtenerColaAsync()).Valor!;
+        var filas = LogicaValidacionInbound.Ordenar(cola.Documentos);
+
+        filas.Select(f => f.Id).Should().Equal(Fila(DocB), Fila(DocA));
+        filas.Select(f => f.SubidoUtc).Should().Equal(subidaB, subidaA);
+        foreach (var fila in filas)
+        {
+            LogicaValidacionInbound.Tramo(fila, ahora).Should().Be(TramoAntiguedad.MenosDe24h);
+            var detalle = (await servicio.ObtenerDocumentoAsync(fila.Id)).Valor!;
+            detalle.SubidoUtc.Should().Be(fila.SubidoUtc);
+        }
+    }
 
     [Fact]
     public async Task La_cola_y_la_ficha_usan_el_rotulo_de_Empresa_no_disponible_sin_inventar_un_CIF()
