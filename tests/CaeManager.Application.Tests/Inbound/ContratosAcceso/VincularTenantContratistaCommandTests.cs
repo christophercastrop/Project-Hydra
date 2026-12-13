@@ -48,8 +48,9 @@ public class VincularTenantContratistaCommandTests
     private static AlcanceDatosServiceFalso Portal() => new(tieneAccesoTotal: false, clienteIdsVisibles: null, ladoDeGestion: false);
 
     private VincularTenantContratistaCommandHandler PorCif(
-        VinculoFalso vinculo, AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
-        new(_repositorio, alcance ?? new AlcanceDatosServiceFalso(), autorizacion ?? new AutorizacionInboundQuePermite(), vinculo);
+        VinculoFalso vinculo, IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new(_repositorio, alcance ?? new AlcanceDatosServiceFalso(), autorizacion ?? new AutorizacionInboundQuePermite(), vinculo,
+            alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
 
     private readonly ElegibilidadFalsa _elegibilidad = new(elegible: true);
 
@@ -430,6 +431,21 @@ public class VincularTenantContratistaCommandTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(ResultadoVinculoPorCif.Vinculado)]
+    [InlineData(ResultadoVinculoPorCif.SinCoincidencia)]
+    public async Task El_vinculo_por_CIF_no_revela_el_resultado_si_se_perdio_la_Asignacion_de_Cartera(ResultadoVinculoPorCif respuesta)
+    {
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso(), FueraDeCartera());
+        var vinculo = new VinculoFalso(respuesta) { AlTomarElBloqueo = alcance.Revocar };
+
+        var resultado = await PorCif(vinculo, alcance).Handle(new(_contrato.Id, _contrato.Version), default);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
+        alcance.Invalidaciones.Should().Be(1);
+        vinculo.Llamadas.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Con_la_cartera_revocada_al_tomar_el_bloqueo_responde_como_fuera_de_cartera_y_no_escribe()
     {
@@ -562,10 +578,14 @@ public class VincularTenantContratistaCommandTests
     {
         public List<(Guid, Guid)> Llamadas { get; } = [];
 
-        public Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, CancellationToken cancellationToken = default)
+        public Action? AlTomarElBloqueo { get; init; }
+
+        public async Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version,
+            Func<CancellationToken, Task<bool>> revalidarCartera, CancellationToken cancellationToken = default)
         {
             Llamadas.Add((contratoAccesoId, version));
-            return Task.FromResult(respuesta);
+            AlTomarElBloqueo?.Invoke();
+            return await revalidarCartera(cancellationToken) ? respuesta : ResultadoVinculoPorCif.FueraDeCartera;
         }
     }
 

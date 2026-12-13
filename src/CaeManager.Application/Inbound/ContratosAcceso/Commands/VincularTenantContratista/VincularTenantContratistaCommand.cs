@@ -79,7 +79,7 @@ public static class VinculoTenantContratistaErrores
 /// </summary>
 public class VincularTenantContratistaCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound,
-    IVinculoContratoPorCif vinculo)
+    IVinculoContratoPorCif vinculo, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<VincularTenantContratistaCommand, Result>
 {
     public async Task<Result> Handle(VincularTenantContratistaCommand request, CancellationToken cancellationToken)
@@ -107,8 +107,14 @@ public class VincularTenantContratistaCommandHandler(
         if (!contrato.EstaAbierto)
             return Result.Fallo(VinculoTenantContratistaErrores.ContratoCerrado);
 
-        return await vinculo.VincularAsync(contrato.Id, contrato.Version, cancellationToken) switch
+        return await vinculo.VincularAsync(contrato.Id, contrato.Version, ct =>
         {
+            // La función puede haber esperado el bloqueo. Se descarta el ámbito efectivo anterior en cada intento.
+            invalidadorAlcance.Invalidar();
+            return ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct);
+        }, cancellationToken) switch
+        {
+            ResultadoVinculoPorCif.FueraDeCartera => Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado),
             ResultadoVinculoPorCif.Vinculado => Result.Exito(),
             ResultadoVinculoPorCif.YaVinculado => Result.Fallo(VinculoTenantContratistaErrores.YaVinculado),
             ResultadoVinculoPorCif.ConflictoVersion => Result.Fallo(VinculoTenantContratistaErrores.Conflicto),
