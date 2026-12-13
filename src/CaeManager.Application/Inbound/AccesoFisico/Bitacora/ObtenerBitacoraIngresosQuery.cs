@@ -63,7 +63,7 @@ public sealed record BitacoraIngresosDto(ResultadoPaginado<IngresoBitacoraDto> I
 
 /// <summary>
 /// Bitácora de ingresos del Tenant TCE (AF-08, tarjeta 43), paginada en la base. Cada fila es una entrada; su salida es la
-/// primera salida del mismo Trabajador en el mismo Centro, no anterior a la entrada y sin otra entrada entre las dos. Sin esa
+/// primera salida posterior del mismo Trabajador en el mismo Centro si no media otra entrada. Sin esa
 /// salida, la fila sale «Sin salida». Una salida sin entrada abierta no tiene fila: el comando de AF-06b no la admite.
 ///
 /// <para>
@@ -180,19 +180,23 @@ public class ObtenerBitacoraIngresosQueryHandler(
             entradas = entradas.Where(r => r.OcurridoEnUtc < fin);
         }
 
+        // El movimiento inmediatamente posterior decide el emparejado. Otra entrada deja esta sin salida,
+        // incluso si ambas ocurrieron en el mismo microsegundo o los filtros ocultan la segunda.
+        var cronologia = registros.MasRecientesPrimero().Reverse();
         return entradas.Select(e => new IngresoBitacoraDto
         {
             EntradaId = e.Id,
             EntradaUtc = e.OcurridoEnUtc,
-            SalidaUtc = registros
-                .Where(s => s.Tipo != TipoRegistroAcceso.Entrada
-                            && s.CentroId == e.CentroId && s.TenantOrigenId == e.TenantOrigenId && s.TrabajadorOrigenId == e.TrabajadorOrigenId
-                            && s.OcurridoEnUtc >= e.OcurridoEnUtc
-                            && !registros.Any(x => x.Tipo == TipoRegistroAcceso.Entrada
-                                                   && x.CentroId == e.CentroId && x.TenantOrigenId == e.TenantOrigenId
-                                                   && x.TrabajadorOrigenId == e.TrabajadorOrigenId
-                                                   && x.OcurridoEnUtc > e.OcurridoEnUtc && x.OcurridoEnUtc <= s.OcurridoEnUtc))
-                .Min(s => (DateTime?)s.OcurridoEnUtc),
+            SalidaUtc = cronologia
+                .Where(x => x.CentroId == e.CentroId && x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
+                .Where(x => x.OcurridoEnUtc >= e.OcurridoEnUtc)
+                .Where(x => x.OcurridoEnUtc > e.OcurridoEnUtc || (x.HoraCorregida != e.HoraCorregida
+                    ? x.HoraCorregida
+                    : x.RegistradoEnUtc != e.RegistradoEnUtc
+                        ? x.RegistradoEnUtc > e.RegistradoEnUtc
+                        : x.Id.CompareTo(e.Id) > 0))
+                .Select(x => x.Tipo == TipoRegistroAcceso.Entrada ? (DateTime?)null : x.OcurridoEnUtc)
+                .FirstOrDefault(),
             Trabajador = e.SujetoNombre,
             TenantOrigenId = e.TenantOrigenId,
             TrabajadorOrigenId = e.TrabajadorOrigenId,

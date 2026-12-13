@@ -37,7 +37,7 @@ using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
-public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
+public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
 {
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
 
@@ -218,6 +218,46 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
             var senal = senales.Should().ContainSingle().Which;
             (senal.ContratoAccesoId, senal.TenantOrigenId, senal.ObjetoId).Should().Be((propio.ContratoAccesoId, Tec.Id, anterior.Id));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_clave_propia_vigente_o_del_historial_no_corrige_fechas_ni_crea_otra_version(bool delHistorial)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var observador = new ObservadorDePublicacion(() => Runtime(Tec));
+        await using var proveedor = Aplicacion(Tec, servicios =>
+            servicios.AddSingleton<INotificationHandler<DocumentacionCambiadaEvent>>(observador));
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        var clave = _almacen.Archivos.Keys.Single();
+        if (delHistorial)
+        {
+            await using var renovacion = proveedor.CreateAsyncScope();
+            (await SubirAsync(renovacion.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
+
+        await using var lectura = Runtime(Tec);
+        var documentos = lectura.Documentos.AsNoTracking()
+            .Select(d => new { d.Id, d.Version, d.ArchivoUrl, d.FechaEmision, d.FechaVencimiento, d.Comentarios, d.SustituidoEnUtc });
+        var antes = await documentos.ToListAsync();
+        (antes.Single(d => d.ArchivoUrl == clave).SustituidoEnUtc is not null).Should().Be(delHistorial);
+        observador.Publicaciones.Should().HaveCount(antes.Count);
+        observador.Publicaciones.Clear();
+        var senalesAntes = await SenalesAsync();
+        await using var intento = proveedor.CreateAsyncScope();
+
+        var resultado = await intento.ServiceProvider.GetRequiredService<ISender>().Send(new SubirDocumentoRequerimientoTecCommand(
+            fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+            Hoy.AddDays(-1), Hoy.AddYears(2), clave, "Cambio de fechas"));
+
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.ArchivoYaUtilizado");
+        (await documentos.ToListAsync()).Should().BeEquivalentTo(antes);
+        _almacen.Archivos.Should().ContainKey(clave);
+        observador.Publicaciones.Should().BeEmpty();
+        (await SenalesAsync()).Should().Be(senalesAntes);
     }
 
     [Fact]
@@ -671,7 +711,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         return fila;
     }
 
-    private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento)
+    private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento, CancellationToken ct = default)
     {
         using var pdf = new PdfDocument();
         pdf.AddPage();
@@ -680,7 +720,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         contenido.Position = 0;
         var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(servicios);
         return await subida.SubirAsync(new(requerimiento, "formacion.pdf", "application/pdf", contenido.Length,
-            contenido, Hoy, Hoy.AddYears(1), null));
+            contenido, Hoy, Hoy.AddYears(1), null), ct);
     }
 
     private ServiceProvider Aplicacion(Sesion sesion, Action<IServiceCollection>? configurar = null)

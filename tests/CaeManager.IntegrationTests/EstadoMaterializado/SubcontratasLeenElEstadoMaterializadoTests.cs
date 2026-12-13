@@ -25,7 +25,7 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class SubcontratasLeenElEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     private static IEnumerable<string> NombresDeTenants => CatalogoPilotoOutbound.Tenants.Select(t => t.Nombre);
 
