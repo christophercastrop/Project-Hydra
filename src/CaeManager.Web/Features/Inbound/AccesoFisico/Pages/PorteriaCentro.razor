@@ -49,6 +49,12 @@
     }
     else
     {
+        @if (_centro is { SoloSalida: true })
+        {
+            @* Centro de baja con entradas abiertas: el aviso explica por qué el lector solo admite salidas (Chris, 2026-12-13). *@
+            <div class="alerta-info" role="status" data-pieza="porteria-centro-cerrado">@Textos["CentroCerrado"]</div>
+        }
+
         <section class="porteria-lectura" data-pieza="porteria-lectura">
             <label class="porteria-etiqueta" for="porteria-codigo">@Textos["CodigoEtiqueta"]</label>
             <div class="porteria-fila">

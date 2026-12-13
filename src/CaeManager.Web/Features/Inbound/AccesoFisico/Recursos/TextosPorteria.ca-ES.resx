@@ -36,6 +36,9 @@
   <data name="VolverAMisCentros" xml:space="preserve">
     <value>Tornar als meus Centres</value>
   </data>
+  <data name="CentroCerrado" xml:space="preserve">
+    <value>Centre tancat. Només es poden registrar les sortides pendents.</value>
+  </data>
   <data name="CodigoEtiqueta" xml:space="preserve">
     <value>Codi de la credencial</value>
   </data>

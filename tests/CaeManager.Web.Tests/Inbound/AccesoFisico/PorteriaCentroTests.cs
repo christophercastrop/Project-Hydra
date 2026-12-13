@@ -376,6 +376,48 @@ public class PorteriaCentroTests : BunitContext
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("es-ES", "Centro cerrado. Solo se pueden registrar las salidas pendientes.")]
+    [InlineData("ca-ES", "Centre tancat. Només es poden registrar les sortides pendents.")]
+    public async Task Un_Centro_de_baja_con_salidas_pendientes_avisa_de_que_esta_cerrado_en_cada_idioma(string cultura, string aviso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+            var cut = await AbrirAsync();
+
+            cut.Find("[data-pieza=porteria-centro-cerrado]").TextContent.Should().Be(aviso);
+            cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle("el lector sigue disponible para las salidas");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task El_aviso_de_Centro_cerrado_no_sale_en_un_Centro_vigente()
+    {
+        var cut = await AbrirAsync();
+
+        cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle();
+        cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_aviso_de_Centro_cerrado_desaparece_al_restaurar_el_Centro()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+        cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().ContainSingle();
+
+        await LeerAsync(cut);
+
+        cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Si_el_Centro_causa_baja_entre_lectura_y_clic_la_entrada_falla_y_el_lector_sigue_disponible_para_salir()
     {
