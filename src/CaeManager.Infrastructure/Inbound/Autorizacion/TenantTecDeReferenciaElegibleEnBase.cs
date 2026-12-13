@@ -8,7 +8,8 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <inheritdoc cref="ITenantTecDeReferenciaElegible" />
 /// <remarks>
 /// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tenant_tec_elegible_para_contrato</c> de la migración
-/// <c>AnadeVinculoContratoPorCifInbound</c> y no por EF: el Tenant TEC de la referencia no es legible bajo la RLS del Tenant
+/// <c>AnadeVinculoContratoPorCifInbound</c> (redefinida por <c>AcotaLecturasYReferenciaInbound</c>, que exige una referencia
+/// sin estado final) y no por EF: el Tenant TEC de la referencia no es legible bajo la RLS del Tenant
 /// TCE, y la aplicación no lo necesita. Solo pasa el contrato de referencia; el Tenant TCE lo toma la función del contexto
 /// firmado. Es una lectura sin traza ni contador, así que puede ir dentro o fuera de una transacción.
 /// <para>

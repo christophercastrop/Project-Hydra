@@ -66,7 +66,10 @@ public record RegistrarSalidaCommand(
 
 /// <param name="YaRegistrado">La clave ya había registrado este evento: no se escribió otra fila.</param>
 public record RegistroAccesoDto(
-    Guid RegistroId, TipoRegistroAcceso Tipo, VeredictoRegistroAcceso Veredicto, DateTime OcurridoEnUtc, bool YaRegistrado);
+    Guid RegistroId, TipoRegistroAcceso Tipo, VeredictoRegistroAcceso Veredicto, DateTime OcurridoEnUtc, bool YaRegistrado)
+{
+    public bool HoraCorregida { get; init; }
+}
 
 public static class RegistroAccesoErrores
 {
@@ -174,7 +177,8 @@ internal sealed class RegistradorAcceso(
     internal async Task<Result<RegistroAccesoDto>> RegistrarAsync(
         ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, CancellationToken cancellationToken)
     {
-        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken) is not { } completa
+        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken,
+                registrarSalida: tipo == TipoRegistroAcceso.Salida) is not { } completa
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
 
@@ -261,7 +265,10 @@ internal sealed class RegistradorAcceso(
             : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
 
     private static RegistroAccesoDto Dto(RegistroAcceso registro, bool yaRegistrado) =>
-        new(registro.Id, registro.Tipo, registro.VeredictoAlRegistrar, registro.OcurridoEnUtc, yaRegistrado);
+        new(registro.Id, registro.Tipo, registro.VeredictoAlRegistrar, registro.OcurridoEnUtc, yaRegistrado)
+        {
+            HoraCorregida = registro.HoraCorregida
+        };
 
     private static VeredictoRegistroAcceso Veredicto(ResultadoComprobacionCredencial resultado) => resultado switch
     {

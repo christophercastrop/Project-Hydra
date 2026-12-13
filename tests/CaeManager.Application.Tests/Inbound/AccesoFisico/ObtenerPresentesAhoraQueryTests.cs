@@ -112,6 +112,17 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task Una_salida_corregida_cierra_la_entrada_aunque_tambien_retroceda_el_reloj_de_registro()
+    {
+        var entrada = Entrada(_contratoA, _ana, A(10));
+        Salida(entrada, A(9));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Presentes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_la_misma_hora_de_evento_manda_la_hora_de_registro_y_una_salida_registrada_despues_cierra_la_entrada()
     {
         var entrada = Entrada(_contratoA, _ana, A(9), registradoEnUtc: A(9).AddMinutes(1));
@@ -281,6 +292,19 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task La_baja_del_Centro_oculta_los_presentes_a_la_porteria_asignada_y_al_Gestor_CAE()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        _centroA.MarcarComoEliminado(_portero);
+
+        var porteria = await Porteria(_portero).Handle(new(_centroA.Id), CancellationToken.None);
+        var gestion = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        porteria.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id));
+        gestion.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id));
+    }
+
+    [Fact]
     public async Task Con_papel_Inbound_basta_el_contrato_visible_para_ver_la_razon_social_Q25()
     {
         Entrada(_contratoA, _ana, A(8));
@@ -385,6 +409,9 @@ public class ObtenerPresentesAhoraQueryTests
 
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
     {
+        public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public List<UsuarioControlAccesoCentro> Filas { get; } = [];
 
         public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>

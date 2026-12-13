@@ -36,9 +36,9 @@ public sealed record PresentesAhoraDto(
 
 /// <summary>
 /// La definición única de «presente» (AF-10, sin tabla nueva): un Trabajador está presente en un Centro cuando la <b>última</b>
-/// fila de su registro en él es una entrada. El orden es el del comando de salida (<c>UltimoDelTrabajadorEnCentroAsync</c>: hora
-/// del evento, hora de registro e Id), así que quien tiene una entrada abierta que el comando admitiría cerrar es el que sale
-/// aquí. Una entrada anterior sin salida, con otra posterior del mismo Trabajador, no cuenta: es la bitácora la que la señala
+/// fila de su registro en él es una entrada. Como en <c>UltimoDelTrabajadorEnCentroAsync</c>, a igual hora efectiva la
+/// salida corregida prevalece sobre su entrada aunque también haya retrocedido el reloj del servidor. Después desempatan
+/// la hora de registro y el Id. Una entrada anterior sin salida, con otra posterior del mismo Trabajador, no cuenta: es la bitácora la que la señala
 /// «Sin salida», y el Trabajador no está dos veces dentro. Precondición: el llamador ya comprobó la capacidad y el alcance del
 /// Centro; aquí no se vuelve a decidir quién puede verlo, y por eso nada de él (ni su nombre) se lee antes.
 /// </summary>
@@ -48,23 +48,27 @@ internal static class PresentesAhora
         IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken)
     {
+        // Una asignación de portería o una cartera ya calculada pueden sobrevivir a la baja lógica del Centro.
+        var centro = await centros.Centros.Where(c => c.Id == centroId && !c.EstaEliminado)
+            .Select(c => new { c.Nombre }).FirstOrDefaultAsync(cancellationToken);
+        if (centro is null)
+            return PresentesAhoraDto.Vacio(centroId);
+
         var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
         var presentes = await registros
             .Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
             .Where(e => e.Id == registros
                 .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
                 .OrderByDescending(x => x.OcurridoEnUtc)
+                .ThenByDescending(x => x.HoraCorregida)
                 .ThenByDescending(x => x.RegistradoEnUtc)
                 .ThenByDescending(x => x.Id)
                 .Select(x => x.Id).First())
             .Select(e => new { e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
             .ToListAsync(cancellationToken);
 
-        // El nombre se lee aquí, tras la capacidad y el alcance que ya comprobó el manejador, y también cuando no hay nadie dentro:
-        // un Centro visible y vacío sale con su nombre y Total 0, no como el resultado vacío de quien no puede verlo.
-        var nombreCentro = await centros.Centros.Where(c => c.Id == centroId).Select(c => c.Nombre).FirstOrDefaultAsync(cancellationToken);
         if (presentes.Count == 0)
-            return new PresentesAhoraDto(centroId, nombreCentro, 0, [], []);
+            return new PresentesAhoraDto(centroId, centro.Nombre, 0, [], []);
 
         var empresaIds = presentes.Select(p => p.EmpresaContratistaId).Distinct().ToList();
         var razonesSociales = (await empresas
@@ -89,7 +93,7 @@ internal static class PresentesAhora
             .ThenBy(r => r.EmpresaContratistaId)
             .ToList();
 
-        return new PresentesAhoraDto(centroId, nombreCentro, lista.Count, recuento, lista);
+        return new PresentesAhoraDto(centroId, centro.Nombre, lista.Count, recuento, lista);
     }
 }
 

@@ -8,14 +8,14 @@ namespace CaeManager.Domain.Auditoria;
 /// Usuario simulado y vía de acceso: lo único que cambia es el nombre de la acción.
 ///
 /// <para>
-/// La marca es transitoria (no se persiste) y de un solo uso:
-/// el interceptor la consume al auditar, de modo que una modificación posterior de
-/// la misma instancia vuelve a ser «Modificado». No renombra un alta: para eso está
+/// Cada marca es transitoria y de un solo uso. El interceptor consume todas en orden y escribe una fila por acción
+/// con los datos del mismo guardado. Una modificación posterior sin marca vuelve a ser «Modificado».
+/// Las marcas no renombran un alta. Para eso está
 /// <see cref="IAccionAuditoriaAlta"/>.
 /// </para>
 /// </summary>
 public interface IAccionAuditoriaPropia
 {
-    /// <summary>Devuelve la acción pendiente y la borra; <c>null</c> si no hay ninguna.</summary>
+    /// <summary>Devuelve y borra la primera acción pendiente. Devuelve <c>null</c> cuando ya no queda ninguna.</summary>
     string? ConsumirAccionAuditoria();
 }

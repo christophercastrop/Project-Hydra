@@ -341,6 +341,9 @@ public partial class CaeManagerDbContext(
     IQueryable<ProyectoRequisito> IRequisitosEventoQueryContext.ProyectosRequisitos => ProyectosRequisitos;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
+    // El filtro global ya quita los eliminados y los de otro Tenant; la condición explícita no depende de él.
+    IQueryable<Guid> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.CentrosVigentes =>
+        Centros.Where(c => !c.EstaEliminado).Select(c => c.Id);
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.HistorialVigenciaContrato> HistorialVigenciaContratos => Set<CaeManager.Domain.Inbound.ContratosAcceso.HistorialVigenciaContrato>();
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso> ParticipacionesContratoAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso>();
 
@@ -687,6 +690,16 @@ public partial class CaeManagerDbContext(
 
 
     internal Guid? TenantPropietarioId => tenantActual.TenantId;
+
+    // La subida necesita otra conexión de tráfico con el mismo Tenant, filtros e interceptores tras tomar el bloqueo.
+    // Límite: cada subida de un Trabajador ocupa dos conexiones a la vez. Si tantas subidas simultáneas como plazas tiene
+    // el pool retienen la primera, todas esperan la segunda hasta agotar el tiempo de conexión y fallan sin escribir.
+    private readonly DbContextOptions<CaeManagerDbContext> _opciones = options;
+    internal Guid? TransaccionConAsignacionBloqueada { get; set; }
+    internal CaeManagerDbContext? CrearLecturaDeSubida() =>
+        TransaccionConAsignacionBloqueada is { } id && Database.CurrentTransaction?.TransactionId == id
+            ? new(_opciones, dataProtectionProvider, tenantActual)
+            : null;
 
     // Z5-7: se sobrescribe la sobrecarga con acceptAllChangesOnSuccess porque es la que
     // invocan todas las demás (SaveChangesAsync(ct) incluida): así ningún camino de guardado
