@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
-public partial class DocumentosPorValidar
+public partial class DocumentosPorValidar : IDisposable
 {
     [Inject] private IServicioValidacionInbound Servicio { get; set; } = default!;
     [Inject] private ColaEnCursoValidacion ColaEnCurso { get; set; } = default!;
@@ -21,8 +21,9 @@ public partial class DocumentosPorValidar
     private ColaValidacion? _cola;
     private int _numeroPagina = 1;
     private int _tamanoPagina = 20;
-    private int _generacion;
+    private CancellationTokenSource? _lecturaCola;
     private bool _cargando = true;
+    private bool _desechada;
     private bool _noDisponible;
     private bool _error;
     private bool _hayBase;
@@ -40,7 +41,7 @@ public partial class DocumentosPorValidar
     private bool _enviandoLote;
     private LoteRegistrado? _loteHecho;
 
-    private bool HayDatos => !_cargando && !_error && !_noDisponible && _hayBase;
+    private bool HayDatos => !_error && !_noDisponible && _hayBase;
 
     private FiltrosCola Filtros => new(
         _busqueda, _req,
@@ -118,13 +119,15 @@ public partial class DocumentosPorValidar
 
     private async Task CargarAsync()
     {
-        var generacion = ++_generacion;
+        if (_desechada) return;
+        _lecturaCola?.Cancel();
+        using var lectura = _lecturaCola = new CancellationTokenSource();
         _cargando = true;
         _error = false;
         try
         {
-            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, Filtros, _agrupar));
-            if (generacion != _generacion) return;
+            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, Filtros, _agrupar), lectura.Token);
+            if (lectura.IsCancellationRequested) return;
             _noDisponible = !respuesta.Disponible;
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
             _error = respuesta.Disponible && respuesta.Valor is null;
@@ -135,11 +138,19 @@ public partial class DocumentosPorValidar
         }
         catch (Exception)
         {
-            if (generacion == _generacion) _error = true;
+            if (!lectura.IsCancellationRequested)
+            {
+                _cola = null;
+                _error = true;
+            }
         }
         finally
         {
-            if (generacion == _generacion) _cargando = false;
+            if (_lecturaCola == lectura)
+            {
+                _lecturaCola = null;
+                _cargando = false;
+            }
         }
     }
 
@@ -149,13 +160,32 @@ public partial class DocumentosPorValidar
         return CargarAsync();
     }
 
-    private Task CambiarTamanoAsync(int tamano) => Cambiar(() => _tamanoPagina = tamano);
+    private Task CambiarTamanoAsync(int tamano)
+    {
+        _tamanoPagina = tamano;
+        return CambiarPaginaAsync(1);
+    }
+
     private Task BuscarAsync(string texto) => Cambiar(() => _busqueda = texto);
 
     private Task Cambiar(Action cambio)
     {
         cambio();
-        return CambiarPaginaAsync(1);
+        _lecturaCola?.Cancel();
+        _cargando = false;
+        _numeroPagina = 1;
+        if (_cola is not null)
+        {
+            _cola = LogicaValidacionInbound.Paginar(_cola, new(1, _tamanoPagina, Filtros, _agrupar), _cola.Ahora);
+            PodarMarcas();
+        }
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _desechada = true;
+        _lecturaCola?.Cancel();
     }
 
     private Task LimpiarFiltros() => Cambiar(() =>

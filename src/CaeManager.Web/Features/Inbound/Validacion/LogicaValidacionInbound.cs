@@ -41,6 +41,7 @@ public static class LogicaValidacionInbound
     // Se filtra y agrupa antes del corte. El grupo que cruza la página conserva su recuento y su recorrido.
     public static ColaValidacion Paginar(ColaValidacion cola, ConsultaCola consulta, DateTimeOffset ahora)
     {
+        cola = cola.LecturaAutorizada ?? cola;
         var filtros = consulta.Filtros ?? new();
         var sinTramo = cola.Documentos.Where(d => Pasa(d, filtros, ahora, conTramo: false)).ToList();
         var grupos = Agrupar(sinTramo.Where(d => filtros.Tramo is null || Tramo(d, ahora) == filtros.Tramo), consulta.Agrupacion);
@@ -59,6 +60,7 @@ public static class LogicaValidacionInbound
 
         return cola with
         {
+            LecturaAutorizada = cola,
             Documentos = filas.Skip((numero - 1) * tamano).Take(tamano).ToList(),
             Numero = numero,
             TotalPaginas = paginas,

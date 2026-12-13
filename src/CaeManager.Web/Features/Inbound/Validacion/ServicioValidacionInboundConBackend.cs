@@ -61,7 +61,7 @@ public sealed class ServicioValidacionInboundConBackend(
         };
 
     private Dictionary<Guid, DocumentoPendienteInboundDto> _filas = [];
-    private TaskCompletionSource? _lecturaEnCurso;
+    private TaskCompletionSource? _operacionEnCurso;
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
@@ -72,21 +72,37 @@ public sealed class ServicioValidacionInboundConBackend(
         // lectura entre Tenants no tendría para qué.
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<ColaValidacion>.NoDisponible;
-        // El circuito comparte el contexto de EF. No se solapan dos lecturas ni se reutiliza el
-        // resultado de la anterior: entre ambas puede cambiar la Asignación de Cartera.
-        while (_lecturaEnCurso is { } anterior)
+        return await EnContextoAsync(async () =>
+        {
+            try
+            {
+                return await LeerPaginaAsync(consulta ?? new(), cancellationToken);
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _filas.Clear();
+                throw;
+            }
+        }, cancellationToken);
+    }
+
+    // El circuito comparte el contexto de EF. Un veredicto conserva la fila que se vio, espera
+    // a la lectura en curso y deja que el Command vuelva a decidir la autorización.
+    private async Task<T> EnContextoAsync<T>(Func<Task<T>> ejecutar, CancellationToken cancellationToken)
+    {
+        while (_operacionEnCurso is { } anterior)
             await anterior.Task.WaitAsync(cancellationToken);
-        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _lecturaEnCurso = lectura;
+        cancellationToken.ThrowIfCancellationRequested();
+        var operacion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _operacionEnCurso = operacion;
         try
         {
-            _filas.Clear();
-            return await LeerPaginaAsync(consulta ?? new(), cancellationToken);
+            return await ejecutar();
         }
         finally
         {
-            _lecturaEnCurso = null;
-            lectura.SetResult();
+            _operacionEnCurso = null;
+            operacion.SetResult();
         }
     }
 
@@ -111,6 +127,7 @@ public sealed class ServicioValidacionInboundConBackend(
         var conservar = pagina.Documentos.Select(d => d.Id).ToHashSet();
         if (consulta.DocumentoAbierto is { } abierto)
             conservar.Add(abierto);
+        cancellationToken.ThrowIfCancellationRequested();
         _filas = pendientes.Zip(documentos).Where(par => conservar.Contains(par.Second.Id))
             .ToDictionary(par => par.Second.Id, par => par.First);
         return RespuestaValidacion<ColaValidacion>.Correcta(pagina);
@@ -214,9 +231,8 @@ public sealed class ServicioValidacionInboundConBackend(
         Result<Guid> resultado;
         try
         {
-            resultado = await mediator.Send(
-                new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo),
-                cancellationToken);
+            var comando = new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo);
+            resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
         catch (ValidationException ex)
         {

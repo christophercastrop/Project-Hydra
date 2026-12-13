@@ -86,13 +86,19 @@ public sealed record ConsultaCola(
     Guid? Localizar = null,
     Guid? DocumentoAbierto = null);
 
-/// <summary>Una página y los agregados de la cola completa. Solo los identificadores cruzan los límites de página.</summary>
+/// <summary>Una página y los agregados de la última lectura autorizada.</summary>
 public sealed record ColaValidacion(
     IReadOnlyList<DocumentoPorValidar> Documentos,
     int HechosHoy,
     int TopeLote,
     int MuestraUnoDeCada)
 {
+    // Solo en el servidor, durante la vida de la pantalla. Los filtros no vuelven a listar los originales.
+    internal ColaValidacion? LecturaAutorizada { get; init; }
+
+    internal DocumentoPorValidar? Resumen(Guid id) =>
+        (LecturaAutorizada ?? this).Documentos.FirstOrDefault(d => d.Id == id);
+
     public int Numero { get; init; }
     public int TotalPaginas { get; init; }
     public IReadOnlyList<Guid> Ids { get; init; } = [];

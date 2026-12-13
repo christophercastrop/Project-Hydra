@@ -203,11 +203,32 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     }
 
     [Fact]
-    public async Task Si_falla_la_traza_del_segundo_contrato_el_listado_agrupado_no_entrega_originales_ni_confirma_la_primera()
+    public async Task Dos_lotes_con_reintentos_entregan_los_originales_y_confirman_ambas_trazas()
     {
-        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var consultas = new List<string>();
+        await using var db = Contexto(_lector.Id, _usuarioLector, consultas: consultas, conReintentos: true);
+        db.Database.CreateExecutionStrategy().RetriesOnFailure.Should().BeTrue();
+        var lector = new LectorDocumentosInboundEnBase(db) { TamanoLote = 1 };
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id];
+
+        var entregado = await lector.DocumentosAutorizadosAsync(ids);
+
+        consultas.Count(c => c.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal)).Should().Be(2);
+        entregado.Keys.Should().BeEquivalentTo(ids);
+        entregado[_vigente.Id].Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa, _deTrabajador]);
+        entregado[_sinAutorizacion.Id].Select(d => d.DocumentoId).Should().Equal(_deEmpresa);
+        (await AccesosEnElTenantPropietarioAsync()).Select(a => a.ContratoAccesoId).Should().BeEquivalentTo(ids);
+    }
+
+    [Theory]
+    [InlineData(4096)]
+    [InlineData(1)]
+    public async Task Si_falla_la_traza_del_segundo_contrato_el_listado_agrupado_no_entrega_originales_ni_confirma_la_primera(int tamanoLote)
+    {
+        var consultas = new List<string>();
+        await using var db = Contexto(_lector.Id, _usuarioLector, consultas: consultas, conReintentos: true);
         (await db.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
-        var lector = new LectorDocumentosInboundEnBase(db);
+        var lector = new LectorDocumentosInboundEnBase(db) { TamanoLote = tamanoLote };
         Guid[] ids = [_vigente.Id, _sinAutorizacion.Id];
         foreach (var id in ids)
             ((await lector.AutorizacionDelContratoAsync(id))?.VigenteHoy).Should().BeTrue();
@@ -243,6 +264,9 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         fallo.SqlState.Should().Be(PostgresErrorCodes.RaiseException);
         fallo.MessageText.Should().Be("Fallo provocado en la traza del segundo contrato");
         entregado.Should().BeNull();
+        if (tamanoLote == 1)
+            consultas.Count(c => c.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal))
+                .Should().Be(1, "el primer lote se ejecutó antes de fallar el segundo");
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty(
             "un bucle de lecturas individuales habría confirmado la primera traza antes del fallo");
     }

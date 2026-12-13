@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
-public partial class ValidacionDocumento
+public partial class ValidacionDocumento : IDisposable
 {
     private enum ModoVeredicto
     {
@@ -98,7 +98,10 @@ public partial class ValidacionDocumento
 
     private int HechosHoy => (_cola?.HechosHoy ?? 0) + _resueltos.Count;
 
-    private int _generacion;
+    private CancellationTokenSource? _lectura;
+    private bool _errorSelector;
+    private bool _desechada;
+    private int _paginaSolicitada;
 
     // Sin documento cargado, con la cola terminada o con un veredicto en vuelo no se actúa: los atajos de teclado
     // siguen vivos aunque los botones se oculten, así que la guarda vive aquí y no en el marcado.
@@ -189,7 +192,7 @@ public partial class ValidacionDocumento
         get
         {
             if (SiguienteId is not { } siguiente) return null;
-            var resumen = _cola?.Documentos.FirstOrDefault(d => d.Id == siguiente);
+            var resumen = _cola?.Resumen(siguiente);
             return resumen is null ? TextosValidacion["SiguienteDocumento"] : $"{resumen.Titular} · {resumen.Requerimiento}";
         }
     }
@@ -199,13 +202,7 @@ public partial class ValidacionDocumento
 
     private int TotalPorValidar => _ids.Count == 0 && !_resuelto ? 1 : _ids.Count(x => !_resueltos.Contains(x));
 
-    private async Task AlternarSelectorAsync()
-    {
-        _selectorAbierto = !_selectorAbierto;
-        // Si se desmarcó el avance, la ficha sigue abierta pero ya no ocupa una fila en el selector.
-        if (_selectorAbierto && _resuelto)
-            await CambiarPaginaAsync(_cola?.Numero ?? 1);
-    }
+    private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
 
     private void ActualizarRecorrido()
     {
@@ -221,38 +218,60 @@ public partial class ValidacionDocumento
         _ids = [.. orden.Where(x => x == Id || !_resueltos.Contains(x))];
     }
 
-    private async Task BuscarPendientesAsync(ChangeEventArgs cambio)
+    private void BuscarPendientes(ChangeEventArgs cambio)
     {
         _busquedaPendientes = cambio.Value?.ToString() ?? string.Empty;
-        var generacion = ++_generacion;
-        await Task.Delay(300);
-        if (generacion == _generacion && _selectorAbierto)
-            await CambiarPaginaAsync(1);
+        FiltrarPendientes();
     }
 
-    private Task CambiarEntidadAsync(string entidad)
+    private void CambiarEntidad(string entidad)
     {
         _filtroEntidad = entidad;
-        return CambiarPaginaAsync(1);
+        FiltrarPendientes();
     }
+
+    private ConsultaCola ConsultaSelector(int numero) => new(Numero: numero, DocumentoAbierto: Id,
+        Filtros: new FiltrosCola(_busquedaPendientes,
+            Entidad: Enum.TryParse<EntidadValidable>(_filtroEntidad, out var entidad) ? entidad : null));
+
+    private void FiltrarPendientes()
+    {
+        if (_cola is null || _errorSelector) return;
+        _lectura?.Cancel();
+        _cola = LogicaValidacionInbound.Paginar(_cola, ConsultaSelector(1), _cola.Ahora);
+    }
+
+    private Task ReintentarSelectorAsync() => CambiarPaginaAsync(_paginaSolicitada);
 
     private async Task CambiarPaginaAsync(int numero)
     {
-        var generacion = ++_generacion;
-        var filtros = new FiltrosCola(_busquedaPendientes,
-            Entidad: Enum.TryParse<EntidadValidable>(_filtroEntidad, out var entidad) ? entidad : null);
+        _lectura?.Cancel();
+        using var lectura = _lectura = new CancellationTokenSource();
+        _paginaSolicitada = numero;
         try
         {
-            var respuesta = await Servicio.ObtenerColaAsync(new(Numero: numero, Filtros: filtros, DocumentoAbierto: Id));
-            if (generacion != _generacion) return;
+            var respuesta = await Servicio.ObtenerColaAsync(ConsultaSelector(numero), lectura.Token);
+            if (lectura.IsCancellationRequested) return;
+            _errorSelector = respuesta.Valor is null;
+            if (_errorSelector) return;
             _cola = respuesta.Valor;
             ActualizarRecorrido();
             if (!_ids.Contains(Id)) _doc = null;
         }
         catch (Exception)
         {
-            if (generacion == _generacion) _error = true;
+            if (!lectura.IsCancellationRequested) _errorSelector = true;
         }
+        finally
+        {
+            if (_lectura == lectura) _lectura = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _desechada = true;
+        _lectura?.Cancel();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -264,8 +283,9 @@ public partial class ValidacionDocumento
 
     private async Task CargarAsync()
     {
-        // Cada carga tiene su número: si llega otra (J, J seguidos) mientras esta espera, la vieja no pisa a la nueva.
-        var generacion = ++_generacion;
+        _lectura?.Cancel();
+        using var lectura = _lectura = new CancellationTokenSource();
+        _errorSelector = false;
         _cargando = true;
         _error = false;
         _terminado = false;
@@ -275,14 +295,14 @@ public partial class ValidacionDocumento
         try
         {
             _busquedaPendientes = _filtroEntidad = string.Empty;
-            var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id));
-            if (generacion != _generacion) return;
+            var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id), lectura.Token);
+            if (lectura.IsCancellationRequested) return;
             _cola = colaRespuesta.Valor;
             ActualizarRecorrido();
             if (_cola is not null && !_ids.Contains(Id)) return;
 
-            var respuesta = await Servicio.ObtenerDocumentoAsync(Id);
-            if (generacion != _generacion) return;
+            var respuesta = await Servicio.ObtenerDocumentoAsync(Id, lectura.Token);
+            if (lectura.IsCancellationRequested) return;
             _doc = respuesta.Valor;
             if (_doc is not null)
             {
@@ -294,11 +314,15 @@ public partial class ValidacionDocumento
         }
         catch (Exception)
         {
-            if (generacion == _generacion) _error = true;
+            if (!lectura.IsCancellationRequested) _error = true;
         }
         finally
         {
-            if (generacion == _generacion) _cargando = false;
+            if (_lectura == lectura)
+            {
+                _lectura = null;
+                _cargando = false;
+            }
         }
     }
 
@@ -461,6 +485,7 @@ public partial class ValidacionDocumento
     {
         if (_enviando) return;
         _enviando = true;
+        _lectura?.Cancel();
         // El documento del veredicto se fija antes del await: si el Gestor CAE navega mientras la petición vuela, el veredicto
         // es de este documento y no del que tenga delante cuando vuelva.
         var documentoId = Id;
@@ -495,7 +520,12 @@ public partial class ValidacionDocumento
             _modo = ModoVeredicto.Ninguno;
 
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
-            if (documentoId != Id) return;
+            if (_desechada || documentoId != Id) return;
+
+            _resuelto = true;
+            _selectorAbierto = false;
+            await CambiarPaginaAsync(_cola?.Numero ?? 1);
+            if (_desechada || documentoId != Id) return;
 
             if (_pasarAlSiguiente)
             {
@@ -505,11 +535,6 @@ public partial class ValidacionDocumento
                     Navegacion.NavigateTo($"/inbound/validacion/{id}");
                 else
                     _terminado = true;
-            }
-            else
-            {
-                _resuelto = true;
-                _selectorAbierto = false;
             }
         }
         finally
@@ -533,6 +558,7 @@ public partial class ValidacionDocumento
 
         if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
         _resueltos.Remove(documentoDelVeredicto);
+        if (_desechada) return;
         if (documentoDelVeredicto == Id)
         {
             _terminado = false;

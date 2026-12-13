@@ -78,21 +78,26 @@
             <Badge Tono="TonoBadge.Peligro">@TextosValidacion["ConErrores", Recuento(ResultadoLectura.ConError)]</Badge>
             <span class="vd-mut">@TextosValidacion["HechosHoy", HechosHoy]</span>
             <div class="vd-pendientes">
-                <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelectorAsync">@TextosValidacion["Pendientes"]</button>
+                <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
                         <input class="vd-campo" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarPendientes"]" value="@_busquedaPendientes"
-                               @oninput="BuscarPendientesAsync" />
+                               @oninput="BuscarPendientes" />
                         <div class="vd-filtros-entidad" role="group" aria-label="@TextosValidacion["EntidadPendientes"]">
                             @foreach (var (clave, etiqueta) in FiltrosEntidad)
                             {
                                 var actual = clave;
                                 <button type="button" class="@("vd-chip" + (_filtroEntidad == actual ? " vd-chip-activo" : ""))" aria-pressed="@(_filtroEntidad == actual ? "true" : "false")"
-                                        @onclick="() => CambiarEntidadAsync(actual)">@TextosValidacion[etiqueta]</button>
+                                        @onclick="() => CambiarEntidad(actual)">@TextosValidacion[etiqueta]</button>
                             }
                         </div>
-                        @if (Pendientes.Count == 0)
+                        @if (_errorSelector)
+                        {
+                            <p role="alert">@TextosValidacion["ErrorCargaPendientes"]</p>
+                            <button type="button" @onclick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</button>
+                        }
+                        else if (Pendientes.Count == 0)
                         {
                             <p class="vd-mut">@TextosValidacion["SinCoincidencias"]</p>
                         }
@@ -115,7 +120,7 @@
                                     }
                                 </tbody>
                             </table>
-                            <PaginadorSimple PresentacionMaqueta="false" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
+                            <PaginadorSimple PresentacionMaqueta="false" MostrarEstadoPagina="true" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
                                              TotalElementos="@(_cola!.Ids.Count)" ElementosEnPagina="Pendientes.Count" OpcionesTamanoPagina="SinOpcionesTamano"
                                              Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync" />
                         }

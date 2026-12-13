@@ -126,6 +126,9 @@
   <data name="Buscar" xml:space="preserve">
     <value>Buscar</value>
   </data>
+  <data name="ErrorCargaPendientes" xml:space="preserve">
+    <value>No se pudieron cargar los documentos pendientes.</value>
+  </data>
   <data name="BuscarPendientes" xml:space="preserve">
     <value>Buscar entre los pendientes</value>
   </data>

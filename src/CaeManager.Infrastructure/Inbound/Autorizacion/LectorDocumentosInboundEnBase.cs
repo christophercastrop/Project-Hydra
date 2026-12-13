@@ -16,6 +16,8 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
     : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound
 {
+    internal int TamanoLote { get; init; } = 4096;
+
     public async Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
         var fila = await dbContext.Database.SqlQuery<FilaAutorizacion>($"SELECT * FROM app_inbound_autorizacion_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);
@@ -49,7 +51,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
 
         // EF expande los identificadores al componer la función tabular. Si hacen falta varias
         // sentencias documentales, se confirman juntas antes de entregar el primer original.
-        const int tamanoLote = 4096;
+        var tamanoLote = TamanoLote;
         if (ids.Length > tamanoLote && ExecutionStrategy.Current is null
             && dbContext.Database.CreateExecutionStrategy() is { RetriesOnFailure: true } estrategia)
         {
