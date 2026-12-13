@@ -687,6 +687,9 @@
   <data name="VincBotonBuscarPorCif" xml:space="preserve">
     <value>Cerca pel CIF</value>
   </data>
+  <data name="VincBotonBuscarYVincular" xml:space="preserve">
+    <value>Cerca pel CIF i vincula</value>
+  </data>
   <data name="VincBotonCerrar" xml:space="preserve">
     <value>Tanca</value>
   </data>
@@ -717,11 +720,17 @@
   <data name="VincErrorTitulo" xml:space="preserve">
     <value>No s&apos;ha pogut vincular el contracte</value>
   </data>
+  <data name="VincSinFicha" xml:space="preserve">
+    <value>La fitxa del contracte no està disponible. Sense la fitxa no es pot confirmar el CIF de l&apos;Empresa contractista.</value>
+  </data>
+  <data name="VincSinCif" xml:space="preserve">
+    <value>Per vincular el contracte cal completar el CIF a la fitxa de l&apos;Empresa contractista.</value>
+  </data>
   <data name="VincCifModificado" xml:space="preserve">
-    <value>El CIF de l’empresa contractista ha canviat. Revisa el nou CIF i torna a confirmar el vincle.</value>
+    <value>El CIF de l&apos;Empresa contractista ha canviat. En confirmar, TALVEG cercarà el compte pel nou CIF i hi vincularà el contracte si el troba.</value>
   </data>
   <data name="VincCifRecargar" xml:space="preserve">
-    <value>El CIF de l’empresa contractista ha canviat. Torna a carregar la fitxa abans de confirmar el vincle.</value>
+    <value>El CIF de l&apos;Empresa contractista ha canviat. Falta el nou CIF per poder confirmar el vincle.</value>
   </data>
   <data name="VincErrorTexto" xml:space="preserve">
     <value>No s&apos;ha canviat res. Torna-ho a provar.</value>

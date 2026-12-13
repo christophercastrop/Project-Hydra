@@ -16,7 +16,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 public interface IVinculoContratoPorCif
 {
     /// <param name="version">La Version del contrato que el Gestor CAE tenía delante: otra da <see cref="ResultadoVinculoPorCif.ConflictoVersion"/>.</param>
-    /// <param name="cifConfirmado">CIF normalizado mostrado al confirmar. Se compara bajo bloqueo antes del cotejo.</param>
+    /// <param name="cifConfirmado">CIF exacto mostrado al confirmar. Se compara bajo bloqueo antes del cotejo.</param>
     Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, string cifConfirmado,
         Func<CancellationToken, Task<bool>> revalidarCartera, CancellationToken cancellationToken = default);
 }

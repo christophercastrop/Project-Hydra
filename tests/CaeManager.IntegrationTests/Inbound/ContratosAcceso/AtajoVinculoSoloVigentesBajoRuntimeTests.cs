@@ -244,41 +244,50 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     /// <summary>
     /// Concurrencia: una transacción con los bloqueos del cambio de CIF (FOR UPDATE de la Empresa) finaliza la referencia y
     /// corrige el CIF sin confirmar. El atajo que llega entonces espera a su COMMIT en el FOR SHARE de la Empresa (lo ve
-    /// <c>pg_locks</c>) y lee la referencia después: ya no está vigente y no vincula. Sin el bloqueo habría leído la referencia
-    /// todavía vigente, sin la finalización sin confirmar, y habría vinculado con el Tenant TEC del CIF anterior.
+    /// <c>pg_locks</c>). Sin otra referencia, detecta la finalización. Si otra la sustituye, solo comparar el CIF después
+    /// de la espera evita que el atajo copie la cuenta nueva con el CIF anterior confirmado.
     /// </summary>
-    [Fact]
-    public async Task El_atajo_espera_al_FOR_UPDATE_de_un_cambio_de_CIF_en_curso_y_despues_no_vincula()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_atajo_espera_al_FOR_UPDATE_de_un_cambio_de_CIF_en_curso_y_despues_no_vincula(bool conNuevaReferencia)
     {
         await using var edicion = Contexto(_propietario.Id, _administrador);
-        var bloqueosTomados = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var soltar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cambio = new UsoCifEmpresaContratistaEnBase(edicion).EjecutarConContratosBloqueadosAsync(_empresaContratista, async (_, ct) =>
+        await using var transaccion = await edicion.Database.BeginTransactionAsync();
+        var otroTenant = Guid.NewGuid();
+        var cambio = await new UsoCifEmpresaContratistaEnBase(edicion).EjecutarConContratosBloqueadosAsync(_empresaContratista, async (_, ct) =>
         {
             var referencia = await edicion.ContratosAcceso.SingleAsync(c => c.Id == _referencia, ct);
             referencia.Finalizar(DiaDeNegocio.Hoy().AddDays(-1));
             await CorregirCifAsync(edicion, ct);
-            bloqueosTomados.SetResult();
-            await soltar.Task;
+            if (conNuevaReferencia)
+            {
+                var nueva = ContratoAcceso.Crear(referencia.ClienteEmpresarialId, referencia.CentroId, _empresaContratista,
+                    DiaDeNegocio.Hoy().AddDays(-2), null, null);
+                nueva.VincularTenantContratista(otroTenant);
+                edicion.ContratosAcceso.Add(nueva);
+                await edicion.SaveChangesAsync(ct);
+            }
             return Result.Exito();
         });
-        await bloqueosTomados.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        cambio.EsExitoso.Should().BeTrue();
 
         await using var contexto = Contexto(_propietario.Id, _administrador);
         await contexto.Database.OpenConnectionAsync();
         var pid = ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
         var atajo = Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato, "B10380194"), CancellationToken.None);
-        await using (var observadora = new NpgsqlConnection(_cadena))
-        {
-            await observadora.OpenAsync();
-            await EsperarAQueEspereAOtraTransaccionAsync(observadora, pid, atajo);
-        }
+        await EsperarAQueEspereAOtraTransaccionAsync((NpgsqlConnection)edicion.Database.GetDbConnection(), pid, atajo);
+        await transaccion.CommitAsync();
 
-        soltar.SetResult();
-        (await cambio.WaitAsync(TimeSpan.FromSeconds(30))).EsExitoso.Should().BeTrue();
-        (await atajo.WaitAsync(TimeSpan.FromSeconds(30))).Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia,
-            "la referencia se lee después de la espera y la finalización ya está confirmada");
+        (await atajo.WaitAsync(TimeSpan.FromSeconds(30))).Error.Should().Be(conNuevaReferencia
+            ? VinculoTenantContratistaErrores.CifModificado : VincularComoEnContratoCommandHandler.SinReferencia);
         (await TenantTecDelContratoAsync()).Should().BeNull();
+
+        if (conNuevaReferencia)
+        {
+            (await Atajo(contexto).Handle(new(_contrato, _versionContrato, CifCorregido), default)).EsExitoso.Should().BeTrue();
+            (await TenantTecDelContratoAsync()).Should().Be(otroTenant);
+        }
     }
 
     private async Task CorregirCifAsync(CaeManagerDbContext contexto, CancellationToken ct)
