@@ -16,7 +16,10 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
         .Where(c => !c.EstaEliminado)
         .Select(c => new CentroReglaAvisoDto
         {
-            Id = c.Id, Nombre = c.Nombre, CodigoCentro = c.CodigoCentro, Direccion = c.Direccion,
+            Id = c.Id,
+            Nombre = c.Nombre,
+            CodigoCentro = c.CodigoCentro,
+            Direccion = c.Direccion,
         });
 
     public IQueryable<ReglaAvisoTenantInbound> Reglas => dbContext.ReglasAvisoInbound.AsNoTracking();
