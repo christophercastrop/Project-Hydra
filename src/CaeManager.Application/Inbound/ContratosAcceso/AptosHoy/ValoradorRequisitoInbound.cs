@@ -24,7 +24,8 @@ internal sealed record NivelRequisitoExigido(
 /// niveles», B-15a). Sin <see cref="Niveles"/> es un requisito con «No aplica» vigente en todos sus niveles: no se pide, no bloquea
 /// y en el informe de cumplimiento cuenta como al día (DECISION_LOG 2026-11-26, «Como cumplido»).
 /// </summary>
-internal sealed record RequisitoExigido(string Nombre, Guid TipoDocumentoId, IReadOnlyList<NivelRequisitoExigido> Niveles)
+internal sealed record RequisitoExigido(
+    string Nombre, Guid TipoDocumentoId, IReadOnlyList<NivelRequisitoExigido> Niveles, bool SoloBloqueoRevelaSalud = false)
 {
     public bool NoAplica => Niveles.Count == 0;
 }
@@ -56,6 +57,9 @@ internal sealed class ExigenciasDelCentro(
     public static ExigenciasDelCentro Ninguna(DateOnly hoy) =>
         new(new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(), [], [], [], new Dictionary<Guid, TipoDocumento>(), hoy);
 
+    // También se protege un tipo ausente del catálogo, tanto si acredita como si solo bloquea.
+    private bool RevelaSalud(Guid id) => Tipo(id)?.RevelaSalud != false;
+
     /// <summary>
     /// Lo que se exige a un sujeto de un contrato: un requisito por tipo de documento, con un nivel por capa que lo pide (con el
     /// país de la Empresa contratista y los ajustes de ese contrato, B-15b), y también los que un «No aplica» vigente deja sin
@@ -81,9 +85,7 @@ internal sealed class ExigenciasDelCentro(
                         n.Vigencias, nombre,
                         // R-6 sobre el tipo de hoy, como RequisitoPlantilla.ToleranciaEfectiva, con la tolerancia del contrato.
                         tipo is not null && ReglaToleranciaRequisito.AdmiteTolerancia(tipo) ? n.ToleranciaDias : 0,
-                        // Un tipo que no se encuentra se trata como si revelara salud: falla cerrado. Revela salud también si lo
-                        // revela cualquier tipo que cubre el nivel.
-                        n.TiposQueLoCubren.Any(id => !tipos.TryGetValue(id, out var cubre) || cubre.RevelaSalud),
+                        n.TiposQueLoCubren.Any(RevelaSalud),
                         n.TiposQueLoCubren,
                         // R-6 se decide por el tipo que acredita: la evidencia de un tipo equivalente que no admite tolerancia (o
                         // que no se encuentra) no la tiene, aunque la admita el tipo propio del requisito.
@@ -94,7 +96,8 @@ internal sealed class ExigenciasDelCentro(
                             .ToHashSet(),
                         n.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(n.Requisito.Id)))
                     .ToList();
-                return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles);
+                return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles,
+                    niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true));
             })
             .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.TipoDocumentoId)
             .ToList();
@@ -401,7 +404,8 @@ internal static class ValoradorRequisitoInbound
     /// <summary>
     /// Evalúa cada requisito exigido con todos sus niveles y se queda con el peor. Cada nivel elige su mejor evidencia con
     /// su propia vigencia y tolerancia («Cubre N niveles», Q13). Un nivel acepta
-    /// las evidencias de su tipo y de sus equivalencias. Un requisito sin niveles («No aplica» en todos) sale Apto, sin fecha y
+    /// las evidencias de su tipo y de las equivalencias que acreditan. Las demás solo aportan un «No apto» vigente.
+    /// Un requisito sin niveles («No aplica» en todos) sale Apto, sin fecha y
     /// marcado <see cref="RequisitoValorado.NoAplica"/>, también ante un «No apto» ajeno de su tipo (Q12).
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
@@ -417,13 +421,12 @@ internal static class ValoradorRequisitoInbound
                         HayRechazada: false, NoAplica: true);
                 }
 
+                bool HayConclusion(IReadOnlySet<Guid> tipos) =>
+                    delSujeto.Any(e => e.SoloConclusionAptitud && tipos.Contains(e.TipoDocumentoId));
+
                 // R-6 se decide para el requisito entero con los tipos que acreditan. Una equivalencia que solo puede
                 // bloquear no cambia la tolerancia del tipo propio.
-                var acreditaConSalud = efectivo.Niveles.Any(x =>
-                    x.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud && x.Tipos.Contains(e.TipoDocumentoId)));
-                // Se protege también la conclusión del equivalente archivado, sea cual sea el veredicto.
-                var revelaSalud = acreditaConSalud || efectivo.Niveles.Any(x => x.TiposSoloBloqueo is { } tipos
-                    && delSujeto.Any(e => e.SoloConclusionAptitud && tipos.Contains(e.TipoDocumentoId)));
+                var acreditaConSalud = efectivo.Niveles.Any(x => x.RevelaSalud || HayConclusion(x.Tipos));
                 var porNivel = efectivo.Niveles
                     .Select(x =>
                     {
@@ -440,6 +443,11 @@ internal static class ValoradorRequisitoInbound
                     })
                     .ToList();
                 var peor = PeorNivel(porNivel, n => n.Resultado).Resultado;
+                // Un equivalente médico que solo bloquea protege todos los NoApto, incluso sin evidencia del Trabajador.
+                // Un Apto o EnTolerancia conserva la fecha del tipo que sí lo acredita.
+                var revelaSalud = acreditaConSalud || (peor.Estado == EstadoAptitudInbound.NoApto
+                    && (efectivo.SoloBloqueoRevelaSalud
+                        || efectivo.Niveles.Any(x => x.TiposSoloBloqueo is { } tipos && HayConclusion(tipos))));
                 // El estado procede de un «No apto» ajeno solo si todos los niveles que lo fijan lo deben a uno ajeno: si otro
                 // nivel ya lo deja igual por lo propio, procede de lo propio (la misma regla que entre requisitos en la aptitud).
                 if (peor.ContratoAjenoId is not null
