@@ -9,6 +9,7 @@ using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentros;
 using CaeManager.Application.Centros.Commands.MarcarCanalGestionPrincipal;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Contactos.Commands.EliminarContactoAgenda;
 using CaeManager.Application.Contactos.Commands.FijarNotaContactoAgenda;
 using CaeManager.Application.Contactos.Commands.GuardarContactoAgenda;
@@ -957,6 +958,21 @@ public class AutorizacionEscrituraBehaviorTests
         }, CancellationToken.None);
 
         return (resultado, siguienteFueLlamado);
+    }
+
+    [Fact]
+    public async Task La_impersonacion_impide_el_alta_del_Tenant_propietario_antes_del_handler()
+    {
+        var actor = Guid.NewGuid();
+        var objetivo = Guid.NewGuid();
+        var sesion = new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), objetivo, CapacidadPrivilegio.Impersonacion, Guid.NewGuid());
+        var autorizacion = new AutorizacionEscrituraBehavior<CrearTenantPropietarioCommand, Result<TenantPropietarioCreado>>(
+            new CurrentUserServiceFalso(actor, "Administrador"), new SesionPrivilegiadaActualFalsa(sesion), new TenantActualFalso(objetivo));
+        var comando = new CrearTenantPropietarioCommand("Frío Sur", "Frío Sur SL", "B12345674", "ana@ejemplo.test", "Ana");
+
+        var resultado = await autorizacion.Handle(comando, _ => throw new InvalidOperationException("Llegó al alta."), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Autorizacion.SesionPrivilegiadaSoloLectura");
     }
 
     private static SesionPrivilegiadaActiva SesionCon(CapacidadPrivilegio capacidad, Guid? tenantObjetivoId = null) =>

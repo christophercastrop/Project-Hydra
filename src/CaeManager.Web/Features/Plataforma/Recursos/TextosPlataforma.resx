@@ -100,4 +100,91 @@
   <data name="EnlaceAltaLineaInbound" xml:space="preserve">
     <value>Activar Valida en esta organización →</value>
   </data>
+  <data name="AltaTitulo" xml:space="preserve">
+    <value>Alta de organización</value>
+  </data>
+  <data name="AltaDescripcion" xml:space="preserve">
+    <value>Crea una organización con su empresa y su primer Administrador.</value>
+  </data>
+  <data name="AltaVolver" xml:space="preserve">
+    <value>Volver a la administración global</value>
+  </data>
+  <data name="AltaPlataforma" xml:space="preserve">
+    <value>Plataforma</value>
+  </data>
+  <data name="AltaSinPermiso" xml:space="preserve">
+    <value>Necesitas permiso global de administración de plataforma y una sesión normal para dar de alta una organización.</value>
+  </data>
+  <data name="AltaEmpresa" xml:space="preserve">
+    <value>Organización y empresa</value>
+  </data>
+  <data name="AltaNombre" xml:space="preserve">
+    <value>Nombre de la organización</value>
+  </data>
+  <data name="AltaRazon" xml:space="preserve">
+    <value>Razón social</value>
+  </data>
+  <data name="AltaCif" xml:space="preserve">
+    <value>CIF de la empresa</value>
+  </data>
+  <data name="AltaAdministrador" xml:space="preserve">
+    <value>Primer Administrador</value>
+  </data>
+  <data name="AltaPersona" xml:space="preserve">
+    <value>Nombre y apellidos</value>
+  </data>
+  <data name="AltaCorreo" xml:space="preserve">
+    <value>Correo electrónico</value>
+  </data>
+  <data name="AltaManual" xml:space="preserve">
+    <value>Tendrás que entregar el enlace de activación. No se enviará ningún correo.</value>
+  </data>
+  <data name="AltaConfirmar" xml:space="preserve">
+    <value>Confirmo que esta organización no está ya dada de alta.</value>
+  </data>
+  <data name="AltaCrear" xml:space="preserve">
+    <value>Crear</value>
+  </data>
+  <data name="AltaCreada" xml:space="preserve">
+    <value>Se ha creado «{0}»</value>
+  </data>
+  <data name="AltaEntrega" xml:space="preserve">
+    <value>Copia el enlace de activación y entrégaselo a {0} ({1}) por un canal seguro. Solo se muestra esta vez.</value>
+  </data>
+  <data name="AltaCopiar" xml:space="preserve">
+    <value>Copiar</value>
+  </data>
+  <data name="AltaEtiqueta" xml:space="preserve">
+    <value>el enlace de activación</value>
+  </data>
+  <data name="AltaCopiado" xml:space="preserve">
+    <value>Se ha copiado el enlace de activación.</value>
+  </data>
+  <data name="AltaOcultar" xml:space="preserve">
+    <value>Ocultar</value>
+  </data>
+  <data name="AltaPendiente" xml:space="preserve">
+    <value>El CIF de la empresa contratista participante queda pendiente de registrar. Al registrarlo se comprobará que no conste en otra organización.</value>
+  </data>
+  <data name="AltaIncierta" xml:space="preserve">
+    <value>No sabemos si se completó el alta. Comprueba si la organización existe antes de volver a intentarlo.</value>
+  </data>
+  <data name="AltaSinBase" xml:space="preserve">
+    <value>No se ha creado nada. Falta una dirección pública válida para generar el enlace de activación.</value>
+  </data>
+  <data name="AltaDuplicada" xml:space="preserve">
+    <value>No se ha creado nada. Ya existe una organización con este nombre.</value>
+  </data>
+  <data name="AltaCuenta" xml:space="preserve">
+    <value>No se ha creado nada. No pudimos crear la cuenta del primer Administrador. Revisa el correo.</value>
+  </data>
+  <data name="AltaCifInvalido" xml:space="preserve">
+    <value>No se ha creado nada. Revisa el formato y el dígito de control del CIF.</value>
+  </data>
+  <data name="AltaDatosInvalidos" xml:space="preserve">
+    <value>No se ha creado nada. Revisa los nombres y el correo electrónico.</value>
+  </data>
+  <data name="AltaRechazada" xml:space="preserve">
+    <value>No se ha creado nada. Comprueba los permisos de tu sesión.</value>
+  </data>
 </root>

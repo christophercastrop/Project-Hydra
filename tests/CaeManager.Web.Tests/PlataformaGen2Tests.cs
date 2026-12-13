@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerAjusteSegundoFactorPorPlataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
 using CaeManager.Application.Plataforma.Queries.PuedeInicializarPlataforma;
@@ -30,7 +31,7 @@ public class PlataformaGen2Tests : BunitContext
     }
 
     private sealed class MediatorRegistrador(
-        Func<object, object> responder, RestablecimientoPorSoporteDto? restablecimiento = null) : IMediator
+        Func<object, object> responder, RestablecimientoPorSoporteDto? restablecimiento = null, bool global = false) : IMediator
     {
         public List<object> Enviados { get; } = [];
         public List<CancellationToken> TokensDeConsulta { get; } = [];
@@ -41,6 +42,8 @@ public class PlataformaGen2Tests : BunitContext
             CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
+            if (request is EsAdministradorPlataformaQuery)
+                return Task.FromResult((TResponse)(object)global);
             if (request is PuedeInicializarPlataformaQuery)
             {
                 TokensDeConsulta.Add(cancellationToken);
@@ -152,6 +155,24 @@ public class PlataformaGen2Tests : BunitContext
                 .GetAttribute("value").Should().Be("prueba-antiforgery",
                     "el POST de cierre exige el token antifalsificación del proveedor");
         }
+    }
+
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    public void Solo_se_enlaza_el_alta_con_concesion_global_y_sin_impersonacion(bool global, bool simulado, int enlaces)
+    {
+        var identidad = simulado ? IdentidadNormal with { UsuarioSimuladoId = Guid.NewGuid(), CapacidadActiva = CapacidadPrivilegio.Impersonacion }
+            : IdentidadNormal;
+        var mediator = new MediatorRegistrador(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => identidad,
+            _ => throw new NotSupportedException()
+        }, global: global);
+        Services.AddScoped<IMediator>(_ => mediator);
+        Render<Plataforma>().FindAll("a[href='/plataforma/alta-organizacion']").Should().HaveCount(enlaces);
     }
 
     [Fact]

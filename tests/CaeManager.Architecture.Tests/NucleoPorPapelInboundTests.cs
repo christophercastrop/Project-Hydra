@@ -85,6 +85,7 @@ public class NucleoPorPapelInboundTests
         "CaeManager.Web.Features.Plantillas.Pages.ConfigurarPlantilla",
         "CaeManager.Web.Features.Plantillas.Pages.DocumentosGenerados",
         "CaeManager.Web.Features.Plantillas.Pages.Plantillas",
+        "CaeManager.Web.Features.Plataforma.Pages.AltaTenantPropietario",
         "CaeManager.Web.Features.Plataforma.Pages.Plataforma",
         "CaeManager.Web.Features.Retencion.Pages.Retencion",
         "CaeManager.Web.Features.TiposDocumento.Pages.TiposDocumento",

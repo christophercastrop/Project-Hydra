@@ -100,4 +100,91 @@
   <data name="EnlaceAltaLineaInbound" xml:space="preserve">
     <value>Activar Valida en aquesta organització →</value>
   </data>
+  <data name="AltaTitulo" xml:space="preserve">
+    <value>Alta d’organització</value>
+  </data>
+  <data name="AltaDescripcion" xml:space="preserve">
+    <value>Crea una organització amb la seva empresa i el seu primer administrador.</value>
+  </data>
+  <data name="AltaVolver" xml:space="preserve">
+    <value>Torna a l’administració global</value>
+  </data>
+  <data name="AltaPlataforma" xml:space="preserve">
+    <value>Plataforma</value>
+  </data>
+  <data name="AltaSinPermiso" xml:space="preserve">
+    <value>Necessites permís global d’administració de plataforma i una sessió normal per donar d’alta una organització.</value>
+  </data>
+  <data name="AltaEmpresa" xml:space="preserve">
+    <value>Organització i empresa</value>
+  </data>
+  <data name="AltaNombre" xml:space="preserve">
+    <value>Nom de l’organització</value>
+  </data>
+  <data name="AltaRazon" xml:space="preserve">
+    <value>Raó social</value>
+  </data>
+  <data name="AltaCif" xml:space="preserve">
+    <value>CIF de l’empresa</value>
+  </data>
+  <data name="AltaAdministrador" xml:space="preserve">
+    <value>Primer administrador</value>
+  </data>
+  <data name="AltaPersona" xml:space="preserve">
+    <value>Nom i cognoms</value>
+  </data>
+  <data name="AltaCorreo" xml:space="preserve">
+    <value>Correu electrònic</value>
+  </data>
+  <data name="AltaManual" xml:space="preserve">
+    <value>Hauràs de lliurar l’enllaç d’activació. No s’enviarà cap correu.</value>
+  </data>
+  <data name="AltaConfirmar" xml:space="preserve">
+    <value>Confirmo que aquesta organització encara no està donada d’alta.</value>
+  </data>
+  <data name="AltaCrear" xml:space="preserve">
+    <value>Crea</value>
+  </data>
+  <data name="AltaCreada" xml:space="preserve">
+    <value>S’ha creat «{0}»</value>
+  </data>
+  <data name="AltaEntrega" xml:space="preserve">
+    <value>Copia l’enllaç d’activació i lliura’l a {0} ({1}) per un canal segur. Només es mostra aquesta vegada.</value>
+  </data>
+  <data name="AltaCopiar" xml:space="preserve">
+    <value>Copia</value>
+  </data>
+  <data name="AltaEtiqueta" xml:space="preserve">
+    <value>l’enllaç d’activació</value>
+  </data>
+  <data name="AltaCopiado" xml:space="preserve">
+    <value>S’ha copiat l’enllaç d’activació.</value>
+  </data>
+  <data name="AltaOcultar" xml:space="preserve">
+    <value>Amaga</value>
+  </data>
+  <data name="AltaPendiente" xml:space="preserve">
+    <value>El CIF de l’empresa contractista participant queda pendent de registrar. En registrar-lo es comprovarà que no consti en cap altra organització.</value>
+  </data>
+  <data name="AltaIncierta" xml:space="preserve">
+    <value>No sabem si s’ha completat l’alta. Comprova si l’organització existeix abans de tornar-ho a provar.</value>
+  </data>
+  <data name="AltaSinBase" xml:space="preserve">
+    <value>No s’ha creat res. Falta una adreça pública vàlida per generar l’enllaç d’activació.</value>
+  </data>
+  <data name="AltaDuplicada" xml:space="preserve">
+    <value>No s’ha creat res. Ja existeix una organització amb aquest nom.</value>
+  </data>
+  <data name="AltaCuenta" xml:space="preserve">
+    <value>No s’ha creat res. No hem pogut crear el compte del primer administrador. Revisa el correu.</value>
+  </data>
+  <data name="AltaCifInvalido" xml:space="preserve">
+    <value>No s’ha creat res. Revisa el format i el dígit de control del CIF.</value>
+  </data>
+  <data name="AltaDatosInvalidos" xml:space="preserve">
+    <value>No s’ha creat res. Revisa els noms i el correu electrònic.</value>
+  </data>
+  <data name="AltaRechazada" xml:space="preserve">
+    <value>No s’ha creat res. Comprova els permisos de la sessió.</value>
+  </data>
 </root>
