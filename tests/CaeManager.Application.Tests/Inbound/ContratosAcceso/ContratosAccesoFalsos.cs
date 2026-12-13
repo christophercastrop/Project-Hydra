@@ -52,6 +52,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
     public Action<Guid>? AlLeerAsignaciones { get; set; }
+    public List<Guid> TenantsTecConsultados { get; } = [];
 
     private int _profundidadInstantanea;
 
@@ -69,6 +70,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     {
         AnotarLectura();
         AlLeerAsignaciones?.Invoke(tenantTecId);
+        TenantsTecConsultados.Add(tenantTecId);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))

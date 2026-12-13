@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
@@ -558,6 +559,61 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_actividad_del_Tenant_TCE_sigue_el_cupo_al_confirmar_y_excluye_las_bajas()
+    {
+        await FijarCupoAsync(_contrato, 1);
+        (await ActividadAsync()).Should().Contain(_contrato, 0);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("SuperaCupo");
+        (await ActividadAsync()).Should().Contain(_contrato, 1);
+
+        await AnonimizarAsync(_trabajadorLuis);
+        (await ActividadAsync()).Should().Contain(_contrato, 0);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true, superarCupo: true))
+            .Should().Be("ConfirmadaSuperandoCupo");
+        (await ActividadAsync()).Should().Contain(_contrato, 2);
+
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _trabajadorEva)).MarcarComoEliminado(_adminTec);
+            await contexto.SaveChangesAsync();
+        }
+        (await ActividadAsync()).Should().Contain(_contrato, 1);
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _ana)).Retirar(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+        (await ActividadAsync()).Should().Contain(_contrato, 0);
+    }
+
+    [Fact]
+    public async Task La_actividad_omite_el_contrato_de_otro_Tenant_TCE_y_el_propio_fuera_de_cartera()
+    {
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, _anaEnOtroTce, confirmar: true)).Should().Be("Confirmada");
+
+        (await ActividadAsync()).Should().BeEquivalentTo(new Dictionary<Guid, int> { [_contrato] = 1 });
+        (await ActividadAsync(new AlcanceDatosServiceFalso(clienteIds: []))).Should().BeEmpty();
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, int>> ActividadAsync(IAlcanceDatosService? cartera = null)
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddMediatR(c => c.RegisterServicesFromAssemblyContaining<LineaInboundVigenteQuery>());
+        servicios.AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(
+            new LineaInboundVigenteQueryHandler(contexto, tenant, TimeProvider.System));
+        await using var proveedor = servicios.BuildServiceProvider();
+        var handler = new ObtenerActividadContratosAccesoQueryHandler(contexto, cartera ?? new AlcanceDatosServiceFalso(),
+            new PuertaQuePermite(), tenant, proveedor.GetRequiredService<ISender>());
+        return await handler.Handle(new ObtenerActividadContratosAccesoQuery([_contrato, _deOtroTce]), CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Dos_confirmaciones_a_la_vez_no_superan_el_cupo_sin_la_confirmacion_explicita()
     {
         await FijarCupoAsync(_contrato, 1);
@@ -620,6 +676,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         await EjecutarComoPropietarioAsync(
             """UPDATE public."ProductosContratados" SET "Estado" = 'Finalizado', "VigenteHastaUtc" = now() WHERE "TenantId" = @id""", _tce.Id);
 
+        (await ActividadAsync()).Should().BeEmpty("sin línea vigente la lectura de confirmadas no acredita un cero");
         (await FluentActions.Awaiting(() => DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true))
             .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         (await HandlerAsync(h => h.Handle(new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar), default)))
@@ -729,10 +786,13 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         public Task<bool> ConexionIntegracionVisibleAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) => Actual.ConexionIntegracionVisibleAsync(conexionIntegracionId, cancellationToken);
     }
 
-    /// <summary>La función real; justo después, con sus bloqueos tomados, otra transacción retira la cartera.</summary>
+    /// <summary>La función real y una pérdida simulada de visibilidad tras la espera, por ejemplo por vencimiento.</summary>
     private sealed class DecisorQueRetiraLaCartera(IDecisorAsignacionTrabajadorTce real, CarteraQueSeRetiraAlDecidir cartera)
         : IDecisorAsignacionTrabajadorTce
     {
+        public Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            real.BloquearCarteraAsync(usuarioId, cancellationToken);
+
         public async Task<RespuestaDecisionAsignacion> DecidirAsync(
             Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
         {
