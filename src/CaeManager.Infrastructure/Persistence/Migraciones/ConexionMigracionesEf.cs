@@ -23,7 +23,8 @@ public static class ConexionMigracionesEf
             throw new InvalidOperationException(
                 "Desactiva Multiplexing en CaeManagerDb para migrar sin pool de conexiones.");
 
-        // EF puede retener los cerrojos de la portería digital mientras espera otro del lote.
+        // Mientras espera otro cerrojo, la migración en curso conserva los de su transacción.
+        // El límite se aplica a cada espera. Las migraciones ya confirmadas se conservan.
         const string limite = "-c lock_timeout=2s";
         conexion.Pooling = false;
         var previas = conexion.Options ?? opcionesEntorno;

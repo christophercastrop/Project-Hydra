@@ -17,21 +17,30 @@ namespace CaeManager.IntegrationTests.Migraciones;
 public sealed class EsperaDeCerrojosDelMigradorTests
 {
     private const string Anterior = "20261212100000_AnadeContactoContratoAcceso";
+    private const string Vigencias = "20261212130000_AnadeVigenciasCumplimientoInbound";
 
     [Theory]
-    [InlineData("LOCK TABLE public.\"__EFMigrationsHistory\" IN ROW EXCLUSIVE MODE")]
-    [InlineData("LOCK TABLE public.\"EventosBandejaSalida\" IN ROW EXCLUSIVE MODE")]
-    public async Task Abandona_sin_aplicar_el_lote_y_lo_completa_al_soltar_el_cerrojo(string cerrojo)
+    [InlineData("LOCK TABLE public.\"__EFMigrationsHistory\" IN ROW EXCLUSIVE MODE", true)]
+    [InlineData("LOCK TABLE public.\"EventosBandejaSalida\" IN ROW EXCLUSIVE MODE", false)]
+    public async Task Conserva_solo_el_prefijo_confirmado_y_completa_las_pendientes_al_soltar_el_cerrojo(
+        string cerrojo, bool bloqueaHistorial)
     {
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
         var cadena = arnes.CadenaPropietario;
         await using var db = ContextoMigraciones(cadena);
         await db.GetService<IMigrator>().MigrateAsync(Anterior);
+        var todas = db.Database.GetMigrations().ToList();
         var anteriores = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
         anteriores.Last().Should().Be(Anterior);
+        anteriores.Should().Equal(todas.Take(anteriores.Length));
+        var indiceVigencias = todas.IndexOf(Vigencias);
+        indiceVigencias.Should().BeGreaterThan(anteriores.Length);
         db.Database.CreateExecutionStrategy().RetriesOnFailure.Should().BeFalse();
 
-        // El trigger de EventosBandejaSalida se crea cuando el lote ya ha alterado RegistrosAcceso.
+        // Mantenemos la sesión abierta para que el cierre no oculte cerrojos retenidos.
+        await db.Database.OpenConnectionAsync();
+        var sesion = (NpgsqlConnection)db.Database.GetDbConnection();
+        var pid = sesion.ProcessID;
         await using var otra = new NpgsqlConnection(cadena);
         await otra.OpenAsync();
         await using var transaccion = await otra.BeginTransactionAsync();
@@ -45,19 +54,34 @@ public sealed class EsperaDeCerrojosDelMigradorTests
         fallo.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
         reloj.Elapsed.TotalSeconds.Should().BeInRange(1.5, 20);
 
+        sesion.ProcessID.Should().Be(pid);
+        await using (var cerrojos = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_locks WHERE pid = @pid", otra, transaccion))
+        {
+            cerrojos.Parameters.AddWithValue("pid", pid);
+            ((long)(await cerrojos.ExecuteScalarAsync())!).Should().Be(0);
+        }
+
         // La portería debe poder leer de nuevo incluso antes de soltar el cerrojo ajeno.
         await using (var leer = new NpgsqlCommand(
             """LOCK TABLE public."RegistrosAcceso" IN ACCESS SHARE MODE NOWAIT""", otra, transaccion))
             await leer.ExecuteNonQueryAsync();
         await transaccion.RollbackAsync();
 
+        // El historial se bloquea antes de la primera pendiente. El trigger de EventosBandejaSalida
+        // se crea dentro de Vigencias, después de crear la tabla y añadir FechadoAlProcesar.
         await using var siguiente = ContextoMigraciones(cadena);
-        (await siguiente.Database.GetAppliedMigrationsAsync()).Should().Equal(anteriores);
-        (await ColumnasDelLoteAsync(otra)).Should().Be(0);
+        var prefijo = todas.Take(bloqueaHistorial ? anteriores.Length : indiceVigencias);
+        (await siguiente.Database.GetAppliedMigrationsAsync()).Should().Equal(prefijo);
+        var efectos = await EfectosAsync(otra);
+        efectos.HoraCorregida.Should().Be(!bloqueaHistorial);
+        efectos.FechadoAlProcesar.Should().BeFalse();
+        efectos.TablaVigencias.Should().BeFalse();
 
         await siguiente.Database.MigrateAsync();
+        (await siguiente.Database.GetAppliedMigrationsAsync()).Should().Equal(todas);
         (await siguiente.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
-        (await ColumnasDelLoteAsync(otra)).Should().Be(2);
+        (await EfectosAsync(otra)).Should().Be((true, true, true));
     }
 
     [Fact]
@@ -97,14 +121,18 @@ public sealed class EsperaDeCerrojosDelMigradorTests
         return (string?)await consulta.ExecuteScalarAsync();
     }
 
-    private static async Task<long> ColumnasDelLoteAsync(NpgsqlConnection conexion)
+    private static async Task<(bool HoraCorregida, bool FechadoAlProcesar, bool TablaVigencias)> EfectosAsync(
+        NpgsqlConnection conexion)
     {
         await using var consulta = new NpgsqlCommand("""
-            SELECT count(*) FROM information_schema.columns
-            WHERE table_schema = 'public' AND (table_name, column_name) IN (
-                ('RegistrosAcceso', 'HoraCorregida'),
-                ('CambiosCumplimientoInbound', 'FechadoAlProcesar'))
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                           AND table_name = 'RegistrosAcceso' AND column_name = 'HoraCorregida'),
+                   EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                           AND table_name = 'CambiosCumplimientoInbound' AND column_name = 'FechadoAlProcesar'),
+                   to_regclass('public."VigenciasCumplimientoInbound"') IS NOT NULL
             """, conexion);
-        return (long)(await consulta.ExecuteScalarAsync())!;
+        await using var fila = await consulta.ExecuteReaderAsync();
+        await fila.ReadAsync();
+        return (fila.GetBoolean(0), fila.GetBoolean(1), fila.GetBoolean(2));
     }
 }
