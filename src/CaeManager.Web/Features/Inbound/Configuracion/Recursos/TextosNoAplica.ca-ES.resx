@@ -189,6 +189,9 @@
   <data name="OtraPlantilla" xml:space="preserve">
     <value>Una altra plantilla continua exigint el document.</value>
   </data>
+  <data name="OtraPlantillaSegunContratacion" xml:space="preserve">
+    <value>Una altra plantilla pot continuar exigint el document segons el tipus de contractació.</value>
+  </data>
   <data name="Permanente" xml:space="preserve">
     <value>Permanent</value>
   </data>

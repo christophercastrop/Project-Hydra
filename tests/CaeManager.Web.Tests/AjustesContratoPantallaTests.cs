@@ -28,7 +28,8 @@ public class AjustesContratoPantallaTests : BunitContext
     private readonly Guid _contrato = Guid.NewGuid();
     private readonly MediadorFalso _mediador = new();
     private readonly RequisitoNoAplicaContratoDto _fila = new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro,
-        Guid.NewGuid(), "Permiso de acceso", EntidadRequisito.Empresa, OrigenRequisito.Convenio, NivelExigencia.N2, true, true, [])
+        Guid.NewGuid(), "Permiso de acceso", EntidadRequisito.Empresa, TiposContratacion.Todos, OrigenRequisito.Convenio,
+        NivelExigencia.N2, true, true, [])
     {
         ModoPlantilla = ModoVigenciaRequisito.Fija,
         MesesPlantilla = 12,

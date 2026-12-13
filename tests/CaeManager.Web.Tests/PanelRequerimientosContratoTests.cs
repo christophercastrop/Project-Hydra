@@ -48,7 +48,7 @@ public class PanelRequerimientosContratoTests : BunitContext
 
     private static RequisitoNoAplicaContratoDto Requisito(
         string nombre, bool admite = true, EntidadRequisito entidad = EntidadRequisito.Empresa, params NoAplicaVigenteDto[] noAplica) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Guid.NewGuid(), nombre, entidad,
+        new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Guid.NewGuid(), nombre, entidad, TiposContratacion.Todos,
             admite ? OrigenRequisito.Convenio : OrigenRequisito.LegalN1, admite ? NivelExigencia.N2 : NivelExigencia.N1,
             BloqueaAcceso: true, admite, noAplica);
 
@@ -207,6 +207,7 @@ public class PanelRequerimientosContratoTests : BunitContext
     private const string SigueExigiendo = "La inclusión contractual N3 sigue exigiendo el documento.";
     private const string SegunContratacion = "La inclusión contractual N3 puede exigir el documento según el tipo de contratación.";
     private const string OtraPlantilla = "Otra plantilla sigue exigiendo el documento.";
+    private const string OtraPlantillaParcial = "Otra plantilla puede seguir exigiendo el documento según el tipo de contratación.";
 
     private static InclusionContratoDto Inclusion(RequisitoNoAplicaContratoDto fila, TiposContratacion? tipos, bool vigente = true)
     {
@@ -286,6 +287,69 @@ public class PanelRequerimientosContratoTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", TiposContratacion.CuentaAjena, OtraPlantillaParcial)]
+    [InlineData("ca-ES", TiposContratacion.CuentaAjena, "Una altra plantilla pot continuar exigint el document segons el tipus de contractació.")]
+    [InlineData("es-ES", TiposContratacion.Todos, OtraPlantilla)]
+    public async Task Seleccionar_al_Trabajador_no_revela_si_otra_plantilla_parcial_le_exige_el_documento(
+        string idioma, TiposContratacion tipos, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var eva = Asignacion("Eva", EstadoAsignacionTrabajadorContrato.Confirmada);
+            _mediador.Asignaciones = [eva];
+            var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = NivelHoy };
+            var otra = fila with
+            {
+                RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorActividad,
+                TiposContratacion = tipos,
+            };
+            Contrato(requisitos: [fila, otra]);
+            var cut = Panel();
+            Boton(cut, "marcar").Click();
+            Boton(cut, "individual").Click();
+            cut.Find("[data-pieza=trabajador] select").Change(eva.TrabajadorId.ToString());
+
+            var (pie, confirmacion) = await GuardarYLeerAsync(cut);
+            foreach (var texto in new[] { pie, confirmacion })
+                texto.Should().Contain("Eva Ruiz").And.EndWith(aviso);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Theory]
+    [InlineData(TiposContratacion.CuentaAjena, null, null, OtraPlantillaParcial)]
+    [InlineData(TiposContratacion.CuentaAjena, TiposContratacion.Todos, TiposContratacion.Autonomo, OtraPlantilla)]
+    [InlineData(TiposContratacion.Todos, TiposContratacion.CuentaAjena, TiposContratacion.Autonomo, OtraPlantilla)]
+    [InlineData(TiposContratacion.CuentaAjena, null, TiposContratacion.Todos, SigueExigiendo)]
+    public async Task Para_todo_el_contrato_prevalece_la_exigencia_segura_de_cualquier_plantilla_o_inclusion(
+        TiposContratacion primera, TiposContratacion? segunda, TiposContratacion? inclusion, string aviso)
+    {
+        var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = NivelHoy };
+        var otra = fila with
+        {
+            RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorActividad,
+            TiposContratacion = primera,
+        };
+        var filas = new List<RequisitoNoAplicaContratoDto> { fila, otra };
+        if (segunda is { } tipos)
+            filas.Add(fila with
+            {
+                RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorRiesgo,
+                TiposContratacion = tipos,
+            });
+        _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, filas)
+        { Inclusiones = inclusion is null ? [] : [Inclusion(fila, inclusion)] };
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+
+        var (pie, confirmacion) = await GuardarYLeerAsync(cut);
+        foreach (var texto in new[] { pie, confirmacion })
+            texto.Should().Contain("todo el contrato de acceso").And.EndWith(aviso);
+    }
+
+    [Theory]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
     [InlineData(false, false, false)]
@@ -331,7 +395,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         var deContrato = NoAplica(_acta.DocumentoId, hasta: hasta is int fin ? Hoy.AddDays(fin) : null)
             with
         { VigenteDesde = Hoy.AddDays(desde) };
-        // Conservamos NivelHoy para que el filtro de nivel no oculte un fallo de cobertura por sujeto.
+        // Defensa en profundidad: forzamos NivelHoy aunque la consulta lo deja nulo con un «No aplica» de contrato vigente.
         var otra = fila with { RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), NoAplica = [deContrato] };
         Contrato(requisitos: [fila, otra]);
         var cut = Panel();
@@ -673,7 +737,7 @@ public class PanelRequerimientosContratoTests : BunitContext
     {
         // La pantalla ya no veta por origen ni por capa (antes vetaba «legal» y «preventivo»): solo cuenta AdmiteNoAplica.
         var deRiesgo = new RequisitoNoAplicaContratoDto(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.PorRiesgo, Guid.NewGuid(),
-            "Formación en espacios confinados", EntidadRequisito.Trabajador, OrigenRequisito.LegalN1, NivelExigencia.N2,
+            "Formación en espacios confinados", EntidadRequisito.Trabajador, TiposContratacion.Todos, OrigenRequisito.LegalN1, NivelExigencia.N2,
             BloqueaAcceso: true, AdmiteNoAplica: true, NoAplica: []);
         Contrato(requisitos: deRiesgo);
         var cut = Panel();

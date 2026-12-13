@@ -695,13 +695,16 @@ else
         if (_datos is null) return null;
 
         // El «No aplica» solo quita el nivel de plantilla, incluso para todo el contrato.
-        // NivelHoy se calcula sin el tipo de contratación del Trabajador.
+        // Ni NivelHoy ni las asignaciones del selector indican el tipo de contratación del Trabajador.
+        bool ExigeSinCondicion(TiposContratacion? tipos) =>
+            r.Entidad != EntidadRequisito.Trabajador || tipos == TiposContratacion.Todos;
+
         var inclusionParcial = false;
         foreach (var inclusion in _datos.Inclusiones)
         {
             if (inclusion.TipoDocumentoId != r.TipoDocumentoId || inclusion.Entidad != r.Entidad || inclusion.NivelHoy is null)
                 continue;
-            if (r.Entidad != EntidadRequisito.Trabajador || inclusion.Ajuste.Atributos?.TiposContratacion == TiposContratacion.Todos)
+            if (ExigeSinCondicion(inclusion.Ajuste.Atributos?.TiposContratacion))
                 return Textos["SigueExigiendoInclusion"].Value;
             inclusionParcial = true;
         }
@@ -711,11 +714,19 @@ else
             otro.AdmiteNoAplica && otro.NoAplica.Any(n => (n.SujetoId is null || n.SujetoId == sujetoId)
                 && n.VigenteDesde <= hoy && (n.VigenteHasta is null || hoy <= n.VigenteHasta));
 
-        if (_datos.Requisitos.Any(otro => otro.RequisitoId != r.RequisitoId && otro.TipoDocumentoId == r.TipoDocumentoId
-            && otro.Entidad == r.Entidad && otro.NivelHoy is not null && !CubiertoPorExcepcion(otro)))
-            return Textos["OtraPlantilla"].Value;
+        var plantillaParcial = false;
+        foreach (var otro in _datos.Requisitos)
+        {
+            if (otro.RequisitoId == r.RequisitoId || otro.TipoDocumentoId != r.TipoDocumentoId
+                || otro.Entidad != r.Entidad || otro.NivelHoy is null || CubiertoPorExcepcion(otro))
+                continue;
+            if (ExigeSinCondicion(otro.TiposContratacion))
+                return Textos["OtraPlantilla"].Value;
+            plantillaParcial = true;
+        }
 
-        return inclusionParcial ? Textos["InclusionSegunContratacion"].Value : null;
+        if (!inclusionParcial && !plantillaParcial) return null;
+        return inclusionParcial ? Textos["InclusionSegunContratacion"] : Textos["OtraPlantillaSegunContratacion"];
     }
 
     private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)

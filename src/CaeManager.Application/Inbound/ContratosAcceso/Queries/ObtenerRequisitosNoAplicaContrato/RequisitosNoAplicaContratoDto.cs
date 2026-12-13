@@ -1,5 +1,6 @@
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 
@@ -43,6 +44,7 @@ public sealed record NivelContratoDto(
 /// (<see cref="RequisitoId"/>), no sobre el tipo.
 /// </summary>
 /// <param name="Capa">La plantilla de la que sale: del Centro, de exigencias del Cliente empresarial, de una Actividad o de un riesgo.</param>
+/// <param name="TiposContratacion">Los tipos de contratación a los que se aplica el requisito. NivelHoy se resuelve sin un Trabajador concreto.</param>
 /// <param name="AdmiteNoAplica">
 /// Falso en un N1 (Q-9): el dominio y la base lo rechazan. Es la única regla que el servidor aplica sobre el requisito.
 /// </param>
@@ -57,6 +59,7 @@ public sealed record RequisitoNoAplicaContratoDto(
     Guid TipoDocumentoId,
     string TipoDocumentoNombre,
     EntidadRequisito Entidad,
+    TiposContratacion TiposContratacion,
     OrigenRequisito Origen,
     NivelExigencia NivelOrigen,
     bool BloqueaAcceso,
