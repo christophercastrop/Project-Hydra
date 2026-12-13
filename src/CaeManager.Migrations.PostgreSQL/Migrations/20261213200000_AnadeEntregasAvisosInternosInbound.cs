@@ -9,7 +9,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql("SET LOCAL lock_timeout = '5s';");
             migrationBuilder.AddColumn<DateOnly>("UltimaPasadaCompletada", "GruposDestinoAvisoInbound", type: "date", nullable: true);
             // Las ocurrencias de la versión anterior carecen de revisión demostrable.
             migrationBuilder.AddColumn<int>("RevisionProgramada", "AvisosProgramados", type: "integer", nullable: true);
@@ -325,7 +324,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // Los CHECK validan todas las filas bajo bloqueo, también las invisibles por RLS.
             // La reversión falla antes de perder una pasada, una revisión o una entrega.
             migrationBuilder.Sql("""
-                SET LOCAL lock_timeout = '5s';
                 LOCK TABLE public."ReglasAvisoInbound", public."GruposDestinoAvisoInbound",
                     public."AvisosProgramados", public."EntregasAvisoInbound" IN ACCESS EXCLUSIVE MODE;
                 ALTER TABLE public."EntregasAvisoInbound" ADD CONSTRAINT "CK_Reversion_SinEntregas" CHECK (false);
