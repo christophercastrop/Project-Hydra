@@ -492,7 +492,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         resultado.Valor.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida);
 
         var salir = new RegistrarSalidaCommandHandler(firmante, credenciales, asignaciones, contexto, contexto, contexto, contexto,
-            new AlcanceDatosServiceFalso(), usuario, autorizacion, registros, TimeProvider.System);
+            new AlcanceDatosServiceFalso(), usuario, autorizacion, registros, new TransaccionDeComando(contexto), TimeProvider.System);
         var salida = await salir.Handle(new(token, fila.CentroId, Guid.NewGuid()), default);
         salida.EsExitoso.Should().BeTrue(salida.Error.Codigo);
         (await contexto.RegistrosAcceso.AsNoTracking().Where(r => r.CredencialId == fila.CredencialId && r.CentroId == fila.CentroId)
