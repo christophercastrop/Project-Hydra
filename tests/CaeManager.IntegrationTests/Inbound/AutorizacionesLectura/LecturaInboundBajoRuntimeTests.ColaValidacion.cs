@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Reflection;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -16,6 +17,7 @@ using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -172,10 +174,12 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         var original = Documento.DeEmpresa(propia.Id, tipo.Id, _hoy, VigenciaDocumento.NoCaduca, "z/empresa.pdf");
         tec.Documentos.Add(original);
         await tec.SaveChangesAsync();
+        var subidaPersistida = await tec.Documentos.Where(d => d.Id == original.Id).Select(d => d.CreadoEnUtc).SingleAsync();
 
         var porContrato = await lector.DocumentosAutorizadosAsync(ids);
         porContrato.Keys.Should().BeEquivalentTo([_vigente.Id, segundo.Id]);
         porContrato[segundo.Id].Should().ContainSingle().Which.DocumentoId.Should().Be(original.Id);
+        porContrato[segundo.Id].Single().SubidoUtc.Should().Be(subidaPersistida);
         porContrato[_vigente.Id].Should().Equal(sinOriginales[_vigente.Id]);
         var accesos = await tec.AccesosLecturaInbound.ToListAsync();
         accesos.Should().HaveCount(2).And.OnlyContain(a => a.Tipo == TipoAccesoLecturaInbound.Listado
@@ -183,13 +187,64 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(2).And.OnlyContain(
             a => a.Tipo == TipoAccesoLecturaInbound.Listado && a.ContratoAccesoId == _vigente.Id);
         foreach (var id in porContrato.Keys)
-            porContrato[id].Should().Equal(await lector.DocumentosAutorizadosAsync(id));
+        {
+            var individual = await lector.DocumentosAutorizadosAsync(id);
+            porContrato[id].Should().Equal(individual);
+            if (id == segundo.Id)
+                individual.Single().SubidoUtc.Should().Be(subidaPersistida);
+        }
 
         var cola = await ColaDeLaMuestraAsync(ids, new AlcanceDatosServiceFalso());
         cola.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
             [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (segundo.Id, original.Id)]);
+        cola.Single(d => d.DocumentoOrigenId == original.Id).SubidoUtc.Should().Be(subidaPersistida);
         (await tec.AccesosLecturaInbound.CountAsync()).Should().Be(4);
         (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_traza_del_segundo_contrato_el_listado_agrupado_no_entrega_originales_ni_confirma_la_primera()
+    {
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        (await db.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+        var lector = new LectorDocumentosInboundEnBase(db);
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id];
+        foreach (var id in ids)
+            ((await lector.AutorizacionDelContratoAsync(id))?.VigenteHoy).Should().BeTrue();
+        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty();
+
+        // El disparador vive solo en la base exclusiva de esta prueba. PostgreSQL puede listar los contratos
+        // en cualquier orden. La segunda inserción ve la primera incluso dentro de la misma sentencia.
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await EjecutarSinTransaccionAsync(conexion, """
+                CREATE FUNCTION public.rechazar_segunda_traza() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM public."AccesosLecturaInbound"
+                               WHERE "Tipo" = 'Listado' AND "ContratoAccesoId" <> NEW."ContratoAccesoId") THEN
+                        RAISE EXCEPTION 'Fallo provocado en la traza del segundo contrato';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$;
+                CREATE TRIGGER rechazar_segunda_traza BEFORE INSERT ON public."AccesosLecturaInbound"
+                FOR EACH ROW WHEN (NEW."Tipo" = 'Listado') EXECUTE FUNCTION public.rechazar_segunda_traza();
+                """);
+        }
+
+        IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>? entregado = null;
+        Func<Task> listar = async () =>
+        {
+            entregado = await lector.DocumentosAutorizadosAsync(ids);
+        };
+
+        var fallo = (await listar.Should().ThrowAsync<PostgresException>()).Which;
+        fallo.SqlState.Should().Be(PostgresErrorCodes.RaiseException);
+        fallo.MessageText.Should().Be("Fallo provocado en la traza del segundo contrato");
+        entregado.Should().BeNull();
+        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty(
+            "un bucle de lecturas individuales habría confirmado la primera traza antes del fallo");
     }
 
     [Fact]

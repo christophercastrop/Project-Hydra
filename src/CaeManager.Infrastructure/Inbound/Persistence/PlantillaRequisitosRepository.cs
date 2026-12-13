@@ -25,6 +25,7 @@ public class PlantillaRequisitosRepository(CaeManagerDbContext dbContext) : IPla
         var activas = dbContext.PlantillasRequisitos.Where(p => p.Activa);
         return tipo switch
         {
+            TipoPlantillaRequisitos.PorPuesto => activas.AnyAsync(p => p.PuestoId == referenciaId, cancellationToken),
             TipoPlantillaRequisitos.PorActividad => activas.AnyAsync(p => p.ActividadId == referenciaId, cancellationToken),
             TipoPlantillaRequisitos.PorRiesgo => activas.AnyAsync(p => p.RiesgoId == referenciaId, cancellationToken),
             TipoPlantillaRequisitos.DeCentro => activas.AnyAsync(p => p.CentroId == referenciaId, cancellationToken),

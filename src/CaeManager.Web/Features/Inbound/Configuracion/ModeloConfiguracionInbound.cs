@@ -1,9 +1,16 @@
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Web.Features.Inbound.Configuracion.Recursos;
+using MediatR;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.Configuracion;
 
 /// <summary>
-/// Respuesta de los servicios de configuración de Inbound (Reglas de aviso y Gobierno). «No disponible» no es un
+/// Respuesta del servicio de Gobierno de Inbound. «No disponible» no es un
 /// error: es la pantalla sin backend, que no pinta datos ni inventa ninguno. <see cref="Mensaje"/> lleva el motivo cuando el
 /// servidor rechaza una petición.
 /// </summary>
@@ -20,63 +27,46 @@ public sealed record RespuestaConfiguracion<T>(bool Disponible, T? Valor, string
 
 // ------------------------------------------------------------------------------------------------ Reglas de aviso (pantalla 18, B-31)
 
-public enum DisparadorAviso
-{
-    Vencimiento,
-    EstadoDelRequerimiento,
-    DocumentoNuevo,
-    ResumenPeriodico,
-}
-
-/// <summary>
-/// Una regla de aviso del Tenant TCE (CA-19). <see cref="Centros"/> vacío es «todos los Centros». Las reglas de serie
-/// (<see cref="DeSerie"/>) las pone TALVEG: se pausan o se editan, no se eliminan.
-/// </summary>
-public sealed record ReglaAviso(
-    Guid Id, string Nombre, bool DeSerie, DisparadorAviso Disparador, int DiasUmbral, int RepetirCadaDias,
-    IReadOnlyList<string> Estados, string DiaResumen, bool ParaEmpresa, bool ParaGestor, bool PorCorreo, bool AlIniciarSesion,
-    IReadOnlyList<string> Centros, bool Activa, string Asunto, string Cuerpo);
-
-public sealed record ReglasDeAviso(string TenantTce, IReadOnlyList<ReglaAviso> Reglas, IReadOnlyList<string> Centros);
-
-/// <summary>
-/// Puerto de las Reglas de aviso. Sin backend fusionado: el motor de reglas con las de serie y la vista previa son B-31.
-/// </summary>
 public interface IServicioReglasAviso
 {
-    Task<RespuestaConfiguracion<ReglasDeAviso>> ObtenerAsync(CancellationToken cancellationToken = default);
-
-    Task<RespuestaConfiguracion<ReglaAviso>> CrearAsync(ReglaAviso regla, CancellationToken cancellationToken = default);
-
-    Task<RespuestaConfiguracion<ReglaAviso>> EditarAsync(ReglaAviso regla, CancellationToken cancellationToken = default);
-
-    Task<RespuestaConfiguracion<ReglaAviso>> CambiarEstadoAsync(Guid id, bool activa, CancellationToken cancellationToken = default);
-
-    Task<RespuestaConfiguracion<Guid>> EliminarAsync(Guid id, CancellationToken cancellationToken = default);
+    bool AvisosInternosHabilitados => false;
+    Task<ReglasAvisoDto?> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default);
+    Task<ResultadoReglaAviso> GuardarAsync(GuardarReglaAvisoInboundCommand comando, CancellationToken cancellationToken = default);
 }
 
-public sealed class ServicioReglasAvisoSinBackend : IServicioReglasAviso
+public sealed record ResultadoReglaAviso(string? Error = null, bool Conflicto = false);
+
+public sealed class ServicioReglasAvisoConBackend(ISender mediador, IStringLocalizer<TextosReglasAviso> textos,
+    OpcionesAvisosInternosInbound? opciones = null) : IServicioReglasAviso
 {
-    // shortcut: sin backend, cablear cuando entre B-31 (contacto publicado y motor de reglas de aviso con las de serie; no hay B-xx
-    // propio de CA-19 en el plan de backend: las Commands y Queries de la tarjeta 18 cuelgan de B-31).
-    public Task<RespuestaConfiguracion<ReglasDeAviso>> ObtenerAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<ReglasDeAviso>.NoDisponible);
+    public bool AvisosInternosHabilitados => opciones?.Habilitados == true;
 
-    // shortcut: sin backend, cablear cuando entre B-31 (CrearReglaAviso). El Id lo asigna el servidor y «de serie» no se acepta del DTO.
-    public Task<RespuestaConfiguracion<ReglaAviso>> CrearAsync(ReglaAviso regla, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<ReglaAviso>.NoDisponible);
+    public Task<ReglasAvisoDto?> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default) =>
+        mediador.Send(new ObtenerReglasAvisoInboundQuery(antesDe), cancellationToken);
 
-    // shortcut: sin backend, cablear cuando entre B-31 (EditarReglaAviso). «De serie» se deriva del registro: el valor del DTO no se fía.
-    public Task<RespuestaConfiguracion<ReglaAviso>> EditarAsync(ReglaAviso regla, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<ReglaAviso>.NoDisponible);
+    public async Task<ResultadoReglaAviso> GuardarAsync(GuardarReglaAvisoInboundCommand comando, CancellationToken cancellationToken = default)
+    {
+        var resultado = await mediador.Send(comando, cancellationToken);
+        if (resultado.EsExitoso)
+            return new();
 
-    // shortcut: sin backend, cablear cuando entre B-31 (DesactivarReglaAviso).
-    public Task<RespuestaConfiguracion<ReglaAviso>> CambiarEstadoAsync(Guid id, bool activa, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<ReglaAviso>.NoDisponible);
-
-    // shortcut: sin backend, cablear cuando entre B-31 (EliminarReglaAviso, solo reglas propias).
-    public Task<RespuestaConfiguracion<Guid>> EliminarAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<Guid>.NoDisponible);
+        var error = resultado.Error;
+        if (error.Equals(ConfiguracionInboundErrores.Conflicto))
+            return new(textos["Conflicto"], true);
+        if (error.Equals(ConfiguracionInboundErrores.SinLineaInbound) || error.Equals(ErroresPuertaLineaInbound.SinLineaInbound))
+            return new(textos["SinLinea"]);
+        if (error.Equals(AutorizacionInboundErrores.SinCapacidad))
+            return new(textos["SinPermiso"]);
+        if (error.Equals(ErroresReglaAviso.Ocultos))
+            return new(textos["Ocultos"]);
+        if (error.Equals(ErroresReglaAviso.Nombre))
+            return new(textos["NombreInvalido"]);
+        if (error.Equals(ErroresReglaAviso.Seleccion))
+            return new(textos["FaltaCentro"]);
+        if (error.Equals(ErroresReglaAviso.Empresa))
+            return new(textos["EmpresaPendiente"]);
+        return new(error.Equals(ErroresReglaAviso.Invalida) ? textos["Invalida"] : textos["ErrorGuardar"]);
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ Gobierno de Inbound (pantalla 20, B-36)

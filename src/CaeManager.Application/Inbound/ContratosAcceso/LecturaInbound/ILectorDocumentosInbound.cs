@@ -106,6 +106,7 @@ public record AutorizacionInboundDto(
 /// Falso si la versión no tiene autor registrado (D-12.1). Lo calcula la función en la base; el identificador del autor
 /// no sale del Tenant propietario.
 /// </param>
+/// <param name="SubidoUtc">Instante de creación de esta versión del Documento en el Tenant propietario.</param>
 public record DocumentoInboundDto(
     Guid DocumentoId,
     Guid? TrabajadorId,
@@ -117,7 +118,8 @@ public record DocumentoInboundDto(
     DateOnly? FechaVencimiento,
     EstadoVigenciaDocumento EstadoVigencia,
     bool SoloConclusionAptitud,
-    bool SubidoPorQuienLee);
+    bool SubidoPorQuienLee,
+    DateTime SubidoUtc);
 
 /// <summary>
 /// La apertura de un Documento original autorizado, tal como la devuelve <c>app_inbound_archivo_autorizado</c>. Es la única

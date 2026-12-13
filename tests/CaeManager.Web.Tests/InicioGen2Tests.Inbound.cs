@@ -295,7 +295,8 @@ public partial class InicioGen2Tests
     private static DocumentoPendienteInboundDto DocumentoPendiente(string requisito) =>
         new(Guid.NewGuid(), Guid.NewGuid(), requisito, Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z",
             "Montajes Moncayo S.L.", "B12345674", "Planta Norte", new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1),
-            EstadoVigenciaDocumento.VenceEnFecha, SoloConclusionAptitud: false, SubidoPorQuienValida: false);
+            EstadoVigenciaDocumento.VenceEnFecha, SoloConclusionAptitud: false, SubidoPorQuienValida: false,
+            SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private static Guid IdFila(DocumentoPendienteInboundDto documento) =>
         ServicioValidacionInboundConBackend.IdDeFila(documento.ContratoAccesoId, documento.DocumentoOrigenId);

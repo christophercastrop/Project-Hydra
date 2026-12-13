@@ -343,6 +343,7 @@ public partial class CaeManagerDbContext(
     public DbSet<ProyectoRequisito> ProyectosRequisitos => Set<ProyectoRequisito>();
     IQueryable<ProyectoRequisito> IRequisitosEventoQueryContext.ProyectosRequisitos => ProyectosRequisitos;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound> InvitacionesAltaTecInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
     // El filtro global ya quita los eliminados y los de otro Tenant; la condición explícita no depende de él.
     IQueryable<Guid> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.CentrosVigentes =>
@@ -385,6 +386,7 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaTrabajadores => AutorizacionesLecturaTrabajadores;
     public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador> PerfilesTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador>();
+    public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador> CorreccionesPerfilTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador>();
     // B-29: Información del Centro del Tenant TCE, sus versiones y los acuses de las Empresas contratistas (estos solo los
     // escribe la función definer del Tenant TEC; el runtime solo los lee).
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> DocumentosInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro>();
@@ -442,6 +444,11 @@ public partial class CaeManagerDbContext(
     // Configuración de Inbound del Tenant TCE (IN-40a): una por Tenant, versionada, y su historial de cambios, solo inserción.
     public DbSet<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> ConfiguracionesInboundTenant => Set<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant>();
     public DbSet<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CambiosConfiguracionInbound => Set<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoTenantInbound> ReglasAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoTenantInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound> ReglasAvisoCentrosInbound => Set<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound> GruposDestinoAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound> AvisosProgramados => Set<CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.EntregaAvisoInbound> EntregasAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.EntregaAvisoInbound>();
     // Su lectura (IN-40b), sin seguimiento, con el filtro de Tenant y la RLS de los DbSet.
     IQueryable<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext.ConfiguracionesInboundTenant => ConfiguracionesInboundTenant.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext.CambiosConfiguracionInbound => CambiosConfiguracionInbound.AsNoTracking();

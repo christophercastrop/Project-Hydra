@@ -450,6 +450,26 @@ public class PlantillaRequisitosHandlersTests
     // ── Lecturas ────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task Por_puesto_no_se_ofrece_en_el_listado_el_detalle_ni_las_equivalencias()
+    {
+        var puesto = PuestoCatalogo.Nuevo("montaje", "Montaje");
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaPuesto(puesto));
+        var requisito = plantilla.AnadirRequisito(TipoGuardado(), null, Basicos);
+        var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var permisos = new AutorizacionInboundQuePermite();
+
+        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, Total(), permisos)
+            .Handle(new(TipoPlantillaRequisitos.PorPuesto), CancellationToken.None);
+        lista.TotalElementos.Should().Be(0);
+        (await new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, Total(), permisos)
+            .Handle(new(plantilla.Id), CancellationToken.None)).Should().BeNull();
+        (await new ObtenerEquivalenciasDocumentalesQueryHandler(contexto, Total(), permisos)
+            .Handle(new(requisito.Id), CancellationToken.None)).Should().BeNull();
+        (await Crear(Total()).Handle(new(TipoPlantillaRequisitos.PorPuesto, puesto.Id), CancellationToken.None))
+            .EsExitoso.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task El_listado_solo_ensena_lo_de_la_cartera_y_las_plantillas_de_todo_el_Tenant()
     {
         var porActividad = PlantillaDe(PlantillaRequisitos.ParaActividad(_actividad));

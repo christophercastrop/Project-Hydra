@@ -57,6 +57,24 @@
   <data name="Entidad_Trabajador" xml:space="preserve">
     <value>Trabajador</value>
   </data>
+  <data name="Entidad_ReglaAvisoTenantInbound" xml:space="preserve">
+    <value>Regla de aviso de entrada</value>
+  </data>
+  <data name="Entidad_ReglaAvisoCentroInbound" xml:space="preserve">
+    <value>Centro de Trabajo de la regla de aviso</value>
+  </data>
+  <data name="Entidad_GrupoDestinoAvisoInbound" xml:space="preserve">
+    <value>Grupo de destino de avisos</value>
+  </data>
+  <data name="Entidad_EntregaAvisoInbound" xml:space="preserve">
+    <value>Entrega del aviso</value>
+  </data>
+  <data name="Entidad_AvisoProgramadoInbound" xml:space="preserve">
+    <value>Aviso programado</value>
+  </data>
+  <data name="Entidad_CorreccionPerfilTrabajador" xml:space="preserve">
+    <value>Corrección del perfil del trabajador</value>
+  </data>
   <data name="Entidad_PerfilTrabajador" xml:space="preserve">
     <value>Perfil del trabajador</value>
   </data>

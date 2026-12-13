@@ -1266,6 +1266,45 @@
   <data name="CredErrorSinPermiso" xml:space="preserve">
     <value>No tienes permiso para esta acción de Valida en esta organización.</value>
   </data>
+  <data name="InvEnviar" xml:space="preserve">
+    <value>Enviar invitación al alta</value>
+  </data>
+  <data name="InvReintentar" xml:space="preserve">
+    <value>Reintentar el envío de la invitación</value>
+  </data>
+  <data name="InvCancelar" xml:space="preserve">
+    <value>Cancelar el envío</value>
+  </data>
+  <data name="InvConfirmacion" xml:space="preserve">
+    <value>Enviaremos un correo a la persona de contacto de {0} para que solicite el alta de su empresa en TALVEG. La invitación no vincula el contrato.</value>
+  </data>
+  <data name="InvPendiente" xml:space="preserve">
+    <value>La invitación al alta no se ha enviado.</value>
+  </data>
+  <data name="InvEnviada" xml:space="preserve">
+    <value>Se ha enviado la invitación al alta.</value>
+  </data>
+  <data name="InvFallida" xml:space="preserve">
+    <value>No se ha podido enviar la invitación al alta.</value>
+  </data>
+  <data name="InvIncierta" xml:space="preserve">
+    <value>No podemos confirmar si se ha enviado la invitación. Para evitar duplicados, no se puede volver a enviar.</value>
+  </data>
+  <data name="InvSinContacto" xml:space="preserve">
+    <value>No se puede enviar la invitación porque el contrato de acceso se creó sin un correo de contacto válido.</value>
+  </data>
+  <data name="InvActualizarEstado" xml:space="preserve">
+    <value>Actualiza la ficha para consultar el estado de la invitación.</value>
+  </data>
+  <data name="InvNoDisponible" xml:space="preserve">
+    <value>El envío de invitaciones no está disponible para este contrato.</value>
+  </data>
+  <data name="InvErrorLectura" xml:space="preserve">
+    <value>No se ha podido consultar el estado de la invitación.</value>
+  </data>
+  <data name="InvErrorEnvio" xml:space="preserve">
+    <value>No se ha podido completar la solicitud. Revisa los datos del contrato antes de continuar.</value>
+  </data>
   <data name="InformeTitulo" xml:space="preserve">
     <value>Cumplimiento documental actual</value>
   </data>

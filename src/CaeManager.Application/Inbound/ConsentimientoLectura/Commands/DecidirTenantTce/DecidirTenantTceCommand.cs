@@ -46,7 +46,7 @@ public class DecidirTenantTceCommandValidator : AbstractValidator<DecidirTenantT
 /// contrato de ese Tenant TCE que la lista da Pendiente de confirmar se acepta con <see cref="IDecisorContratoAccesoTec"/>,
 /// con su fila de auditoría, en la misma transacción que la confirmación. Si uno falla (la base lo deniega o lanza), no
 /// queda nada escrito: ni la confirmación ni ningún contrato aceptado; el Administrador vuelve a intentarlo entero. Si uno ya
-/// no espera (otro lo decidió, el Tenant TCE lo dio de baja o su línea Inbound caducó entre la lectura y la decisión), la
+/// no espera (otro lo decidió, el Tenant TCE lo dio de baja, su línea Inbound caducó o la Participación dejó de ser visible entre la lectura y la decisión), la
 /// función devuelve NULL y se salta: no es un fallo, y la confirmación del par sigue valiendo para el resto.
 /// </para>
 /// <para>

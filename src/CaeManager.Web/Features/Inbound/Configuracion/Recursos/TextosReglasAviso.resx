@@ -1,0 +1,486 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Reglas de aviso</value>
+  </data>
+  <data name="Anadir" xml:space="preserve">
+    <value>Añadir regla</value>
+  </data>
+  <data name="NotaActivos" xml:space="preserve">
+    <value>Los avisos internos están activados. Cada regla usa los canales que hayas seleccionado.</value>
+  </data>
+  <data name="AvisosInternos" xml:space="preserve">
+    <value>Avisos internos</value>
+  </data>
+  <data name="VerCentros" xml:space="preserve">
+    <value>Ver Centros de Trabajo</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Próximo vencimiento</value>
+  </data>
+  <data name="Vencido" xml:space="preserve">
+    <value>Vencido</value>
+  </data>
+  <data name="PendienteDeValidar" xml:space="preserve">
+    <value>Pendiente de validar</value>
+  </data>
+  <data name="CentrosAdicionales" xml:space="preserve">
+    <value>{0} y {1} más</value>
+  </data>
+  <data name="FilaInicio" xml:space="preserve">
+    <value>{0} · {1} · Aviso del {2:dd/MM/yyyy}</value>
+  </data>
+  <data name="FilaVencimiento" xml:space="preserve">
+    <value>{0} · {1} · {2:dd/MM/yyyy}</value>
+  </data>
+  <data name="Nota" xml:space="preserve">
+    <value>Las reglas se guardan, pero todavía no se envían avisos.</value>
+  </data>
+  <data name="SerieAyuda" xml:space="preserve">
+    <value>Las reglas de serie conservan el nombre y el disparador. Puedes ajustarlas o pausarlas si ves todos sus Centros de Trabajo.</value>
+  </data>
+  <data name="NotaCentro" xml:space="preserve">
+    <value>Cada Centro de Trabajo añadido solo genera avisos desde el día en que se añade.</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No se pudieron cargar las reglas</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Volver a cargar las reglas</value>
+  </data>
+  <data name="SinAcceso" xml:space="preserve">
+    <value>No tienes acceso a las reglas de aviso de esta organización.</value>
+  </data>
+  <data name="SinLinea" xml:space="preserve">
+    <value>Esta organización no tiene una línea vigente de Valida.</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>No tienes permiso para cambiar las reglas de aviso.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Otra persona ha cambiado la regla. Recarga las reglas para ver la última versión.</value>
+  </data>
+  <data name="Recargar" xml:space="preserve">
+    <value>Recargar reglas</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No se pudo guardar la regla. Inténtalo de nuevo.</value>
+  </data>
+  <data name="Invalida" xml:space="preserve">
+    <value>Revisa el nombre, el disparador y el mensaje de la regla.</value>
+  </data>
+  <data name="EmpresaPendiente" xml:space="preserve">
+    <value>Empresa contratista · Destinataria todavía no disponible.</value>
+  </data>
+  <data name="Internos" xml:space="preserve">
+    <value>Gestores CAE internos de esta organización</value>
+  </data>
+  <data name="SoloInternos" xml:space="preserve">
+    <value>Solo los Gestores CAE de esta organización, nunca los de un Operador CAE externo.</value>
+  </data>
+  <data name="Filtrar" xml:space="preserve">
+    <value>Filtrar las reglas de aviso</value>
+  </data>
+  <data name="Buscar" xml:space="preserve">
+    <value>Buscar por regla, Centro de Trabajo o destinatario</value>
+  </data>
+  <data name="Todas" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="PorEstado" xml:space="preserve">
+    <value>Filtrar por estado</value>
+  </data>
+  <data name="Limpiar" xml:space="preserve">
+    <value>Quitar los filtros</value>
+  </data>
+  <data name="Regla" xml:space="preserve">
+    <value>Regla</value>
+  </data>
+  <data name="Destino" xml:space="preserve">
+    <value>Destinatarios</value>
+  </data>
+  <data name="Cuando" xml:space="preserve">
+    <value>Cuándo</value>
+  </data>
+  <data name="Canal" xml:space="preserve">
+    <value>Canal</value>
+  </data>
+  <data name="Ambito" xml:space="preserve">
+    <value>Ámbito</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="Serie" xml:space="preserve">
+    <value>De serie</value>
+  </data>
+  <data name="TodasActivas" xml:space="preserve">
+    <value>Activas</value>
+  </data>
+  <data name="TodasPausadas" xml:space="preserve">
+    <value>Pausadas</value>
+  </data>
+  <data name="Activa" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="Pausada" xml:space="preserve">
+    <value>Pausada</value>
+  </data>
+  <data name="Pausar" xml:space="preserve">
+    <value>Pausar la regla {0}</value>
+  </data>
+  <data name="Reanudar" xml:space="preserve">
+    <value>Reanudar la regla {0}</value>
+  </data>
+  <data name="Editar" xml:space="preserve">
+    <value>Editar regla</value>
+  </data>
+  <data name="EditarNombre" xml:space="preserve">
+    <value>Editar la regla {0}</value>
+  </data>
+  <data name="Eliminar" xml:space="preserve">
+    <value>Eliminar regla</value>
+  </data>
+  <data name="EliminarNombre" xml:space="preserve">
+    <value>Eliminar la regla {0}</value>
+  </data>
+  <data name="Confirmar" xml:space="preserve">
+    <value>Se eliminará la regla «{0}». No se puede deshacer.</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="SinResultados" xml:space="preserve">
+    <value>Ninguna regla coincide con el filtro</value>
+  </data>
+  <data name="SinReglas" xml:space="preserve">
+    <value>No hay reglas de aviso disponibles.</value>
+  </data>
+  <data name="Nueva" xml:space="preserve">
+    <value>Añadir regla de aviso</value>
+  </data>
+  <data name="Propia" xml:space="preserve">
+    <value>Regla propia de esta organización</value>
+  </data>
+  <data name="Guardar" xml:space="preserve">
+    <value>Guardar regla</value>
+  </data>
+  <data name="Nombre" xml:space="preserve">
+    <value>Nombre de la regla</value>
+  </data>
+  <data name="Disparador" xml:space="preserve">
+    <value>Disparador</value>
+  </data>
+  <data name="Vencimiento" xml:space="preserve">
+    <value>Vencimiento</value>
+  </data>
+  <data name="EstadoDelRequerimiento" xml:space="preserve">
+    <value>Estado del requerimiento</value>
+  </data>
+  <data name="DocumentoNuevo" xml:space="preserve">
+    <value>Documento nuevo</value>
+  </data>
+  <data name="ResumenPeriodico" xml:space="preserve">
+    <value>Resumen periódico</value>
+  </data>
+  <data name="AyudaVencimiento" xml:space="preserve">
+    <value>Avisa cuando se acerca el vencimiento de un requerimiento vigente.</value>
+  </data>
+  <data name="AyudaEstadoDelRequerimiento" xml:space="preserve">
+    <value>Avisa mientras el requerimiento siga en uno de los estados elegidos.</value>
+  </data>
+  <data name="AyudaDocumentoNuevo" xml:space="preserve">
+    <value>En la pasada diaria se avisa una vez por cada documento nuevo pendiente de validar.</value>
+  </data>
+  <data name="AyudaResumenPeriodico" xml:space="preserve">
+    <value>Reúne los avisos de la semana en un solo mensaje.</value>
+  </data>
+  <data name="Umbral" xml:space="preserve">
+    <value>Umbral y repetición</value>
+  </data>
+  <data name="Antes" xml:space="preserve">
+    <value>Días antes del vencimiento</value>
+  </data>
+  <data name="Repetir" xml:space="preserve">
+    <value>Repetir cada</value>
+  </data>
+  <data name="Frecuencia" xml:space="preserve">
+    <value>Repetir cada cuántos días</value>
+  </data>
+  <data name="Hasta" xml:space="preserve">
+    <value>días hasta que vence</value>
+  </data>
+  <data name="Cero" xml:space="preserve">
+    <value>Con un umbral de 0 días, el aviso corresponde al día del vencimiento. Con una repetición de 0, solo se genera una vez.</value>
+  </data>
+  <data name="Estados" xml:space="preserve">
+    <value>Mientras el requerimiento esté</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="PendienteDeSubir" xml:space="preserve">
+    <value>Pendiente de subir · Todavía no disponible</value>
+  </data>
+  <data name="Incompleto" xml:space="preserve">
+    <value>Incompleto</value>
+  </data>
+  <data name="EnTolerancia" xml:space="preserve">
+    <value>Vencido en tolerancia</value>
+  </data>
+  <data name="Dias" xml:space="preserve">
+    <value>días</value>
+  </data>
+  <data name="Inmediato" xml:space="preserve">
+    <value>Con Rechazado e Incompleto, indica 0 para avisar una vez por rechazo en la pasada diaria.</value>
+  </data>
+  <data name="DiaResumen" xml:space="preserve">
+    <value>Día del resumen semanal</value>
+  </data>
+  <data name="DiaMonday" xml:space="preserve">
+    <value>lunes</value>
+  </data>
+  <data name="DiaTuesday" xml:space="preserve">
+    <value>martes</value>
+  </data>
+  <data name="DiaWednesday" xml:space="preserve">
+    <value>miércoles</value>
+  </data>
+  <data name="DiaThursday" xml:space="preserve">
+    <value>jueves</value>
+  </data>
+  <data name="DiaFriday" xml:space="preserve">
+    <value>viernes</value>
+  </data>
+  <data name="Correo" xml:space="preserve">
+    <value>Correo</value>
+  </data>
+  <data name="Inicio" xml:space="preserve">
+    <value>Aviso al iniciar sesión</value>
+  </data>
+  <data name="Ambos" xml:space="preserve">
+    <value>Correo y aviso al iniciar sesión</value>
+  </data>
+  <data name="Todos" xml:space="preserve">
+    <value>Todos los Centros de Trabajo</value>
+  </data>
+  <data name="Algunos" xml:space="preserve">
+    <value>Solo algunos Centros de Trabajo</value>
+  </data>
+  <data name="BuscarCentro" xml:space="preserve">
+    <value>Buscar Centro de Trabajo</value>
+  </data>
+  <data name="SinCentros" xml:space="preserve">
+    <value>Ningún Centro de Trabajo coincide con la búsqueda.</value>
+  </data>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>Solo lectura. Tu cartera no incluye todos los Centros de Trabajo de esta regla.</value>
+  </data>
+  <data name="Ocultos" xml:space="preserve">
+    <value>Necesitas ver todos los Centros de Trabajo a los que se aplica la regla.</value>
+  </data>
+  <data name="SoloAlgunos" xml:space="preserve">
+    <value>Solo puedes elegir Centros de Trabajo de tu cartera.</value>
+  </data>
+  <data name="SinCentrosActivos" xml:space="preserve">
+    <value>Sin Centros de Trabajo activos</value>
+  </data>
+  <data name="CambioPausa" xml:space="preserve">
+    <value>Regla pausada</value>
+  </data>
+  <data name="CambioReanudacion" xml:space="preserve">
+    <value>Regla reanudada</value>
+  </data>
+  <data name="Resumen semanal" xml:space="preserve">
+    <value>Resumen semanal</value>
+  </data>
+  <data name="Rechazo inmediato" xml:space="preserve">
+    <value>Rechazo en la pasada diaria</value>
+  </data>
+  <data name="Vencimiento a 30 días" xml:space="preserve">
+    <value>Vencimiento a 30 días</value>
+  </data>
+  <data name="Vencimiento a 15 días" xml:space="preserve">
+    <value>Vencimiento a 15 días</value>
+  </data>
+  <data name="Vencimiento a 7 días" xml:space="preserve">
+    <value>Vencimiento a 7 días</value>
+  </data>
+  <data name="NombreInvalido" xml:space="preserve">
+    <value>El nombre de la regla admite hasta 200 caracteres y no puede contener caracteres de control.</value>
+  </data>
+  <data name="FaltaCentro" xml:space="preserve">
+    <value>Selecciona al menos un Centro de Trabajo de tu cartera.</value>
+  </data>
+  <data name="FaltaNombre" xml:space="preserve">
+    <value>Escribe el nombre de la regla.</value>
+  </data>
+  <data name="FaltaUmbral" xml:space="preserve">
+    <value>Indica un umbral de 0 a 90 días y una repetición de 0 a 30 días.</value>
+  </data>
+  <data name="FaltaEstado" xml:space="preserve">
+    <value>Elige al menos un estado y una repetición de 1 a 30 días.</value>
+  </data>
+  <data name="FaltaCanal" xml:space="preserve">
+    <value>Selecciona al menos un canal.</value>
+  </data>
+  <data name="FaltaAsunto" xml:space="preserve">
+    <value>Escribe un asunto de hasta 200 caracteres sin saltos de línea.</value>
+  </data>
+  <data name="FaltaCuerpo" xml:space="preserve">
+    <value>Escribe un cuerpo de hasta 4000 caracteres.</value>
+  </data>
+  <data name="SinAsunto" xml:space="preserve">
+    <value>(sin asunto)</value>
+  </data>
+  <data name="SinCuerpo" xml:space="preserve">
+    <value>(sin cuerpo)</value>
+  </data>
+  <data name="Asunto" xml:space="preserve">
+    <value>Asunto</value>
+  </data>
+  <data name="Cuerpo" xml:space="preserve">
+    <value>Cuerpo</value>
+  </data>
+  <data name="Variables" xml:space="preserve">
+    <value>Variables</value>
+  </data>
+  <data name="Insertar" xml:space="preserve">
+    <value>Insertar {0}</value>
+  </data>
+  <data name="Vista" xml:space="preserve">
+    <value>Vista previa con datos ficticios</value>
+  </data>
+  <data name="Momento" xml:space="preserve">
+    <value>Momento del aviso</value>
+  </data>
+  <data name="AntesVencer" xml:space="preserve">
+    <value>Antes de vencer</value>
+  </data>
+  <data name="Tolerancia" xml:space="preserve">
+    <value>En tolerancia</value>
+  </data>
+  <data name="EjemploTolerancia" xml:space="preserve">
+    <value>Vencido en tolerancia hasta el 05/12</value>
+  </data>
+  <data name="Ejemplo" xml:space="preserve">
+    <value>Formación en trabajos en altura</value>
+  </data>
+  <data name="EmpresaEjemplo" xml:space="preserve">
+    <value>Montajes Moncayo S.L.</value>
+  </data>
+  <data name="CentroEjemplo" xml:space="preserve">
+    <value>Planta Zaragoza Norte</value>
+  </data>
+  <data name="Diario" xml:space="preserve">
+    <value>cada día</value>
+  </data>
+  <data name="CadaDias" xml:space="preserve">
+    <value>cada {0} días</value>
+  </data>
+  <data name="AlVencer" xml:space="preserve">
+    <value>El día que vence</value>
+  </data>
+  <data name="UnDiaAntes" xml:space="preserve">
+    <value>Un día antes del vencimiento</value>
+  </data>
+  <data name="DiasAntes" xml:space="preserve">
+    <value>{0} días antes del vencimiento</value>
+  </data>
+  <data name="HastaVencer" xml:space="preserve">
+    <value>{0} y {1} hasta que vence</value>
+  </data>
+  <data name="UnaVez" xml:space="preserve">
+    <value>Una vez por rechazo en la pasada diaria ({0})</value>
+  </data>
+  <data name="Mientras" xml:space="preserve">
+    <value>Se repite {0} mientras esté en uno de estos estados: {1}</value>
+  </data>
+  <data name="AlRecibir" xml:space="preserve">
+    <value>En la pasada diaria tras recibir un documento pendiente de validar</value>
+  </data>
+  <data name="Semanal" xml:space="preserve">
+    <value>Resumen semanal los {0}</value>
+  </data>
+  <data name="AsuntoVencimiento" xml:space="preserve">
+    <value>{requerimiento} vence el {fecha de vencimiento}</value>
+  </data>
+  <data name="CuerpoVencimiento" xml:space="preserve">
+    <value>Revisa el vencimiento de «{requerimiento}» en {Centro}.</value>
+  </data>
+  <data name="AsuntoEstadoDelRequerimiento" xml:space="preserve">
+    <value>Revisión pendiente en {Centro}</value>
+  </data>
+  <data name="CuerpoEstadoDelRequerimiento" xml:space="preserve">
+    <value>Revisa el estado de «{requerimiento}» en {Centro}.</value>
+  </data>
+  <data name="AsuntoDocumentoNuevo" xml:space="preserve">
+    <value>Nuevo documento de {requerimiento}</value>
+  </data>
+  <data name="CuerpoDocumentoNuevo" xml:space="preserve">
+    <value>Valida el documento de «{requerimiento}» en {Centro}.</value>
+  </data>
+  <data name="AsuntoResumenPeriodico" xml:space="preserve">
+    <value>Resumen semanal de {Centro}</value>
+  </data>
+  <data name="CuerpoResumenPeriodico" xml:space="preserve">
+    <value>Revisa el resumen de requerimientos de {Centro}.</value>
+  </data>
+  <data name="Historial" xml:space="preserve">
+    <value>Historial de cambios</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>Todavía no hay cambios registrados.</value>
+  </data>
+  <data name="Mas" xml:space="preserve">
+    <value>Ver cambios anteriores</value>
+  </data>
+  <data name="Alta" xml:space="preserve">
+    <value>Regla creada</value>
+  </data>
+  <data name="Cambio" xml:space="preserve">
+    <value>Regla modificada</value>
+  </data>
+  <data name="Retirada" xml:space="preserve">
+    <value>Regla eliminada</value>
+  </data>
+  <data name="Guardada" xml:space="preserve">
+    <value>Se ha guardado la regla «{0}».</value>
+  </data>
+  <data name="Pausa" xml:space="preserve">
+    <value>Se ha pausado la regla «{0}».</value>
+  </data>
+  <data name="Reanudacion" xml:space="preserve">
+    <value>Se ha reanudado la regla «{0}».</value>
+  </data>
+  <data name="Eliminada" xml:space="preserve">
+    <value>Se ha eliminado la regla «{0}».</value>
+  </data>
+  <data name="MasAvisos" xml:space="preserve">
+    <value>Se muestran {0} de {1} avisos.</value>
+  </data>
+  <data name="ErrorInicio" xml:space="preserve">
+    <value>No se han podido consultar los avisos internos.</value>
+  </data>
+  <data name="LecturaIncompleta" xml:space="preserve">
+    <value>Faltan avisos de algunos Centros de Trabajo que no se han podido consultar.</value>
+  </data>
+  <data name="CorreoFijo" xml:space="preserve">
+    <value>El correo usa un texto fijo. El asunto y el cuerpo que escribas se guardan, pero todavía no se envían.</value>
+  </data>
+</root>

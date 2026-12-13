@@ -35,6 +35,25 @@ public class PlantillaRequisitosTests
     private static PlantillaRequisitos DeCentro() => PlantillaRequisitos.ParaCentro(Guid.NewGuid());
 
     [Fact]
+    public void Por_puesto_solo_admite_un_puesto_activo_y_requisitos_individuales()
+    {
+        var puesto = PuestoCatalogo.Nuevo("montaje", "Montaje");
+        var plantilla = PlantillaRequisitos.ParaPuesto(puesto);
+        plantilla.Tipo.Should().Be(TipoPlantillaRequisitos.PorPuesto);
+        plantilla.PuestoId.Should().Be(puesto.Id);
+        new[] { plantilla.ActividadId, plantilla.RiesgoId, plantilla.CentroId, plantilla.ClienteEmpresarialId }
+            .Should().OnlyContain(id => id == null);
+        foreach (var ambito in new[] { AmbitoAplicacion.Empresa, AmbitoAplicacion.Vehiculo })
+        {
+            var tipo = Tipo(ambito, grupo: null);
+            FluentActions.Invoking(() => plantilla.AnadirRequisito(tipo, null, Basicos)).Should().Throw<InvalidOperationException>();
+        }
+        plantilla.AnadirRequisito(Tipo(), null, Basicos).Entidad.Should().Be(EntidadRequisito.Trabajador);
+        puesto.Retirar();
+        FluentActions.Invoking(() => PlantillaRequisitos.ParaPuesto(puesto)).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Cada_fabrica_fija_su_tipo_y_una_sola_referencia()
     {
         var actividad = new ActividadCatalogo("actividad-prueba", "Actividad de prueba");

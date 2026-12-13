@@ -46,7 +46,9 @@ using CaeManager.Infrastructure.Email;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Importacion;
+using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -512,7 +514,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IProyectoTecnicoRepository, ProyectoTecnicoRepository>();
         services.AddScoped<IProyectoRequisitoRepository, ProyectoRequisitoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IContratoAccesoRepository, ContratoAccesoRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IInvitacionAltaTecRepository, InvitacionAltaTecRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.IPerfilTrabajadorRepository, PerfilTrabajadorRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.ICorreccionPerfilTrabajadorRepository, CorreccionPerfilTrabajadorRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IConsentimientoLecturaRepository, ConsentimientoLecturaRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IDecisionesTenantTecRepository, DecisionesTenantTecRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ControlAcceso.IUsuarioControlAccesoCentroRepository, UsuarioControlAccesoCentroRepository>();
@@ -682,6 +686,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IPlantillaCredencialRepository, CaeManager.Infrastructure.Inbound.Persistence.PlantillaCredencialRepository>();
         services.AddScoped<CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.Configuracion.IConfiguracionInboundTenantRepository, CaeManager.Infrastructure.Inbound.Persistence.ConfiguracionInboundTenantRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.Configuracion.IAvisosInboundRepository, CaeManager.Infrastructure.Inbound.Persistence.AvisosInboundRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ReglasAviso.IReglasAvisoInboundRepository, CaeManager.Infrastructure.Inbound.Persistence.ReglasAvisoInboundRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IEquivalenciaDocumentalRepository, CaeManager.Infrastructure.Inbound.Persistence.EquivalenciaDocumentalRepository>();
         services.AddScoped<CaeManager.Application.Empresas.IUsoCifEmpresaContratista, CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
@@ -1077,7 +1083,9 @@ public static class InfrastructureServiceCollectionExtensions
         // Tenant con C-1 encendida, una vez por día de negocio y por elección de líder.
         services.AddScoped<CaeManager.Application.BandejaSalida.IClavesDeBandejaSalida, CaeManager.Infrastructure.BandejaSalida.ClavesDeBandejaSalida>();
         services.AddScoped<CaeManager.Application.Inbound.Caducidades.EmisorCaducidadesInbound>();
-        services.AddHostedService<CaeManager.Infrastructure.Inbound.Caducidades.CaducidadesInboundHostedService>();
+        services.AddScoped<EjecutorAvisosInternosInbound>();
+        services.AddScoped<CaeManager.Application.Inbound.Caducidades.ICanalAvisosInternosInbound, CorreoAvisosInternosInbound>();
+        services.AddHostedService<CaducidadesInboundHostedService>();
 
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();
@@ -1208,6 +1216,18 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<SmtpEmailService>();
         services.AddScoped<IEmailService>(sp =>
             ActivatorUtilities.CreateInstance<GuardaEnvioEmailService>(sp, sp.GetRequiredService<SmtpEmailService>()));
+
+        services.Configure<OpcionesInvitacionAltaTec>(configuration.GetSection(OpcionesInvitacionAltaTec.Seccion));
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.ICorreoInvitacionAltaTec>(sp =>
+        {
+            var invitacion = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesInvitacionAltaTec>>().Value;
+            var alta = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaeManager.Application.AltaAutonoma.AltaAutonomaOptions>>().Value;
+            var smtp = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SmtpEmailOptions>>().Value;
+            return new CorreoInvitacionAltaTec(
+                sp.GetRequiredService<IEmailService>(),
+                invitacion.Habilitada && alta.Habilitada,
+                UrlBasePublica.Normalizar(smtp.UrlBasePublica, exigirHttps: !entorno.IsDevelopment()));
+        });
 
         // Guarda de envío (C-04, decisión D-2): cerrada por defecto en todo entorno, porque staging
         // arranca como Production. Vale para SMTP y para Microsoft 365. Un valor inválido impide arrancar.
