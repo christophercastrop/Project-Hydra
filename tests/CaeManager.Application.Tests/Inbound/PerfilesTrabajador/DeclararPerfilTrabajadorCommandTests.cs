@@ -2,6 +2,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Queries;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
@@ -20,6 +21,111 @@ public class DeclararPerfilTrabajadorCommandTests
     private readonly TransaccionDeComandoFalsa _transaccion = new();
 
     public DeclararPerfilTrabajadorCommandTests() => _repositorio = new(_reloj);
+
+    [Fact]
+    public async Task La_ficha_edita_la_ultima_version_sin_leer_el_convenio_y_distingue_el_relevo_de_manana()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var usuario = Usuario(PapelActivo.TenantDeOrigen);
+        var escritor = Handler(usuario, new());
+        var lector = new ObtenerPerfilTrabajadorQueryHandler(escritor, usuario,
+            new AlcanceDatosServiceFalso(), _repositorio, _reloj);
+        var consulta = new ObtenerPerfilTrabajadorQuery(_trabajador);
+        var ct = CancellationToken.None;
+        (await lector.Handle(consulta, ct)).Should().Be(new PerfilTrabajadorDto(null, null, true));
+        (await escritor.Handle(Solicitud(), ct)).EsExitoso.Should().BeTrue();
+        var hoy = (await lector.Handle(consulta, ct))!.Vigente!;
+        hoy.CodigoPuesto.Should().Be("montador");
+        typeof(DeclaracionPerfilTrabajador).GetProperty("CodigoConvenio").Should().BeNull();
+
+        var cambio = Solicitud() with { Version = hoy.Version, CodigoPuesto = "soldador", CodigoConvenio = null };
+        (await escritor.Handle(cambio, ct)).EsExitoso.Should().BeTrue();
+        _repositorio.Perfil!.CodigoConvenio.Should().Be(Solicitud().CodigoConvenio);
+        var ficha = (await lector.Handle(consulta, ct))!;
+        ficha.Vigente!.Version.Should().Be(hoy.Version);
+        ficha.Proxima!.CodigoPuesto.Should().Be("soldador");
+        (await escritor.Handle(cambio, ct)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        var correccion = cambio with { Version = ficha.Proxima.Version, CodigoConvenio = "98765432101234" };
+        (await escritor.Handle(correccion, ct)).EsExitoso.Should().BeTrue();
+        _repositorio.Perfil!.CodigoConvenio.Should().Be(correccion.CodigoConvenio);
+
+        _reloj.Ahora = _reloj.Ahora.AddDays(1);
+        var siguiente = (await lector.Handle(consulta, ct))!;
+        siguiente.Vigente!.CodigoPuesto.Should().Be("soldador");
+        siguiente.Proxima.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_alta_de_pantalla_no_pisa_la_declaracion_confirmada_mientras_esperaba_el_cerrojo()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        var otra = PerfilTrabajador.Declarar(_trabajador, "soldador", [], [], "98765432101234", Hoy);
+        _repositorio.AlBloquear = () => _repositorio.Agregar(otra);
+
+        var resultado = await handler.Handle(Solicitud() with { ExigirSinPerfil = true }, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        _repositorio.Perfil.Should().BeSameAs(otra);
+        _repositorio.Altas.Should().Be(1);
+        _guardado.VecesGuardado.Should().Be(0);
+        _senalizador.Senalados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reintentar_el_alta_de_pantalla_tras_perder_la_respuesta_es_conflicto_sin_duplicar_la_senal(bool interno)
+    {
+        var datos = await BaseConVersionesPreviasAsync(0);
+        var handler = HandlerCon(datos);
+        var alta = Solicitud() with { ExigirSinPerfil = true };
+        if (interno)
+            datos.Fallo = FalloDelCommit.RespuestaPerdida;
+        else
+            (await handler.Handle(alta, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        datos.Confirmadas.Should().ContainSingle().Which.VigenteDesde.Should().Be(Hoy);
+        _senalizador.Senalados.Should().Equal(_trabajador);
+    }
+
+    [Fact]
+    public async Task Sin_version_no_se_puede_omitir_el_convenio_ni_reutilizar_uno_existente()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var escritor = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        var sinConvenio = Solicitud() with { CodigoConvenio = null };
+        new DeclararPerfilTrabajadorCommandValidator().Validate(sinConvenio).IsValid.Should().BeFalse();
+        (await escritor.Handle(sinConvenio, CancellationToken.None)).EsFallido.Should().BeTrue();
+        (await escritor.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await escritor.Handle(sinConvenio, CancellationToken.None)).EsFallido.Should().BeTrue();
+        _repositorio.Altas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sin_capacidad_solo_se_lee_el_Trabajador_visible_del_Tenant_propietario()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        (await Handler(Usuario(PapelActivo.TenantDeOrigen), new()).Handle(Solicitud(), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        var usuario = Usuario(PapelActivo.TenantDeOrigen, "Consulta");
+        var ajeno = Guid.NewGuid();
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [_trabajador, ajeno]);
+        var permiso = Handler(usuario, cartera);
+        var lector = new ObtenerPerfilTrabajadorQueryHandler(permiso, usuario, cartera, _repositorio, _reloj);
+        var ficha = await lector.Handle(new(_trabajador), CancellationToken.None);
+        ficha!.PuedeDeclarar.Should().BeFalse();
+        ficha.Vigente!.CodigoPuesto.Should().Be("montador");
+        (await lector.Handle(new(ajeno), CancellationToken.None)).Should().BeNull();
+        var portal = new ObtenerPerfilTrabajadorQueryHandler(permiso, usuario,
+            new AlcanceDatosServiceFalso(ladoDeGestion: false), _repositorio, _reloj);
+        (await portal.Handle(new(_trabajador), CancellationToken.None)).Should().BeNull();
+        _repositorio.TrabajadorDelTenant = Guid.NewGuid();
+        (await lector.Handle(new(_repositorio.TrabajadorDelTenant), CancellationToken.None)).Should().BeNull();
+    }
 
     [Theory]
     [InlineData(false)]
@@ -664,6 +770,9 @@ public class DeclararPerfilTrabajadorCommandTests
             return Task.FromResult(_seguidas.Count);
         }
 
+        public Task<IReadOnlyList<DeclaracionPerfilTrabajador>> ObtenerDosUltimasAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken)
         {
             if (Ultima is not { } ultima)
@@ -752,10 +861,19 @@ public class DeclararPerfilTrabajadorCommandTests
             return Task.FromResult(Perfil);
         }
 
-        public void Vaciar() => Perfil = null;
+        private PerfilTrabajador? _anterior;
+
+        public Task<IReadOnlyList<DeclaracionPerfilTrabajador>> ObtenerDosUltimasAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DeclaracionPerfilTrabajador>>(new[] { Perfil, _anterior }
+                .OfType<PerfilTrabajador>().Where(p => p.TrabajadorId == trabajadorId)
+                .Select(p => new DeclaracionPerfilTrabajador(p.VigenteDesde, p.CodigoPuesto,
+                    p.CodigosActividades, p.CodigosRiesgos, p.Version)).ToList());
+
+        public void Vaciar() => Perfil = _anterior = null;
 
         public void Agregar(PerfilTrabajador perfil)
         {
+            _anterior = Perfil;
             Perfil = perfil;
             Altas++;
         }

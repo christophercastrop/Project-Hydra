@@ -87,6 +87,19 @@ public class CaducidadesInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Sin_usuario_se_emite_la_caducidad_del_Trabajador_aunque_no_haya_asignacion()
+    {
+        var trabajador = Guid.NewGuid();
+        await using var arnes = await CrearArnesAsync(trabajadorDeX: trabajador);
+
+        var resultados = await Servicio(arnes).ProcesarAsync(CancellationToken.None);
+
+        resultados.Should().ContainKey(_tenantX.Id).WhoseValue.Should().Be(new ResultadoEmisionCaducidades(false, 2, 1, 0));
+        var caducados = await EventosAsync(arnes, _tenantX.Id, DocumentoCaducado.TipoEstable);
+        caducados.Should().ContainSingle(e => e.Payload.Contains(trabajador.ToString()));
+    }
+
+    [Fact]
     public async Task Con_la_cadena_apagada_se_publica_el_recalculo_una_vez_por_dia()
     {
         var publicaciones = 0;
@@ -296,7 +309,7 @@ public class CaducidadesInboundBajoRuntimeTests
             NullLogger<CaducidadesInboundHostedService>.Instance);
 
     private async Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool conDocumentoQueVenceHoy = false,
-        Action<IServiceCollection>? configurar = null, int requisitosExtraDeX = 0)
+        Action<IServiceCollection>? configurar = null, int requisitosExtraDeX = 0, Guid? trabajadorDeX = null)
     {
         var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
         {
@@ -322,7 +335,7 @@ public class CaducidadesInboundBajoRuntimeTests
             await propietario.SaveChangesAsync();
         }
 
-        await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa, conDocumentoQueVenceHoy, requisitosExtraDeX);
+        await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa, conDocumentoQueVenceHoy, requisitosExtraDeX, trabajadorDeX);
         await SembrarAsync(arnes, _tenantY.Id, ModoCadena.SoloProponer, conDocumentoQueVenceHoy);
         await SembrarAsync(arnes, _tenantZ.Id, ModoCadena.Apagada, conDocumentoQueVenceHoy);
         return arnes;
@@ -333,7 +346,7 @@ public class CaducidadesInboundBajoRuntimeTests
     /// caducado y una póliza que vence dentro de 30 días. Se siembra como lo haría el Tenant, bajo su RLS.
     /// </summary>
     private async Task SembrarAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, ModoCadena modo, bool conDocumentoQueVenceHoy,
-        int requisitosExtra = 0)
+        int requisitosExtra = 0, Guid? trabajador = null)
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
         using var ambito = arnes.Servicios.CreateScope();
@@ -371,6 +384,15 @@ public class CaducidadesInboundBajoRuntimeTests
             plantilla.AnadirRequisito(licencia, null, atributos);
         }
 
+        TipoDocumento? formacion = null;
+        if (trabajador is not null)
+        {
+            formacion = new TipoDocumento("Formación PRL", null, false, 3, AmbitoAplicacion.Trabajador,
+                sensibilidad: SensibilidadDocumental.DatosPersonales);
+            contexto.TiposDocumento.Add(formacion);
+            await contexto.SaveChangesAsync();
+            plantilla.AnadirRequisito(formacion, null, atributos);
+        }
         contexto.PlantillasRequisitos.Add(plantilla);
 
         var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Hoy.AddDays(-10), null, null);
@@ -378,9 +400,10 @@ public class CaducidadesInboundBajoRuntimeTests
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
 
-        void Dar(TipoDocumento tipo, DateOnly vence) => contexto.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+        void Dar(TipoDocumento tipo, DateOnly vence, Guid? trabajadorId = null) => contexto.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato.Id, _tec.Id, Guid.NewGuid(), Guid.NewGuid()),
-            tipo.Id, new EvidenciaInbound.Sujeto(null, "Montajes Moncayo S.L.", null), new DateOnly(2026, 1, 1), vence,
+            tipo.Id, trabajadorId is null ? new EvidenciaInbound.Sujeto(null, "Montajes Moncayo S.L.", null)
+                : new EvidenciaInbound.Sujeto(trabajadorId, "Pilar", "12345678Z"), new DateOnly(2026, 1, 1), vence,
             soloConclusionAptitud: false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime));
         Dar(seguro, Hoy.AddDays(-3));
@@ -389,6 +412,8 @@ public class CaducidadesInboundBajoRuntimeTests
             Dar(adicional, Hoy.AddDays(-3));
         if (licencia is not null)
             Dar(licencia, Hoy);
+        if (formacion is not null)
+            Dar(formacion, Hoy.AddDays(-2), trabajador);
 
         // La fila de configuración solo existe con versión >= 1 (CK_ConfiguracionesInboundTenant_VersionPositiva): un cambio al
         // mismo modo que el de por omisión (Apagada) no sube la versión, y la fila de versión 0 no se puede guardar. Un Tenant con

@@ -652,6 +652,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // parámetros a app_purgar_inicios_sesion (SECURITY DEFINER, corte fijo
         // dentro de la función, runtime solo tiene EXECUTE). No existe
         // equivalente EF para invocar una función que devuelve un escalar.
+        // La propia función llama a app_purgar_cotejos_cif_inbound, que borra de
+        // ConsultasCifInbound los cotejos de CIF con más de 12 meses en todos los Tenants.
         [("src/CaeManager.Infrastructure/Seguridad/PurgaIniciosSesionHostedService.cs", ".SqlQuery<int>($\"SELECT public.app_purgar_inicios_sesion() AS \\\"Value\\\"\")")] = 1,
         // Conservación de 12 meses de SesionesUsuario, en la misma pasada y con el
         // mismo criterio: app_purgar_sesiones_usuario, sin parámetros.

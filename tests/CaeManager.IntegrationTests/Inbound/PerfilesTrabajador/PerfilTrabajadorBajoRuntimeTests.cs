@@ -111,6 +111,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         await using var otro = Contexto(_otro.Id, _usuarioOtro);
 
         (await otro.PerfilesTrabajador.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+        (await new PerfilTrabajadorRepository(otro).ObtenerDosUltimasAsync(_trabajador, CancellationToken.None))
+            .Should().BeEmpty();
         (await otro.Database.ExecuteSqlInterpolatedAsync(
             $"""UPDATE "PerfilesTrabajador" SET "CodigoPuesto" = 'soldador' WHERE "Id" = {perfil}"""))
             .Should().Be(0);
@@ -119,6 +121,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
 
         await using var tec = Contexto(_tec.Id, _usuarioTec);
         var propio = await tec.PerfilesTrabajador.IgnoreQueryFilters().SingleAsync();
+        (await new PerfilTrabajadorRepository(tec).ObtenerDosUltimasAsync(_trabajador, CancellationToken.None))
+            .Should().ContainSingle().Which.Version.Should().Be(propio.Version);
         propio.Id.Should().Be(perfil);
         propio.CodigoPuesto.Should().Be("montador");
     }
@@ -332,6 +336,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         guardado.Version.Should().NotBe(anterior.Version);
         guardado.CodigoPuesto.Should().Be("soldador");
         guardado.CodigoConvenio.Should().Be(Convenio);
+        (await new PerfilTrabajadorRepository(tec).ObtenerDosUltimasAsync(_trabajador, CancellationToken.None))
+            .Select(p => p.Version).Should().Equal(guardado.Version, deHoy.Version);
         guardado.CodigosActividades.Should().Equal("soldadura");
         guardado.CodigosRiesgos.Should().Equal("polvo");
         // Entity.Equals solo compara la identidad: por miembros se ven también el contenido y el token.

@@ -28,12 +28,13 @@ public readonly record struct ClaveDeHermano(object Base, int Repeticion);
 /// filas pintadas: si una repetición se oculta o se reordena, las posteriores cambian de número y se recrean):
 /// <c>@{ var claves = new ClavesDeHermanos(); }</c> y <c>@key="claves.De(item.Id)"</c>. Si varios <c>@foreach</c> alimentan al
 /// mismo padre (lotes de filas dentro de un grupo), comparten la instancia: la unicidad es del padre, no de cada bucle.
+/// Dos contenedores distintos tienen cada uno la suya porque la clave solo compite con sus hermanos.
 /// </para>
 ///
 /// <para>
-/// <b>Lo que no hace.</b> No une dos instancias: dos contenedores distintos tienen cada uno la suya, y eso es correcto (la
-/// clave solo compite con sus hermanos). No sirve para la clave de reinicio de un único hijo (<c>@key="_version"</c>): ahí no
-/// hay hermanos con clave.
+/// <b>Reinicio de un único hijo.</b> En <see cref="CampoTextarea"/>, <c>@key="claves.De(_generacionValor)"</c> es la única
+/// clave del contenedor. Su repetición siempre es cero porque en cada pintado se crea una instancia y se llama a
+/// <c>De</c> una sola vez. Blazor conserva el elemento mientras la generación sea la misma y lo recrea cuando cambia.
 /// </para>
 /// </summary>
 public sealed class ClavesDeHermanos
