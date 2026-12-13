@@ -6,9 +6,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
     /// Asignar Trabajadores del Tenant TEC a un contrato de acceso (revisión Codex de la PR #483, hallazgo 1): el singular y el
-    /// lote solo miraban el vínculo del contrato (<c>app_inbound_tec_contratos_vinculados()</c>, que filtra por la columna de
-    /// compatibilidad <c>TenantContratistaId</c>), así que un vínculo histórico bastaba para asignar: con la Participación del
-    /// Tenant TEC retirada o anulada, o con el contrato ya cerrado.
+    /// lote requieren una Participación asignable. <c>app_inbound_tec_contratos_vinculados()</c> filtra por Participación
+    /// visible, pero la visibilidad por sí sola no basta para asignar. Un contrato cerrado o una Participación Retirada
+    /// con efecto futuro pueden seguir visibles.
     /// <para>
     /// Añade <c>app_inbound_tec_participacion_asignable(p_contrato)</c>, <c>SECURITY DEFINER</c> con el contrato de
     /// <c>app_inbound_tec_participacion_vigente()</c>: la guardia de FalloCerradoLecturaInbound justo tras el BEGIN, la del
@@ -16,8 +16,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// otro Tenant TEC no devuelve nada), <c>search_path</c> fijo, <c>REVOKE</c> a <c>PUBLIC</c> y a los otros dos roles de
     /// aplicación y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>, porque nace con su consumidor
     /// (<c>LectorContratosVinculadosTecEnBase.ContratoAdmiteAsignacionesAsync</c>, que usan los dos Commands de asignar y la
-    /// Query del detalle). Devuelve el id del contrato pedido, como mucho una fila, si está vinculado (mismo <c>WHERE</c> que
-    /// las otras dos, línea Inbound del Tenant TCE incluida) y hoy admite asignaciones (CONTRATO de la coordinadora,
+    /// Query del detalle). Devuelve el id del contrato pedido, como mucho una fila, si cumple el filtro de compatibilidad
+    /// y de línea Inbound del Tenant TCE y hoy admite asignaciones (CONTRATO de la coordinadora,
     /// 2026-12-10):
     /// <list type="bullet">
     /// <item>el contrato no está en un estado terminal: Pendiente de confirmar, Activo o Suspendido, y sin cierre real;</item>

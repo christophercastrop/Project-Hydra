@@ -172,7 +172,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     {
         var participaciones = ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
-        foreach (var (empresaContratistaId, requisitos) in participaciones)
+        foreach (var (_, empresaContratistaId, requisitos) in participaciones)
         {
             var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
             var deTrabajadores = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();

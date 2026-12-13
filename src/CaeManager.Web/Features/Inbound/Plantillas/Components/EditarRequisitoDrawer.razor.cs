@@ -24,6 +24,10 @@ public partial class EditarRequisitoDrawer
     private RequisitoPlantillaDto? RequisitoEditable =>
         Visible && Plantilla.Activa && Plantilla.PuedeEditar && Requisito is { Activo: true } ? Requisito : null;
 
+    private bool TipoPropioArchivado =>
+        _documentales?.TipoRequisitoArchivado == true
+        || (Requisito is { } requisito && Referencias.TiposParaAlta?.Contains(requisito.TipoDocumentoId) == false);
+
     private IEnumerable<TipoDocumentoListaDto> TiposEquivalentesDisponibles =>
         Referencias.Tipos.Values.Where(Referencias.AdmiteAlta)
             .Where(t => t.Id != Requisito?.TipoDocumentoId && PlantillaRequisitosUi.EntidadDe(t.AmbitoAplicacion) == Requisito?.Entidad
@@ -48,7 +52,7 @@ public partial class EditarRequisitoDrawer
             _documentales = datos;
             if (datos is null)
                 _avisoDocumental = Textos["RequisitoNoDisponible"];
-            else if (!datos.AdmiteAlta || !TiposEquivalentesDisponibles.Any(t => t.Id == _tipoEquivalente))
+            else if (!datos.AdmiteAlta || TipoPropioArchivado || !TiposEquivalentesDisponibles.Any(t => t.Id == _tipoEquivalente))
                 _tipoEquivalente = null;
         }
         catch (Exception)
@@ -78,7 +82,7 @@ public partial class EditarRequisitoDrawer
                 }
                 if (retirada is not null && datos.Activas.Contains(retirada))
                     resultado = await Mediator.Send(new RetirarEquivalenciaDocumentalCommand(retirada.Id, retirada.Version));
-                else if (retirada is null && datos.AdmiteAlta && _tipoEquivalente is { } tipoId)
+                else if (retirada is null && datos.AdmiteAlta && !TipoPropioArchivado && _tipoEquivalente is { } tipoId)
                     resultado = await Mediator.Send(new CrearEquivalenciaDocumentalCommand(tipoId, requisito.Id));
                 else
                     return;

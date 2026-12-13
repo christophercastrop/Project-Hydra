@@ -174,14 +174,16 @@ public class ComunicacionesInboundHostedRegistroSinDatosPersonalesTests
         try
         {
             await servicio.StartAsync(cancellationToken);
-            // Margen amplio: el primer modelo de EF sobre SQLite tarda varios segundos con la máquina cargada
-            // (preflight 2026-12-07: TimeoutException a los 5 s). Solo protege de un cuelgue.
-            await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
+            // El líder cancela en su finally. Si falla el ciclo, el servicio registra el error después.
+            // La finalización de ExecuteTask indica que ya se han escrito todas las entradas. El límite solo evita un cuelgue.
+            await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // El líder detiene el servicio al terminar el ciclo, antes del siguiente intervalo.
         }
+
+        cancellationToken.IsCancellationRequested.Should().BeTrue("el líder debe haber terminado el ciclo");
     }
 
     private static IOException ExcepcionConCorreo() => new(CorreoPersonal, new TimeoutException(CorreoPersonal));

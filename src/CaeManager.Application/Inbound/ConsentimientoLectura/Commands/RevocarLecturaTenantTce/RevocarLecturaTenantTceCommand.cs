@@ -16,7 +16,8 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarL
 /// (C2). La revocación no se liga al consentimiento: sobrevive a una revocación global y a un consentimiento nuevo
 /// (Chris, 2026-12-02). Volver a dar lectura es <c>RestablecerLecturaTenantTceCommand</c>.
 /// </summary>
-/// <param name="TenantTceId">El Tenant TCE. Solo uno con algún contrato de acceso vinculado con el Tenant activo.</param>
+/// <param name="TenantTceId">El Tenant TCE con contrato visible o con una confirmación o asignación registrada
+/// en el Tenant TEC, incluso si la confirmación fue sustituida o la asignación retirada.</param>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record RevocarLecturaTenantTceCommand(Guid TenantTceId) : ICommand;
 

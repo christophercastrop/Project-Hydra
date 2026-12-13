@@ -415,7 +415,10 @@
     <value>No hay otros tipos de documento disponibles.</value>
   </data>
   <data name="DocumentalesAyuda" xml:space="preserve">
-    <value>Un documento de otro tipo puede acreditar el requisito. Añadir o retirar una equivalencia tiene efecto inmediato, aunque canceles la edición del requisito.</value>
+    <value>Un documento de otro tipo puede acreditar el requisito mientras ninguno de los dos tipos esté archivado. Añadir o retirar una equivalencia tiene efecto inmediato, aunque canceles la edición del requisito.</value>
+  </data>
+  <data name="EquivalenciasTipoArchivado" xml:space="preserve">
+    <value>El tipo de documento del requisito está archivado. No puedes añadir equivalencias.</value>
   </data>
   <data name="EquivalenciaTipoRequisitoArchivado" xml:space="preserve">
     <value>Se archivó el tipo del requisito</value>

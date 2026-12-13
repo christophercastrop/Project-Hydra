@@ -349,6 +349,57 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     private const string AvisoPanel = ".drawer-aviso .alerta-formulario-panel[role='alert']";
     private const string RetirarEquivalencia = "button[aria-label='Retirar equivalencia de Formación en altura']";
 
+    [Fact]
+    public async Task El_tipo_propio_archivado_impide_anadir_equivalencias_pero_permite_retirarlas()
+    {
+        var mediador = Preparar();
+        ConEpi(mediador, DestinatarioRequisito.Todos, TiposContratacion.Todos, []);
+        mediador.Archivados.Add(TipoPropioId);
+        var fila = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLibreId, Guid.NewGuid());
+        mediador.Documentales = new([fila], true, true);
+
+        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+        cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
+        cut.FindAll($"{Documentales} select").Should().BeEmpty();
+        cut.FindAll($"{Documentales} button").Should().NotContain(b => b.TextContent.Trim() == "Añadir equivalencia");
+        cut.Find(Documentales).TextContent.Should().Contain("El tipo de documento del requisito está archivado").And.NotContain("N1");
+
+        await cut.Find(RetirarEquivalencia).ClickAsync(new());
+        mediador.Enviadas.OfType<RetirarEquivalenciaDocumentalCommand>().Should()
+            .Equal(new RetirarEquivalenciaDocumentalCommand(fila.Id, fila.Version));
+    }
+
+    [Fact]
+    public async Task Si_se_archiva_el_tipo_con_el_panel_abierto_la_relectura_bloquea_el_alta_incluso_al_retirar_la_ultima_equivalencia()
+    {
+        var mediador = Preparar();
+        var primera = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLegalId, Guid.NewGuid());
+        var segunda = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLibreId, Guid.NewGuid());
+        mediador.Documentales = new([primera, segunda], true, true);
+        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+        cut.FindAll($"{Documentales} select").Should().ContainSingle();
+
+        // Las referencias de la pantalla siguen incluyendo el tipo propio.
+        mediador.Documentales = new([segunda with { TipoRequisitoArchivado = true }], true, false, TipoRequisitoArchivado: true);
+        await cut.Find("button[aria-label='Retirar equivalencia de Aptitud médica']").ClickAsync(new());
+        ComprobarAltaBloqueada();
+
+        mediador.Documentales = new([], true, false, TipoRequisitoArchivado: true);
+        await cut.Find(RetirarEquivalencia).ClickAsync(new());
+        cut.FindAll($"{Documentales} .cfg-nuevo-fila").Should().BeEmpty();
+        ComprobarAltaBloqueada();
+        mediador.Enviadas.OfType<RetirarEquivalenciaDocumentalCommand>().Should().Equal(
+            new RetirarEquivalenciaDocumentalCommand(primera.Id, primera.Version),
+            new RetirarEquivalenciaDocumentalCommand(segunda.Id, segunda.Version));
+
+        void ComprobarAltaBloqueada()
+        {
+            cut.FindAll($"{Documentales} select").Should().BeEmpty();
+            cut.FindAll($"{Documentales} button").Should().NotContain(b => b.TextContent.Trim() == "Añadir equivalencia");
+            cut.Find(Documentales).TextContent.Should().Contain("El tipo de documento del requisito está archivado").And.NotContain("N1");
+        }
+    }
+
     [Theory]
     [InlineData(false, false, true)]
     [InlineData(true, false, true)]
@@ -363,7 +414,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         if (referenciasActualizadas && propioArchivado) mediador.Archivados.Add(TipoPropioId);
         if (referenciasActualizadas && equivalenteArchivado) mediador.Archivados.Add(TipoLibreId);
         var fila = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLibreId, Guid.NewGuid(), propioArchivado, equivalenteArchivado);
-        mediador.Documentales = new([fila, new(Guid.NewGuid(), TipoLegalId, Guid.NewGuid(), propioArchivado)], true, true);
+        mediador.Documentales = new([fila, new(Guid.NewGuid(), TipoLegalId, Guid.NewGuid(), propioArchivado)], true, !propioArchivado, propioArchivado);
 
         var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
         cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
@@ -398,7 +449,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     public void En_catalan_se_identifican_ambos_tipos_archivados_y_solo_se_indica_la_retirada_si_se_puede_editar(bool puedeEditar)
     {
         var mediador = Preparar();
-        mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid(), true, true)], puedeEditar, puedeEditar);
+        mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid(), true, true)], puedeEditar, false, TipoRequisitoArchivado: true);
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         try
         {

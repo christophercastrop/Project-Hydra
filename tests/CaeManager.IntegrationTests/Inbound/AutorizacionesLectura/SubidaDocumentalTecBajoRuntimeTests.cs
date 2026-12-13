@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumen
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.Senales;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
@@ -545,6 +546,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await lectura.AsignacionesTrabajadorContratoAcceso.SingleAsync()).RetiradaEnUtc.Should().NotBeNull();
         var documentos = await lectura.Documentos.AsNoTracking().ToListAsync();
         documentos.Should().HaveCount(renovacion ? 2 : 1);
+        (await lectura.EventosBandejaSalida.Where(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable)
+            .Select(e => e.AgregadoId).ToListAsync()).Should().BeEquivalentTo(documentos.Select(d => d.Id));
         var vigente = documentos.Single(d => !d.EstaSustituido);
         if (!falloDevuelto)
             perdida.Confirmado.Should().Be(vigente.Id);
@@ -584,6 +587,9 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             reintento.Rechazo.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
             var pendiente = await escritura.Documentos.AsNoTracking().SingleAsync(ct);
             (await lectura.Documentos.AnyAsync(ct)).Should().BeFalse();
+            (await escritura.EventosBandejaSalida.SingleAsync(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable, ct))
+                .AgregadoId.Should().Be(pendiente.Id);
+            (await lectura.EventosBandejaSalida.AnyAsync(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable, ct)).Should().BeFalse();
             _almacen.Archivos.Should().ContainKey(pendiente.ArchivoUrl!);
             respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
             respuesta.Mensaje.Should().Be(
@@ -592,6 +598,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         });
 
         var confirmado = await lectura.Documentos.SingleAsync();
+        (await lectura.EventosBandejaSalida.SingleAsync(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable))
+            .AgregadoId.Should().Be(confirmado.Id);
         _almacen.Archivos.Should().ContainKey(confirmado.ArchivoUrl!);
         observador.Publicaciones.Should().BeEmpty();
         (await SenalesAsync()).Should().Be(senalesAntes);

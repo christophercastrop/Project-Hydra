@@ -120,7 +120,7 @@ internal sealed class ExigenciasDelCentro(
     /// <summary>El tipo de documento de un requisito ya leído, o nulo si no se encuentra.</summary>
     public TipoDocumento? Tipo(Guid tipoDocumentoId) => tipos.GetValueOrDefault(tipoDocumentoId);
 
-    private IReadOnlyList<RequisitoEfectivo> Resolver(
+    internal IReadOnlyList<RequisitoEfectivo> Resolver(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
     {
         var capas = capasPorContrato.GetValueOrDefault(contratoId) ?? [];
@@ -193,7 +193,7 @@ internal static class ValoradorRequisitoInbound
         ContratosDelLoteQueCuentanAsync(contratosContext.ContratosAcceso.Where(c => c.CentroId == centroId), hoy, cancellationToken);
 
     internal static async Task<List<ContratoAcceso>> ContratosDelLoteQueCuentanAsync(
-        IQueryable<ContratoAcceso> contratos, DateOnly hoy, CancellationToken cancellationToken)
+        IQueryable<ContratoAcceso> contratos, DateOnly hoy, CancellationToken cancellationToken, Action<ContratoAcceso>? revisarVinculos = null)
     {
         var activosYVigentes = await contratos.AsNoTracking()
             .Include(c => c.Participaciones)
@@ -201,6 +201,8 @@ internal static class ValoradorRequisitoInbound
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
+        if (revisarVinculos is not null)
+            activosYVigentes.ForEach(revisarVinculos);
         return activosYVigentes
             .Where(c => c.Participaciones.Any(p => p.TenantContratistaId is not null && p.VigenteEn(hoy)))
             .ToList();
