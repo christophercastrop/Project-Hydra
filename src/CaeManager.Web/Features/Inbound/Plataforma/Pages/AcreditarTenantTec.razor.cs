@@ -1,6 +1,8 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
 using CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 using CaeManager.Application.Tenants.Queries.ObtenerTenantObjetivoSesion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using MediatR;
@@ -101,7 +103,7 @@ public partial class AcreditarTenantTec
 
     private static readonly Dictionary<string, string> ClavesDeError = new()
     {
-        ["Contexto.SeleccionObsoleta"] = "ErrorSeleccionObsoleta",
+        [GuardaPestanaObsoletaBehavior<MarcarTenantComoParticipanteTecCommand, Result>.CodigoError] = "ErrorSeleccionObsoleta",
         ["Autorizacion.SoloLectura"] = "ErrorSesionNoVigente",
         ["Autorizacion.SesionPrivilegiadaSoloLectura"] = "ErrorSesionNoVigente",
         ["Autorizacion.AprovisionamientoFueraDelTenantObjetivo"] = "ErrorSesionNoVigente",
