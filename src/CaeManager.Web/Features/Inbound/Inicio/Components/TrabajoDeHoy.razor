@@ -79,7 +79,7 @@
             var diagnostico = DiagnosticoExcepcion.Describir(error);
             Registro.LogError("No se pudo abrir la cola de validación Inbound desde el Inicio. {Diagnostico}", diagnostico);
             // La excepción original y sus causas pueden contener datos personales.
-            Alerta.CapturarExcepcion(new InvalidOperationException($"Inicio Inbound. {diagnostico}"));
+            Alerta.CapturarExcepcion(new InvalidOperationException(Textos["FalloAlAbrirCola", diagnostico]));
             _mensaje = TextosValidacion["ErrorCargaCola"];
         }
         finally

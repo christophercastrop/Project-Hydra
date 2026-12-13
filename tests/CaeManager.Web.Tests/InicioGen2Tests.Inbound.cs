@@ -163,8 +163,11 @@ public partial class InicioGen2Tests
         Renderer.UnhandledException.IsCompleted.Should().BeFalse();
     }
 
-    [Fact]
-    public void Un_fallo_al_pulsar_se_anuncia_en_el_bloque_y_permite_reintentar()
+    [Theory]
+    [InlineData("es-ES", "No se pudo cargar la cola", "No se pudo abrir la cola de validación desde el inicio.")]
+    [InlineData("ca-ES", "No s'ha pogut carregar la cua", "No s'ha pogut obrir la cua de validació des de l'inici.")]
+    public void Un_fallo_al_pulsar_se_anuncia_en_el_bloque_y_permite_reintentar(
+        string cultura, string mensaje, string aviso)
     {
         var mediador = PrepararInicioInbound();
         var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
@@ -172,7 +175,7 @@ public partial class InicioGen2Tests
         var causa = new PostgresException("persona@ejemplo.test", "ERROR", "ERROR", "57014");
         var error = new InvalidOperationException("Fallo de la consulta", causa);
         mediador.RespuestaColaInbound = Task.FromException<IReadOnlyList<DocumentoPendienteInboundDto>>(error);
-        var cut = Renderizar(mediador);
+        var cut = Renderizar(mediador, cultura: cultura);
         var bloque = cut.FindComponent<TrabajoDeHoy>();
 
         bloque.Find("button").Click();
@@ -183,10 +186,11 @@ public partial class InicioGen2Tests
         entrada.Nivel.Should().Be(LogLevel.Error);
         entrada.Contenido.Should().Contain(diagnostico);
         var alerta = Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>().Which;
-        alerta.Capturadas.Should().ContainSingle().Which.ToString().Should().Contain(diagnostico)
-            .And.NotContainAny(error.Message, causa.MessageText);
+        var excepcion = alerta.Capturadas.Should().ContainSingle().Which;
+        excepcion.Message.Should().Be($"{aviso} {diagnostico}");
+        excepcion.ToString().Should().NotContainAny(error.Message, causa.MessageText);
         cut.FindAll("[data-limite-errores]").Should().BeEmpty();
-        bloque.Find("[role=status]").TextContent.Should().Be("No se pudo cargar la cola");
+        bloque.Find("[role=status]").TextContent.Should().Be(mensaje);
         bloque.Find("button").HasAttribute("disabled").Should().BeFalse();
         NavegacionesDeInicio.Should().Be(0);
         Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().BeEmpty();
