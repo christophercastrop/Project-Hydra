@@ -133,6 +133,47 @@ public class AltaTenantPropietarioTests : BunitContext
         pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("Contexto.SeleccionObsoleta")]
+    [InlineData("Autorizacion.ComandoFueraDelRestablecimiento")]
+    [InlineData("Autorizacion.ComandoFueraDeLaRevocacion")]
+    [InlineData("Autorizacion.ComandoFueraDeLaConcesionAdministrador")]
+    [InlineData("Autorizacion.ComandoFueraDelAjusteSegundoFactor")]
+    [InlineData("Autorizacion.BreakGlassSinCaminoDeEscritura")]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura")]
+    [InlineData("Autorizacion.ComandoFueraDelAprovisionamiento")]
+    [InlineData("Autorizacion.SoloLectura")]
+    [InlineData("Tenant.Suspendido")]
+    [InlineData("Comercial.Suspendido")]
+    [InlineData("Comercial.SoloLectura")]
+    [InlineData("Autorizacion.OperacionQueYaNoAutoriza")]
+    [InlineData("Autorizacion.ComandoFueraDelPapelInbound")]
+    [InlineData("TenantPropietario.SinUsuario")]
+    [InlineData("TenantPropietario.SinPermiso")]
+    public async Task El_rechazo_por_permisos_o_sesion_permite_reintentar_sin_avisar_al_equipo_tecnico(string codigo)
+    {
+        _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(Error.Crear(codigo, "detalle interno")));
+        var pagina = await RellenarAsync();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.Find("[role=alert]").TextContent.Should().Contain("Comprueba los permisos de tu sesión")
+            .And.NotContain("equipo técnico").And.NotContain("detalle interno");
+        pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Desconocido")]
+    [InlineData("Autorizacion.Desconocida")]
+    [InlineData("Concurrencia.Conflicto")]
+    public async Task Sin_certeza_del_resultado_no_afirma_que_el_alta_se_haya_revertido_ni_permite_repetirla(string codigo)
+    {
+        _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(Error.Crear(codigo, "detalle interno")));
+        var pagina = await RellenarAsync();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.Find("[role=alert]").TextContent.Should().Contain("No sabemos si se completó")
+            .And.NotContain("No se ha creado nada").And.NotContain("detalle interno");
+        pagina.FindAll("input, button").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Bloquea_el_segundo_envio_y_si_se_pierde_la_respuesta_no_afirma_que_haya_revertido()
     {

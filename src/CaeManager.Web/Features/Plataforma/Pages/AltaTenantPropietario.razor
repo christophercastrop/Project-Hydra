@@ -105,6 +105,31 @@
             && await Mediator.Send(new ObtenerIdentidadPlataformaQuery()) is { CapacidadActiva: null, UsuarioSimuladoId: null };
     }
 
+    // Solo los rechazos conocidos anteriores al COMMIT permiten asegurar que no se creó nada.
+    private static readonly Dictionary<string, string> ClavesDeError = new()
+    {
+        ["Contexto.SeleccionObsoleta"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelRestablecimiento"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDeLaRevocacion"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDeLaConcesionAdministrador"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelAjusteSegundoFactor"] = "AltaRechazada",
+        ["Autorizacion.BreakGlassSinCaminoDeEscritura"] = "AltaRechazada",
+        ["Autorizacion.SesionPrivilegiadaSoloLectura"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelAprovisionamiento"] = "AltaRechazada",
+        ["Autorizacion.SoloLectura"] = "AltaRechazada",
+        ["Tenant.Suspendido"] = "AltaRechazada",
+        ["Comercial.Suspendido"] = "AltaRechazada",
+        ["Comercial.SoloLectura"] = "AltaRechazada",
+        ["Autorizacion.OperacionQueYaNoAutoriza"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelPapelInbound"] = "AltaRechazada",
+        ["TenantPropietario.SinUsuario"] = "AltaRechazada",
+        ["TenantPropietario.SinPermiso"] = "AltaRechazada",
+        ["TenantPropietario.NombreDuplicado"] = "AltaDuplicada",
+        [ErroresCrearTenantPropietario.PrimerAdministradorNoCreado.Codigo] = "AltaCuenta",
+        [ErroresCrearTenantPropietario.CifNoValido.Codigo] = "AltaCifInvalido",
+        [ErroresCrearTenantPropietario.FalloTecnico.Codigo] = "AltaFalloTecnico",
+    };
+
     private async Task CrearAsync()
     {
         if (!PuedeCrear) return;
@@ -123,14 +148,10 @@
                 _nombre.Trim(), _razon.Trim(), _cif.Trim(), _correo.Trim(), _persona.Trim()));
             if (resultado.EsFallido)
             {
-                _error = Textos[resultado.Error.Codigo switch
-                {
-                    "TenantPropietario.NombreDuplicado" => "AltaDuplicada",
-                    "TenantPropietario.PrimerAdministradorNoCreado" => "AltaCuenta",
-                    "TenantPropietario.CifNoValido" => "AltaCifInvalido",
-                    "TenantPropietario.SinPermiso" or "TenantPropietario.SinUsuario" => "AltaRechazada",
-                    _ => "AltaFalloTecnico",
-                }];
+                if (ClavesDeError.TryGetValue(resultado.Error.Codigo, out var clave))
+                    _error = Textos[clave];
+                else
+                    _incierta = true;
                 return;
             }
 
