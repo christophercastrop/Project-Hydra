@@ -38,7 +38,8 @@ public class TraduccionLecturaDocumentalInboundTests
         Regex.Matches(cuerpo, $@"JOIN LATERAL public\.{funcion}\(").Should().ContainSingle();
         var parametros = Regex.Matches(cuerpo, @"@\w+").Select(m => m.Value).ToArray();
         parametros.Should().HaveCount(contratos).And.OnlyHaveUniqueItems("repetir un contrato duplicaría su traza");
-        ids.Should().OnlyContain(id => !cuerpo.Contains(id.ToString()), "los contratos viajan como parámetros");
+        ids.Should().OnlyContain(id => !cuerpo.Contains(id.ToString()), "los contratos viajan como parámetros")
+            .And.OnlyContain(id => Regex.Matches(sql, id.ToString()).Count == 1, "cada contrato viaja en un solo parámetro");
     }
 
     private static string Traducir(CaeManagerDbContext contexto, string forma, Guid[] ids)
