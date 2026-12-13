@@ -185,8 +185,12 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         await db.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM "EventosBandejaSalida" WHERE "Id" = {evento.Id} FOR UPDATE
             """);
+        await otro.Database.OpenConnectionAsync();
+        var pidPrimero = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+        var pidSegundo = ((NpgsqlConnection)otro.Database.GetDbConnection()).ProcessID;
+        pidSegundo.Should().NotBe(pidPrimero);
         var concurrente = RecuperarAsync(otro, evento.Id);
-        await EsperarUnaSesionBloqueadaAsync("la otra recuperación debe esperar por la fila del evento");
+        await EsperarBloqueoDeRecuperacionAsync(pidPrimero, pidSegundo, concurrente);
         concurrente.IsCompleted.Should().BeFalse();
         await RecuperarAsync(db, evento.Id);
         await transaccion.CommitAsync();
@@ -301,6 +305,31 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         carga.RootElement.EnumerateObject().Single().Name.Should().Be("DocumentoId");
         carga.RootElement.GetProperty("DocumentoId").GetGuid().Should().Be(vigente.Id);
         return evento;
+    }
+
+    private async Task EsperarBloqueoDeRecuperacionAsync(int pidPrimero, int pidSegundo, Task concurrente)
+    {
+        await using var observador = new NpgsqlConnection(Cadena);
+        await observador.OpenAsync();
+        await using var espera = new NpgsqlCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND usename = 'cae_app_runtime'
+                   AND pid = @segundo AND wait_event_type = 'Lock'
+                   AND @primero = ANY(pg_blocking_pids(pid)))
+            """, observador);
+        espera.Parameters.AddWithValue("primero", pidPrimero);
+        espera.Parameters.AddWithValue("segundo", pidSegundo);
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while (!concurrente.IsCompleted && DateTime.UtcNow < limite)
+        {
+            if ((bool)(await espera.ExecuteScalarAsync())!)
+                return;
+            await Task.Delay(25);
+        }
+        if (concurrente.IsCompleted)
+            await concurrente;
+        throw new InvalidOperationException($"La segunda recuperación ({pidSegundo}) no esperó el bloqueo del evento de la primera ({pidPrimero}).");
     }
 
     private static Task RecuperarAsync(CaeManagerDbContext contexto, Guid id) =>
