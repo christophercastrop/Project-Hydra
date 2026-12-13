@@ -996,13 +996,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         porteria.ChangeTracker.Entries().Should().BeEmpty();
     }
 
-    private async Task<(Guid Evidencia, Guid Portero, CredencialAcceso Credencial)> PrepararEntradaAutorizadaAsync()
+    private async Task<(Guid Evidencia, Guid Portero, CredencialAcceso Credencial)> PrepararEntradaAutorizadaAsync(int? serieAnterior = null)
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
         var portero = Guid.NewGuid();
         var centro = _contrato.CentroId;
         var credencial = CredencialAcceso.Emitir(new(_contratista.Id, _ana, "Ana Pérez", "12345678Z"),
-            _usuarioLector, DateTime.UtcNow, null);
+            _usuarioLector, DateTime.UtcNow, serieAnterior);
         await using (var contexto = Contexto(_lector.Id))
         {
             var rol = await contexto.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
@@ -1379,7 +1379,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private static int Pid(CaeManagerDbContext contexto) =>
         ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
 
-    private async Task<bool> EsperaAlBloqueanteAsync(int bloqueante)
+    private async Task<bool> EsperaAlBloqueanteAsync(int bloqueante, Task? operacion = null)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -1397,7 +1397,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 return true;
             await Task.Delay(100);
         }
-        while (DateTime.UtcNow < limite);
+        while (operacion?.IsCompleted != true && DateTime.UtcNow < limite);
 
         return false;
     }
@@ -1546,12 +1546,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, params Guid[] centros) : IFirmanteCredencialAcceso
     {
         public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
 
         public CredencialVerificada Verificar(string? token) =>
-            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+            new("k1", credencial.Id, credencial.Serie,
+                centros.Select(id => new CentroConFechaMaxima(id, DiaDeNegocio.Hoy().AddDays(30))).ToArray());
 
         public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
     }

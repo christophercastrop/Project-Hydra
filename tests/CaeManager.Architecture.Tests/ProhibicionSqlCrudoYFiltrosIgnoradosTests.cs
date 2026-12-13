@@ -829,6 +829,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // propio). No lee ni escribe filas, así que no salta el filtro global ni la RLS; exige una transacción abierta.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/RegistroAccesoRepository.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
 
+        // Portería: FOR SHARE impide cambiar la serie o revocar la credencial entre la comprobación y el registro.
+        // Bajo RLS, con el Tenant propietario y el identificador parametrizados, en la transacción del registro.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RegistroAccesoRepository.cs", "var filas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+
         // #2008: el servicio de fondo reclama la solicitud pendiente del Tenant en curso con FOR UPDATE SKIP LOCKED,
         // como TrabajoAnalisisDocumentoRepository, para que dos réplicas no generen la misma exportación si la
         // elección de líder se pierde a mitad. Corre bajo cae_app_runtime con el Tenant explícito: RLS acota la fila.

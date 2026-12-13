@@ -376,6 +376,15 @@ public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
     Task BloquearDelTrabajadorEnCentroAsync(
         Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
 
+    /// <summary>Solo para la entrada, tras bloquear al usuario de portería y antes de bloquear la credencial.</summary>
+    Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Impide regenerar o revocar la credencial hasta el final de la transacción. Devuelve falso si la fila no es visible.
+    /// La comprobación de la serie debe releer la credencial después de tomar este bloqueo compartido.
+    /// </summary>
+    Task<bool> BloquearCredencialAsync(Guid tenantTceId, Guid credencialId, CancellationToken cancellationToken = default);
+
     void Agregar(RegistroAcceso registro);
 
     /// <summary>

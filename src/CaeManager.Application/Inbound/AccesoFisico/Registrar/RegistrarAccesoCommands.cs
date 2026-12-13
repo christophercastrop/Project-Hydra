@@ -234,7 +234,7 @@ internal sealed class RegistradorAcceso(
             delToken.TenantId, solicitud.CentroId, delToken.TenantOrigenId, delToken.TrabajadorOrigenId, cancellationToken);
 
         // Primero el Trabajador. Mientras se espera puede ganar la retirada de la asignación. Después se comparte
-        // el candado de AsignarCentrosControlAcceso hasta confirmar. Solo la entrada bloquea además la vigencia al guardar.
+        // el candado de AsignarCentrosControlAcceso hasta confirmar.
         await comprobador.BloquearAsignacionesAsync(delToken.TenantId, usuarioId, cancellationToken);
 
         // La primera autorización solo permite llegar al cerrojo. La proyección y la identidad válidas son las
@@ -247,6 +247,13 @@ internal sealed class RegistradorAcceso(
         // Un reintento con la misma clave que esperaba al cerrojo encuentra ya la fila del primero.
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
             return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
+
+        // La baja espera a la vigencia y la regeneración bloquea el Centro antes de actualizar la credencial.
+        // Tomar la vigencia primero evita el ciclo entre las tres operaciones. La salida admite el Centro de baja.
+        if (tipo == TipoRegistroAcceso.Entrada)
+            await registros.BloquearVigenciaDelCentroAsync(solicitud.CentroId, cancellationToken);
+        if (!await registros.BloquearCredencialAsync(delToken.TenantId, delToken.Id, cancellationToken))
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
 
         // Ambos movimientos se ordenan bajo el mismo cerrojo. La vigencia siempre usa la hora real del servidor.
         var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(

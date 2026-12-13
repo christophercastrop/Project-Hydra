@@ -148,7 +148,10 @@ public partial class ComprobarCredencialTests
 
         var cerrojo = $"cerrojo:{_credencial.TenantId}:{_centro}:{_tenantContratista}:{_trabajador}";
         _registros.Traza.Should().ContainSingle(t => t == cerrojo);
-        _registros.Traza.Should().ContainInOrder("abre", cerrojo, "clave", "ultimo", "hora", "guarda", "confirma");
+        _registros.Traza.Should().NotContain($"vigencia:{_centro}");
+        _registros.Traza.Should().ContainInOrder($"lee:{_credencial.Id}", "abre", cerrojo,
+            $"usuario:{_credencial.TenantId}:{_portero}", "clave", $"credencial:{_credencial.TenantId}:{_credencial.Id}",
+            "ultimo", "hora", $"lee:{_credencial.Id}", "evalua", "guarda", "confirma");
         _registros.Traza.Count(t => t == "hora").Should().Be(1, "un único instante fecha la salida y da el día de la comprobación");
     }
 
@@ -162,8 +165,28 @@ public partial class ComprobarCredencialTests
 
         var cerrojo = $"cerrojo:{_credencial.TenantId}:{_centro}:{_tenantContratista}:{_trabajador}";
         _registros.Traza.Should().ContainSingle(t => t == cerrojo);
-        _registros.Traza.Should().ContainInOrder("abre", cerrojo, "clave", "ultimo", "hora", "guarda", "confirma");
+        _registros.Traza.Should().ContainInOrder($"lee:{_credencial.Id}", "abre", cerrojo,
+            $"usuario:{_credencial.TenantId}:{_portero}", "clave", $"vigencia:{_centro}",
+            $"credencial:{_credencial.TenantId}:{_credencial.Id}", "ultimo", "hora", $"lee:{_credencial.Id}",
+            "evalua", "guarda", "confirma");
         _registros.Traza.Count(t => t == "hora").Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(TipoRegistroAcceso.Entrada)]
+    [InlineData(TipoRegistroAcceso.Salida)]
+    public async Task Si_falta_la_fila_al_bloquear_la_credencial_no_evalua_ni_registra(TipoRegistroAcceso tipo)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _registros.Traza.Clear();
+        _registros.FaltaCredencial = true;
+
+        var resultado = tipo == TipoRegistroAcceso.Salida ? await Salir(Token()) : await Entrar(Token());
+
+        resultado.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Traza.Should().Contain("deshace").And.NotContain("evalua").And.NotContain("guarda");
+        _registros.Filas.Should().ContainSingle();
     }
 
     [Fact]
@@ -697,7 +720,7 @@ public partial class ComprobarCredencialTests
         var reloj = new RelojQueAnota(horaDelServidor ?? Ahora, _registros.Traza);
         using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(horaDelFlujo ?? horaDelServidor ?? Ahora));
         var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
-        var evidencias = new EvidenciasFalsas(_evidencias);
+        var evidencias = new EvidenciasFalsas(_evidencias, _registros.Traza);
         return comando switch
         {
             RegistrarEntradaCommand entrada => await new RegistrarEntradaCommandHandler(
@@ -728,6 +751,7 @@ public partial class ComprobarCredencialTests
         public Guid? CredencialGanadora { get; set; }
         public bool LaBaseRechazaLaParticipacion { get; set; }
         public bool CentroDeBajaAlGuardar { get; set; }
+        public bool FaltaCredencial { get; set; }
 
         /// <summary>Lo que cambia otra sesión mientras este registro esperaba al cerrojo.</summary>
         public Action? AlTomarElCerrojo { get; set; }
@@ -758,6 +782,18 @@ public partial class ComprobarCredencialTests
             Traza.Add($"cerrojo:{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}");
             AlTomarElCerrojo?.Invoke();
             return Task.CompletedTask;
+        }
+
+        public Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default)
+        {
+            Traza.Add($"vigencia:{centroId}");
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> BloquearCredencialAsync(Guid tenantTceId, Guid credencialId, CancellationToken cancellationToken = default)
+        {
+            Traza.Add($"credencial:{tenantTceId}:{credencialId}");
+            return Task.FromResult(!FaltaCredencial);
         }
 
         public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default)

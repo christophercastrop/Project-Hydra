@@ -36,13 +36,36 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
     public Task BloquearDelTrabajadorEnCentroAsync(
         Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
     {
-        // Una instantánea anterior a la espera ocultaría la salida o la retirada que acaba de confirmarse.
-        if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
-            throw new InvalidOperationException("El registro de acceso exige una transacción READ COMMITTED.");
+        ExigirTransaccion();
 
         var clave = $"{EspacioCerrojo}{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}";
         return dbContext.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
+
+    public Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default)
+    {
+        ExigirTransaccion();
+        cancellationToken.ThrowIfCancellationRequested();
+        return dbContext.BloquearVigenciaDeCentrosAsync([centroId], paraEntrada: true);
+    }
+
+    public async Task<bool> BloquearCredencialAsync(Guid tenantTceId, Guid credencialId, CancellationToken cancellationToken = default)
+    {
+        ExigirTransaccion();
+        var filas = await dbContext.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM public."CredencialesAcceso"
+            WHERE "TenantId" = {tenantTceId} AND "Id" = {credencialId}
+            FOR SHARE
+            """).ToListAsync(cancellationToken);
+        return filas.Count == 1;
+    }
+
+    private void ExigirTransaccion()
+    {
+        // Una instantánea anterior a la espera ocultaría una salida, retirada o regeneración recién confirmada.
+        if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
+            throw new InvalidOperationException("El registro de acceso exige una transacción READ COMMITTED.");
     }
 
     public void Agregar(RegistroAcceso registro) => dbContext.RegistrosAcceso.Add(registro);
