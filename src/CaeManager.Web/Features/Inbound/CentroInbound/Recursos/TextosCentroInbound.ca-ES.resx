@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="MisCentros" xml:space="preserve">
+    <value>Els meus Centres</value>
+  </data>
+  <data name="SubtituloCentros" xml:space="preserve">
+    <value>Els Centres que reben Empreses contractistes amb un contracte d'accés.</value>
+  </data>
+  <data name="ErrorCargaCentros" xml:space="preserve">
+    <value>No s'han pogut carregar els Centres</value>
+  </data>
+  <data name="ReintentarDescripcion" xml:space="preserve">
+    <value>Torna-ho a provar en uns segons.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintenta</value>
+  </data>
+  <data name="SinCentros" xml:space="preserve">
+    <value>Encara no hi ha Centres amb contractes d'accés</value>
+  </data>
+  <data name="SinCentrosDescripcion" xml:space="preserve">
+    <value>Quan es doni d'alta un contracte d'accés, el Centre corresponent apareixerà aquí.</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="Cliente" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="EmpresasContratistas" xml:space="preserve">
+    <value>Empreses contractistes</value>
+  </data>
+  <data name="Contratos" xml:space="preserve">
+    <value>Contractes</value>
+  </data>
+  <data name="CentroNoDisponible" xml:space="preserve">
+    <value>Centre no disponible</value>
+  </data>
+  <data name="ConContratoActivo" xml:space="preserve">
+    <value>amb contracte actiu</value>
+  </data>
+  <data name="Centros" xml:space="preserve">
+    <value>Centres</value>
+  </data>
+  <data name="RutaNavegacion" xml:space="preserve">
+    <value>Ruta de navegació</value>
+  </data>
+  <data name="ErrorCargaCentro" xml:space="preserve">
+    <value>No s'ha pogut carregar el Centre</value>
+  </data>
+  <data name="HoyFecha" xml:space="preserve">
+    <value>Avui: {0}</value>
+  </data>
+  <data name="IndicadoresCentro" xml:space="preserve">
+    <value>Indicadors del Centre</value>
+  </data>
+  <data name="AptosHoy" xml:space="preserve">
+    <value>Aptes avui</value>
+  </data>
+  <data name="TodaviaNoDisponible" xml:space="preserve">
+    <value>Encara no disponible</value>
+  </data>
+  <data name="DeTrabajadores" xml:space="preserve">
+    <value>de {0} Treballadors</value>
+  </data>
+  <data name="ResumenAptitud" xml:space="preserve">
+    <value>{0} en tolerància · {1} no aptes</value>
+  </data>
+  <data name="ContadorNoAptos" xml:space="preserve">
+    <value>no aptes</value>
+  </data>
+  <data name="ResumenContratos" xml:space="preserve">
+    <value>{0} pendent de confirmar · {1} rebutjat</value>
+  </data>
+  <data name="RequisitosCentro" xml:space="preserve">
+    <value>Requisits del Centre</value>
+  </data>
+  <data name="ErrorCargaIndicador" xml:space="preserve">
+    <value>No s'ha pogut carregar</value>
+  </data>
+  <data name="InformacionCentro" xml:space="preserve">
+    <value>Informació del Centre</value>
+  </data>
+  <data name="ContadorDocumentos" xml:space="preserve">
+    <value>documents</value>
+  </data>
+  <data name="ContadorContratos" xml:space="preserve">
+    <value>contractes</value>
+  </data>
+  <data name="ConAcusesPendientes" xml:space="preserve">
+    <value>{0} amb acusaments pendents</value>
+  </data>
+  <data name="TodoAlDia" xml:space="preserve">
+    <value>Tot al dia</value>
+  </data>
+  <data name="RequisitosNoDisponibles" xml:space="preserve">
+    <value>Els requisits del Centre no estan disponibles</value>
+  </data>
+  <data name="NotaAptos" xml:space="preserve">
+    <value>Consulta informativa del dia; no registra entrades.</value>
+  </data>
+  <data name="AptosNoDisponible" xml:space="preserve">
+    <value>Aptes avui no està disponible</value>
+  </data>
+  <data name="AptosNoDisponibleDescripcion" xml:space="preserve">
+    <value>Encara no es pot consultar qui pot entrar avui en aquest Centre. Quan estigui disponible, apareixerà aquí.</value>
+  </data>
+  <data name="SinTrabajadores" xml:space="preserve">
+    <value>Cap Treballador assignat a aquest Centre</value>
+  </data>
+  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
+    <value>Quan una Empresa contractista assigni Treballadors, apareixeran aquí amb el seu estat d'avui.</value>
+  </data>
+  <data name="FiltrarAptos" xml:space="preserve">
+    <value>Filtrar Aptes avui</value>
+  </data>
+  <data name="FiltrarTrabajador" xml:space="preserve">
+    <value>Filtrar: Treballador o DNI</value>
+  </data>
+  <data name="EmpresaContratista" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="Todas" xml:space="preserve">
+    <value>Totes</value>
+  </data>
+  <data name="FiltrarEstado" xml:space="preserve">
+    <value>Filtrar per estat d'avui</value>
+  </data>
+  <data name="SinCoincidencias" xml:space="preserve">
+    <value>Cap Treballador coincideix amb els filtres</value>
+  </data>
+  <data name="SinCoincidenciasDescripcion" xml:space="preserve">
+    <value>Prova amb una altra cerca o treu algun filtre.</value>
+  </data>
+  <data name="TablaAptos" xml:space="preserve">
+    <value>Aptes avui a {0}</value>
+  </data>
+  <data name="Trabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="Hoy" xml:space="preserve">
+    <value>Avui</value>
+  </data>
+  <data name="BloqueoOVencimiento" xml:space="preserve">
+    <value>El que bloqueja o venç</value>
+  </data>
+  <data name="Aptos" xml:space="preserve">
+    <value>Aptes</value>
+  </data>
+  <data name="EnTolerancia" xml:space="preserve">
+    <value>En tolerància</value>
+  </data>
+  <data name="NoAptos" xml:space="preserve">
+    <value>No aptes</value>
+  </data>
+  <data name="Apto" xml:space="preserve">
+    <value>Apte</value>
+  </data>
+  <data name="VencidoEnTolerancia" xml:space="preserve">
+    <value>Vençut · en tolerància</value>
+  </data>
+  <data name="NoApto" xml:space="preserve">
+    <value>No apte</value>
+  </data>
+  <data name="NoPuedeEntrar" xml:space="preserve">
+    <value>No pot entrar avui</value>
+  </data>
+  <data name="PuedeEntrar" xml:space="preserve">
+    <value>Pot entrar avui</value>
+  </data>
+  <data name="TodoValidado" xml:space="preserve">
+    <value>Tot validat</value>
+  </data>
+  <data name="SinContratos" xml:space="preserve">
+    <value>Aquest Centre no té contractes d'accés</value>
+  </data>
+  <data name="SinContratosDescripcion" xml:space="preserve">
+    <value>Quan es doni d'alta un contracte d'accés per a aquest Centre, l'Empresa contractista apareixerà aquí.</value>
+  </data>
+  <data name="TablaEmpresas" xml:space="preserve">
+    <value>Empreses contractistes del Centre</value>
+  </data>
+  <data name="Tipo" xml:space="preserve">
+    <value>Tipus</value>
+  </data>
+  <data name="Vigencia" xml:space="preserve">
+    <value>Vigència</value>
+  </data>
+  <data name="Pendiente" xml:space="preserve">
+    <value>Pendent</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="NotaInformacion" xml:space="preserve">
+    <value>El que aquest Centre lliura a cada Empresa contractista. «Signat» exigeix signatura; «Llegit», acusament de lectura. Una versió nova ho torna a demanar. Es gestiona a</value>
+  </data>
+  <data name="ErrorCargaInformacion" xml:space="preserve">
+    <value>No s'ha pogut carregar la informació del Centre</value>
+  </data>
+  <data name="SinInformacion" xml:space="preserve">
+    <value>Aquest Centre no té informació publicada</value>
+  </data>
+  <data name="SinInformacionDescripcion" xml:space="preserve">
+    <value>Afegeix un document a Informació del Centre per demanar a les Empreses contractistes que el signin o el llegeixin.</value>
+  </data>
+  <data name="Documento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="Modalidad" xml:space="preserve">
+    <value>Modalitat</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Versió</value>
+  </data>
+  <data name="Firmado" xml:space="preserve">
+    <value>Signat</value>
+  </data>
+  <data name="Leido" xml:space="preserve">
+    <value>Llegit</value>
+  </data>
+  <data name="PublicadaEl" xml:space="preserve">
+    <value>Publicada el dia {0}</value>
+  </data>
+  <data name="Firmaron" xml:space="preserve">
+    <value>{0} de {1} han signat</value>
+  </data>
+  <data name="Leyeron" xml:space="preserve">
+    <value>{0} de {1} han llegit</value>
+  </data>
+  <data name="Faltan" xml:space="preserve">
+    <value>En falten {0}</value>
+  </data>
+  <data name="TodasAlDia" xml:space="preserve">
+    <value>Totes al dia</value>
+  </data>
+</root>

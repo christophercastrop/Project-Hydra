@@ -4,14 +4,17 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosCentroInbound> Textos
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>Mis centros — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"Mis centros — {Marca.Nombre}")" />
+<PageTitle>@Textos["MisCentros"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["MisCentros"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design">
-    <CabeceraListado Titulo="Mis centros" Contador="@(_cargando || _errorCarga ? null : _filas.Count)" />
-    <p class="inbound-secundario" data-pieza="subtitulo-centros">Los Centros que reciben Empresas contratistas con un contrato de acceso.</p>
+    <CabeceraListado Titulo="@Textos["MisCentros"]" Contador="@(_cargando || _errorCarga ? null : _filas.Count)" />
+    <p class="inbound-secundario" data-pieza="subtitulo-centros">@Textos["SubtituloCentros"]</p>
 
     @if (_cargando)
     {
@@ -19,33 +22,33 @@
     }
     else if (_errorCarga)
     {
-        <EstadoVacio Titulo="No se pudieron cargar los Centros" Descripcion="Inténtalo de nuevo en unos segundos.">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton></Accion>
+        <EstadoVacio Titulo="@Textos["ErrorCargaCentros"]" Descripcion="@Textos["ReintentarDescripcion"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (_filas.Count == 0)
     {
-        <EstadoVacio NombreIcono="proyectos" Titulo="Todavía no hay Centros con contratos de acceso"
-                     Descripcion="Cuando se dé de alta un contrato de acceso, su Centro aparecerá aquí." />
+        <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["SinCentros"]"
+                     Descripcion="@Textos["SinCentrosDescripcion"]" />
     }
     else
     {
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos" aria-label="Mis centros">
+                <table class="tabla-datos" aria-label="@Textos["MisCentros"]">
                     <thead><tr>
-                        <th scope="col">Centro</th>
-                        <th scope="col">Cliente</th>
-                        <th scope="col">Empresas contratistas</th>
-                        <th scope="col">Contratos</th>
+                        <th scope="col">@Textos["Centro"]</th>
+                        <th scope="col">@Textos["Cliente"]</th>
+                        <th scope="col">@Textos["EmpresasContratistas"]</th>
+                        <th scope="col">@Textos["Contratos"]</th>
                     </tr></thead>
                     <tbody>
                     @foreach (var fila in _filas)
                     {
                         <tr @key="fila.CentroId" data-centro="@fila.CentroId">
-                            <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/centros/{fila.CentroId}")">@(fila.Nombre ?? "Centro no disponible")</a></td>
+                            <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/centros/{fila.CentroId}")">@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)</a></td>
                             <td>@(fila.Cliente ?? "—")</td>
-                            <td>@fila.EmpresasConContratoActivo con contrato activo</td>
+                            <td>@fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]</td>
                             <td>@fila.Contratos</td>
                         </tr>
                     }

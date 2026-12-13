@@ -23,7 +23,7 @@ public partial class FichaCentroInbound
     private const string PestanaEmpresas = "Empresas";
     private const string PestanaInformacion = "Informacion";
     private const string SinDato = "—";
-    private const string SinDatoTitulo = "Todavía no disponible";
+    private string SinDatoTitulo => Textos["TodaviaNoDisponible"].Value;
 
     [Parameter] public Guid CentroId { get; set; }
 
@@ -60,7 +60,7 @@ public partial class FichaCentroInbound
     private string? _estadoAptos;
 
     private IReadOnlyList<BreadcrumbElemento> Miguero =>
-        [new BreadcrumbElemento("Centros"), new BreadcrumbElemento(_centro?.Nombre ?? "…")];
+        [new BreadcrumbElemento(Textos["Centros"].Value), new BreadcrumbElemento(_centro?.Nombre ?? "…")];
 
     protected override async Task OnParametersSetAsync()
     {
@@ -121,24 +121,24 @@ public partial class FichaCentroInbound
             // La proyección restringida ya trae «en tolerancia» como apto (duda 6): no se ofrece un estado que no puede salir.
             _opcionesAptitud =
             [
-                new OpcionFranjaEstado("Aptos", TonoBadge.Exito, nameof(EstadoAptitudHoy.Apto)),
+                new OpcionFranjaEstado(Textos["Aptos"].Value, TonoBadge.Exito, nameof(EstadoAptitudHoy.Apto)),
                 .. ProyeccionCompleta
-                    ? new[] { new OpcionFranjaEstado("En tolerancia", TonoBadge.Advertencia, nameof(EstadoAptitudHoy.EnTolerancia)) }
+                    ? new[] { new OpcionFranjaEstado(Textos["EnTolerancia"].Value, TonoBadge.Advertencia, nameof(EstadoAptitudHoy.EnTolerancia)) }
                     : Array.Empty<OpcionFranjaEstado>(),
-                new OpcionFranjaEstado("No aptos", TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
+                new OpcionFranjaEstado(Textos["NoAptos"].Value, TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
             ];
             _pestanas =
             [
-                new PestanaDefinicion(PestanaAptos, "Aptos hoy")
+                new PestanaDefinicion(PestanaAptos, Textos["AptosHoy"].Value)
                 {
                     Contador = _aptos is null ? null : new ContadorPestana(
-                        _aptos.Count(a => a.Estado == EstadoAptitudHoy.NoApto), "no aptos", EnAlerta: _aptos.Any(a => a.Estado == EstadoAptitudHoy.NoApto)),
+                        _aptos.Count(a => a.Estado == EstadoAptitudHoy.NoApto), Textos["ContadorNoAptos"].Value, EnAlerta: _aptos.Any(a => a.Estado == EstadoAptitudHoy.NoApto)),
                 },
-                new PestanaDefinicion(PestanaRequisitos, "Requisitos del Centro"),
-                new PestanaDefinicion(PestanaEmpresas, "Empresas contratistas") { Contador = new ContadorPestana(_contratos.Count, "contratos") },
-                new PestanaDefinicion(PestanaInformacion, "Información del Centro")
+                new PestanaDefinicion(PestanaRequisitos, Textos["RequisitosCentro"].Value),
+                new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value) { Contador = new ContadorPestana(_contratos.Count, Textos["ContadorContratos"].Value) },
+                new PestanaDefinicion(PestanaInformacion, Textos["InformacionCentro"].Value)
                 {
-                    Contador = _informacion is null ? null : new ContadorPestana(_informacion.Count, "documentos"),
+                    Contador = _informacion is null ? null : new ContadorPestana(_informacion.Count, Textos["ContadorDocumentos"].Value),
                 },
             ];
         }
@@ -202,6 +202,20 @@ public partial class FichaCentroInbound
             .ToDictionary(c => c.Id, c => porEmpresa[c.EmpresaContratistaId]);
     }
 
+    private static int ContarPorEstado(IReadOnlyList<TrabajadorAptoHoy> aptos, EstadoAptitudHoy estado) =>
+        aptos.Count(a => a.Estado == estado);
+
+    private int EmpresasConContratoActivo => _contratos
+        .Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo)
+        .Select(c => c.Contrato.EmpresaContratistaId).Distinct().Count();
+
+    private string ResumenContratos => Textos["ResumenContratos",
+        _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar),
+        _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.Rechazado)].Value;
+
+    private static int ContarPendientes(IReadOnlyList<DocumentoInformacionCentro> informacion) =>
+        informacion.Count(d => d.Pendiente);
+
     private void CambiarPestana(string id) => _pestanaActiva = id;
 
     private void IrABreadcrumb(int indice)
@@ -252,10 +266,10 @@ public partial class FichaCentroInbound
         _ => TonoBadge.Peligro,
     };
 
-    private static string TextoDe(EstadoAptitudHoy estado) => estado switch
+    private string TextoDe(EstadoAptitudHoy estado) => estado switch
     {
-        EstadoAptitudHoy.Apto => "Apto",
-        EstadoAptitudHoy.EnTolerancia => "Vencido · en tolerancia",
-        _ => "No apto",
+        EstadoAptitudHoy.Apto => Textos["Apto"].Value,
+        EstadoAptitudHoy.EnTolerancia => Textos["VencidoEnTolerancia"].Value,
+        _ => Textos["NoApto"].Value,
     };
 }
