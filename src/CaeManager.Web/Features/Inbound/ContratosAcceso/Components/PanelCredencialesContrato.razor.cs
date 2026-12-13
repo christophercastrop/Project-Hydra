@@ -32,7 +32,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// individual vigente o con el contrato acabado): no hay texto para ese motivo.
 /// </para>
 /// </summary>
-public partial class PanelCredencialesContrato
+public partial class PanelCredencialesContrato : IDisposable
 {
     private enum DialogoCredencial
     {
@@ -90,6 +90,7 @@ public partial class PanelCredencialesContrato
     private DialogoCredencial _dialogo = DialogoCredencial.Ninguno;
     private TrabajadorCredencialDto? _sujeto;
     private bool _enProgreso;
+    private bool _desmontado;
     private string? _error;
     private bool _errorEmision;
     private MotivoRevocacionCredencial _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
@@ -356,7 +357,7 @@ public partial class PanelCredencialesContrato
             {
                 ToastService.Mostrar(anterior, TonoToast.Exito);
             }
-            else if (PuedeEmitir(FilaDe(sujeto)))
+            else if (!_desmontado && PuedeEmitir(FilaDe(sujeto)))
             {
                 ToastService.Mostrar(mensaje, TonoToast.Exito, Textos["CredEmitir"], () => EmitirTrasRevocarAsync(sujeto));
                 if (ToastService.Mensajes.LastOrDefault() is { } aviso)
@@ -407,5 +408,12 @@ public partial class PanelCredencialesContrato
         var error = _errorEmision ? Textos["CredErrorEmitirTitulo"].Value : _error;
         if (error is not null && AvisoDeOtraFicha?.Invoke(error) is { } aviso)
             ToastService.Mostrar(aviso, TonoToast.Error);
+    }
+
+    public void Dispose()
+    {
+        _desmontado = true;
+        RetirarAvisoRevocacion();
+        GC.SuppressFinalize(this);
     }
 }
