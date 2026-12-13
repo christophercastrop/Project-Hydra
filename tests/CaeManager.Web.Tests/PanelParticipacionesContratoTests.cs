@@ -1,7 +1,9 @@
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
@@ -12,6 +14,8 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignaciones
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -30,7 +34,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
-public sealed class PanelParticipacionesContratoTests : BunitContext
+public sealed partial class PanelParticipacionesContratoTests : BunitContext
 {
     private const string Panel = "[data-pieza=participaciones-contrato]";
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
@@ -43,7 +47,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirAsync(
         ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true, bool vinculado = false,
         bool notasVisibles = true, string? notas = null, EstadoContratoAcceso estado = EstadoContratoAcceso.Activo,
-        DateOnly? fin = null)
+        DateOnly? fin = null, IReadOnlyList<ActividadContratoDto>? actividades = null)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura(rol);
@@ -61,7 +65,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             _primera.FechaAlta, fin, abierto ? null : _hoy, abierto, abierto && (fin is null || fin >= _hoy),
             notasVisibles ? notas : null, Guid.NewGuid(),
             abierto ? estado : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas, Vinculado: vinculado)
-        { NotasVisibles = notasVisibles };
+        { NotasVisibles = notasVisibles, Actividades = actividades };
         _mediador.NombresPorParticipacion[_primera.Id] = "Montajes";
         _mediador.Opciones = [
             new(_primera.EmpresaContratistaId, "Montajes", "B12345674"),
@@ -115,6 +119,30 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         cut.FindComponent<DialogoConfirmacion>().Instance.HayCambios!().Should().BeFalse();
         await FechaAsync(cut, _hoy);
         cut.FindComponent<DialogoConfirmacion>().Instance.HayCambios!().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_contrato_la_ficha_espera_la_lectura_en_curso_y_descarta_su_error()
+    {
+        var cut = await AbrirAsync([_primera]);
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ObtenerContratoAccesoPorIdQuery), lectura);
+        cut.Render(p => p.Add(c => c.Id, Guid.NewGuid()));
+        var destino = Guid.NewGuid();
+        try
+        {
+            _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
+            _mediador.Espera = null;
+            _mediador.Contrato = _mediador.Contrato with { Id = destino };
+            cut.Render(p => p.Add(c => c.Id, destino));
+            _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
+        }
+        finally
+        {
+            lectura.SetException(new InvalidOperationException());
+        }
+
+        cut.WaitForAssertion(() => cut.FindComponent<PanelParticipacionesContrato>().Instance.Contrato.Id.Should().Be(destino));
     }
 
     [Fact]
@@ -685,6 +713,11 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         public IReadOnlyList<EmpresaContratistaOpcionDto> Opciones { get; set; } = [];
         public Result ResultadoSalida { get; set; } = Result.Exito();
         public Result ResultadoEdicion { get; set; } = Result.Exito();
+        public ActividadCatalogoDto Actividad { get; } = new(Guid.NewGuid(), "montaje", "Montaje", []);
+        public bool FalloCatalogo { get; set; }
+        public bool FalloFicha { get; set; }
+        public Result<Guid> ResultadoAltaActividad { get; set; } = Result.Exito(Guid.NewGuid());
+        public IReadOnlyList<RequisitoNoAplicaContratoDto> Requisitos { get; set; } = [];
         public string Rol { get; set; } = Roles.GestorCae;
         public ListaSegura<object> Enviadas { get; } = [];
 
@@ -694,8 +727,17 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             if (Espera is { } espera && espera.Peticion == request.GetType()) await espera.Fin.Task;
             object? respuesta = request switch
             {
-                ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
                 ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
+                ObtenerContratoAccesoPorIdQuery when FalloFicha => throw new InvalidOperationException(),
+                ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id =>
+                    q.IncluirActividades ? Contrato : Contrato with { Actividades = null },
+                ObtenerCatalogoBaseQuery when FalloCatalogo => throw new InvalidOperationException(),
+                ObtenerCatalogoBaseQuery => new CatalogoBaseDto([Actividad], []),
+                AnadirActividadContratoCommand => ResultadoAltaActividad,
+                QuitarActividadContratoCommand => ResultadoSalida,
+                ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId,
+                    !Contrato.EstaAbierto, DiaDeNegocio.Hoy(), Requisitos),
+                ObtenerRespaldosNoAplicaContratoQuery => Array.Empty<RespaldoNoAplicaDto>(),
                 ObtenerAsignacionesContratoAccesoQuery => Array.Empty<AsignacionContratoAccesoDto>(),
                 ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),

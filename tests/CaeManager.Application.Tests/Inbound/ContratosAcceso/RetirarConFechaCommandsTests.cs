@@ -135,8 +135,9 @@ public class RetirarConFechaCommandsTests
         new(_contratos, _actividades, _catalogo, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj,
             puerta ?? new AutorizacionInboundQuePermite());
 
-    private QuitarActividadContratoCommandHandler Quitar(IAlcanceDatosService alcance) =>
-        new(_contratos, _actividades, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+    private QuitarActividadContratoCommandHandler Quitar(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null) =>
+        new(_contratos, _actividades, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj,
+            puerta ?? new AutorizacionInboundQuePermite());
 
     private CrearAjusteRequisitoContratoCommand Modificacion(ContratoAcceso contrato, Guid requisitoId, DateOnly desde) =>
         new(contrato.Id, requisitoId, NoBloquea, null, null, "Exigencia del contrato", desde, null);
@@ -506,9 +507,14 @@ public class RetirarConFechaCommandsTests
 
         var ajuste = await Crear(Acotado(), puerta).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
         var actividad = await Anadir(Acotado(), puerta).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+        var fila = EnContrato(contrato);
+        var retirada = await Quitar(Acotado(), puerta).Handle(
+            new QuitarActividadContratoCommand(fila.Id, null, "Error de alta", fila.Version), CancellationToken.None);
 
         ajuste.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
         actividad.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+        retirada.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+        fila.CerradaEnUtc.Should().BeNull();
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
@@ -1244,6 +1250,18 @@ public class RetirarConFechaCommandsTests
         validador.Validate(comando).IsValid.Should().BeTrue();
         validador.Validate(comando with { ActividadContratoId = Guid.Empty }).IsValid.Should().BeFalse();
         validador.Validate(comando with { Motivo = "" }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Quitar_con_una_version_antigua_no_cierra_la_Actividad_ni_guarda()
+    {
+        var actividad = EnContrato(Empezado());
+        var resultado = await Quitar(Acotado()).Handle(
+            new QuitarActividadContratoCommand(actividad.Id, Hoy, "Ya no se hace", Guid.NewGuid()), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        actividad.CerradaEnUtc.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Pestana" xml:space="preserve">
+    <value>Actividades</value>
+  </data>
+  <data name="Titulo" xml:space="preserve">
+    <value>Actividades del contrato</value>
+  </data>
+  <data name="Anadir" xml:space="preserve">
+    <value>Añadir Actividad</value>
+  </data>
+  <data name="Retirar" xml:space="preserve">
+    <value>Retirar Actividad</value>
+  </data>
+  <data name="Anular" xml:space="preserve">
+    <value>Anular Actividad</value>
+  </data>
+  <data name="RetirarNombre" xml:space="preserve">
+    <value>Retirar la Actividad «{0}»</value>
+  </data>
+  <data name="AnularNombre" xml:space="preserve">
+    <value>Anular la Actividad «{0}»</value>
+  </data>
+  <data name="Descartar" xml:space="preserve">
+    <value>Descartar cambios</value>
+  </data>
+  <data name="Cargando" xml:space="preserve">
+    <value>Cargando las Actividades…</value>
+  </data>
+  <data name="ErrorLectura" xml:space="preserve">
+    <value>No se han podido consultar las Actividades del contrato.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Volver a consultar las Actividades</value>
+  </data>
+  <data name="SinCatalogo" xml:space="preserve">
+    <value>No hay Actividades disponibles en el catálogo.</value>
+  </data>
+  <data name="SinActividades" xml:space="preserve">
+    <value>El contrato aún no tiene Actividades.</value>
+  </data>
+  <data name="Actividad" xml:space="preserve">
+    <value>Actividad</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="PrimerDia" xml:space="preserve">
+    <value>Primer día</value>
+  </data>
+  <data name="UltimoDia" xml:space="preserve">
+    <value>Último día</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Vigente</value>
+  </data>
+  <data name="Prevista" xml:space="preserve">
+    <value>Prevista</value>
+  </data>
+  <data name="Pasada" xml:space="preserve">
+    <value>Pasada</value>
+  </data>
+  <data name="Anulada" xml:space="preserve">
+    <value>Anulada</value>
+  </data>
+  <data name="FueraCatalogo" xml:space="preserve">
+    <value>Actividad {0} retirada del catálogo</value>
+  </data>
+  <data name="NoDisponible" xml:space="preserve">
+    <value>La Actividad elegida ya no está disponible en el catálogo. Elige otra Actividad.</value>
+  </data>
+  <data name="SinEdicion" xml:space="preserve">
+    <value>Ya no puedes editar las Actividades de este contrato. Cierra el diálogo y vuelve a consultar el contrato.</value>
+  </data>
+  <data name="Elegir" xml:space="preserve">
+    <value>Elige una Actividad del catálogo.</value>
+  </data>
+  <data name="Motivo" xml:space="preserve">
+    <value>Motivo de la retirada o anulación</value>
+  </data>
+  <data name="MensajeAnadir" xml:space="preserve">
+    <value>Elige la Actividad y el primer día en que se hará. Después verás los requisitos del contrato.</value>
+  </data>
+  <data name="MensajeRetirar" xml:space="preserve">
+    <value>«{0}» cuenta desde el {1}. Elige el último día en que seguirá contando para los requisitos del contrato.</value>
+  </data>
+  <data name="MensajeAnular" xml:space="preserve">
+    <value>«{0}» estaba prevista para el {1}. Si la anulas, no llegará a contar para los requisitos del contrato.</value>
+  </data>
+  <data name="InicioInvalido" xml:space="preserve">
+    <value>Elige el primer día a partir del {0} y dentro de las fechas del contrato.</value>
+  </data>
+  <data name="FinInvalido" xml:space="preserve">
+    <value>Elige el último día a partir del {0} y dentro de las fechas del contrato.</value>
+  </data>
+  <data name="MotivoInvalido" xml:space="preserve">
+    <value>Escribe un motivo de hasta {0} caracteres.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>La Actividad ha cambiado. Copia lo que quieras conservar y descarta los cambios para ver la versión actual.</value>
+  </data>
+  <data name="ConflictoSinDialogo" xml:space="preserve">
+    <value>La Actividad ha cambiado. Tus cambios no se han guardado. Vuelve a abrir la ficha del contrato e inténtalo de nuevo.</value>
+  </data>
+  <data name="Solapada" xml:space="preserve">
+    <value>Esta Actividad ya figura en el contrato en alguna de esas fechas.</value>
+  </data>
+  <data name="Invalida" xml:space="preserve">
+    <value>Revisa la Actividad elegida y las fechas, y comprueba que el contrato siga abierto.</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>Se han actualizado las Actividades del contrato.</value>
+  </data>
+</root>

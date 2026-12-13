@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Pestana" xml:space="preserve">
+    <value>Activitats</value>
+  </data>
+  <data name="Titulo" xml:space="preserve">
+    <value>Activitats del contracte</value>
+  </data>
+  <data name="Anadir" xml:space="preserve">
+    <value>Afegir Activitat</value>
+  </data>
+  <data name="Retirar" xml:space="preserve">
+    <value>Retirar Activitat</value>
+  </data>
+  <data name="Anular" xml:space="preserve">
+    <value>Anul·lar Activitat</value>
+  </data>
+  <data name="RetirarNombre" xml:space="preserve">
+    <value>Retirar l’Activitat «{0}»</value>
+  </data>
+  <data name="AnularNombre" xml:space="preserve">
+    <value>Anul·lar l’Activitat «{0}»</value>
+  </data>
+  <data name="Descartar" xml:space="preserve">
+    <value>Descartar els canvis</value>
+  </data>
+  <data name="Cargando" xml:space="preserve">
+    <value>S’estan carregant les Activitats…</value>
+  </data>
+  <data name="ErrorLectura" xml:space="preserve">
+    <value>No s’han pogut consultar les Activitats del contracte.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Tornar a consultar les Activitats</value>
+  </data>
+  <data name="SinCatalogo" xml:space="preserve">
+    <value>No hi ha Activitats disponibles al catàleg.</value>
+  </data>
+  <data name="SinActividades" xml:space="preserve">
+    <value>El contracte encara no té Activitats.</value>
+  </data>
+  <data name="Actividad" xml:space="preserve">
+    <value>Activitat</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="PrimerDia" xml:space="preserve">
+    <value>Primer dia</value>
+  </data>
+  <data name="UltimoDia" xml:space="preserve">
+    <value>Últim dia</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Vigent</value>
+  </data>
+  <data name="Prevista" xml:space="preserve">
+    <value>Prevista</value>
+  </data>
+  <data name="Pasada" xml:space="preserve">
+    <value>Passada</value>
+  </data>
+  <data name="Anulada" xml:space="preserve">
+    <value>Anul·lada</value>
+  </data>
+  <data name="FueraCatalogo" xml:space="preserve">
+    <value>Activitat {0} retirada del catàleg</value>
+  </data>
+  <data name="NoDisponible" xml:space="preserve">
+    <value>L’Activitat triada ja no està disponible al catàleg. Tria una altra Activitat.</value>
+  </data>
+  <data name="SinEdicion" xml:space="preserve">
+    <value>Ja no pots editar les Activitats d’aquest contracte. Tanca el diàleg i torna a consultar el contracte.</value>
+  </data>
+  <data name="Elegir" xml:space="preserve">
+    <value>Tria una Activitat del catàleg.</value>
+  </data>
+  <data name="Motivo" xml:space="preserve">
+    <value>Motiu de la retirada o l’anul·lació</value>
+  </data>
+  <data name="MensajeAnadir" xml:space="preserve">
+    <value>Tria l’Activitat i el primer dia que es farà. Després veuràs els requisits del contracte.</value>
+  </data>
+  <data name="MensajeRetirar" xml:space="preserve">
+    <value>«{0}» compta des del {1}. Tria l’últim dia que continuarà comptant per als requisits del contracte.</value>
+  </data>
+  <data name="MensajeAnular" xml:space="preserve">
+    <value>«{0}» estava prevista per al {1}. Si l’anul·les, no arribarà a comptar per als requisits del contracte.</value>
+  </data>
+  <data name="InicioInvalido" xml:space="preserve">
+    <value>Tria el primer dia a partir del {0} i dins de les dates del contracte.</value>
+  </data>
+  <data name="FinInvalido" xml:space="preserve">
+    <value>Tria l’últim dia a partir del {0} i dins de les dates del contracte.</value>
+  </data>
+  <data name="MotivoInvalido" xml:space="preserve">
+    <value>Escriu un motiu de fins a {0} caràcters.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>L’Activitat ha canviat. Copia el que vulguis conservar i descarta els canvis per veure la versió actual.</value>
+  </data>
+  <data name="ConflictoSinDialogo" xml:space="preserve">
+    <value>L’Activitat ha canviat. Els teus canvis no s’han desat. Torna a obrir la fitxa del contracte i torna-ho a provar.</value>
+  </data>
+  <data name="Solapada" xml:space="preserve">
+    <value>Aquesta Activitat ja consta al contracte en alguna d’aquestes dates.</value>
+  </data>
+  <data name="Invalida" xml:space="preserve">
+    <value>Revisa l’Activitat triada i les dates, i comprova que el contracte continuï obert.</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>S’han actualitzat les Activitats del contracte.</value>
+  </data>
+</root>

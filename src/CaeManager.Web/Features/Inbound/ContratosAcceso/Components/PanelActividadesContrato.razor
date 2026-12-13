@@ -1,0 +1,119 @@
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosActividadesContrato> Textos
+@inject IStringLocalizer<TextosContratosAcceso> Comunes
+
+<section aria-labelledby="actividades-titulo" data-pieza="actividades-contrato">
+    <div class="inbound-vinculo-cabecera">
+        <h2 id="actividades-titulo">@Textos["Titulo"]</h2>
+        @if (Editable && _catalogo.Count > 0)
+        {
+            <Boton Variante="VarianteBoton.Secundario" OnClick="() => Abrir(Accion.Anadir)">@Textos["Anadir"]</Boton>
+        }
+    </div>
+    @if (_leyendo)
+    {
+        <p role="status">@Textos["Cargando"]</p>
+    }
+    else if (_falloCatalogo || Contrato.Actividades is null)
+    {
+        <p class="inbound-aviso" role="alert">@Textos["ErrorLectura"]</p>
+        <Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Textos["Reintentar"]</Boton>
+    }
+    else
+    {
+        @if (Editable && _catalogo.Count == 0)
+        {
+            <p role="status">@Textos["SinCatalogo"]</p>
+        }
+        @if (Contrato.Actividades.Count == 0)
+        {
+            <EstadoVacio Titulo="@Textos["SinActividades"]" />
+        }
+        else
+        {
+            <div class="lista-contenedor" tabindex="0" role="region" aria-label="@Textos["Titulo"]">
+                <table class="tabla-datos">
+                    <thead>
+                        <tr>
+                            <th scope="col">@Textos["Actividad"]</th>
+                            <th scope="col">@Textos["Estado"]</th>
+                            <th scope="col">@Textos["PrimerDia"]</th>
+                            <th scope="col">@Textos["UltimoDia"]</th>
+                            @if (Editable)
+                            {
+                                <th scope="col">@Textos["Acciones"]</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < Contrato.Actividades.Count; i++)
+                        {
+                            var fila = Contrato.Actividades[i];
+                            var nombre = Nombre(fila, i + 1);
+                            var (estado, tono) = EstadoDe(fila);
+                            <tr @key="fila.Id">
+                                <td>@nombre</td>
+                                <td><Badge Tono="tono">@estado</Badge></td>
+                                <td>@ContratoAccesoUi.Fecha(fila.PrimerDia)</td>
+                                <td>@TextoUltimoDia(fila)</td>
+                                @if (Editable)
+                                {
+                                    <td>
+                                        @if (SePuedeRetirar(fila))
+                                        {
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno"
+                                                   aria-label="@Textos["RetirarNombre", nombre]" OnClick="() => Abrir(Accion.Retirar, fila, nombre)">@Textos["Retirar"]</Boton>
+                                        }
+                                        @if (SePuedeAnular(fila))
+                                        {
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno"
+                                                   aria-label="@Textos["AnularNombre", nombre]" OnClick="() => Abrir(Accion.Anular, fila, nombre)">@Textos["Anular"]</Boton>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</section>
+
+@if (_accion is { } accion)
+{
+    <DialogoConfirmacion Visible="true" VisibleChanged="CerrarAsync" Titulo="@TextoAccion" Mensaje="@Mensaje"
+                         TextoBotonConfirmar="@TextoAccion" TextoBotonDescartar="@Textos["Descartar"]"
+                         VarianteConfirmar="@(accion == Accion.Anadir ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
+                         EnProgreso="_guardando" ConfirmarDeshabilitado="@(_conflicto || !Editable)" HayCambios="HayCambios" OnConfirmar="ConfirmarAsync">
+        @if (accion == Accion.Anadir)
+        {
+            <CampoSelect Etiqueta="@Textos["Actividad"]" @bind-Valor="_actividad" Deshabilitado="_guardando">
+                <option value="">@Textos["Elegir"]</option>
+                @foreach (var opcion in _catalogo.Values)
+                {
+                    <option @key="opcion.Id" value="@opcion.Id">@opcion.Nombre</option>
+                }
+            </CampoSelect>
+        }
+        @if (accion != Accion.Anular)
+        {
+            <CampoFecha Etiqueta="@Textos[accion == Accion.Anadir ? "PrimerDia" : "UltimoDia"]"
+                        @bind-Valor="_fecha" @bind-NoValido="_fechaNoValida" Minimo="Minimo" Maximo="Contrato.FechaFin"
+                        Deshabilitado="@(_guardando || _conflicto)" />
+        }
+        @if (accion != Accion.Anadir)
+        {
+            <CampoTexto Etiqueta="@Textos["Motivo"]" @bind-Valor="_motivo" Deshabilitado="_guardando" />
+        }
+        @if (!Editable && !_conflicto)
+        {
+            <p class="campo-mensaje-error" role="alert">@Textos["SinEdicion"]</p>
+        }
+        else if (_error is not null)
+        {
+            <p class="campo-mensaje-error" role="alert">@_error</p>
+        }
+    </DialogoConfirmacion>
+}
