@@ -95,7 +95,8 @@ public partial class EvidenciasInboundTests
     private static DocumentoInboundDto Documento(Guid id, bool soloConclusion, string? dni = "12345678Z", bool deTrabajador = true) =>
         new(id, deTrabajador ? Guid.NewGuid() : null, deTrabajador ? "Ana" : null, deTrabajador ? "Pérez" : null,
             deTrabajador ? dni : null, "Tipo del original", FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento,
-            EstadoVigenciaDocumento.VenceEnFecha, soloConclusion, SubidoPorQuienLee: false);
+            EstadoVigenciaDocumento.VenceEnFecha, soloConclusion, SubidoPorQuienLee: false,
+            SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
         new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
@@ -1120,6 +1121,36 @@ public partial class EvidenciasInboundTests
             c => c.TrabajadorId == null && c.Titular == "Contratista de prueba" && c.Identificador == "B12345674"
                  && c.TipoDocumentoId == null,
             "«Formación PRL» es un tipo de Trabajador en el Tenant TCE: no lleva un Documento de Empresa");
+    }
+
+    [Fact]
+    public async Task La_cola_conserva_la_subida_de_cada_version_con_la_misma_emision_y_vencimiento()
+    {
+        var otro = OtroCentro().Id;
+        var primero = _lector.Documentos.Single();
+        var segundo = Documento(Guid.NewGuid(), soloConclusion: false) with
+        {
+            TipoDocumentoNombre = _tipoFormacion.Nombre,
+            SubidoUtc = primero.SubidoUtc.AddHours(3),
+            SubidoPorQuienLee = true
+        };
+        _lector.Documentos.Add(segundo);
+
+        var cola = await ColaLoteAsync();
+
+        cola.Should().HaveCount(4);
+        foreach (var fila in cola)
+        {
+            var original = _lector.Documentos.Single(d => d.DocumentoId == fila.DocumentoOrigenId);
+            fila.SubidoUtc.Should().Be(original.SubidoUtc);
+            fila.SubidoPorQuienValida.Should().Be(original.SubidoPorQuienLee);
+            fila.FechaEmision.Should().Be(FechasDelOriginal.Emision);
+            fila.FechaVencimiento.Should().Be(FechasDelOriginal.Vencimiento);
+            if (original.SubidoPorQuienLee)
+                fila.GrupoElegible.Should().BeNull();
+            else
+                fila.GrupoElegible!.Contratos.Should().BeEquivalentTo([_contrato.Id, otro]);
+        }
     }
 
     [Fact]

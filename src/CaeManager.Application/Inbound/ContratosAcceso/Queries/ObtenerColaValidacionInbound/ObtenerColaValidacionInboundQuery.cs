@@ -38,6 +38,7 @@ public record ObtenerColaValidacionInboundQuery : IRequest<IReadOnlyList<Documen
 /// D-12: quien mira la cola subió esta versión del original (<see cref="DocumentoInboundDto.SubidoPorQuienLee"/>). La fila
 /// sigue en su cola, señalada, porque la puede rechazar; Validar la rechaza el Command.
 /// </param>
+/// <param name="SubidoUtc">Instante de subida de la versión original, que puede preceder a su entrada en la cola.</param>
 public record DocumentoPendienteInboundDto(
     Guid ContratoAccesoId,
     Guid DocumentoOrigenId,
@@ -53,7 +54,8 @@ public record DocumentoPendienteInboundDto(
     DateOnly? FechaVencimiento,
     EstadoVigenciaDocumento EstadoVigencia,
     bool SoloConclusionAptitud,
-    bool SubidoPorQuienValida)
+    bool SubidoPorQuienValida,
+    DateTime SubidoUtc)
 {
     public GrupoValidacionInboundDto? GrupoElegible { get; init; }
 }
@@ -188,7 +190,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.EstadoVigencia,
                     // Basta con que lo sea el original o el tipo del Tenant TCE: el Command pediría la conclusión.
                     documento.SoloConclusionAptitud || tipo?.SoloConclusionAptitud == true,
-                    documento.SubidoPorQuienLee));
+                    documento.SubidoPorQuienLee,
+                    documento.SubidoUtc));
 
                 if (lecturaLote is null || tipo is null || !deTrabajador || cola[^1].SoloConclusionAptitud || documento.SubidoPorQuienLee)
                     continue;
