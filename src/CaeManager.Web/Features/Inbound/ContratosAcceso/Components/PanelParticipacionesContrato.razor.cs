@@ -1,0 +1,205 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Web.Components.DesignSystem;
+using MediatR;
+using Microsoft.AspNetCore.Components;
+
+namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+{
+    public sealed class TextosParticipacionesContrato;
+}
+
+namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
+{
+    public partial class PanelParticipacionesContrato
+    {
+        private enum Accion { Anadir, Retirar, Anular }
+
+        [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
+        [Parameter] public string? EmpresaInicial { get; set; }
+        [Parameter] public bool PuedeEscribir { get; set; }
+        [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
+
+        [Inject] private IMediator Mediator { get; set; } = default!;
+        [Inject] private ToastService Toasts { get; set; } = default!;
+
+        private readonly Dictionary<Guid, int> _numeros = [];
+        private IReadOnlyList<ParticipacionContratoAccesoDto> _primerasActivas = [];
+        private IReadOnlyList<EmpresaContratistaOpcionDto> _opciones = [];
+        private Accion? _accion;
+        private ParticipacionContratoAccesoDto? _seleccion;
+        private string _empresa = string.Empty;
+        private DateOnly? _fecha;
+        private bool _fechaNoValida;
+        private bool _ocupado;
+        private string? _aviso;
+        private string? _error;
+
+        private bool Editable => PuedeEscribir && Contrato.EstaAbierto && Contrato.ParticipacionesCargadas;
+        private IEnumerable<ParticipacionContratoAccesoDto> Activas =>
+            Contrato.Participaciones.Where(p => p.Estado == EstadoParticipacionContrato.Activa);
+
+        protected override void OnInitialized()
+        {
+            // La excepción A-2 del selector de alta nunca sirve para completar nombres en la ficha.
+            // shortcut: solo la primera Empresa contratista tiene nombre de presentación, usar los demás cuando los dé la consulta Inbound
+            foreach (var fila in Contrato.Participaciones)
+                _numeros[fila.Id] = _numeros.Count + 1;
+
+            // Para cada fila basta la primera alta activa distinta de la suya.
+            _primerasActivas = Activas.OrderBy(p => p.FechaAlta).Take(2).ToArray();
+        }
+
+        private string Nombre(ParticipacionContratoAccesoDto fila) =>
+            fila.EmpresaContratistaId == Contrato.EmpresaContratistaId && EmpresaInicial is not null
+                ? EmpresaInicial
+                : Textos["SinNombre", _numeros[fila.Id]];
+
+        private (string, TonoBadge) EstadoDe(ParticipacionContratoAccesoDto fila) => fila.Estado switch
+        {
+            EstadoParticipacionContrato.Anulada => (Textos["Anulada"], TonoBadge.Neutro),
+            EstadoParticipacionContrato.Retirada => (Textos["Retirada"], TonoBadge.Neutro),
+            _ when fila.FechaAlta > DiaDeNegocio.Hoy() => (Textos["Futura"], TonoBadge.Info),
+            _ => (Textos["Activa"], TonoBadge.Exito),
+        };
+
+        // La retirada es efectiva ese mismo día. Una futura solo cuenta como relevo para la anulación.
+        private DateOnly? PrimerRelevo(ParticipacionContratoAccesoDto fila) =>
+            _primerasActivas.FirstOrDefault(p => p.Id != fila.Id)?.FechaAlta;
+
+        private DateOnly UltimaRetiradaPosible => Contrato.FechaFin is { } fin && fin < DiaDeNegocio.Hoy() ? fin : DiaDeNegocio.Hoy();
+
+        private Accion? Salida(ParticipacionContratoAccesoDto fila)
+        {
+            if (fila.Estado != EstadoParticipacionContrato.Activa || PrimerRelevo(fila) is not { } relevo)
+                return null;
+            if (fila.FechaAlta > DiaDeNegocio.Hoy()) return Accion.Anular;
+            return relevo <= UltimaRetiradaPosible && fila.FechaAlta <= UltimaRetiradaPosible ? Accion.Retirar : null;
+        }
+
+        private DateOnly Minimo
+        {
+            get
+            {
+                if (_seleccion is { } fila)
+                    return PrimerRelevo(fila) is { } relevo && relevo > fila.FechaAlta ? relevo : fila.FechaAlta;
+
+                if (Guid.TryParse(_empresa, out var id) && UltimaRetirada(id) is { } retirada)
+                    return retirada.AddDays(1);
+                return Contrato.FechaInicio;
+            }
+        }
+
+        private DateOnly? UltimaRetirada(Guid empresaId) => Contrato.Participaciones
+            .Where(p => p.EmpresaContratistaId == empresaId && p.Estado == EstadoParticipacionContrato.Retirada)
+            .Max(p => p.FechaRetirada);
+
+        private DateOnly? Maximo => _accion == Accion.Retirar ? UltimaRetiradaPosible : Contrato.FechaFin;
+
+        private string TextoAccion(Accion accion) => accion switch
+        {
+            Accion.Anadir => Textos["Anadir"],
+            Accion.Retirar => Textos["Retirar"],
+            _ => Textos["Anular"],
+        };
+
+        private string Mensaje => _seleccion is { } fila
+            ? Textos[_accion == Accion.Retirar ? "MensajeRetirar" : "MensajeAnular", Nombre(fila), ContratoAccesoUi.Fecha(fila.FechaAlta)]
+            : Textos["MensajeAnadir"];
+
+        private async Task AbrirAltaAsync()
+        {
+            if (!Editable || _ocupado) return;
+            _ocupado = true;
+            _aviso = null;
+            try
+            {
+                var empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
+                var activas = Activas.Select(p => p.EmpresaContratistaId).ToHashSet();
+                _opciones = [.. empresas.Where(e => e.Id != Contrato.ClienteEmpresarialId && !activas.Contains(e.Id))];
+                if (_opciones.Count == 0)
+                {
+                    _aviso = Textos["SinOpciones"];
+                    return;
+                }
+                _empresa = string.Empty;
+                Abrir(Accion.Anadir, null);
+            }
+            catch (Exception)
+            {
+                _aviso = Comunes["ErrorAccion"];
+            }
+            finally
+            {
+                _ocupado = false;
+            }
+        }
+
+        private void Abrir(Accion accion, ParticipacionContratoAccesoDto? fila)
+        {
+            _accion = accion;
+            _seleccion = fila;
+            _fecha = accion == Accion.Retirar ? UltimaRetiradaPosible : null;
+            _fechaNoValida = false;
+            _error = null;
+        }
+
+        private void Cerrar(bool visible)
+        {
+            if (!visible && !_ocupado) _accion = null;
+        }
+
+        private async Task ConfirmarAsync()
+        {
+            if (_ocupado || !Editable || _accion is not { } accion) return;
+            var empresaId = Guid.Empty;
+            if (accion == Accion.Anadir && (!Guid.TryParse(_empresa, out empresaId) || !_opciones.Any(e => e.Id == empresaId)))
+            {
+                _error = Comunes["AltaEmpresaElegir"];
+                return;
+            }
+            if (accion != Accion.Anular && (_fechaNoValida || _fecha is null || _fecha < Minimo || _fecha > Maximo))
+            {
+                _error = Textos[accion == Accion.Anadir ? "AltaInvalida" : "RetiradaInvalida"];
+                return;
+            }
+
+            _ocupado = true;
+            try
+            {
+                Result resultado = accion switch
+                {
+                    Accion.Anadir => await Mediator.Send(new AnadirParticipacionContratoAccesoCommand(Contrato.Id, empresaId, _fecha!.Value, Contrato.Version)),
+                    Accion.Retirar => await Mediator.Send(new RetirarParticipacionContratoAccesoCommand(Contrato.Id, _seleccion!.Id, _fecha!.Value, Contrato.Version)),
+                    _ => await Mediator.Send(new AnularParticipacionContratoAccesoCommand(Contrato.Id, _seleccion!.Id, Contrato.Version)),
+                };
+                if (resultado.EsFallido && resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                {
+                    _error = resultado.Error.Mensaje;
+                    return;
+                }
+
+                _accion = null;
+                if (resultado.EsFallido)
+                    Toasts.Mostrar(resultado.Error.Mensaje, TonoToast.Error);
+                else
+                    Toasts.Mostrar(Textos["Guardado"], TonoToast.Exito);
+                await AlActualizar.InvokeAsync(Contrato.Id);
+            }
+            catch (Exception)
+            {
+                _error = Comunes["ErrorAccion"];
+            }
+            finally
+            {
+                _ocupado = false;
+            }
+        }
+    }
+}

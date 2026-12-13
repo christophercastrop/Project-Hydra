@@ -84,6 +84,7 @@ public partial class ContratoAccesoDetalle
 
     private const string PestanaSolicitudes = "Solicitudes";
     private const string PestanaTrabajadores = "Trabajadores";
+    private const string PestanaParticipaciones = "Participaciones";
     private const string PestanaEmpresas = "Empresas";
     private const string PestanaRequerimientos = "Requerimientos";
 
@@ -186,6 +187,7 @@ public partial class ContratoAccesoDetalle
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
+                new PestanaDefinicion(PestanaParticipaciones, TextosParticipaciones["Pestana"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];
@@ -200,6 +202,8 @@ public partial class ContratoAccesoDetalle
     }
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
+
+    private Task ActualizarParticipacionesAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
 
     // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
     private Task TrasDecidirAsync(ResultadoAsignaciones resultado)

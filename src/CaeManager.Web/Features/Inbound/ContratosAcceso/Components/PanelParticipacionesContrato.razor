@@ -1,0 +1,97 @@
+@using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosParticipacionesContrato> Textos
+@inject IStringLocalizer<TextosContratosAcceso> Comunes
+
+<section aria-labelledby="participaciones-titulo" data-pieza="participaciones-contrato">
+    <div class="inbound-vinculo-cabecera">
+        <h2 id="participaciones-titulo">@Textos["Titulo"]</h2>
+        @if (Editable)
+        {
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="AbrirAltaAsync">@Textos["Anadir"]</Boton>
+        }
+    </div>
+    @if (_aviso is not null)
+    {
+        <p class="inbound-aviso" role="alert">@_aviso</p>
+    }
+    @if (Contrato.Participaciones.Count == 0)
+    {
+        <EstadoVacio Titulo="@Textos["SinParticipaciones"]" />
+    }
+    else
+    {
+        <div class="lista-contenedor" tabindex="0" role="region" aria-label="@Textos["Titulo"]">
+            <table class="tabla-datos">
+                <thead>
+                    <tr>
+                        <th scope="col">@Textos["Empresa"]</th>
+                        <th scope="col">@Textos["Estado"]</th>
+                        <th scope="col">@Textos["FechaAlta"]</th>
+                        <th scope="col">@Textos["FechaRetirada"]</th>
+                        @if (Editable)
+                        {
+                            <th scope="col">@Textos["Acciones"]</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var fila in Contrato.Participaciones)
+                    {
+                        var (estado, tono) = EstadoDe(fila);
+                        <tr @key="fila.Id">
+                            <td>@Nombre(fila)</td>
+                            <td><Badge Tono="tono">@estado</Badge></td>
+                            <td>@ContratoAccesoUi.Fecha(fila.FechaAlta)</td>
+                            <td>@(fila.FechaRetirada is { } fecha ? ContratoAccesoUi.Fecha(fecha) : "—")</td>
+                            @if (Editable)
+                            {
+                                <td>
+                                    @if (Salida(fila) is { } accion)
+                                    {
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
+                                               OnClick="() => Abrir(accion, fila)">@TextoAccion(accion)</Boton>
+                                    }
+                                    else if (fila.Estado == EstadoParticipacionContrato.Activa)
+                                    {
+                                        <span class="inbound-secundario">@Textos["SinRelevo"]</span>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@if (_accion is { } actual)
+{
+    <DialogoConfirmacion Visible="true" VisibleChanged="Cerrar" Titulo="@TextoAccion(actual)" Mensaje="@Mensaje"
+                         TextoBotonConfirmar="@TextoAccion(actual)" TextoBotonDescartar="@Textos["Descartar"]"
+                         VarianteConfirmar="@(actual == Accion.Anadir ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
+                         EnProgreso="_ocupado" OnConfirmar="ConfirmarAsync">
+        @if (actual == Accion.Anadir)
+        {
+            <CampoSelect Etiqueta="@Textos["Empresa"]" Valor="@_empresa" ValorChanged="v => { _empresa = v; _error = null; }">
+                <option value="">@Comunes["AltaEmpresaElegir"]</option>
+                @foreach (var opcion in _opciones)
+                {
+                    <option value="@opcion.Id">@Comunes["AltaEmpresaOpcion", opcion.RazonSocial, opcion.Cif ?? "—"]</option>
+                }
+            </CampoSelect>
+        }
+        @if (actual != Accion.Anular)
+        {
+            <CampoFecha Etiqueta="@Textos[actual == Accion.Anadir ? "FechaAlta" : "FechaRetirada"]"
+                        Valor="_fecha" ValorChanged="v => { _fecha = v; _error = null; }" @bind-NoValido="_fechaNoValida"
+                        Minimo="Minimo" Maximo="Maximo" />
+        }
+        @if (_error is not null)
+        {
+            <p class="campo-mensaje-error" role="alert">@_error</p>
+        }
+    </DialogoConfirmacion>
+}
