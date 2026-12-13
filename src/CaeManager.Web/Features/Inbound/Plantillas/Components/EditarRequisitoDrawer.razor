@@ -169,8 +169,15 @@
                             <span class="cfg-dato-t">@nombre</span>
                             @if (fila.SinEfectoPorTipoArchivado)
                             {
-                                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EquivalenciaTipoArchivado"]</Badge>
-                                <p class="cfg-ayuda">@Textos["EquivalenciaSinEfectoAyuda"]</p>
+                                @if (fila.TipoRequisitoArchivado)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EquivalenciaTipoRequisitoArchivado"]</Badge>
+                                }
+                                @if (fila.TipoEquivalenteArchivado)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EquivalenciaTipoEquivalenteArchivado"]</Badge>
+                                }
+                                <p class="cfg-ayuda">@Textos["EquivalenciaSinEfectoAyuda"] @(datos.PuedeEditar ? Textos["EquivalenciaRetiradaAyuda"].Value : null)</p>
                             }
                         </div>
                         @if (datos.PuedeEditar)

@@ -7,7 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.Requisitos.Queries;
 
-public record EquivalenciaDocumentalDto(Guid Id, Guid TipoDocumentoId, Guid Version, bool SinEfectoPorTipoArchivado = false);
+public record EquivalenciaDocumentalDto(
+    Guid Id, Guid TipoDocumentoId, Guid Version, bool TipoRequisitoArchivado = false, bool TipoEquivalenteArchivado = false)
+{
+    public bool SinEfectoPorTipoArchivado => TipoRequisitoArchivado || TipoEquivalenteArchivado;
+}
 
 public record EquivalenciasDocumentalesDto(
     IReadOnlyList<EquivalenciaDocumentalDto> Activas, bool PuedeEditar, bool AdmiteAlta);
@@ -43,7 +47,7 @@ public class ObtenerEquivalenciasDocumentalesQueryHandler(
                     .Where(e => e.RequisitoId == r.Id && e.Activa)
                     .OrderBy(e => e.Id)
                     .Select(e => new EquivalenciaDocumentalDto(e.Id, e.TipoDocumentoId, e.Version,
-                        archivados.Contains(r.TipoDocumentoId) || archivados.Contains(e.TipoDocumentoId)))
+                        archivados.Contains(r.TipoDocumentoId), archivados.Contains(e.TipoDocumentoId)))
                     .ToList()
             }).FirstOrDefaultAsync(cancellationToken);
         if (visible is null)

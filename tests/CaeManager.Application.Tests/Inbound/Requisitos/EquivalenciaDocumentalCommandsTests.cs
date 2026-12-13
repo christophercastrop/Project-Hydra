@@ -93,7 +93,7 @@ public class EquivalenciaDocumentalCommandsTests
 
         datos!.AdmiteAlta.Should().BeTrue();
         datos.PuedeEditar.Should().BeTrue();
-        datos.Activas.Should().Equal(new EquivalenciaDocumentalDto(vigente.Id, _certificado.Id, vigente.Version, false));
+        datos.Activas.Should().Equal(new EquivalenciaDocumentalDto(vigente.Id, _certificado.Id, vigente.Version));
     }
 
     [Theory]
@@ -116,9 +116,10 @@ public class EquivalenciaDocumentalCommandsTests
         datos!.PuedeEditar.Should().BeTrue();
         datos.Activas.Should().BeEquivalentTo(new[]
         {
-            new EquivalenciaDocumentalDto(certificado.Id, _certificado.Id, certificado.Version, certificadoSinEfecto),
+            new EquivalenciaDocumentalDto(certificado.Id, _certificado.Id, certificado.Version, propioArchivado, equivalenteArchivado),
             new EquivalenciaDocumentalDto(segunda.Id, otro.Id, segunda.Version, propioArchivado)
         });
+        datos.Activas.Single(e => e.Id == certificado.Id).SinEfectoPorTipoArchivado.Should().Be(certificadoSinEfecto);
     }
 
     [Fact]

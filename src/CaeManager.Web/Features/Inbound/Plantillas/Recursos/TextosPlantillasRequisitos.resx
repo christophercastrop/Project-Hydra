@@ -417,11 +417,17 @@
   <data name="DocumentalesAyuda" xml:space="preserve">
     <value>Un documento de otro tipo puede acreditar el requisito. Añadir o retirar una equivalencia tiene efecto inmediato, aunque canceles la edición del requisito.</value>
   </data>
-  <data name="EquivalenciaTipoArchivado" xml:space="preserve">
-    <value>Tipo archivado</value>
+  <data name="EquivalenciaTipoRequisitoArchivado" xml:space="preserve">
+    <value>Se archivó el tipo del requisito</value>
+  </data>
+  <data name="EquivalenciaTipoEquivalenteArchivado" xml:space="preserve">
+    <value>Se archivó el tipo equivalente</value>
   </data>
   <data name="EquivalenciaSinEfectoAyuda" xml:space="preserve">
-    <value>Esta equivalencia no acredita el requisito. Para quitar también el bloqueo por un «No apto» vigente del tipo equivalente, hay que retirarla.</value>
+    <value>Esta equivalencia no acredita el requisito. Se mantiene el bloqueo por un «No apto» vigente del tipo equivalente.</value>
+  </data>
+  <data name="EquivalenciaRetiradaAyuda" xml:space="preserve">
+    <value>Para quitar ese bloqueo, hay que retirar la equivalencia.</value>
   </data>
   <data name="TipoEquivalente" xml:space="preserve">
     <value>Tipo de documento equivalente</value>
