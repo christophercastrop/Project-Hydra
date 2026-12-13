@@ -39,6 +39,12 @@
   <data name="Condiciones" xml:space="preserve">
     <value>{0} · {1} dies de tolerància · {2}</value>
   </data>
+  <data name="ExcluidoPorPais" xml:space="preserve">
+    <value>No s’exigeix pel país de l’empresa contractista</value>
+  </data>
+  <data name="EsteNivel" xml:space="preserve">
+    <value>En aquest nivell · {0}</value>
+  </data>
   <data name="Conjunto" xml:space="preserve">
     <value>En conjunt, {0} nivells · {1}</value>
   </data>
@@ -109,7 +115,7 @@
     <value>General per a l’empresa contractista</value>
   </data>
   <data name="EspecificoTce" xml:space="preserve">
-    <value>Només per a aquest client</value>
+    <value>Només per a l’empresa que rep el servei</value>
   </data>
   <data name="EspecificoCentro" xml:space="preserve">
     <value>Només per a aquest centre de treball</value>
@@ -146,9 +152,6 @@
   </data>
   <data name="Solapado" xml:space="preserve">
     <value>Ja hi ha un ajust en aquestes dates. Tria un altre període.</value>
-  </data>
-  <data name="Invalido" xml:space="preserve">
-    <value>Revisa les dates, la vigència i la tolerància permeses per al requisit.</value>
   </data>
   <data name="Conflicto" xml:space="preserve">
     <value>Una altra persona ha canviat l’ajust. Torna’l a obrir per revisar les dades actuals.</value>

@@ -259,9 +259,77 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
 
         var fila = (await Leer(acotada))!.Requisitos.Single();
         fila.Ajustes.Single().AjusteId.Should().Be(visible.Id);
-        fila.NivelHoy!.CubreNiveles.Should().Be(1);
+        fila.NivelHoy!.CubreNiveles.Should().BeNull();
+        fila.NivelHoy.BloqueaAccesoConjunto.Should().BeNull();
         (await Leer())!.Requisitos.SelectMany(r => r.Ajustes).Select(a => a.AjusteId)
             .Should().BeEquivalentTo([visible.Id, oculto.Id], "con ambos requisitos visibles se leen los dos ajustes");
+    }
+
+    [Fact]
+    public async Task Con_cartera_acotada_dos_niveles_visibles_no_revelan_si_un_Centro_fuera_de_cartera_bloquea()
+    {
+        Ajustar(Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente)), Hoy);
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, null, false,
+            TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
+            _contrato.Id, _formacion, atributos, "Control adicional", _usuario, Hoy, null, Hoy));
+        var acotada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: []);
+        var sinCentro = (await Leer(acotada))!;
+
+        Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var conCentro = (await Leer(acotada))!;
+
+        conCentro.Should().BeEquivalentTo(sinCentro);
+        foreach (var nivel in new[] { conCentro.Requisitos.Single().NivelHoy!, conCentro.Inclusiones.Single().NivelHoy! })
+        {
+            nivel.BloqueaAcceso.Should().BeFalse();
+            nivel.CubreNiveles.Should().BeNull();
+            nivel.BloqueaAccesoConjunto.Should().BeNull();
+        }
+        var completo = (await Leer())!.Inclusiones.Single().NivelHoy!;
+        completo.CubreNiveles.Should().Be(3);
+        completo.BloqueaAccesoConjunto.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Una_inclusion_sin_tipo_legible_conserva_su_nivel_y_el_mismo_texto_que_la_plantilla()
+    {
+        Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, null, true,
+            TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
+            _contrato.Id, _formacion, atributos, "Control adicional", _usuario, Hoy, null, Hoy));
+        _tipos.ListaTiposDocumento.Clear();
+
+        var lectura = (await Leer())!;
+        var incluida = lectura.Inclusiones.Single();
+        incluida.TipoDocumentoNombre.Should().Be("Requisito sin nombre").And.Be(lectura.Requisitos.Single().TipoDocumentoNombre);
+        incluida.NivelHoy!.CubreNiveles.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task El_pais_distingue_la_causa_sin_quitar_la_fila_ni_el_No_aplica()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var tipo = new TipoDocumento("Certificado fiscal", 12, true, 2, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var requisito = plantilla.AnadirRequisito(tipo, new RequisitoBase("b11l-pais", "Base fiscal", "Convenio", NivelExigencia.N2),
+            Atributos(OrigenRequisito.Convenio) with { SePideA = DestinatarioRequisito.Extranjeros });
+        _plantillas.Plantillas.Add(plantilla);
+        _contrato.FijarPaisEmpresaContratista("ES");
+        var nacional = (await Leer())!.Requisitos.Single();
+        nacional.ExcluidoPorPais.Should().BeTrue();
+        nacional.NivelHoy.Should().BeNull();
+        nacional.AdmiteNoAplica.Should().BeTrue();
+
+        _contrato.FijarPaisEmpresaContratista("FR");
+        (await Leer())!.Requisitos.Single().NivelHoy.Should().NotBeNull();
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, requisito, null, "Exención", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario, Hoy, null, Hoy));
+        var exenta = (await Leer())!.Requisitos.Single();
+        exenta.ExcluidoPorPais.Should().BeFalse();
+        exenta.NivelHoy.Should().BeNull();
+        exenta.NoAplica.Should().ContainSingle();
     }
 
     [Fact]

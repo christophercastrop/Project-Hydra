@@ -1,3 +1,4 @@
+@using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
 @using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato
 @using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
@@ -109,12 +110,12 @@ else
                     <legend>@Textos["Contratacion"]</legend>
                     @foreach (var tipo in PlantillaRequisitosUi.Contrataciones)
                     {
-                        <label><input type="checkbox" checked="@_f.Contrataciones.Incluye(tipo)"
+                        <label class="campo-checkbox"><input type="checkbox" checked="@_f.Contrataciones.Incluye(tipo)"
                                       @onchange="() => _f.Contrataciones ^= tipo.ComoConjunto()" /> @Plantillas[PlantillaRequisitosUi.ClaveContratacion(tipo)]</label>
                     }
                 </fieldset>
             }
-            <label><input type="checkbox" @bind="_f.Pago" /> @Textos["Pago"]</label>
+            <label class="campo-checkbox"><input type="checkbox" @bind="_f.Pago" /> @Textos["Pago"]</label>
             <CampoTextarea Etiqueta="@Plantillas["CampoCriterio"]" @bind-Valor="_f.Criterio" />
         }
         <CampoTextarea Etiqueta="@Comunes["EtqMotivo"]" @bind-Valor="_f.Motivo" />
@@ -214,10 +215,10 @@ else
     {
         if (Edicion.Accion == Operacion.Anular)
             return string.IsNullOrWhiteSpace(_f.Motivo) || _f.Motivo.Length > AjusteRequisitoContrato.LongitudMaximaMotivoAnulacion
-                ? Textos["IndicarMotivo", AjusteRequisitoContrato.LongitudMaximaMotivoAnulacion] : null;
+                ? Textos["IndicarMotivo", AjusteRequisitoContrato.LongitudMaximaMotivoAnulacion].Value : null;
         if (_hastaInvalido || _f.Hasta < _f.Desde || _f.Hasta < Datos.Hoy || _f.Hasta > Datos.FechaFin) return Textos["FinInvalido"];
         if (Edicion.Accion == Operacion.Acabar)
-            return _f.Hasta == Actual!.VigenteHasta ? Textos["MismoFin"] : null;
+            return _f.Hasta == Actual!.VigenteHasta ? Textos["MismoFin"].Value : null;
         if (_desdeInvalido || _f.Desde is null || _f.Desde > Datos.FechaFin
             || (_f.Desde < Minimo && _f.Desde != Actual?.VigenteDesde))
             return Textos["InicioInvalido", MascaraFecha.Formatear(Minimo)];
@@ -236,7 +237,7 @@ else
         if (_f.Criterio.Length > AtributosRequisito.LongitudMaximaCriterio) return Textos["CriterioLargo", AtributosRequisito.LongitudMaximaCriterio];
         if (string.IsNullOrWhiteSpace(_f.Motivo) || _f.Motivo.Length > AjusteRequisitoContrato.LongitudMaximaMotivo)
             return Textos["IndicarMotivo", AjusteRequisitoContrato.LongitudMaximaMotivo];
-        return Edicion.Accion == Operacion.Cambiar && !HayCambios() ? Textos["SinCambios"] : null;
+        return Edicion.Accion == Operacion.Cambiar && !HayCambios() ? Textos["SinCambios"].Value : null;
     }
 
     private async Task GuardarAsync()
@@ -251,8 +252,11 @@ else
                 await AlRecargar.InvokeAsync(null);
             else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Solapado.Codigo)
                 _error = Textos["Solapado"];
-            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Invalido("").Codigo)
-                _error = Textos["Invalido"];
+            else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Invalido("").Codigo
+                || resultado.Error.Codigo == AjusteRequisitoContratoErrores.DiaCambiado.Codigo
+                || resultado.Error.Codigo == AjusteRequisitoContratoErrores.SinCambios.Codigo
+                || resultado.Error.Codigo == ContratoAccesoErrores.TransicionNoPermitida("").Codigo)
+                _error = resultado.Error.Mensaje;
             else
                 await AlRecargar.InvokeAsync(Textos[resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
                     ? "Conflicto" : "Revisar"].Value);

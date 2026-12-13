@@ -30,9 +30,10 @@ public sealed record AjusteContratoDto(
     Guid AjusteId, Guid Version, DateOnly VigenteDesde, DateOnly? VigenteHasta, string Motivo,
     ValoresModificadosRequisito? Valores, AtributosInclusionRequisito? Atributos);
 
-/// <summary>El nivel de esta fila hoy, sin un sujeto concreto, y el resultado conjunto de las capas visibles del tipo.</summary>
+/// <summary>El nivel de esta fila hoy, sin un sujeto concreto. El recuento y el bloqueo conjunto son nulos
+/// salvo que el ámbito efectivo de quien lee abarque todo el Tenant.</summary>
 public sealed record NivelContratoDto(
-    IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso, int CubreNiveles, bool BloqueaAccesoConjunto);
+    IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso, int? CubreNiveles, bool? BloqueaAccesoConjunto);
 
 /// <summary>
 /// Un requisito de plantilla que alcanza al contrato, por la capa de la que sale. Un mismo tipo de documento puede salir en
@@ -61,6 +62,7 @@ public sealed record RequisitoNoAplicaContratoDto(
     IReadOnlyList<NoAplicaVigenteDto> NoAplica)
 {
     public IReadOnlyList<AjusteContratoDto> Ajustes { get; init; } = [];
+    public bool ExcluidoPorPais { get; init; }
     public NivelContratoDto? NivelHoy { get; init; }
     public ModoVigenciaRequisito? ModoPlantilla { get; init; }
     public int? MesesPlantilla { get; init; }

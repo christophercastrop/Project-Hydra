@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
@@ -54,6 +55,123 @@ public class AjustesContratoPantallaTests : BunitContext
 
     private static Task ConfirmarAsync(IRenderedComponent<PanelRequerimientosContrato> panel) =>
         panel.InvokeAsync(() => panel.FindComponent<ModalFormulario>().Instance.OnGuardar.InvokeAsync());
+
+    [Fact]
+    public void Sin_resultado_conjunto_el_bloqueo_se_atribuye_solo_al_nivel_visible()
+    {
+        var nivel = _fila.NivelHoy! with { BloqueaAcceso = false, CubreNiveles = null, BloqueaAccesoConjunto = null };
+        var panel = Panel(Lectura() with { Requisitos = [_fila with { NivelHoy = nivel }] });
+
+        panel.Find("[data-pieza=nivel-hoy]").TextContent.Should().Contain("En este nivel").And.Contain("No bloquea el acceso");
+        panel.Find("tbody").TextContent.Should().NotContain("En conjunto");
+    }
+
+    [Fact]
+    public void Si_el_pais_excluye_el_requisito_se_indica_el_motivo_y_solo_se_retira_la_creacion_del_ajuste()
+    {
+        var panel = Panel(Lectura() with { Requisitos = [_fila with { NivelHoy = null, ExcluidoPorPais = true }] });
+        var fila = panel.Find("[data-requisito]");
+        fila.TextContent.Should().Contain("por el país de la empresa contratista").And.NotContain("No exigido en este contrato");
+        panel.FindAll("[data-accion=crear-ajuste]").Should().BeEmpty();
+        panel.FindAll("[data-accion=marcar]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Las_acciones_identifican_el_requisito_y_el_inicio_del_ajuste_cuando_ya_existe()
+    {
+        var panel = Panel(Lectura(Ajuste(Hoy.AddDays(1))));
+        panel.Find("[data-accion=crear-ajuste]").GetAttribute("aria-label").Should().Contain(_fila.TipoDocumentoNombre);
+        foreach (var accion in new[] { "cambiar", "acabar", "anular" })
+        {
+            var boton = panel.Find($"[data-accion={accion}-ajuste]");
+            boton.GetAttribute("aria-label").Should().Contain(boton.TextContent.Trim()).And.Contain(_fila.TipoDocumentoNombre)
+                .And.Contain("18/11/2026");
+        }
+    }
+
+    [Fact]
+    public async Task Un_segundo_guardado_mientras_el_primero_espera_no_envia_otro_comando()
+    {
+        var pendiente = new TaskCompletionSource<Result<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Alta = pendiente.Task;
+        var panel = Panel(Lectura());
+        panel.Find("[data-accion=crear-ajuste]").Click();
+        panel.FindAll("select").Last().Change("no");
+        panel.Find("textarea").Input("Solo aviso");
+
+        var primero = GuardarAsync(panel);
+        try
+        {
+            panel.WaitForAssertion(() => panel.FindComponent<DrawerFormulario>().Instance.Guardando.Should().BeTrue());
+            _mediador.Alta = null;
+            await GuardarAsync(panel);
+            _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Should().ContainSingle();
+        }
+        finally
+        {
+            pendiente.SetResult(Result.Exito(Guid.NewGuid()));
+            await primero;
+        }
+        panel.FindAll("textarea").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_pantalla_impide_quitar_el_bloqueo_de_un_N1_pero_admite_acortar_su_vigencia()
+    {
+        var legal = _fila with { Origen = OrigenRequisito.LegalN1, NivelOrigen = NivelExigencia.N1, AdmiteNoAplica = false };
+        var panel = Panel(Lectura() with { Requisitos = [legal] });
+        panel.Find("[data-accion=crear-ajuste]").Click();
+        panel.FindAll("select").Last().Change("no");
+        panel.Find("textarea").Input("Revisión legal");
+        panel.FindComponent<DrawerFormulario>().Instance.MotivoGuardarDeshabilitado.Should().Contain("requisito legal");
+        await GuardarAsync(panel);
+        _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Should().BeEmpty();
+
+        panel.FindAll("select").Last().Change("");
+        panel.FindAll("select").First().Change(nameof(ModoVigenciaRequisito.Fija));
+        panel.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Meses de vigencia").Find("input").Input("6");
+        await GuardarAsync(panel);
+        _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Single().Valores!.VigenciaMeses.Should().Be(6);
+    }
+
+    [Fact]
+    public void Si_el_contrato_termina_hoy_el_ajuste_sigue_vigente_pero_no_se_puede_sustituir_manana()
+    {
+        var panel = Panel(Lectura(Ajuste(Hoy.AddDays(-1))) with { FechaFin = Hoy });
+        panel.Find("[data-ajuste]").TextContent.Should().Contain("Ajuste vigente");
+        panel.FindAll("[data-accion=cambiar-ajuste]").Should().BeEmpty();
+        panel.FindAll("[data-accion=acabar-ajuste]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Los_errores_corregibles_conservan_el_motivo_y_muestran_el_mensaje_del_dominio()
+    {
+        var panel = Panel(Lectura());
+        panel.Find("[data-accion=crear-ajuste]").Click();
+        panel.FindAll("select").Last().Change("no");
+        panel.Find("textarea").Input("Solo aviso");
+        foreach (var error in new[] { AjusteRequisitoContratoErrores.DiaCambiado,
+            ContratoAccesoErrores.TransicionNoPermitida("El contrato ya no admite el cambio."),
+            AjusteRequisitoContratoErrores.Invalido("El inicio está fuera del contrato.") })
+        {
+            _mediador.Alta = Task.FromResult(Result.Fallo<Guid>(error));
+            await GuardarAsync(panel);
+            panel.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().Be(error.Mensaje);
+            panel.FindComponent<CampoTextarea>().Instance.Valor.Should().Be("Solo aviso");
+        }
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_fin_sin_cambios_deja_el_dialogo_abierto_para_elegir_otro_dia()
+    {
+        var panel = Panel(Lectura(Ajuste(Hoy)));
+        panel.Find("[data-accion=acabar-ajuste]").Click();
+        _mediador.ErrorAlAcabar = AjusteRequisitoContratoErrores.SinCambios;
+        await ConfirmarAsync(panel);
+        panel.FindComponent<ModalFormulario>().Instance.MensajeError.Should().Be(AjusteRequisitoContratoErrores.SinCambios.Mensaje);
+        panel.FindComponent<CampoFecha>().Instance.Valor.Should().Be(Hoy);
+    }
 
     [Fact]
     public async Task El_alta_rechaza_un_inicio_anterior_al_contrato_y_al_guardar_pinta_el_nivel_releido()
@@ -178,6 +296,7 @@ public class AjustesContratoPantallaTests : BunitContext
         enviado.RequisitoId.Should().BeNull();
         enviado.Atributos.Should().Be(atributos);
         panel.Find("tbody").TextContent.Should().Contain(tipo.Nombre);
+        panel.Find("[data-accion=cambiar-ajuste]").GetAttribute("aria-label").Should().Contain(tipo.Nombre);
         panel.FindAll("[data-accion=marcar]").Should().BeEmpty();
     }
 
@@ -194,6 +313,8 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         public RequisitosNoAplicaContratoDto Datos { get; set; } = default!;
         public bool Gestionable { get; set; } = true;
+        public Task<Result<Guid>>? Alta { get; set; }
+        public Error? ErrorAlAcabar { get; set; }
         public List<object> Enviados { get; } = [];
         public TipoDocumentoListaDto Tipo { get; } = new(Guid.NewGuid(), "Seguro de responsabilidad civil", null, false, 1,
             AmbitoAplicacion.Empresa, default, default, null, null, null, null, false, false, false, default, []);
@@ -201,6 +322,8 @@ public class AjustesContratoPantallaTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
+            if (request is CrearAjusteRequisitoContratoCommand && Alta is { } alta)
+                return (Task<TResponse>)(object)alta;
             object? respuesta = request switch
             {
                 ObtenerRequisitosNoAplicaContratoQuery => Datos,
@@ -209,6 +332,7 @@ public class AjustesContratoPantallaTests : BunitContext
                 CambiarAjusteRequisitoContratoCommand c when c.Version != Datos.Requisitos.Single().Ajustes.Single().Version =>
                     Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("este ajuste")),
                 CrearAjusteRequisitoContratoCommand or CambiarAjusteRequisitoContratoCommand => Result.Exito(Guid.NewGuid()),
+                AcabarAjusteRequisitoContratoCommand when ErrorAlAcabar is { } error => Result.Fallo(error),
                 AcabarAjusteRequisitoContratoCommand or AnularAjusteRequisitoContratoCommand => Result.Exito(),
                 _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
             };

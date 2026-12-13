@@ -39,6 +39,12 @@
   <data name="Condiciones" xml:space="preserve">
     <value>{0} · {1} días de tolerancia · {2}</value>
   </data>
+  <data name="ExcluidoPorPais" xml:space="preserve">
+    <value>No se exige por el país de la empresa contratista</value>
+  </data>
+  <data name="EsteNivel" xml:space="preserve">
+    <value>En este nivel · {0}</value>
+  </data>
   <data name="Conjunto" xml:space="preserve">
     <value>En conjunto, {0} niveles · {1}</value>
   </data>
@@ -109,7 +115,7 @@
     <value>General para la empresa contratista</value>
   </data>
   <data name="EspecificoTce" xml:space="preserve">
-    <value>Solo para este cliente</value>
+    <value>Solo para la empresa que recibe el servicio</value>
   </data>
   <data name="EspecificoCentro" xml:space="preserve">
     <value>Solo para este centro de trabajo</value>
@@ -146,9 +152,6 @@
   </data>
   <data name="Solapado" xml:space="preserve">
     <value>Ya hay un ajuste en esas fechas. Elige otro periodo.</value>
-  </data>
-  <data name="Invalido" xml:space="preserve">
-    <value>Revisa las fechas, la vigencia y la tolerancia permitidas para el requisito.</value>
   </data>
   <data name="Conflicto" xml:space="preserve">
     <value>Otra persona ha cambiado el ajuste. Vuelve a abrirlo para revisar los datos actuales.</value>

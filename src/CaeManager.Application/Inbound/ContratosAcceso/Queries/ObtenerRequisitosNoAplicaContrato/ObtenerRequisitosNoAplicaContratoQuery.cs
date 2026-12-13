@@ -78,7 +78,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
             .Where(t => tipoIds.Contains(t.Id)).ToListAsync(cancellationToken);
         var nombres = tipos.ToDictionary(t => t.Id, t => t.Nombre);
         var conTolerancia = tipos.Where(ReglaToleranciaRequisito.AdmiteTolerancia).Select(t => t.Id).ToHashSet();
-        ajustes.RemoveAll(a => a.TipoDocumentoId is { } id && !nombres.ContainsKey(id));
+        string Nombre(Guid tipoId) => nombres.GetValueOrDefault(tipoId) ?? "Requisito sin nombre";
         var modificaciones = ajustes.Where(a => a.RequisitoId != null)
             .ToLookup(a => a.RequisitoId!.Value, a => new AjusteContratoDto(
                 a.Id, a.Version, a.VigenteDesde, a.VigenteHasta, a.Motivo,
@@ -119,15 +119,19 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         var enCapa = requisitos.Select(r => new RequisitoEnCapa(r, capas[r.PlantillaId])).ToList();
         var niveles = new Dictionary<Guid, NivelContratoDto>();
         var incluidos = new Dictionary<Guid, NivelContratoDto>();
+        var noAplican = new HashSet<Guid>();
+        // Depende solo del ámbito efectivo del lector, nunca de si hay otras plantillas en este contrato.
+        var mostrarConjunto = await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken);
         var efectivos = Enum.GetValues<EntidadRequisito>().SelectMany(entidad =>
             ResolucionRequisitosPorCapas.ResolverConNoAplica(
                 enCapa, contrato.Id, contrato.PaisEmpresaContratista, vigentes, [], ajustes, entidad, null, null, hoy));
         foreach (var tipo in efectivos)
         {
+            noAplican.UnionWith(tipo.NivelesNoAplica.Select(c => c.Requisito.Id));
             foreach (var nivel in tipo.Niveles)
             {
                 var efectivo = new NivelContratoDto(nivel.Vigencias, conTolerancia.Contains(tipo.TipoDocumentoId) ? nivel.ToleranciaDias : 0,
-                    nivel.BloqueaAcceso, tipo.CubreNiveles, tipo.BloqueaAcceso);
+                    nivel.BloqueaAcceso, mostrarConjunto ? tipo.CubreNiveles : null, mostrarConjunto ? tipo.BloqueaAcceso : null);
                 if (nivel.Requisito is { } requisito) niveles[requisito.Id] = efectivo;
                 else incluidos[tipo.TipoDocumentoId] = efectivo;
             }
@@ -141,7 +145,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 var atributos = new AtributosInclusionRequisito(a.ModoVigencia!.Value, a.VigenciaMeses, a.ToleranciaDias, a.BloqueaAcceso!.Value,
                     a.TiposContratacion!.Value, a.BloqueaPago!.Value, a.Criterio, a.AmbitoDocumento!.Value);
                 var ajuste = new AjusteContratoDto(a.Id, a.Version, a.VigenteDesde, a.VigenteHasta, a.Motivo, null, atributos);
-                return new InclusionContratoDto(tipoId, nombres[tipoId], a.Entidad!.Value, ajuste)
+                return new InclusionContratoDto(tipoId, Nombre(tipoId), a.Entidad!.Value, ajuste)
                 {
                     NivelHoy = a.EstaVigente(hoy) ? incluidos.GetValueOrDefault(tipoId) : null,
                 };
@@ -149,10 +153,12 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         var filas = requisitos
             .Select(r => new RequisitoNoAplicaContratoDto(
                 r.Id, r.PlantillaId, capas[r.PlantillaId], r.TipoDocumentoId,
-                nombres.GetValueOrDefault(r.TipoDocumentoId) ?? "Requisito sin nombre", r.Entidad, r.Origen, r.NivelOrigen,
+                Nombre(r.TipoDocumentoId), r.Entidad, r.Origen, r.NivelOrigen,
                 r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList())
             {
                 Ajustes = modificaciones[r.Id].ToList(), NivelHoy = niveles.GetValueOrDefault(r.Id),
+                // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
+                ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id),
                 ModoPlantilla = r.ModoVigencia, MesesPlantilla = r.VigenciaMeses, ToleranciaPlantilla = r.ToleranciaDias,
                 AdmiteTolerancia = conTolerancia.Contains(r.TipoDocumentoId),
             })

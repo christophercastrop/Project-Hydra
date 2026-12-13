@@ -63,7 +63,11 @@ else
                 <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
                 <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)]</td>
                 <td>
-                    @if (TodoElContrato(r) is not null || (r.ModoPlantilla is not null && r.NivelHoy is null))
+                    @if (r.ExcluidoPorPais)
+                    {
+                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Ajustes["ExcluidoPorPais"]</Badge>
+                    }
+                    else if (TodoElContrato(r) is not null)
                     {
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoNoExigido"]</Badge>
                     }
@@ -73,9 +77,9 @@ else
                         @if (r.NivelHoy is { } nivel)
                         {
                             <div class="na-ayuda" data-pieza="nivel-hoy">@Condiciones(nivel)</div>
-                            @if (nivel.CubreNiveles > 1)
+                            @if (Conjunto(nivel) is { } resumen)
                             {
-                                <div class="na-ayuda">@Ajustes["Conjunto", nivel.CubreNiveles, Bloqueo(nivel.BloqueaAccesoConjunto)]</div>
+                                <div class="na-ayuda">@resumen</div>
                             }
                         }
                     }
@@ -97,11 +101,12 @@ else
                                        aria-expanded="@Expandido(r.RequisitoId, e.ExcepcionId)" data-accion="editar"
                                        OnClick="() => AbrirEditar(r, e)">@Textos["BotonEditarExcepcion"]</Boton>
                             }
-                            @if (PuedeAjustar && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
+                            @if (PuedeAjustar && !r.ExcluidoPorPais && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
                                 && !r.Ajustes.Any(a => a.VigenteDesde <= datos.Hoy && a.VigenteHasta is null))
                             {
                                 <div>
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="crear-ajuste"
+                                           aria-label="@EtiquetaAjuste(Operacion.Crear, r, null, null)"
                                            OnClick="() => AbrirAjuste(Operacion.Crear, r)">@Ajustes["Crear"]</Boton>
                                 </div>
                             }
@@ -255,8 +260,12 @@ else
         ? meses == 1 ? TextosPlantillas["VigenciaUnMes"] : TextosPlantillas["VigenciaMeses", meses!]
         : TextosPlantillas[PlantillaRequisitosUi.ClaveModoVigencia(modo)];
 
-    private string Condiciones(NivelContratoDto nivel) => Ajustes["Condiciones",
-        string.Join(" / ", nivel.Vigencias.Select(v => Vigencia(v.Modo, v.Meses))), nivel.ToleranciaDias, Bloqueo(nivel.BloqueaAcceso)];
+    private string Condiciones(NivelContratoDto nivel) => Ajustes["EsteNivel", Ajustes["Condiciones",
+        string.Join(" / ", nivel.Vigencias.Select(v => Vigencia(v.Modo, v.Meses))), nivel.ToleranciaDias, Bloqueo(nivel.BloqueaAcceso)]];
+
+    private string? Conjunto(NivelContratoDto? nivel) =>
+        nivel is { CubreNiveles: int cantidad, BloqueaAccesoConjunto: bool bloquea } && cantidad > 1
+            ? Ajustes["Conjunto", cantidad, Bloqueo(bloquea)].Value : null;
 
     private string Cambios(AjusteContratoDto ajuste)
     {
@@ -267,6 +276,14 @@ else
         if (ajuste.Valores?.ToleranciaDias is { } dias) partes.Add(Ajustes["Dias", dias]);
         if (ajuste.Valores?.BloqueaAcceso is { } bloquea) partes.Add(Bloqueo(bloquea));
         return string.Join(" · ", partes);
+    }
+
+    private string EtiquetaAjuste(Operacion accion, RequisitoNoAplicaContratoDto? fila, InclusionContratoDto? inclusion, AjusteContratoDto? ajuste)
+    {
+        var nombre = fila?.TipoDocumentoNombre ?? inclusion!.TipoDocumentoNombre;
+        var capa = fila is null ? Ajustes["NivelPropio"] : TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(fila.Capa)];
+        var etiqueta = $"{Ajustes[accion.ToString()]} · {nombre} · {capa}";
+        return ajuste is null ? etiqueta : $"{etiqueta} · {MascaraFecha.Formatear(ajuste.VigenteDesde)}";
     }
 
     private RenderFragment DetalleAjuste(RequisitosNoAplicaContratoDto datos, AjusteContratoDto a,
@@ -281,9 +298,9 @@ else
                     }
                 </span>
                 <span>@(inclusion?.NivelHoy is { } nivel ? Condiciones(nivel) : Ajustes["Valores", Cambios(a)].Value)</span>
-                @if (inclusion?.NivelHoy is { CubreNiveles: > 1 } conjunto)
+                @if (Conjunto(inclusion?.NivelHoy) is { } resumen)
                 {
-                    <span>@Ajustes["Conjunto", conjunto.CubreNiveles, Bloqueo(conjunto.BloqueaAccesoConjunto)]</span>
+                    <span>@resumen</span>
                 }
                 @if (a.Atributos is { BloqueaPago: true })
                 {
@@ -299,13 +316,16 @@ else
                             && fila?.Entidad != EntidadRequisito.VehiculoOMaquina)
                         {
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="cambiar-ajuste"
+                                   aria-label="@EtiquetaAjuste(Operacion.Cambiar, fila, inclusion, a)"
                                    OnClick="() => AbrirAjuste(Operacion.Cambiar, fila, inclusion, a)">@Ajustes["Cambiar"]</Boton>
                         }
                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="acabar-ajuste"
+                               aria-label="@EtiquetaAjuste(Operacion.Acabar, fila, inclusion, a)"
                                OnClick="() => AbrirAjuste(Operacion.Acabar, fila, inclusion, a)">@Ajustes["Acabar"]</Boton>
                         @if (a.VigenteDesde > datos.Hoy)
                         {
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="anular-ajuste"
+                                   aria-label="@EtiquetaAjuste(Operacion.Anular, fila, inclusion, a)"
                                    OnClick="() => AbrirAjuste(Operacion.Anular, fila, inclusion, a)">@Ajustes["Anular"]</Boton>
                         }
                     </div>
