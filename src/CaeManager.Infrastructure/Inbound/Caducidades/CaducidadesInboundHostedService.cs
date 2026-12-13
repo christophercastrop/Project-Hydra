@@ -1,10 +1,13 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
+using CaeManager.Application.Inbound.Comercial;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -43,7 +46,8 @@ public sealed class CaducidadesInboundHostedService(
     IServiceScopeFactory ambitoFactory,
     IEleccionLiderService eleccionLider,
     TimeProvider reloj,
-    ILogger<CaducidadesInboundHostedService> logger) : BackgroundService
+    ILogger<CaducidadesInboundHostedService> logger,
+    IConfiguration? configuracion = null) : BackgroundService
 {
     /// <summary>Clave de la elección de líder.</summary>
     public const string ClaveDeLider = "caducidades-inbound";
@@ -140,6 +144,7 @@ public sealed class CaducidadesInboundHostedService(
             stoppingToken.ThrowIfCancellationRequested();
             using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
             await PublicarRecalculoAsync(tenantId, hoy, stoppingToken);
+            await ProcesarAvisosInternosAsync(tenantId, stoppingToken);
 
             if (_ultimoDiaHecho.TryGetValue(tenantId, out var hecho) && hecho >= hoy)
                 continue;
@@ -179,6 +184,42 @@ public sealed class CaducidadesInboundHostedService(
         }
 
         return resultados;
+    }
+
+    private bool AvisosHabilitados() =>
+        bool.TryParse(configuracion?["Inbound:AvisosInternos:Habilitados"], out var habilitados) && habilitados;
+
+    // Los reintentos de entrega tienen su propio calendario, independiente del éxito diario y de la espera de C-1.
+    private async Task ProcesarAvisosInternosAsync(Guid tenantId, CancellationToken stoppingToken)
+    {
+        try
+        {
+            if (!AvisosHabilitados())
+                return;
+
+            await using var ambito = ambitoFactory.CreateAsyncScope();
+            var servicios = ambito.ServiceProvider;
+            if (!await LineaInboundVigenteQueryHandler.TieneLineaVigenteAsync(
+                servicios.GetRequiredService<ILineaInboundQueryContext>(), tenantId, reloj.GetUtcNow().UtcDateTime, stoppingToken))
+                return;
+
+            var resultado = await servicios.GetRequiredService<EjecutorAvisosInternosInbound>()
+                .EjecutarAsync(AvisosHabilitados, stoppingToken);
+            if (resultado.Programados + resultado.Entregados + resultado.Descartados + resultado.Fallidos > 0)
+            {
+                logger.LogInformation(
+                    "Avisos internos de Inbound. Programados {Programados}, entregados {Entregados}, descartados {Descartados}, fallidos {Fallidos}.",
+                    resultado.Programados, resultado.Entregados, resultado.Descartados, resultado.Fallidos);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Falló la pasada de avisos internos de Inbound. Tipo {Tipo}.", ex.GetBaseException().GetType().Name);
+        }
     }
 
     private async Task PublicarRecalculoAsync(Guid tenantId, DateOnly hoy, CancellationToken stoppingToken)

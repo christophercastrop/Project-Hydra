@@ -48,6 +48,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Importacion;
 using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -1081,7 +1082,9 @@ public static class InfrastructureServiceCollectionExtensions
         // Tenant con C-1 encendida, una vez por día de negocio y por elección de líder.
         services.AddScoped<CaeManager.Application.BandejaSalida.IClavesDeBandejaSalida, CaeManager.Infrastructure.BandejaSalida.ClavesDeBandejaSalida>();
         services.AddScoped<CaeManager.Application.Inbound.Caducidades.EmisorCaducidadesInbound>();
-        services.AddHostedService<CaeManager.Infrastructure.Inbound.Caducidades.CaducidadesInboundHostedService>();
+        services.AddScoped<EjecutorAvisosInternosInbound>();
+        services.AddScoped<CaeManager.Application.Inbound.Caducidades.ICanalAvisosInternosInbound, CorreoAvisosInternosInbound>();
+        services.AddHostedService<CaducidadesInboundHostedService>();
 
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();
