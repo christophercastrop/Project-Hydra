@@ -17,12 +17,13 @@
 @using Microsoft.Extensions.Localization
 @implements IDisposable
 @inject MediatR.IMediator Mediator
+@inject ToastService ToastService
 @inject IStringLocalizer<TextosPlantillasRequisitos> Textos
 
 <DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@(EsAlta ? Textos["EditarTituloAlta"] : Textos["EditarTitulo"])"
                   Subtitulo="@Textos["EditarSubtitulo", NombrePlantilla]" Ancho="AnchoDrawer.Ancho"
                   TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]" HayCambios="() => HayCambiosSinGuardar"
-                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)"
+                  Guardando="_guardando" MensajeError="@MensajeErrorPanel" HayErroresDeCampo="@(_errores.Count > 0)"
                   MotivoGuardarDeshabilitado="@MotivoNoGuardable" OnGuardar="GuardarAsync">
     @if (EsAlta)
     {
@@ -150,10 +151,6 @@
     {
         <div class="campo" data-pieza="equivalencias-documentales">
             <span class="cfg-etq">@Textos["EquivalenciasDocumentales"]</span>
-            @if (_avisoDocumental is not null)
-            {
-                <p class="cfg-info" role="alert">@_avisoDocumental</p>
-            }
             @if (_documentales is { } datos)
             {
                 @if (datos.Activas.Count == 0)

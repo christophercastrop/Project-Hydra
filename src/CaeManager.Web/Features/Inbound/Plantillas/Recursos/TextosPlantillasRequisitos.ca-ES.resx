@@ -462,6 +462,12 @@
   <data name="ErrorGuardarEquivalencia" xml:space="preserve">
     <value>No s’ha pogut desar el canvi d’equivalència. Revisa el requisit i el tipus de document.</value>
   </data>
+  <data name="ToastEquivalenciaNoGuardada" xml:space="preserve">
+    <value>No s’ha desat el canvi d’equivalència. Torna a obrir el panell per tornar-ho a provar.</value>
+  </data>
+  <data name="ToastEquivalenciaIncierta" xml:space="preserve">
+    <value>No s’ha pogut confirmar el canvi d’equivalència. Torna a obrir el panell per comprovar-ho.</value>
+  </data>
   <data name="EquivalenciasNacionales" xml:space="preserve">
     <value>Per demanar el requisit només a nacionals, elimina el text per a estrangers o canvia a qui es demana.</value>
   </data>

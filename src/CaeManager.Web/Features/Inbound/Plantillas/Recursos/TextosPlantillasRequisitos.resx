@@ -462,6 +462,12 @@
   <data name="ErrorGuardarEquivalencia" xml:space="preserve">
     <value>No se ha podido guardar el cambio de equivalencia. Revisa el requisito y el tipo de documento.</value>
   </data>
+  <data name="ToastEquivalenciaNoGuardada" xml:space="preserve">
+    <value>No se ha guardado el cambio de equivalencia. Vuelve a abrir el panel para intentarlo de nuevo.</value>
+  </data>
+  <data name="ToastEquivalenciaIncierta" xml:space="preserve">
+    <value>No se ha podido confirmar el cambio de equivalencia. Vuelve a abrir el panel para comprobarlo.</value>
+  </data>
   <data name="EquivalenciasNacionales" xml:space="preserve">
     <value>Para pedir el requisito solo a nacionales, elimina el texto para extranjeros o cambia a quién se pide.</value>
   </data>
