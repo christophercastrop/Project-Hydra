@@ -16,6 +16,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Configuracion.Components;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -142,7 +143,8 @@ public class AjustesContratoPantallaTests : BunitContext
 
         panel.FindAll("select").Last().Change("");
         panel.FindAll("select").First().Change(nameof(ModoVigenciaRequisito.Fija));
-        panel.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Meses de vigencia").Find("input").Input("6");
+        var meses = panel.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Meses de vigencia");
+        await meses.Find("input").InputAsync(new ChangeEventArgs { Value = "6" });
         await GuardarAsync(panel);
         _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Single().Valores!.VigenciaMeses.Should().Be(6);
     }
@@ -364,14 +366,14 @@ public class AjustesContratoPantallaTests : BunitContext
         panel.Find(editar ? "[data-accion=cambiar-ajuste]" : "[data-accion=incluir-requisito]").Click();
         if (!editar) panel.FindAll("select").First().Change(tipo.Id.ToString());
         panel.FindAll("textarea").Last().Input("Control adicional");
-        panel.FindComponent<CampoTexto>().Find("input").Input("3");
+        await panel.FindComponent<CampoTexto>().Find("input").InputAsync(new ChangeEventArgs { Value = "3" });
         await GuardarAsync(panel);
 
         if (!admite)
         {
             _mediador.Enviados.Should().NotContain(c => c is CrearAjusteRequisitoContratoCommand || c is CambiarAjusteRequisitoContratoCommand);
             panel.FindComponent<DrawerFormulario>().Instance.MotivoGuardarDeshabilitado.Should().Contain("no admite tolerancia");
-            panel.FindComponent<CampoTexto>().Find("input").Input("0");
+            await panel.FindComponent<CampoTexto>().Find("input").InputAsync(new ChangeEventArgs { Value = "0" });
             await GuardarAsync(panel);
         }
         var atributos = editar
