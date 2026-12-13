@@ -252,8 +252,12 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         else if (tratamiento is not null)
             throw new InvalidOperationException("La Empresa contratista no tiene una Participación anterior en este contrato.");
 
+        // Conservar mantiene el último corte de esta Empresa en este contrato, incluso tras varias reincorporaciones.
+        var corteAnterior = tratamiento == TratamientoRequisitosReingreso.Conservar
+            ? suyas.Where(p => !p.EstaEliminado && p.CorteRequisitosEnUtc.HasValue).MaxBy(p => p.CorteRequisitosEnUtc)
+            : null;
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta,
-            tratamiento, usuarioId, ahoraUtc);
+            tratamiento, usuarioId, ahoraUtc, corteAnterior);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
         if (empresaContratistaId == EmpresaContratistaId && TenantContratistaId is { } tenantContratista)
             participacion.ReflejarTenantContratista(tenantContratista);

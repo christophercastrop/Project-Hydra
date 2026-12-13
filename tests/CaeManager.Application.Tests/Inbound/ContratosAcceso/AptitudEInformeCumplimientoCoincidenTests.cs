@@ -73,17 +73,31 @@ public class AptitudEInformeCumplimientoCoincidenTests
     }
 
     [Theory]
-    [InlineData(TratamientoRequisitosReingreso.Conservar, EstadoAptitudInbound.Apto)]
-    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto)]
-    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, EstadoAptitudInbound.Apto, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 3)]
     public async Task La_aptitud_y_el_informe_cortan_por_subida_y_conservan_el_bloqueo_medico(
-        TratamientoRequisitosReingreso tratamiento, EstadoAptitudInbound antesDeOtraSubida)
+        TratamientoRequisitosReingreso tratamiento, EstadoAptitudInbound antesDeOtraSubida, int reincorporaciones)
     {
         var hoy = new DateOnly(2026, 11, 17);
-        var corte = Ahora.UtcDateTime.AddHours(-1);
-        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-2));
-        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(-1), _usuario, corte.AddDays(-1));
-        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy, tratamiento, _usuario, corte);
+        var ultima = Ahora.UtcDateTime.AddHours(-1);
+        var corte = reincorporaciones == 1 ? ultima : ultima.AddDays(-2);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-6));
+        void Volver(TratamientoRequisitosReingreso eleccion, DateTime instante)
+        {
+            var alta = DateOnly.FromDateTime(instante);
+            _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, alta.AddDays(-1), _usuario, instante.AddDays(-1));
+            _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, alta, eleccion, _usuario, instante);
+        }
+
+        if (reincorporaciones == 3)
+            Volver(TratamientoRequisitosReingreso.Conservar, corte.AddDays(-2));
+        Volver(tratamiento, corte);
+        if (reincorporaciones > 1)
+            Volver(TratamientoRequisitosReingreso.Conservar, ultima);
 
         Dar(_formacion, hoy, subida: corte.AddDays(-2));
         var fila = await ComprobarQueCoinciden(antesDeOtraSubida, "validar después un documento de la cola anterior no cambia su subida");

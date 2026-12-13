@@ -491,7 +491,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null, ParticipacionContratoAcceso? participacion = null) =>
+        IReadOnlySet<Guid>? ajenas = null, ParticipacionContratoAcceso? participacion = null, ContratoAcceso? contrato = null) =>
         exigidos
             .Select(efectivo =>
             {
@@ -516,8 +516,9 @@ internal static class ValoradorRequisitoInbound
                                 && EvidenciasInboundProyeccion.EstaAceptada(e) && EsNoAptoVigente(x, e, hoy))).ToList();
                         // IN-48: la identidad y la protección de salud se calculan con todas las evidencias.
                         // Validar después una subida antigua no la rehabilita. Un «No apto» sigue bloqueando.
-                        if (participacion is not null)
-                            delTipo.RemoveAll(e => !EsNoApto(e) && !participacion.AdmiteSubida(e.SubidoEnUtc));
+                        // Al valorar el contrato completo, cada evidencia tiene el corte de su Participación vigente.
+                        delTipo.RemoveAll(e => !EsNoApto(e)
+                            && (participacion ?? contrato?.ParticipacionVigenteDe(e.TenantOrigenId, hoy))?.AdmiteSubida(e.SubidoEnUtc) == false);
                         // R-6: la tolerancia nunca se aplica a la aptitud médica, tampoco cuando lo dice la marca de la evidencia y
                         // no el tipo del Tenant TCE.
                         var exigido = acreditaConSalud ? x with { ToleranciaDias = 0 } : x;
@@ -539,7 +540,7 @@ internal static class ValoradorRequisitoInbound
                     && porNivel.Any(n => n.Resultado.Estado == peor.Estado && n.Resultado.ContratoAjenoId is null))
                     peor = peor with { ContratoAjenoId = null };
                 return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada),
-                    Tratamiento: participacion?.TratamientoReingreso);
+                    Tratamiento: participacion?.TratamientoCorte);
             })
             .ToList();
 

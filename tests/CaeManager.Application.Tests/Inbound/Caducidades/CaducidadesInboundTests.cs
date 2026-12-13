@@ -221,6 +221,31 @@ public class CaducidadesInboundTests
         evento.Tipo.Should().Be("Inbound.DocumentoPorVencer");
     }
 
+    [Fact]
+    public async Task Una_conclusion_anterior_al_corte_protege_el_requisito_sin_acreditarlo_ni_permitir_tolerancia()
+    {
+        Encender(ModoCadena.Activa);
+        var corte = AhoraUtc.AddHours(-1);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-2));
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, Hoy.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, Hoy, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        var tipo = Tipo("Certificado", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(tipo, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 5);
+        var trabajador = Guid.NewGuid();
+        Dar(tipo, venc: Hoy.AddDays(10), conclusion: ConclusionAptitud.Apto, trabajador: trabajador, subida: corte.AddDays(-2));
+        Dar(tipo, venc: Hoy.AddDays(-1), trabajador: trabajador, subida: corte.AddMinutes(1));
+
+        var contrato = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
+            soloTrabajadoresConfirmados: false, CancellationToken.None)).Single();
+        var valorado = contrato.Requisitos.Single(r => r.TipoDocumentoId == tipo.Id).Valorado;
+        valorado.RevelaSalud.Should().BeTrue();
+        valorado.Resultado.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        await Emitir();
+        _bandeja.Registrados.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(TratamientoRequisitosReingreso.Conservar)]
     [InlineData(TratamientoRequisitosReingreso.Rechazar)]

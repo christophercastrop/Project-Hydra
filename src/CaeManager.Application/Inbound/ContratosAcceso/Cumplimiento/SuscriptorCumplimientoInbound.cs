@@ -94,7 +94,7 @@ public sealed class SuscriptorCumplimientoInbound(
             var delContratoPorTrabajador = delContrato.ToLookup(e => e.TrabajadorOrigenId);
             foreach (var participacion in participaciones)
             {
-                var porTrabajador = participacion.TratamientoReingreso is null or TratamientoRequisitosReingreso.Conservar
+                var porTrabajador = participacion.CorteRequisitosEnUtc is null
                     ? delContratoPorTrabajador
                     : delContrato.Where(e => e.TenantOrigenId == participacion.TenantContratistaId
                         || ValoradorRequisitoInbound.EsNoApto(e)).ToLookup(e => e.TrabajadorOrigenId);

@@ -928,6 +928,32 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         suyas.Should().ContainSingle(p => p.EstaActiva && p.FechaAlta == hoy.AddDays(1));
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task Participaciones_la_base_rechaza_un_reingreso_incompleto(bool eleccion, bool autor, bool instante)
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+        var nueva = contrato.AnadirParticipacion(_segundaContratista, DiaDeNegocio.Hoy());
+        var fila = contexto.Entry(nueva);
+        if (eleccion)
+            fila.Property(p => p.TratamientoReingreso).CurrentValue = TratamientoRequisitosReingreso.Conservar;
+        if (autor)
+            fila.Property(p => p.ReingresoPorUsuarioId).CurrentValue = _administrador;
+        if (instante)
+            fila.Property(p => p.ReingresoEnUtc).CurrentValue = DateTime.UtcNow;
+
+        var guardar = () => contexto.SaveChangesAsync();
+        var error = (await guardar.Should().ThrowAsync<DbUpdateException>()).Which;
+        error.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should()
+            .Be("CK_ParticipacionesContratoAcceso_ReingresoCoherente");
+    }
+
     [Fact]
     public async Task Participaciones_la_base_admite_una_sola_sin_retirar_por_Empresa_y_contrato()
     {

@@ -182,29 +182,44 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Theory]
-    [InlineData(TratamientoRequisitosReingreso.Conservar)]
-    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
-    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 3)]
     public async Task El_Tenant_TEC_lee_la_eleccion_de_su_Participacion_y_solo_los_veredictos_aplicables(
-        TratamientoRequisitosReingreso tratamiento)
+        TratamientoRequisitosReingreso tratamiento, int reincorporaciones)
     {
-        var corte = _hoy.ToDateTime(new TimeOnly(8, 0), DateTimeKind.Utc);
+        var ultima = _hoy.ToDateTime(new TimeOnly(8, 0), DateTimeKind.Utc);
+        var corte = reincorporaciones == 1 ? ultima : ultima.AddDays(-2);
         var posterior = Guid.NewGuid();
         await using (var contexto = Contexto(_tce.Id))
         {
             var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _activo);
             var segunda = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380228");
             contexto.Empresas.Add(segunda);
-            contrato.AnadirParticipacion(segunda.Id, _hoy.AddDays(-2));
+            contrato.AnadirParticipacion(segunda.Id, _hoy.AddDays(-6));
             await contexto.SaveChangesAsync();
-            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-1), _usuarioTce, corte.AddDays(-1));
-            await contexto.SaveChangesAsync();
-            contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy, tratamiento, _usuarioTce, corte);
+            async Task VolverAsync(TratamientoRequisitosReingreso eleccion, DateTime instante)
+            {
+                var alta = DateOnly.FromDateTime(instante);
+                contrato.RetirarParticipacion(contrato.EmpresaContratistaId, alta.AddDays(-1), _usuarioTce, instante.AddDays(-1));
+                await contexto.SaveChangesAsync();
+                contrato.AnadirParticipacion(contrato.EmpresaContratistaId, alta, eleccion, _usuarioTce, instante);
+                await contexto.SaveChangesAsync();
+            }
+
+            if (reincorporaciones == 3)
+                await VolverAsync(TratamientoRequisitosReingreso.Conservar, corte.AddDays(-2));
+            await VolverAsync(tratamiento, corte);
+            if (reincorporaciones > 1)
+                await VolverAsync(TratamientoRequisitosReingreso.Conservar, ultima);
 
             EvidenciaInbound Evidencia(Guid original, DateTime? subida) => EvidenciaInbound.Registrar(
                 new(_activo, _tec.Id, original, Guid.NewGuid()), _tipoN3, new(null, "Montajes Moncayo S.L.", "B10380194"),
                 _hoy.AddDays(-3), _hoy.AddMonths(3), false, null,
-                new($"{_tce.Id:N}/evidencias/{original:N}.pdf", new string('a', 64)), _usuarioTce, corte.AddMinutes(2), subida);
+                new($"{_tce.Id:N}/evidencias/{original:N}.pdf", new string('a', 64)), _usuarioTce, ultima.AddMinutes(2), subida);
             // Las cuatro validaciones son posteriores, incluso la de la versión que estaba en cola antes del reingreso.
             contexto.EvidenciasInbound.AddRange(Evidencia(Guid.NewGuid(), null), Evidencia(Guid.NewGuid(), corte.AddMinutes(-1)),
                 Evidencia(Guid.NewGuid(), corte), Evidencia(posterior, corte.AddMinutes(1)));

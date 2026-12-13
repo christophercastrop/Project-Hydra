@@ -356,6 +356,45 @@ public class ParticipacionContratoAccesoTests
         }
     }
 
+    [Theory]
+    [InlineData(null, TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(null, TratamientoRequisitosReingreso.Limpiar)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, TratamientoRequisitosReingreso.Limpiar)]
+    public void Conservar_hereda_el_ultimo_corte_sin_cambiar_la_eleccion_ni_el_historial(
+        TratamientoRequisitosReingreso? primera, TratamientoRequisitosReingreso tratamiento)
+    {
+        var empresa = Guid.NewGuid();
+        var contrato = Contrato(empresa);
+        var original = contrato.Participaciones.Single();
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+
+        ParticipacionContratoAcceso Volver(TratamientoRequisitosReingreso eleccion, DateTime instante)
+        {
+            var alta = DateOnly.FromDateTime(instante);
+            contrato.RetirarParticipacion(empresa, alta.AddDays(-1), Usuario, instante.AddDays(-1));
+            return contrato.AnadirParticipacion(empresa, alta, eleccion, Usuario, instante);
+        }
+
+        if (primera.HasValue)
+            Volver(primera.Value, Ahora.AddDays(-4));
+        var corte = Ahora.AddDays(-2);
+        var anterior = Volver(tratamiento, corte);
+        var nueva = Volver(TratamientoRequisitosReingreso.Conservar, Ahora);
+
+        nueva.TratamientoReingreso.Should().Be(TratamientoRequisitosReingreso.Conservar);
+        nueva.ReingresoEnUtc.Should().Be(Ahora);
+        nueva.TratamientoCorte.Should().Be(tratamiento);
+        nueva.CorteRequisitosEnUtc.Should().Be(corte);
+        nueva.AdmiteSubida(null).Should().BeFalse();
+        nueva.AdmiteSubida(corte.AddMinutes(-1)).Should().BeFalse();
+        nueva.AdmiteSubida(corte).Should().BeFalse();
+        nueva.AdmiteSubida(corte.AddSeconds(1)).Should().BeTrue();
+        anterior.TratamientoReingreso.Should().Be(tratamiento);
+        anterior.ReingresoEnUtc.Should().Be(corte);
+        original.AdmiteSubida(null).Should().BeTrue();
+    }
+
     [Fact]
     public void Anadir_rechaza_una_Empresa_que_ya_participa_y_admite_que_vuelva_una_retirada()
     {

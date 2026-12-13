@@ -90,17 +90,32 @@ public partial class ComprobarCredencialTests
     // ---------------------------------------------------------------- Proyección de portería
 
     [Theory]
-    [InlineData(TratamientoRequisitosReingreso.Conservar, null)]
-    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado)]
-    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoRequisitoPendiente.PendienteDeSubir)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, null, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoRequisitoPendiente.PendienteDeSubir, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoRequisitoPendiente.PendienteDeSubir, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado, 3)]
     public async Task Porteria_aplica_la_eleccion_sin_revelar_la_conclusion_medica(
-        TratamientoRequisitosReingreso tratamiento, EstadoRequisitoPendiente? pendiente)
+        TratamientoRequisitosReingreso tratamiento, EstadoRequisitoPendiente? pendiente, int reincorporaciones)
     {
         var hoy = new DateOnly(2026, 11, 17);
-        var corte = Ahora.UtcDateTime.AddHours(-1);
-        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-2));
-        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(-1), _portero, corte.AddDays(-1));
-        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy, tratamiento, _portero, corte);
+        var ultima = Ahora.UtcDateTime.AddHours(-1);
+        var corte = reincorporaciones == 1 ? ultima : ultima.AddDays(-2);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-6));
+        void Volver(TratamientoRequisitosReingreso eleccion, DateTime instante)
+        {
+            var alta = DateOnly.FromDateTime(instante);
+            _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, alta.AddDays(-1), _portero, instante.AddDays(-1));
+            _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, alta, eleccion, _portero, instante);
+        }
+
+        if (reincorporaciones == 3)
+            Volver(TratamientoRequisitosReingreso.Conservar, corte.AddDays(-2));
+        Volver(tratamiento, corte);
+        if (reincorporaciones > 1)
+            Volver(TratamientoRequisitosReingreso.Conservar, ultima);
+
         Dar(_formacion, hoy.AddMonths(-1), subida: corte.AddDays(-2));
         Dar(_aptitud, hoy, ConclusionAptitud.Apto, subida: corte.AddMinutes(1));
 

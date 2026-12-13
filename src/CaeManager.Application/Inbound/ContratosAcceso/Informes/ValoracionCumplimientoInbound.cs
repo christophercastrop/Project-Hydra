@@ -101,9 +101,7 @@ internal static class ValoracionCumplimientoInbound
 
     public static List<ContratoValoradoInbound> ValorarContratos(DatosCentro datos, DateOnly hoy) =>
         datos.Contratos.Select(contrato => new ContratoValoradoInbound(
-            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id].Where(e =>
-                ValoradorRequisitoInbound.EsNoApto(e)
-                || contrato.ParticipacionVigenteDe(e.TenantOrigenId, hoy)?.AdmiteSubida(e.SubidoEnUtc) != false), hoy, null))).ToList();
+            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id], hoy, null))).ToList();
 
     /// <summary>
     /// El informe y la reclamación cuentan una vez por participación vigente, incluso sin evidencias de Empresa.
@@ -222,7 +220,7 @@ internal static class ValoracionCumplimientoInbound
     {
         var requisitos = Valorar(
             datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
-            SujetoDelRequisitoInbound.EmpresaContratista, null, null, participacion);
+            SujetoDelRequisitoInbound.EmpresaContratista, null, null, contrato, participacion);
         foreach (var porTrabajador in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
         {
             // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
@@ -231,7 +229,7 @@ internal static class ValoracionCumplimientoInbound
             var nombre = propias.OrderBy(e => e.Id).First().SujetoNombre;
             requisitos.AddRange(Valorar(
                 datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, participacion, ajenas.Select(e => e.Id).ToHashSet()));
+                SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
         }
 
         return requisitos;
@@ -251,9 +249,9 @@ internal static class ValoracionCumplimientoInbound
     private static List<RequisitoDeSujetoInbound> Valorar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy,
         SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre,
-        ParticipacionContratoAcceso? participacion, IReadOnlySet<Guid>? ajenas = null)
+        ContratoAcceso contrato, ParticipacionContratoAcceso? participacion, IReadOnlySet<Guid>? ajenas = null)
     {
-        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas, participacion);
+        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas, participacion, contrato);
         if (valorados.Count != exigidos.Count)
         {
             throw new InvalidOperationException(

@@ -236,7 +236,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                 {
                     // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
                     // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
-                    // shortcut: el índice B-21 solo fecha la entrada en cola, usar la subida original cuando el índice la reciba.
+                    // shortcut: el corte usa IndexadoEnUtc, sustituirlo por la subida original antes de alimentar el índice B-21.
                     if (r.LoCubreLoSubidoSinValidar(tipo =>
                             subidosSinValidar.TryGetValue((contratoId, r.TrabajadorOrigenId, tipo), out var entrada)
                             && participacion.AdmiteSubida(entrada)))

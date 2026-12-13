@@ -20,6 +20,15 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
             name: "ReingresoPorUsuarioId", table: "ParticipacionesContratoAcceso",
             type: "uuid", nullable: true);
         migrationBuilder.AddColumn<DateTime>(
+            name: "CorteRequisitosEnUtc", table: "ParticipacionesContratoAcceso",
+            type: "timestamp with time zone", nullable: true);
+        migrationBuilder.AddColumn<string>(
+            name: "TratamientoCorte", table: "ParticipacionesContratoAcceso",
+            type: "character varying(20)", maxLength: 20, nullable: true);
+        migrationBuilder.AddCheckConstraint(
+            name: "CK_ParticipacionesContratoAcceso_ReingresoCoherente", table: "ParticipacionesContratoAcceso",
+            sql: """("TratamientoReingreso" IS NULL) = ("ReingresoPorUsuarioId" IS NULL) AND ("TratamientoReingreso" IS NULL) = ("ReingresoEnUtc" IS NULL)""");
+        migrationBuilder.AddColumn<DateTime>(
             name: "SubidoEnUtc", table: "EvidenciasInbound",
             type: "timestamp with time zone", nullable: true);
 
@@ -30,8 +39,7 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
         const string tenantTec = """pa."TenantContratistaId" = v_tec""";
         migrationBuilder.Sql(UnaSolaVez(VeredictosAnteriores, tenantTec, tenantTec + """
 
-                                      AND (pa."TratamientoReingreso" IS NULL OR pa."TratamientoReingreso" = 'Conservar'
-                                           OR e."SubidoEnUtc" > pa."ReingresoEnUtc")
+                                      AND (pa."CorteRequisitosEnUtc" IS NULL OR e."SubidoEnUtc" > pa."CorteRequisitosEnUtc")
             """));
     }
 
@@ -40,6 +48,10 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
         migrationBuilder.Sql(VeredictosAnteriores);
         migrationBuilder.Sql(Requerimientos(conReingreso: false));
         migrationBuilder.DropColumn(name: "SubidoEnUtc", table: "EvidenciasInbound");
+        migrationBuilder.DropCheckConstraint(
+            name: "CK_ParticipacionesContratoAcceso_ReingresoCoherente", table: "ParticipacionesContratoAcceso");
+        migrationBuilder.DropColumn(name: "TratamientoCorte", table: "ParticipacionesContratoAcceso");
+        migrationBuilder.DropColumn(name: "CorteRequisitosEnUtc", table: "ParticipacionesContratoAcceso");
         migrationBuilder.DropColumn(name: "ReingresoPorUsuarioId", table: "ParticipacionesContratoAcceso");
         migrationBuilder.DropColumn(name: "ReingresoEnUtc", table: "ParticipacionesContratoAcceso");
         migrationBuilder.DropColumn(name: "TratamientoReingreso", table: "ParticipacionesContratoAcceso");
@@ -66,7 +78,9 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
             sql = UnaSolaVez(sql, "SELECT c.*", $"SELECT c.*, {participacion} AS participacion");
             const string ultima = "\"TiposEquivalentesNombres\" text[]";
             sql = UnaSolaVez(sql, ultima, ultima + ", \"TratamientoReingreso\" text, \"ReingresoEnUtc\" timestamptz");
-            const string columnas = ", (c.participacion).\"TratamientoReingreso\"::text, (c.participacion).\"ReingresoEnUtc\"";
+            // La Empresa contratista recibe el tratamiento y el instante efectivos, sin datos de auditoría.
+            const string columnas = ", COALESCE((c.participacion).\"TratamientoCorte\", (c.participacion).\"TratamientoReingreso\")::text"
+                + ", COALESCE((c.participacion).\"CorteRequisitosEnUtc\", (c.participacion).\"ReingresoEnUtc\")";
             sql = UnaSolaVez(sql, "'{}'::text[])", "'{}'::text[])" + columnas);
             sql = UnaSolaVez(sql, "'{}'::uuid[], '{}'::text[]", "'{}'::uuid[], '{}'::text[]" + columnas);
         }

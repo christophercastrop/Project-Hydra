@@ -20,6 +20,9 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
             t.HasCheckConstraint(
                 "CK_ParticipacionesContratoAcceso_Estado",
                 ContratoAccesoConfiguration.EnValoresDe<EstadoParticipacionContrato>(nameof(ParticipacionContratoAcceso.Estado)));
+            t.HasCheckConstraint(
+                "CK_ParticipacionesContratoAcceso_ReingresoCoherente",
+                """("TratamientoReingreso" IS NULL) = ("ReingresoPorUsuarioId" IS NULL) AND ("TratamientoReingreso" IS NULL) = ("ReingresoEnUtc" IS NULL)""");
             // Solo una Retirada tiene fecha de retirada. Una Retirada o una Anulada registra quién y cuándo la sacó; una
             // Activa, no.
             t.HasCheckConstraint(
@@ -56,6 +59,7 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
         // Texto, como el estado del contrato.
         builder.Property(p => p.Estado).HasConversion<string>().HasMaxLength(30);
         builder.Property(p => p.TratamientoReingreso).HasConversion<string>().HasMaxLength(20);
+        builder.Property(p => p.TratamientoCorte).HasConversion<string>().HasMaxLength(20);
 
         // Una sola participación activa por Empresa contratista y contrato. Una Empresa contratista retirada o anulada puede
         // volver con otra fila. El índice no cuenta las filas eliminadas, igual que el filtro global.

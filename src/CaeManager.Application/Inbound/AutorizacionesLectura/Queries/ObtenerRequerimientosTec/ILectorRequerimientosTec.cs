@@ -100,8 +100,8 @@ public interface ILectorRequerimientosTec
 /// ordenados. Solo texto («también vale», decisión del 2026-12-03): no cuentan para el estado del requerimiento. Vacío en un
 /// nivel incluido.
 /// </param>
-/// <param name="TratamientoReingreso">Elección de la Participación vigente. Nulo equivale a conservar.</param>
-/// <param name="ReingresoEnUtc">Instante de la elección, sin identificar a su autor en el Tenant TCE.</param>
+/// <param name="TratamientoReingreso">Tratamiento efectivo, incluido el corte heredado al conservar. Nulo equivale a conservar.</param>
+/// <param name="ReingresoEnUtc">Instante del corte efectivo o, si no hay corte, de la elección de conservar.</param>
 public sealed record RequisitoTecDto(
     Guid ContratoAccesoId,
     string TenantTceNombre,
