@@ -64,9 +64,14 @@
                 @if (!string.IsNullOrWhiteSpace(motivo))
                 {
                     var fecha = PresentacionTenantTec.Fecha(DateOnly.FromDateTime(ultimo.Fecha.DateTime));
-                    <p class="det-motivo">@(r.Estado == EstadoRequerimientoTec.Incompleto
-                        ? Textos["SbIncompleto", fecha, motivo]
-                        : Textos["SbRechazado", fecha, motivo])</p>
+                    @if (r.Estado == EstadoRequerimientoTec.Incompleto)
+                    {
+                        <p class="det-motivo">@Textos["SbIncompleto", fecha, motivo]</p>
+                    }
+                    else
+                    {
+                        <p class="det-motivo">@Textos["SbRechazado", fecha, motivo]</p>
+                    }
                 }
             }
 
