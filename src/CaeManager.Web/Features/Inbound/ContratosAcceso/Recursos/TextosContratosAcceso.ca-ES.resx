@@ -1266,6 +1266,45 @@
   <data name="CredErrorSinPermiso" xml:space="preserve">
     <value>No tens permís per a aquesta acció de Valida en aquesta organització.</value>
   </data>
+  <data name="InvEnviar" xml:space="preserve">
+    <value>Envia la invitació a l’alta</value>
+  </data>
+  <data name="InvReintentar" xml:space="preserve">
+    <value>Torna a intentar enviar la invitació</value>
+  </data>
+  <data name="InvCancelar" xml:space="preserve">
+    <value>Cancel·la l’enviament</value>
+  </data>
+  <data name="InvConfirmacion" xml:space="preserve">
+    <value>Enviarem un correu a la persona de contacte de {0} perquè sol·liciti l’alta de la seva empresa a TALVEG. La invitació no vincula el contracte.</value>
+  </data>
+  <data name="InvPendiente" xml:space="preserve">
+    <value>La invitació a l’alta no s’ha enviat.</value>
+  </data>
+  <data name="InvEnviada" xml:space="preserve">
+    <value>S’ha enviat la invitació a l’alta.</value>
+  </data>
+  <data name="InvFallida" xml:space="preserve">
+    <value>No s’ha pogut enviar la invitació a l’alta.</value>
+  </data>
+  <data name="InvIncierta" xml:space="preserve">
+    <value>No podem confirmar si s’ha enviat la invitació. Per evitar duplicats, no es pot tornar a enviar.</value>
+  </data>
+  <data name="InvSinContacto" xml:space="preserve">
+    <value>No es pot enviar la invitació perquè el contracte d’accés es va crear sense un correu de contacte vàlid.</value>
+  </data>
+  <data name="InvActualizarEstado" xml:space="preserve">
+    <value>Actualitza la fitxa per consultar l’estat de la invitació.</value>
+  </data>
+  <data name="InvNoDisponible" xml:space="preserve">
+    <value>L’enviament d’invitacions no està disponible per a aquest contracte.</value>
+  </data>
+  <data name="InvErrorLectura" xml:space="preserve">
+    <value>No s’ha pogut consultar l’estat de la invitació.</value>
+  </data>
+  <data name="InvErrorEnvio" xml:space="preserve">
+    <value>No s’ha pogut completar la sol·licitud. Revisa les dades del contracte abans de continuar.</value>
+  </data>
   <data name="InformeTitulo" xml:space="preserve">
     <value>Compliment documental actual</value>
   </data>

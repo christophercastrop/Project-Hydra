@@ -1,7 +1,7 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (fin y notas, condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Requerimientos muestra los requisitos con
-   sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
+   (fin y notas, condiciones, renovar, finalizar, eliminar, vincular con la Empresa contratista e invitarla al alta).
+   Requerimientos muestra los requisitos con sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -18,7 +18,10 @@
 @{
     // Una respuesta de la visita anterior tampoco vale si se vuelve al mismo contrato.
     var visita = _visita;
-    Task SiSigueEnLaFicha(Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
+    Task SiSigueEnLaFicha(Func<Task> accion)
+    {
+        return visita == _visita ? accion() : Task.CompletedTask;
+    }
 }
 <PageTitle>@(_fila?.EmpresaNombre ?? Textos["TituloPagina"]) — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{(_fila?.EmpresaNombre ?? Textos["TituloPagina"])} — {Marca.Nombre}")" />
@@ -131,17 +134,44 @@
                     <dt>@Textos["VincCuenta"]</dt><dd>@Textos["VincSinVincular"]</dd>
                 }
             </dl>
+            @if (MostrarInvitacion)
+            {
+                <div data-pieza="invitacion-alta">
+                    @if (EstadoInvitacion is { } estadoInvitacion)
+                    {
+                        <p class="inbound-secundario" role="status">@estadoInvitacion</p>
+                    }
+                    @if (FaltaContacto)
+                    {
+                        <p class="inbound-aviso" role="note">@Textos["InvSinContacto"]</p>
+                    }
+                    @if (_avisoInvitacion is not null)
+                    {
+                        <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
+                        @if (!_envioSinEstado)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeAbrirDialogo)" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
+                        }
+                    }
+                    @if (PuedeInvitar)
+                    {
+                        <SoloConEscritura>
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Invitar)">@BotonInvitacion</Boton>
+                        </SoloConEscritura>
+                    }
+                </div>
+            }
             @if (Vinculado && TextoCorregirVinculo is { } textoCorregir)
             {
                 <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@textoCorregir</span></p>
             }
         </section>
 
-        @if (Pendientes > 0)
+        @if (Pendientes != 0)
         {
             <p class="inbound-aviso" role="status">@Textos[Pendientes == 1 ? "AsigAvisoUna" : "AsigAviso", Pendientes] @Textos["AsigPrivacidad"]</p>
         }
-        @if (_pestanaActiva == PestanaTrabajadores && _asignaciones is { Count: > 0 })
+        @if (_pestanaActiva == PestanaTrabajadores && _asignaciones is { Count: not 0 })
         {
             <section class="inbound-kpis" aria-label="@Textos["AsigTitulo"]" data-pieza="kpis-contrato">
                 <div class="inbound-kpi">
@@ -267,8 +297,8 @@
 
     <DialogoConfirmacion @key="clavesDialogos.De(f.Contrato.Id)" Visible="_accion != AccionContrato.Ninguna"
                          VisibleChanged="v => { if (visita == _visita) CerrarAccion(v); }" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
-                         TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@Textos["BotonCancelar"]"
-                         VarianteConfirmar="VarianteBoton.Destructivo"
+                         TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@(_accion == AccionContrato.Invitar ? Textos["InvCancelar"] : Textos["BotonCancelar"])"
+                         VarianteConfirmar="@(_accion == AccionContrato.Invitar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
                          EnProgreso="_enProgreso" OnConfirmar="() => SiSigueEnLaFicha(ConfirmarAccionAsync)">
         @if (_errorAccion is not null)
         {

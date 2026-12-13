@@ -35,4 +35,7 @@ public enum TipoAvisoCorreo
     /// </para>
     /// </summary>
     Requerimiento,
+
+    /// <summary>El propio cuerpo localizado explica el motivo de la invitación y cuándo ignorarla.</summary>
+    InvitacionAltaTec,
 }

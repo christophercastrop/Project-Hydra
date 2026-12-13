@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Asunto" xml:space="preserve">
+    <value>Invitació a l'alta a TALVEG</value>
+  </data>
+  <data name="Invitacion" xml:space="preserve">
+    <value>Et convidem a sol·licitar l'alta de la teva empresa a TALVEG per gestionar la coordinació d'activitats empresarials.</value>
+  </data>
+  <data name="Accion" xml:space="preserve">
+    <value>Sol·licitar l'alta</value>
+  </data>
+  <data name="Motivo" xml:space="preserve">
+    <value>Reps aquest correu perquè una empresa t'ha indicat com a persona de contacte. Si no l'esperaves, pots ignorar-lo.</value>
+  </data>
+</root>

@@ -1000,6 +1000,30 @@ public class InboundConfiguracionTests : BunitContext
         cut.Markup.Should().NotContain("Se eliminará la regla").And.NotContain("Añadir regla de aviso");
     }
 
+    [Theory]
+    [InlineData("es-ES", "(sin asunto)", "(sin cuerpo)")]
+    [InlineData("ca-ES", "(sense assumpte)", "(sense cos)")]
+    public void La_vista_previa_localiza_el_asunto_y_el_cuerpo_vacios(string cultura, string asunto, string cuerpo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var regla = Regla("Aviso") with { Asunto = "", Cuerpo = " " };
+            _reglas.Datos = ReglasEjemplo() with { Reglas = [regla] };
+            var cut = Render<ReglasAvisoInbound>();
+
+            cut.Find("[aria-label='Editar la regla Aviso']").Click();
+
+            cut.Find(".ra-correo-a").TextContent.Should().Be(asunto);
+            cut.Find(".ra-correo-t").TextContent.Should().Be(cuerpo);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public void El_editor_de_una_regla_en_vista_previa_se_lee_pero_no_se_guarda()
     {
