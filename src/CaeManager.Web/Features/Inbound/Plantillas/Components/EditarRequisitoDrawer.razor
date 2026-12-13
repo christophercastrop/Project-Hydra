@@ -1,5 +1,5 @@
 @* Editar requisito (tarjeta 9): añadir un requisito a la plantilla (del catálogo de tipos de documento del Tenant TCE o propio) o editar
-   los atributos de uno. Comandos: AnadirRequisitoAPlantilla, CrearRequisitoPropio y EditarRequisitoPlantilla; la sugerencia de
+   los atributos de uno. Las equivalencias documentales se guardan por separado. La sugerencia de
    parecidos es BuscarRequisitosParecidosQuery. «Datos que lee la IA», «Formulario del Centro» y «Alcance del cambio» no
    tienen backend y salen con la insignia «Próximamente». *@
 @using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla
@@ -125,7 +125,7 @@
             <div class="cfg-seg" role="radiogroup" aria-labelledby="e-ori">
                 @foreach (var d in PlantillaRequisitosUi.Destinatarios)
                 {
-                    <button type="button" role="radio" aria-checked="@(DestinatarioEnviado == d)" aria-pressed="@(DestinatarioEnviado == d)" @onclick="() => _destinatario = d">@Textos[PlantillaRequisitosUi.ClaveDestinatario(d)]</button>
+                    <button type="button" role="radio" aria-checked="@(DestinatarioEnviado == d)" aria-pressed="@(DestinatarioEnviado == d)" @onclick="() => { _destinatario = d; _errores.Remove(CampoEquivalencias); }">@Textos[PlantillaRequisitosUi.ClaveDestinatario(d)]</button>
                 }
             </div>
             <p class="cfg-ayuda">@Textos["DestinatarioAyuda"]</p>
@@ -143,6 +143,65 @@
                 }
             </div>
             <p class="cfg-ayuda">@Textos["ContratacionAyuda"]</p>
+        </div>
+    }
+
+    @if (RequisitoEditable is not null)
+    {
+        <div class="campo" data-pieza="equivalencias-documentales">
+            <span class="cfg-etq">@Textos["EquivalenciasDocumentales"]</span>
+            @if (_avisoDocumental is not null)
+            {
+                <p class="cfg-info" role="alert">@_avisoDocumental</p>
+            }
+            @if (_documentales is { } datos)
+            {
+                @if (datos.Activas.Count == 0)
+                {
+                    <p class="cfg-ayuda">@Textos["SinEquivalenciasDocumentales"]</p>
+                }
+                @if (datos.PuedeEditar)
+                {
+                    <p class="cfg-ayuda">@Textos["DocumentalesAyuda"]</p>
+                }
+                @foreach (var fila in datos.Activas)
+                {
+                    var nombre = Referencias.Tipos.GetValueOrDefault(fila.TipoDocumentoId)?.Nombre ?? Textos["RequisitoNoDisponible"].Value;
+                    <div class="cfg-nuevo-fila" @key="fila.Id">
+                        <span class="cfg-dato-t">@nombre</span>
+                        @if (datos.PuedeEditar)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardando"
+                                   aria-label="@Textos["RetirarEquivalenciaAria", nombre]" OnClick="() => CambiarEquivalenciaAsync(fila)">
+                                @Textos["RetirarEquivalencia"]
+                            </Boton>
+                        }
+                    </div>
+                }
+                @if (datos.PuedeEditar && datos.AdmiteAlta)
+                {
+                    var disponibles = TiposEquivalentesDisponibles.ToList();
+                    <CampoSelect Etiqueta="@Textos["TipoEquivalente"]" Valor="@(_tipoEquivalente?.ToString() ?? string.Empty)"
+                                 ValorChanged="ElegirEquivalente" Deshabilitado="@(_guardando || disponibles.Count == 0)">
+                        <option value="">@Textos[disponibles.Count == 0 ? "SinTiposEquivalentes" : "ElegirEquivalente"]</option>
+                        @foreach (var tipo in disponibles)
+                        {
+                            <option value="@tipo.Id">@tipo.Nombre</option>
+                        }
+                    </CampoSelect>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_guardando || _tipoEquivalente is null)"
+                           OnClick="() => CambiarEquivalenciaAsync(null)">@Textos["AnadirEquivalencia"]</Boton>
+                }
+                else
+                {
+                    <p class="cfg-ayuda">@Textos[datos.PuedeEditar ? "EquivalenciasN1" : "EquivalenciasSoloLectura"]</p>
+                }
+            }
+            else if (_avisoDocumental is not null)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardando"
+                       OnClick="RecargarEquivalenciasAsync">@Textos["RecargarEquivalencias"]</Boton>
+            }
         </div>
     }
 
@@ -283,10 +342,11 @@
     };
 
     // Las equivalencias son de un extranjero: en un Trabajador se ofrecen si la máscara incluye Extranjero (o si ya hay
-    // alguna escrita, para no perderla al guardar); en la Empresa contratista, si no se pide solo a nacionales.
-    private bool AdmiteEquivalencias => EntidadActual == EntidadRequisito.Trabajador
-        ? _contrataciones.Incluye(TipoContratacion.Extranjero) || !string.IsNullOrWhiteSpace(_equivalencias)
-        : DestinatarioEnviado != DestinatarioRequisito.Nacionales;
+    // alguna escrita). En la Empresa contratista se conserva el texto hasta que se borre expresamente.
+    private bool AdmiteEquivalencias => !string.IsNullOrWhiteSpace(_equivalencias)
+        || (EntidadActual == EntidadRequisito.Trabajador
+            ? _contrataciones.Incluye(TipoContratacion.Extranjero)
+            : DestinatarioEnviado != DestinatarioRequisito.Nacionales);
 
     private bool SinContratacion => EntidadActual == EntidadRequisito.Trabajador && (_contrataciones & TiposContratacion.Todos) == TiposContratacion.Ninguno;
 
@@ -327,10 +387,11 @@
             || _meses != (r.VigenciaMeses?.ToString() ?? string.Empty) || _tolerancia != (r.ToleranciaDias ?? 0)
             || _criterio != (r.Criterio ?? string.Empty));
 
-    protected override void OnParametersSet()
+    protected override Task OnParametersSetAsync()
     {
+        var apertura = Visible && !_eraVisible;
         // Cada apertura parte de lo que el requisito tiene ahora (o de lo vacío), no de lo que quedó a medias.
-        if (Visible && !_eraVisible)
+        if (apertura)
         {
             _errores.Clear();
             _mensajeError = null;
@@ -363,10 +424,21 @@
             }
         }
         _eraVisible = Visible;
+        if (!Visible || apertura)
+        {
+            ++_apertura;
+            _tipoEquivalente = null;
+            _documentales = null;
+            _avisoDocumental = null;
+            if (RequisitoEditable is not null)
+                return RecargarEquivalenciasAsync();
+        }
+        return Task.CompletedTask;
     }
 
     public void Dispose()
     {
+        ++_apertura;
         _busquedaCts?.Cancel();
         _busquedaCts?.Dispose();
     }
@@ -465,6 +537,11 @@
         var equivalencias = AdmiteEquivalencias
             ? _equivalencias.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
             : [];
+        if (EntidadActual == EntidadRequisito.Empresa && DestinatarioEnviado == DestinatarioRequisito.Nacionales && equivalencias.Count > 0)
+        {
+            _errores[CampoEquivalencias] = Textos["EquivalenciasNacionales"];
+            return false;
+        }
         // Un «Nacionales» guardado no admite equivalencias en el dominio: si ahora las lleva (la máscara incluye Extranjero),
         // se envía Todos, que es lo que la máscara dice ya.
         var sePideA = EntidadActual == EntidadRequisito.Trabajador && equivalencias.Count > 0 && DestinatarioEnviado == DestinatarioRequisito.Nacionales
@@ -486,6 +563,7 @@
 
     private async Task GuardarAsync()
     {
+        if (_guardando) return;
         _errores.Clear();
         _mensajeError = null;
         if (!TryAtributos(out var atributos))
@@ -512,10 +590,17 @@
             if (!resultado.EsExitoso)
             {
                 _mensajeError = resultado.Error.Mensaje;
-                // Solo un conflicto de versión cierra el panel (la plantilla cambió: se relee). Cualquier otro error se queda
-                // dentro del panel, con lo escrito.
+                // El padre relee la plantilla y conserva el borrador si el requisito no cambió.
                 if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                {
+                    var apertura = _apertura;
                     await OnFallo.InvokeAsync(resultado.Error.Mensaje);
+                    if (apertura == _apertura && RequisitoEditable is not null)
+                    {
+                        _mensajeError = Textos["ConflictoPlantillaBorrador"];
+                        await RecargarEquivalenciasAsync();
+                    }
+                }
                 return;
             }
 

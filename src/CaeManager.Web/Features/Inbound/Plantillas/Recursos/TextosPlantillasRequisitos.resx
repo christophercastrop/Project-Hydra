@@ -283,7 +283,7 @@
     <value>Contratación · {0}</value>
   </data>
   <data name="BadgeEquivalencias" xml:space="preserve">
-    <value>Equivalencias · {0}</value>
+    <value>Equivalencias para extranjeros · {0}</value>
   </data>
   <data name="VigenciaAnios" xml:space="preserve">
     <value>{0} años</value>
@@ -405,8 +405,62 @@
   <data name="ContratacionAyuda" xml:space="preserve">
     <value>A qué modelos de contratación del Trabajador se pide. A un extranjero se le pide con Extranjero.</value>
   </data>
+  <data name="EquivalenciasDocumentales" xml:space="preserve">
+    <value>Equivalencias documentales</value>
+  </data>
+  <data name="SinEquivalenciasDocumentales" xml:space="preserve">
+    <value>No hay equivalencias documentales activas.</value>
+  </data>
+  <data name="SinTiposEquivalentes" xml:space="preserve">
+    <value>No hay otros tipos de documento disponibles.</value>
+  </data>
+  <data name="DocumentalesAyuda" xml:space="preserve">
+    <value>Cada tipo de documento añadido también cubre el requisito. Añadir o retirar una equivalencia tiene efecto inmediato, aunque canceles la edición del requisito.</value>
+  </data>
+  <data name="TipoEquivalente" xml:space="preserve">
+    <value>Tipo de documento equivalente</value>
+  </data>
+  <data name="ElegirEquivalente" xml:space="preserve">
+    <value>Elige un tipo de documento</value>
+  </data>
+  <data name="AnadirEquivalencia" xml:space="preserve">
+    <value>Añadir equivalencia</value>
+  </data>
+  <data name="RetirarEquivalencia" xml:space="preserve">
+    <value>Retirar equivalencia</value>
+  </data>
+  <data name="RetirarEquivalenciaAria" xml:space="preserve">
+    <value>Retirar equivalencia de {0}</value>
+  </data>
+  <data name="RecargarEquivalencias" xml:space="preserve">
+    <value>Recargar equivalencias</value>
+  </data>
+  <data name="EquivalenciasN1" xml:space="preserve">
+    <value>Un requisito legal (N1) no admite nuevas equivalencias documentales.</value>
+  </data>
+  <data name="EquivalenciasSoloLectura" xml:space="preserve">
+    <value>Solo puedes consultar las equivalencias de este requisito.</value>
+  </data>
+  <data name="ErrorLeerEquivalencias" xml:space="preserve">
+    <value>No se han podido consultar las equivalencias. Recarga la lista antes de continuar.</value>
+  </data>
+  <data name="ConflictoPlantillaBorrador" xml:space="preserve">
+    <value>La plantilla ha cambiado. Hemos conservado tus cambios porque este requisito sigue igual. Revísalos antes de guardar.</value>
+  </data>
+  <data name="ConflictoEquivalencia" xml:space="preserve">
+    <value>La equivalencia ha cambiado. Revisa la lista actualizada antes de volver a retirarla.</value>
+  </data>
+  <data name="EquivalenciaDuplicada" xml:space="preserve">
+    <value>Este tipo de documento ya cubre el requisito.</value>
+  </data>
+  <data name="ErrorGuardarEquivalencia" xml:space="preserve">
+    <value>No se ha podido guardar el cambio de equivalencia. Revisa el requisito y el tipo de documento.</value>
+  </data>
+  <data name="EquivalenciasNacionales" xml:space="preserve">
+    <value>Para pedir el requisito solo a nacionales, elimina el texto para extranjeros o cambia a quién se pide.</value>
+  </data>
   <data name="EquivalenciasAyuda" xml:space="preserve">
-    <value>Documentos que valen en su lugar para quien no es nacional, uno por línea (hasta {0}).</value>
+    <value>Indica qué aceptas para extranjeros, un documento por línea (hasta {0}). Este texto se guarda con el requisito y no crea equivalencias documentales.</value>
   </data>
   <data name="VigenciaMesesAria" xml:space="preserve">
     <value>Meses de vigencia</value>

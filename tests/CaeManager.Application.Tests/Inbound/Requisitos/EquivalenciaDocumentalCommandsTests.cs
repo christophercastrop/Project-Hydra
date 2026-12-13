@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
@@ -71,6 +72,50 @@ public class EquivalenciaDocumentalCommandsTests
 
     private Task<Result<Guid>> CrearCertificado(IAlcanceDatosService? alcance = null) =>
         Crear(alcance).Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, _requisito.Id), CancellationToken.None);
+
+    private Task<EquivalenciasDocumentalesDto?> Leer(Guid requisitoId, IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new ObtenerEquivalenciasDocumentalesQueryHandler(_plantillasConsulta, alcance ?? Acotado(), autorizacion ?? new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerEquivalenciasDocumentalesQuery(requisitoId), CancellationToken.None);
+
+    [Fact]
+    public async Task Lee_solo_las_activas_del_requisito_con_el_tipo_y_la_version_para_retirar()
+    {
+        var anterior = await EquivalenciaGuardada();
+        await Retirar().Handle(new RetirarEquivalenciaDocumentalCommand(anterior.Id, anterior.Version), CancellationToken.None);
+        var vigente = await EquivalenciaGuardada();
+        var otro = Requisito(_plantilla, Tipo("Otro requisito", AmbitoAplicacion.Trabajador));
+        _equivalencias.Filas.Add(EquivalenciaDocumental.Crear(_certificado, otro));
+
+        var datos = await Leer(_requisito.Id);
+
+        datos!.AdmiteAlta.Should().BeTrue();
+        datos.PuedeEditar.Should().BeTrue();
+        datos.Activas.Should().Equal(new EquivalenciaDocumentalDto(vigente.Id, _certificado.Id, vigente.Version));
+    }
+
+    [Fact]
+    public async Task No_distingue_un_requisito_inexistente_de_uno_invisible_ni_expone_sus_equivalencias()
+    {
+        await EquivalenciaGuardada();
+        (await Leer(Guid.NewGuid())).Should().BeNull();
+        (await Leer(_requisito.Id, new AlcanceDatosServiceFalso(false, centroIdsVisibles: [_centroAjeno]))).Should().BeNull();
+        (await Leer(_requisito.Id, new AlcanceDatosServiceFalso(ladoDeGestion: false))).Should().BeNull();
+        (await Leer(_requisito.Id, autorizacion: new AutorizacionInboundQueNiega())).Should().BeNull();
+        (await Leer(_requisito.Id))!.Activas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Leer_sin_gestion_por_capacidad_o_por_cartera_no_habilita_escritura()
+    {
+        await EquivalenciaGuardada();
+        var sinGestion = new AlcanceDatosServiceFalso(false, centroIdsVisibles: [_centro], centroIdsParaGestion: []);
+        foreach (var datos in new[] { await Leer(_requisito.Id, sinGestion), await Leer(_requisito.Id, autorizacion: new SoloLectura()) })
+        {
+            datos!.Activas.Should().ContainSingle();
+            datos.PuedeEditar.Should().BeFalse();
+            datos.AdmiteAlta.Should().BeFalse();
+        }
+    }
 
     // ── Alta ─────────────────────────────────────────────────────────────────────────
 
@@ -148,6 +193,7 @@ public class EquivalenciaDocumentalCommandsTests
         var resultado = await CrearCertificado();
 
         resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.PlantillaRetirada");
+        (await Leer(_requisito.Id))!.AdmiteAlta.Should().BeFalse();
         _equivalencias.Filas.Should().BeEmpty();
     }
 
@@ -216,6 +262,7 @@ public class EquivalenciaDocumentalCommandsTests
     public async Task Sobre_un_requisito_N1_visible_da_el_error_propio_y_no_guarda(OrigenRequisito origen)
     {
         var n1 = RequisitoN1(_plantilla, origen);
+        (await Leer(n1.Id))!.AdmiteAlta.Should().BeFalse();
 
         var resultado = await Crear().Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n1.Id), CancellationToken.None);
 
@@ -551,6 +598,12 @@ public class EquivalenciaDocumentalCommandsTests
             AltasGuardadas++;
             return Task.FromResult(true);
         }
+    }
+
+    private sealed class SoloLectura : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.LeerInbound);
     }
 
     private sealed class AutorizacionInboundQueNiega : IAutorizacionInbound
