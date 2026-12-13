@@ -29,7 +29,8 @@ public class AjustesContratoPantallaTests : BunitContext
     private readonly RequisitoNoAplicaContratoDto _fila = new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro,
         Guid.NewGuid(), "Permiso de acceso", EntidadRequisito.Empresa, OrigenRequisito.Convenio, NivelExigencia.N2, true, true, [])
     {
-        ModoPlantilla = ModoVigenciaRequisito.Fija, MesesPlantilla = 12,
+        ModoPlantilla = ModoVigenciaRequisito.Fija,
+        MesesPlantilla = 12,
         NivelHoy = new NivelContratoDto([new VigenciaNivel(ModoVigenciaRequisito.Fija, 12)], 0, true, 1, true),
     };
 
@@ -257,7 +258,8 @@ public class AjustesContratoPantallaTests : BunitContext
         await panel.InvokeAsync(() => fecha.Instance.ValorChanged.InvokeAsync(inicio));
         _mediador.Datos = Lectura() with
         {
-            Hoy = inicio, FechaInicio = inicio,
+            Hoy = inicio,
+            FechaInicio = inicio,
             Requisitos = [_fila with { NivelHoy = new NivelContratoDto([new VigenciaNivel(ModoVigenciaRequisito.Fija, 12)], 0, false, 2, true) }],
         };
         await GuardarAsync(panel);

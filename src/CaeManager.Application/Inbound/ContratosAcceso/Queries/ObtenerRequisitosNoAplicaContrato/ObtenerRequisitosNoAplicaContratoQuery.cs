@@ -159,10 +159,13 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 Nombre(r.TipoDocumentoId), r.Entidad, r.Origen, r.NivelOrigen,
                 r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList())
             {
-                Ajustes = modificaciones[r.Id].ToList(), NivelHoy = niveles.GetValueOrDefault(r.Id),
+                Ajustes = modificaciones[r.Id].ToList(),
+                NivelHoy = niveles.GetValueOrDefault(r.Id),
                 // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
                 ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id),
-                ModoPlantilla = r.ModoVigencia, MesesPlantilla = r.VigenciaMeses, ToleranciaPlantilla = r.ToleranciaDias,
+                ModoPlantilla = r.ModoVigencia,
+                MesesPlantilla = r.VigenciaMeses,
+                ToleranciaPlantilla = r.ToleranciaDias,
                 AdmiteTolerancia = conTolerancia.Contains(r.TipoDocumentoId),
             })
             .OrderBy(f => f.Entidad).ThenBy(f => f.TipoDocumentoNombre, StringComparer.CurrentCultureIgnoreCase)
@@ -173,7 +176,9 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
             or EstadoContratoAcceso.Rechazado;
         return new RequisitosNoAplicaContratoDto(contrato.Id, cerrado, hoy, filas)
         {
-            FechaInicio = contrato.FechaInicio, FechaFin = contrato.FechaFin, Inclusiones = inclusiones,
+            FechaInicio = contrato.FechaInicio,
+            FechaFin = contrato.FechaFin,
+            Inclusiones = inclusiones,
         };
     }
 }

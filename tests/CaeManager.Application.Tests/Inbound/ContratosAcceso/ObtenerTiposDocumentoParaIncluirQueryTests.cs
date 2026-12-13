@@ -55,6 +55,17 @@ public class ObtenerTiposDocumentoParaIncluirQueryTests
     }
 
     [Fact]
+    public async Task Con_el_mismo_orden_desempata_el_nombre_y_despues_el_identificador()
+    {
+        TipoDocumento Nuevo(string nombre) => new(nombre, null, false, 10, AmbitoAplicacion.Empresa);
+        var gemelos = new[] { Nuevo("Acta"), Nuevo("Acta") }.OrderBy(t => t.Id).ToArray();
+        var seguro = Nuevo("Seguro");
+        _tipos.ListaTiposDocumento.AddRange([seguro, gemelos[1], gemelos[0]]);
+
+        (await Leer())!.Select(t => t.Id).Should().Equal(gemelos[0].Id, gemelos[1].Id, seguro.Id);
+    }
+
+    [Fact]
     public async Task Sin_tipos_elegibles_devuelve_una_lista_vacia()
     {
         (await Leer()).Should().NotBeNull().And.BeEmpty();
