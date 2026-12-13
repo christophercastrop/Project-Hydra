@@ -72,7 +72,7 @@
     <DialogoConfirmacion Visible="true" VisibleChanged="Cerrar" Titulo="@TextoAccion(actual)" Mensaje="@Mensaje"
                          TextoBotonConfirmar="@TextoAccion(actual)" TextoBotonDescartar="@Textos["Descartar"]"
                          VarianteConfirmar="@(actual == Accion.Anadir ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
-                         EnProgreso="_ocupado" OnConfirmar="ConfirmarAsync">
+                         EnProgreso="_ocupado" HayCambios="HayCambios" OnConfirmar="ConfirmarAsync">
         @if (actual == Accion.Anadir)
         {
             <CampoSelect Etiqueta="@Textos["Empresa"]" Valor="@_empresa" ValorChanged="v => { _empresa = v; _error = null; }">

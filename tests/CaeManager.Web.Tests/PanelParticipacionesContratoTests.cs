@@ -95,6 +95,19 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     }
 
     [Fact]
+    public async Task El_dialogo_avisa_de_que_hay_algo_escrito_solo_si_cambio_algo()
+    {
+        var cut = await AbrirAsync([_primera]);
+        await PulsarAsync(cut, "Añadir Participación");
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _segunda.EmpresaContratistaId.ToString() });
+        cut.FindComponent<DialogoConfirmacion>().Instance.HayCambios!().Should().BeTrue();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = string.Empty });
+        cut.FindComponent<DialogoConfirmacion>().Instance.HayCambios!().Should().BeFalse();
+        await FechaAsync(cut, _hoy);
+        cut.FindComponent<DialogoConfirmacion>().Instance.HayCambios!().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task El_reingreso_exige_un_alta_posterior_a_la_ultima_retirada()
     {
         var retirada = _segunda with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = _hoy.AddDays(-2) };

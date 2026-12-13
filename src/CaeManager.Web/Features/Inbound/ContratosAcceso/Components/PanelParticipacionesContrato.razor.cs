@@ -34,6 +34,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private IReadOnlyList<EmpresaContratistaOpcionDto> _opciones = [];
         private Accion? _accion;
         private ParticipacionContratoAccesoDto? _seleccion;
+        private ContratoAccesoDto? _leido;
+        private (string Empresa, DateOnly? Fecha) _inicial;
         private string _empresa = string.Empty;
         private DateOnly? _fecha;
         private bool _fechaNoValida;
@@ -45,8 +47,16 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private IEnumerable<ParticipacionContratoAccesoDto> Activas =>
             Contrato.Participaciones.Where(p => p.Estado == EstadoParticipacionContrato.Activa);
 
-        protected override void OnInitialized()
+        protected override void OnParametersSet()
         {
+            // Un repintado de la ficha no cierra el diálogo; una lectura nueva del contrato parte de cero.
+            if (ReferenceEquals(_leido, Contrato)) return;
+            _leido = Contrato;
+            _accion = null;
+            _seleccion = null;
+            _aviso = null;
+            _numeros.Clear();
+
             // La excepción A-2 del selector de alta nunca sirve para completar nombres en la ficha.
             foreach (var fila in Contrato.Participaciones)
                 _numeros[fila.Id] = _numeros.Count + 1;
@@ -146,8 +156,11 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             _seleccion = fila;
             _fecha = accion == Accion.Retirar ? UltimaRetiradaPosible : null;
             _fechaNoValida = false;
+            _inicial = (_empresa, _fecha);
             _error = null;
         }
+
+        private bool HayCambios() => _fechaNoValida || (_empresa, _fecha) != _inicial;
 
         private void Cerrar(bool visible)
         {
