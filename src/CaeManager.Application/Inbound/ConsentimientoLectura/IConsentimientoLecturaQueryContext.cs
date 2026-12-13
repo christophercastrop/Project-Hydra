@@ -39,3 +39,12 @@ public interface IConsentimientoLecturaQueryContext
     /// <summary>La traza de lecturas que la base deja en el Tenant TEC (solo la escribe la base).</summary>
     IQueryable<AccesoLecturaInbound> AccesosLecturaInbound { get; }
 }
+
+internal static class RelacionesLecturaTec
+{
+    // Mismo criterio que IConsentimientoLecturaRepository.TieneRelacionPropiaConTenantTceAsync para revocar.
+    // Incluso una confirmación sustituida o una asignación retirada identifica al Tenant TCE, sin darle lectura.
+    internal static IQueryable<Guid> TenantsTceConRelacionPropia(this IConsentimientoLecturaQueryContext contexto) =>
+        contexto.ConfirmacionesTenantTce.Select(c => c.TenantTceId)
+            .Union(contexto.AsignacionesTrabajadorContratoAcceso.Select(a => a.TenantTceId));
+}

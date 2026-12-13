@@ -510,6 +510,12 @@
   <data name="QlRevocar4" xml:space="preserve">
     <value>Puedes volver a autorizarlo cuando quieras.</value>
   </data>
+  <data name="QlRevocarAutorizacion" xml:space="preserve">
+    <value>Revocar la autorización única</value>
+  </data>
+  <data name="QlRevocarAutorizacionAviso" xml:space="preserve">
+    <value>Todos los Clientes dejarán de poder leer tus documentos en vivo. Se conservarán las validaciones anteriores y las revocaciones individuales.</value>
+  </data>
   <data name="QlRevocarError" xml:space="preserve">
     <value>No se ha podido revocar la lectura. Inténtalo de nuevo.</value>
   </data>

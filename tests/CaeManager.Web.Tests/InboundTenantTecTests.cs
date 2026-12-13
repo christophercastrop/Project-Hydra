@@ -495,6 +495,13 @@ public sealed class InboundTenantTecTests : BunitContext
         public bool Disponible => true;
 
         public List<Guid> Revocados { get; } = [];
+        public List<Guid> AutorizacionesRevocadas { get; } = [];
+
+        public Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default)
+        {
+            AutorizacionesRevocadas.Add(consentimientoId);
+            return Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
+        }
 
         public List<string> Versiones { get; } = [];
         public List<EmpresaAutorizanteTec> Autorizantes { get; } = [];
@@ -619,6 +626,31 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Markup.Should().Contain("No tienes permiso para ver quién lee tus documentos");
         cut.Markup.Should().NotContain("se activará");
         cut.FindAll("table").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void QuienLee_sin_contratos_solo_la_cuenta_propia_puede_confirmar_la_revocacion_del_consentimiento_visto(bool propia)
+    {
+        var id = Guid.NewGuid();
+        var doble = new QuienLeeDoble(new PanoramaLecturaTec(
+            new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null, id), [], TieneCuentaPropiaAdministradora: propia));
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        var boton = cut.FindAll("button").SingleOrDefault(b => b.TextContent.Trim() == "Revocar la autorización única");
+        if (!propia)
+        {
+            boton.Should().BeNull();
+            return;
+        }
+
+        boton!.Click();
+        doble.AutorizacionesRevocadas.Should().BeEmpty();
+        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+        doble.AutorizacionesRevocadas.Should().Equal(id);
+        doble.Revocados.Should().BeEmpty();
+        doble.VecesObtenido.Should().Be(2);
     }
 
     [Fact]

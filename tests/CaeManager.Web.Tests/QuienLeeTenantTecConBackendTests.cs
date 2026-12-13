@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
@@ -83,7 +84,7 @@ public class QuienLeeTenantTecConBackendTests
         var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();
 
         panorama.Should().NotBeNull();
-        // El consentimiento visto viaja con su id: la revocación global (B-09c) enviará este, no «el vigente» (E13).
+        // La revocación global envía el id del consentimiento visto (E13).
         panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa", Consentimiento,
             new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc)));
         var lee = panorama.Clientes.Single(c => c.ClienteEmpresarialId == Tce);
@@ -169,7 +170,7 @@ public class QuienLeeTenantTecConBackendTests
     }
 
     [Fact]
-    public async Task Cada_accion_va_a_su_Command_con_el_Tenant_TCE_y_un_fallo_es_Error()
+    public async Task Cada_accion_va_a_su_Command_con_el_identificador_mostrado_y_un_fallo_es_Error()
     {
         var mediador = new MediatorFalso { Panorama = Panorama() };
         var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
@@ -177,9 +178,11 @@ public class QuienLeeTenantTecConBackendTests
         (await servicio.RevocarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
         (await servicio.AutorizarAsync(SinNombre, Revocacion)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
 
-        mediador.Enviados.Should().HaveCount(2);
+        (await servicio.RevocarAutorizacionUnicaAsync(Consentimiento)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
+        mediador.Enviados.Should().HaveCount(3);
         mediador.Enviados[0].Should().Be(new RevocarLecturaTenantTceCommand(Tce));
         mediador.Enviados[1].Should().Be(new RestablecerLecturaTenantTceCommand(SinNombre, Revocacion));
+        mediador.Enviados[2].Should().Be(new RevocarConsentimientoLecturaCommand(Consentimiento));
 
         mediador.Resultado = Result.Fallo(Error.Crear("X", "fallo"));
         (await servicio.RevocarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Error);

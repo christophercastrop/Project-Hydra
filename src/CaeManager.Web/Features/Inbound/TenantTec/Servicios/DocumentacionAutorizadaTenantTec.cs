@@ -99,6 +99,8 @@ public interface IQuienLeeTenantTec
     Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default);
 
     Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+
+    Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -124,6 +126,9 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
+
+    public Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default) =>
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 }
 

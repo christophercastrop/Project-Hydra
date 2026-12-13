@@ -53,7 +53,9 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// devuelve la máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
 /// </para>
 /// <para>
-/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>): ninguna divergencia conocida. Una Actividad cerrada, una anulada
+/// El dominio puro desconoce el archivo de tipos. Como el valorador, antes de resolver descartamos la equivalencia
+/// si se ha archivado el tipo propio o el equivalente. El requisito conserva su tipo propio.
+/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>). Una Actividad cerrada, una anulada
 /// y una que empieza después de hoy no las cuenta ninguna de las dos reglas desde L3 (la aptitud las filtra con
 /// <c>ValoradorRequisitoInbound.ActividadCuentaEn</c>, que esta prueba usa para cargar las capas): entran en la comparación y
 /// las fija además <see cref="Una_Actividad_que_no_cuenta_hoy_no_la_exigen_ni_la_resolucion_ni_la_funcion"/>, con un contrato
@@ -543,31 +545,6 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         noBloquea.NoAplicaQuitaUnBloqueo.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Una_equivalencia_activa_sale_como_texto_y_no_cambia_lo_que_se_pide()
-    {
-        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
-        var datos = await CargarComoTceAsync(_tec.Id);
-        var espana = datos.Contratos.Single(c => c.Id == _espana);
-
-        // «Solo texto "también vale"» (2026-12-03): el tipo que se pide es el del requisito, y los equivalentes solo se nombran.
-        var conEquivalencia = filas.Where(f => f.ContratoAccesoId == _espana && Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
-            .ToDictionary(f => Clave(f.RequisitoId));
-        conEquivalencia.Keys.Should().BeEquivalentTo("equivalencia activa", "equivalencia retirada");
-        conEquivalencia["equivalencia activa"].TipoDocumentoId.Should().Be(_tipos["equivalencia activa"]);
-        conEquivalencia["equivalencia activa"].TiposEquivalentesNombres.Should().Equal(
-            ["Tipo equivalente activo", "Tipo equivalente activo 2"], "las activas, ordenadas por nombre");
-        conEquivalencia["equivalencia retirada"].TiposEquivalentesNombres.Should().BeEmpty("una equivalencia retirada no cubre");
-        filas.Where(f => !Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
-            .Should().OnlyContain(f => f.TiposEquivalentesNombres.Length == 0, "solo esos dos requisitos tienen equivalencias");
-
-        var efectivos = ResolverContrato(datos, espana, EntidadRequisito.Trabajador, sujetoId: null);
-        efectivos.Single(e => e.TipoDocumentoId == _tipos["equivalencia activa"]).Niveles.Single().TiposQueLoCubren
-            .Should().BeEquivalentTo(new[] { _tipos["equivalencia activa"], _tipos["equivalente activo"], _tipos["equivalente activo 2"] });
-        efectivos.Single(e => e.TipoDocumentoId == _tipos["equivalencia retirada"]).Niveles.Single().TiposQueLoCubren
-            .Should().BeEquivalentTo(new[] { _tipos["equivalencia retirada"] }, "una equivalencia retirada no cubre");
-    }
-
     [Theory]
     [InlineData("equivalente activo")]
     [InlineData("equivalencia activa")]
@@ -593,6 +570,35 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             leido.TiposEquivalentesNombres.Should().BeEmpty("el tipo propio archivado descarta ambas equivalencias");
         else
             leido.TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo 2");
+
+        var dominio = Resolver(await CargarComoTceAsync(_tec.Id), sujetoId: null)
+            .Single(n => n.Contrato == _espana && n.Clave == requisito);
+        Niveles([leido]).Single().Should().Be(dominio, "el archivo debe excluir las mismas equivalencias en ambas lecturas");
+    }
+
+    [Fact]
+    public async Task Una_equivalencia_activa_sale_como_texto_y_no_cambia_lo_que_se_pide()
+    {
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        var datos = await CargarComoTceAsync(_tec.Id);
+        var espana = datos.Contratos.Single(c => c.Id == _espana);
+
+        // «Solo texto "también vale"» (2026-12-03): el tipo que se pide es el del requisito, y los equivalentes solo se nombran.
+        var conEquivalencia = filas.Where(f => f.ContratoAccesoId == _espana && Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
+            .ToDictionary(f => Clave(f.RequisitoId));
+        conEquivalencia.Keys.Should().BeEquivalentTo("equivalencia activa", "equivalencia retirada");
+        conEquivalencia["equivalencia activa"].TipoDocumentoId.Should().Be(_tipos["equivalencia activa"]);
+        conEquivalencia["equivalencia activa"].TiposEquivalentesNombres.Should().Equal(
+            ["Tipo equivalente activo", "Tipo equivalente activo 2"], "las activas, ordenadas por nombre");
+        conEquivalencia["equivalencia retirada"].TiposEquivalentesNombres.Should().BeEmpty("una equivalencia retirada no cubre");
+        filas.Where(f => !Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
+            .Should().OnlyContain(f => f.TiposEquivalentesNombres.Length == 0, "solo esos dos requisitos tienen equivalencias");
+
+        var efectivos = ResolverContrato(datos, espana, EntidadRequisito.Trabajador, sujetoId: null);
+        efectivos.Single(e => e.TipoDocumentoId == _tipos["equivalencia activa"]).Niveles.Single().TiposQueLoCubren
+            .Should().BeEquivalentTo(new[] { _tipos["equivalencia activa"], _tipos["equivalente activo"], _tipos["equivalente activo 2"] });
+        efectivos.Single(e => e.TipoDocumentoId == _tipos["equivalencia retirada"]).Niveles.Single().TiposQueLoCubren
+            .Should().BeEquivalentTo(new[] { _tipos["equivalencia retirada"] }, "una equivalencia retirada no cubre");
     }
 
     [Fact]
@@ -878,12 +884,18 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 .Select(r => new RequisitoEnCapa(r, plantillas[r.PlantillaId].Tipo))
                 .ToList());
 
+        var tipos = await contexto.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id);
+        bool Archivado(Guid id) => tipos.TryGetValue(id, out var tipo) && tipo.Archivado;
+        var requisitosConTipoArchivado = requisitos.Where(r => Archivado(r.TipoDocumentoId)).Select(r => r.Id).ToHashSet();
+        var equivalencias = await contexto.EquivalenciasDocumentales.AsNoTracking().ToListAsync();
+        equivalencias.RemoveAll(e => Archivado(e.TipoDocumentoId) || requisitosConTipoArchivado.Contains(e.RequisitoId));
+
         return new DatosTce(
             contratos, capas,
             await contexto.ExcepcionesRequisito.AsNoTracking().Where(e => contratoIds.Contains(e.ContratoAccesoId)).ToListAsync(),
-            await contexto.EquivalenciasDocumentales.AsNoTracking().ToListAsync(),
+            equivalencias,
             await contexto.AjustesRequisitoContrato.AsNoTracking().Where(a => contratoIds.Contains(a.ContratoAccesoId)).ToListAsync(),
-            await contexto.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Nombre));
+            tipos.ToDictionary(t => t.Key, t => t.Value.Nombre));
     }
 
     private async Task<List<Leida>> LeerComoRuntimeAsync(Guid tenant, Guid usuario)

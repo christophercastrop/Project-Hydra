@@ -6,8 +6,8 @@ namespace CaeManager.Web.Features.Inbound;
 
 /// <summary>
 /// Implementación de <see cref="IEsTenantTecInbound"/> (puerto del Núcleo): pregunta a
-/// <see cref="TieneContratoAccesoVinculadoQuery"/> si el Tenant activo tiene al menos un contrato de acceso vinculado, en cualquier
-/// estado (bloqueo de usabilidad n.º 4, opción A, 2026-12-05). Pasa por MediatR, así que el despacho comparte la puerta de acceso a
+/// <see cref="TieneContratoAccesoVinculadoQuery"/> si el Tenant TEC tiene contratos visibles o puede gestionar la lectura
+/// de sus documentos. Pasa por MediatR, así que el despacho comparte la puerta de acceso a
 /// datos del ámbito y los behaviors de siempre (Encargo de administración incluido).
 ///
 /// <para>

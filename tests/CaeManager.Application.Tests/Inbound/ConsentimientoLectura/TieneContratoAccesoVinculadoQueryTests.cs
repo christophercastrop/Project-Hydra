@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
+using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Xunit;
@@ -8,18 +9,16 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.ConsentimientoLectura;
 
 /// <summary>
-/// <see cref="TieneContratoAccesoVinculadoQuery"/>: el grupo «Mis Clientes» aparece cuando el Tenant TEC tiene al menos un contrato
-/// de acceso vinculado, en cualquier estado (bloqueo de usabilidad n.º 4, opción A, 2026-12-05). Qué contratos cuentan como
-/// vinculados (los del Tenant TEC del contexto firmado, no los de otro Tenant TEC, no los eliminados y solo de Tenants TCE con la
-/// línea Inbound vigente) lo decide <c>app_inbound_tec_contratos_vinculados()</c> y lo prueba la integración bajo
-/// <c>cae_app_runtime</c>, en CI; aquí se prueba que la Query no filtra nada más y que la capacidad va primero.
+/// Sin autorizaciones ni relaciones propias, basta un contrato visible por Participación. La función
+/// <c>app_inbound_tec_contratos_vinculados()</c> decide la visibilidad. La capacidad se comprueba antes de leer.
 /// </summary>
 public class TieneContratoAccesoVinculadoQueryTests
 {
     private readonly LectorFalso _lector = new();
 
     private Task<bool> LeerAsync(IAutorizacionInbound? autorizacion = null) =>
-        new TieneContratoAccesoVinculadoQueryHandler(_lector, autorizacion ?? new AutorizacionInboundQuePermite())
+        new TieneContratoAccesoVinculadoQueryHandler(_lector, autorizacion ?? new AutorizacionInboundQuePermite(),
+            new AsignacionesContratoQueryContextFalso())
             .Handle(new TieneContratoAccesoVinculadoQuery(), CancellationToken.None);
 
     private void Vincular(EstadoContratoAcceso estado) =>
@@ -29,7 +28,7 @@ public class TieneContratoAccesoVinculadoQueryTests
             estado is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado ? new DateOnly(2026, 3, 1) : null));
 
     [Fact]
-    public async Task Sin_ningun_contrato_vinculado_no_hay_grupo()
+    public async Task Sin_contratos_ni_autorizacion_ni_relaciones_propias_no_hay_grupo()
     {
         (await LeerAsync()).Should().BeFalse();
         _lector.Llamadas.Should().Be(1, "control positivo: la respuesta sale del lector");
@@ -44,7 +43,7 @@ public class TieneContratoAccesoVinculadoQueryTests
 
     [Theory]
     [MemberData(nameof(Estados))]
-    public async Task Un_contrato_vinculado_en_cualquier_estado_abre_el_grupo(EstadoContratoAcceso estado)
+    public async Task Un_contrato_visible_abre_el_grupo_con_independencia_del_estado_del_contrato(EstadoContratoAcceso estado)
     {
         Vincular(estado);
 

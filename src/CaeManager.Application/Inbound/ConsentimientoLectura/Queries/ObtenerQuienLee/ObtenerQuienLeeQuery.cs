@@ -62,8 +62,9 @@ public sealed record ConsentimientoVigenteDto(Guid ConsentimientoId, DateTime Ot
 public sealed record ContratoQuienLeeDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, string Estado, DateOnly FechaInicio, DateOnly? FechaFin, bool EnVigor);
 
-/// <summary>Un Tenant TCE con contrato vinculado o con una revocación vigente, visto desde el Tenant TEC.</summary>
-/// <param name="Nombre">Razón social de la Empresa propia única del Tenant TCE; null si no la hay. La pantalla pone un texto neutro.</param>
+/// <summary>Un Tenant TCE con contrato visible, relación propia o revocación vigente, visto desde el Tenant TEC.</summary>
+/// <param name="Nombre">Razón social de la Empresa propia única del Tenant TCE. Sin Empresa propia única o sin contrato visible
+/// llega null y la pantalla pone un texto neutro.</param>
 /// <param name="RevocadaEnUtc">Desde cuándo tiene la lectura revocada; null si no tiene una revocación vigente. Se conserva
 /// aparte de <paramref name="Estado"/> para poder restablecerla.</param>
 /// <param name="TrabajadoresAsignados">Trabajadores distintos, ni eliminados ni anonimizados, con una asignación vigente y Confirmada a un
@@ -93,7 +94,7 @@ public sealed record QuienLeeDto(
 
 /// <summary>
 /// Panorama de «Quién lee mis documentos» del Tenant TEC (B-09b): su consentimiento único y, por cada Tenant TCE con un
-/// contrato de acceso vinculado (o con una revocación vigente, para poder restablecerla aunque ya no tenga contratos),
+/// contrato visible o cuya lectura puede revocar o restablecer incluso sin contrato visible,
 /// su nombre, su estado de lectura efectivo, su revocación, la confirmación del par, sus contratos, sus Trabajadores
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
 /// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
@@ -177,9 +178,11 @@ public class ObtenerQuienLeeQueryHandler(
             otorgadoPor = nombres.GetValueOrDefault(consentimiento.OtorgadoPorUsuarioId);
         }
 
+        // La relación propia permite revocar. Solo los contratos visibles aportan nombre, Centros y Trabajadores.
+        var conRelacionPropia = await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
         var tenantsTce = contratos.Select(c => c.TenantTceId)
             .Union(revocaciones.Select(r => r.TenantTceId))
-            .Distinct()
+            .Union(conRelacionPropia)
             .Select(tenantTceId =>
             {
                 var suyos = contratos.Where(c => c.TenantTceId == tenantTceId).ToList();

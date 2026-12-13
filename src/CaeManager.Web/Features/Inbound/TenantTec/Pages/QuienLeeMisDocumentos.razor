@@ -53,7 +53,11 @@
             </div>
             <p>@Textos["QlCobertura"]</p>
             <p class="det-sub">@Textos["QlAvisoValidar"]</p>
-            @if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
+            @if (_panorama.TieneCuentaPropiaAdministradora && autorizacion.Concedida && autorizacion.ConsentimientoId is { } id)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => _consentimientoARevocar = id">@Textos["QlRevocarAutorizacion"]</Boton>
+            }
+            else if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
             {
                 if (_panorama.Autorizante is not null)
                 {
@@ -148,7 +152,7 @@
         }
     }
 
-    @if (_errorAccion is not null && _dialogoAutorizacion is null && _aRevocar is null)
+    @if (_errorAccion is not null && _dialogoAutorizacion is null && _aRevocar is null && _consentimientoARevocar is null)
     {
         <p role="alert" class="det-motivo">@_errorAccion</p>
     }
@@ -160,6 +164,16 @@
                               Clientes="@_panorama.Clientes.Where(LeeraAlAutorizar).ToList()" Enviando="_enviando"
                               OnAutorizar="ConcederAsync" />
 }
+
+<DialogoConfirmacion Visible="@(_consentimientoARevocar is not null)" VisibleChanged="v => { if (!v) _consentimientoARevocar = null; }"
+                     Titulo="@Textos["QlRevocarAutorizacion"]" Mensaje="@Textos["QlRevocarAutorizacionAviso"]"
+                     TextoBotonConfirmar="@Textos["Revocar"]" TextoBotonDescartar="@Textos["Cancelar"]"
+                     EnProgreso="_enviando" OnConfirmar="RevocarAutorizacionAsync">
+    @if (_errorAccion is not null)
+    {
+        <p role="alert" class="det-motivo">@_errorAccion</p>
+    }
+</DialogoConfirmacion>
 
 <DialogoConfirmacion Visible="@(_aRevocar is not null)" VisibleChanged="v => { if (!v) _aRevocar = null; }"
                      Titulo="@Textos["QlRevocarTitulo", _aRevocar?.Cliente ?? string.Empty]" Mensaje="@Textos["QlRevocarIntro"]"
@@ -252,6 +266,7 @@
     private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec Empresa)? _dialogoAutorizacion;
     private string? _confirmacion;
     private LecturaClienteTec? _aRevocar;
+    private Guid? _consentimientoARevocar;
     private LecturaClienteTec? _registroDe;
     private IReadOnlyList<RegistroLecturaTec> _registro = [];
     private string _filtroDocumento = string.Empty;
@@ -268,6 +283,7 @@
 
     private async Task CargarAsync(bool trasConcesion = false)
     {
+        _consentimientoARevocar = null;
         _cargando = true;
         _errorCarga = false;
         try
@@ -391,6 +407,11 @@
         EjecutarAsync(() => cliente.RevocacionId is { } revocacionId
             ? QuienLee.AutorizarAsync(cliente.ClienteEmpresarialId, revocacionId)
             : Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Error), "QlAutorizarError", null);
+
+    private Task RevocarAutorizacionAsync() =>
+        _consentimientoARevocar is { } id
+            ? EjecutarAsync(() => QuienLee.RevocarAutorizacionUnicaAsync(id), "QlRevocarError", null)
+            : Task.CompletedTask;
 
     private Task RevocarAsync()
     {
