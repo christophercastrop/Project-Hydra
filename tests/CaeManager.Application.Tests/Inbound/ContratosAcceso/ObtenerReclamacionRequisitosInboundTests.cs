@@ -80,7 +80,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         var pilar = Guid.NewGuid();
         foreach (var contrato in new[] { _contrato, otro })
             Dar(pilar, "Pilar", _formacion, Dia, contrato)
-                .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+                .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar).Retirar(_usuario, Ahora.UtcDateTime);
         foreach (var estado in new[] { EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, EstadoAsignacionTrabajadorContrato.Rechazada })
         {
