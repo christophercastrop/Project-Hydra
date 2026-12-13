@@ -1298,6 +1298,19 @@ public partial class EvidenciasInboundTests
 
     private sealed class SerializacionFechasFalsa(LectorFalso lector) : ISerializacionFechasDocumentoOriginal
     {
+        public HashSet<Guid> ContratosSinAsignacion { get; } = [];
+
+        public Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
+            Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, CancellationToken dentro)
+        {
+            if (ContratosSinAsignacion.Contains(contratoAccesoId))
+                return Task.FromResult<FechasDocumentoOriginalBloqueado?>(null);
+            var fila = lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            return Task.FromResult<FechasDocumentoOriginalBloqueado?>(fila is null ? null :
+                new(fila.FechaEmision, fila.FechaVencimiento, !fila.SoloConclusionAptitud && referenciaArchivoAutorizado == lector.Referencia));
+        }
+
+        public Action? AntesDeListar { get; set; }
         public Action? AntesDeBloquear { get; set; }
         public Exception? FalloAntesDeConfirmar { get; set; }
         public Exception? FalloConConfirmacionPosible { get; set; }
@@ -1310,10 +1323,12 @@ public partial class EvidenciasInboundTests
         {
             if (await comprobarCartera(cancellationToken) is { } negativa)
                 return negativa;
+            AntesDeListar?.Invoke();
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
             var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             AntesDeBloquear?.Invoke();
-            var fila = listado is null ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            var fila = listado is null || ContratosSinAsignacion.Contains(contratoAccesoId)
+                ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
                 && fila is { SoloConclusionAptitud: false };
             var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);
@@ -1342,6 +1357,7 @@ public partial class EvidenciasInboundTests
 
         public AutorizacionInboundDto? Autorizacion { get; set; } =
             new(Guid.NewGuid(), new DateOnly(2026, 3, 1), null, false, VigenteHoy: true, true, 1);
+        public HashSet<Guid> ContratosSinAutorizacion { get; } = [];
 
         private void Apuntar(string llamada)
         {
@@ -1354,7 +1370,7 @@ public partial class EvidenciasInboundTests
         {
             Apuntar("Autorizacion");
             ContratosLeidos.Add(contratoAccesoId);
-            return Task.FromResult(Autorizacion);
+            return Task.FromResult(ContratosSinAutorizacion.Contains(contratoAccesoId) ? null : Autorizacion);
         }
 
         public Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)

@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -42,7 +43,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         {
             await using var escritura = Contexto(tenantId, usuarioId);
             var contrato = await escritura.ContratosAcceso.SingleAsync(c => c.Id == id);
-            contrato.Actualizar(contrato.FechaFin, nota, usuarioId, DateTime.UtcNow);
+            contrato.Actualizar(contrato.FechaFin, CambioNotasContrato.Fijar(nota), usuarioId, DateTime.UtcNow);
             await escritura.SaveChangesAsync();
         }
 
