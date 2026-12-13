@@ -79,6 +79,68 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     }
 
     [Fact]
+    public async Task Solo_la_ficha_nombra_las_dos_Participaciones_del_contrato_visible_con_papel_Inbound()
+    {
+        var contrato = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        var primera = contrato.Participaciones.Single();
+        var segunda = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, contrato.FechaInicio);
+        var fueraDeCartera = CrearContrato(_tenant, Guid.NewGuid());
+        var cartera = new CarteraInbound(_clienteEmpresarial.Id, [_centro.Id]);
+
+        var lista = await LeerAsync(PapelActivo.Inbound, cartera, contrato.Id);
+        var ficha = await LeerFichaAsync(PapelActivo.Inbound, cartera, contrato.Id, fueraDeCartera.Id);
+
+        lista.Single().NombresPorParticipacion.Should().BeNull();
+        ficha.Should().ContainSingle().Which.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [primera.Id] = _empresaContratista.RazonSocial,
+            [segunda.Id] = _empresaQueTrabajaEnElCentro.RazonSocial
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task En_origen_solo_se_envia_la_Participacion_cuya_Empresa_es_visible(bool visibleLaInicial)
+    {
+        var contrato = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        var primera = contrato.Participaciones.Single();
+        var segunda = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, contrato.FechaInicio);
+        var empresa = visibleLaInicial ? _empresaContratista : _empresaQueTrabajaEnElCentro;
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_clienteEmpresarial.Id], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [empresa.Id]);
+
+        var ficha = (await LeerFichaAsync(PapelActivo.TenantDeOrigen, cartera, contrato.Id)).Single();
+
+        ficha.EmpresaNombre.Should().Be(visibleLaInicial ? _empresaContratista.RazonSocial : null);
+        ficha.EmpresaCif.Should().Be(visibleLaInicial ? _empresaContratista.Cif : null);
+        ficha.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [visibleLaInicial ? primera.Id : segunda.Id] = empresa.RazonSocial
+        });
+    }
+
+    [Fact]
+    public async Task El_historial_nombra_la_retirada_y_la_anulada_de_la_misma_Empresa_sin_nombrar_la_dada_de_baja()
+    {
+        var contrato = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        var retirada = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, contrato.FechaInicio);
+        var ahora = new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
+        contrato.RetirarParticipacion(_empresaQueTrabajaEnElCentro.Id, new DateOnly(2026, 3, 9), Guid.NewGuid(), ahora);
+        var anulada = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, new DateOnly(2026, 3, 15));
+        contrato.AnularParticipacion(_empresaQueTrabajaEnElCentro.Id, Guid.NewGuid(), ahora);
+        _empresaContratista.MarcarComoEliminado(Guid.NewGuid());
+
+        var ficha = (await LeerFichaAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), contrato.Id)).Single();
+
+        ficha.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [retirada.Id] = _empresaQueTrabajaEnElCentro.RazonSocial,
+            [anulada.Id] = _empresaQueTrabajaEnElCentro.RazonSocial
+        });
+    }
+
+    [Fact]
     public async Task Una_Empresa_contratista_de_otro_Tenant_no_aporta_razon_social_ni_CIF()
     {
         var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
@@ -141,9 +203,16 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     }
 
     private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerAsync(
-        PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds)
+        PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds) =>
+        LeerAsync(papel, cartera, new ObtenerDatosDeFilasContratoAccesoQuery(contratoIds));
+
+    private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerFichaAsync(
+        PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds) =>
+        LeerAsync(papel, cartera, new ObtenerDatosDeFilasContratoAccesoQuery(contratoIds) { IncluirNombresDeParticipaciones = true });
+
+    private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerAsync(
+        PapelActivo papel, IAlcanceDatosService cartera, ObtenerDatosDeFilasContratoAccesoQuery peticion)
     {
-        var peticion = new ObtenerDatosDeFilasContratoAccesoQuery(contratoIds);
         var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(
             _contratos, _centros, _empresas, cartera, new AutorizacionInboundQuePermite(),
             new TenantActualFijo(_tenant), new UsuarioConPapel(papel));

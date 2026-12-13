@@ -11,7 +11,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 
 /// <summary>
 /// Atajo de DN-1 (a), decisión de Chris del 2026-12-05: «vincular como en otro contrato». Copia el Tenant TEC del contrato de
-/// referencia: otro contrato de acceso del mismo Tenant TCE, en la cartera de quien vincula, vinculado, no finalizado y con
+/// referencia: otro contrato de acceso del mismo Tenant TCE, visible para quien vincula, vinculado, no finalizado y con
 /// la misma Empresa contratista; con varios, el más reciente (maqueta de Vincular aprobada, n.º 3, precisada por la decisión
 /// del 2026-12-06, «Solo vigentes»), que elige el servidor y no la petición. Sin referencia vigente no hay atajo: el Gestor
 /// CAE busca por CIF (<see cref="VincularTenantContratistaCommand"/>), que gasta límite. La referencia se relee con la
@@ -57,13 +57,13 @@ public static class ReferenciaVinculo
 }
 
 /// <summary>
-/// La misma autoridad que <see cref="VincularTenantContratistaCommandHandler"/>: capacidad, lado de gestión y cartera del
-/// Cliente empresarial del contrato, con el mismo error fuera de cartera que para un contrato inexistente; la referencia se
-/// busca solo entre los contratos de la cartera de quien vincula.
+/// Como <see cref="VincularTenantContratistaCommandHandler"/>, comprueba la capacidad, el lado de gestión y el ámbito efectivo
+/// sobre el Cliente empresarial del contrato. Un contrato no visible da el mismo error que uno inexistente. Solo se busca
+/// la referencia entre los contratos visibles para quien vincula.
 /// <para>
 /// Primero se averigua, sin rastrear, la Empresa contratista del contrato visible (no cambia nunca: solo la fija
 /// <see cref="ContratoAcceso.Crear"/>). Se exige la versión vista antes de bloquear la Empresa. Bajo el bloqueo (<see cref="IBloqueoEmpresaContratistaDelAtajo"/>),
-/// se invalida el alcance memoizado y se vuelve a leer todo lo que decide: el contrato, su cartera, «ya vinculado», la
+/// se invalida el ámbito efectivo memoizado, se relee el contrato y se comprueban de nuevo su visibilidad, «ya vinculado», la
 /// Version, que el contrato siga abierto (<see cref="ContratoAcceso.EstaAbierto"/>, R3-02) y la referencia vigente. Si la referencia dejó de estar vigente mientras se esperaba el bloqueo, la respuesta es
 /// <see cref="SinReferencia"/>, la misma que sin referencia: la pantalla la lleva a la búsqueda por CIF. Finalizar la
 /// referencia no toma ese bloqueo: si se confirma entre esa lectura y la comprobación de elegibilidad, la función de la
@@ -105,7 +105,7 @@ public class VincularComoEnContratoCommandHandler(
 
     private async Task<Result> VincularBajoBloqueoAsync(VincularComoEnContratoCommand request, Guid empresaContratistaId, CancellationToken cancellationToken)
     {
-        // La espera del bloqueo puede ser larga: la cartera se vuelve a comprobar sin lo memoizado antes (issue #2118).
+        // Tras la espera del bloqueo se recalcula el ámbito efectivo para comprobar la visibilidad del contrato (issue #2118).
         invalidadorAlcance.Invalidar();
 
         var contrato = await repositorio.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);

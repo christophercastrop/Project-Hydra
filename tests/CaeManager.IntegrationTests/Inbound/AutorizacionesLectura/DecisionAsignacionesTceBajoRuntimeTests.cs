@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
@@ -22,9 +24,11 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using CaeManager.IntegrationTests.Operaciones;
@@ -444,6 +448,61 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_actividad_del_Tenant_TCE_sigue_el_cupo_al_confirmar_y_excluye_las_bajas()
+    {
+        await FijarCupoAsync(_contrato, 1);
+        (await ActividadAsync()).Should().Contain(_contrato, 0);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("SuperaCupo");
+        (await ActividadAsync()).Should().Contain(_contrato, 1);
+
+        await AnonimizarAsync(_trabajadorLuis);
+        (await ActividadAsync()).Should().Contain(_contrato, 0);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true, superarCupo: true))
+            .Should().Be("ConfirmadaSuperandoCupo");
+        (await ActividadAsync()).Should().Contain(_contrato, 2);
+
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _trabajadorEva)).MarcarComoEliminado(_adminTec);
+            await contexto.SaveChangesAsync();
+        }
+        (await ActividadAsync()).Should().Contain(_contrato, 1);
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _ana)).Retirar(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+        (await ActividadAsync()).Should().Contain(_contrato, 0);
+    }
+
+    [Fact]
+    public async Task La_actividad_omite_el_contrato_de_otro_Tenant_TCE_y_el_propio_fuera_de_cartera()
+    {
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, _anaEnOtroTce, confirmar: true)).Should().Be("Confirmada");
+
+        (await ActividadAsync()).Should().BeEquivalentTo(new Dictionary<Guid, int> { [_contrato] = 1 });
+        (await ActividadAsync(new AlcanceDatosServiceFalso(clienteIds: []))).Should().BeEmpty();
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, int>> ActividadAsync(IAlcanceDatosService? cartera = null)
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddMediatR(c => c.RegisterServicesFromAssemblyContaining<LineaInboundVigenteQuery>());
+        servicios.AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(
+            new LineaInboundVigenteQueryHandler(contexto, tenant, TimeProvider.System));
+        await using var proveedor = servicios.BuildServiceProvider();
+        var handler = new ObtenerActividadContratosAccesoQueryHandler(contexto, cartera ?? new AlcanceDatosServiceFalso(),
+            new PuertaQuePermite(), tenant, proveedor.GetRequiredService<ISender>());
+        return await handler.Handle(new ObtenerActividadContratosAccesoQuery([_contrato, _deOtroTce]), CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Dos_confirmaciones_a_la_vez_no_superan_el_cupo_sin_la_confirmacion_explicita()
     {
         await FijarCupoAsync(_contrato, 1);
@@ -453,6 +512,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await new DecisorAsignacionTrabajadorTceEnBase(primera).DecidirAsync(_contrato, _ana, confirmar: true, superarCupo: false))
             .Should().Be(RespuestaDecisionAsignacion.Confirmada);
 
+        var pid = ((NpgsqlConnection)primera.Database.GetDbConnection()).ProcessID;
         var segunda = Task.Run(async () =>
         {
             await using var contexto = Contexto(_tce.Id, _gestorTce);
@@ -461,7 +521,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             await suya.CommitAsync();
             return respuesta;
         });
-        (await Task.WhenAny(segunda, Task.Delay(TimeSpan.FromSeconds(2)))).Should().NotBeSameAs(segunda,
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, segunda,
             "la segunda espera el bloqueo del contrato que tiene la primera");
 
         await transaccion.CommitAsync();
@@ -506,6 +566,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         await EjecutarComoPropietarioAsync(
             """UPDATE public."ProductosContratados" SET "Estado" = 'Finalizado', "VigenteHastaUtc" = now() WHERE "TenantId" = @id""", _tce.Id);
 
+        (await ActividadAsync()).Should().BeEmpty("sin línea vigente la lectura de confirmadas no acredita un cero");
         (await FluentActions.Awaiting(() => DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true))
             .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         (await HandlerAsync(h => h.Handle(new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar), default)))
@@ -517,7 +578,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Una_asignacion_de_un_Centro_anterior_o_de_un_contrato_sin_vincular_no_se_decide()
     {
-        Guid nuevoCentro, sinVincular;
+        Guid nuevoCentro;
         await using (var contexto = Contexto(_tce.Id))
         {
             var centro = new Centro(_propiaTce, _propiaTce, "Centro nuevo del contrato");
@@ -526,11 +587,22 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             var contrato = ContratoAcceso.Crear(_propiaTce, centro.Id, _contratistaEnTce, _hoy.AddDays(-1), null, null);
             contexto.ContratosAcceso.Add(contrato);
             await contexto.SaveChangesAsync();
-            (nuevoCentro, sinVincular) = (centro.Id, contrato.Id);
-        }
+            nuevoCentro = centro.Id;
 
-        // Un contrato del Tenant TCE sin vincular con ningún Tenant TEC no decide nada.
-        (await DecidirAsync(_tce.Id, _gestorTce, sinVincular, _ana, confirmar: true)).Should().Be("NoEncontrada");
+            await using var contextoTec = Contexto(_tec.Id, _adminTec);
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, contrato.Id, centro.Id, _trabajadorLuis, _adminTec, DateTime.UtcNow);
+            contextoTec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            await contextoTec.SaveChangesAsync();
+
+            // La misma asignación del mismo Centro se puede confirmar en cuanto se vincula el contrato con el Tenant TEC.
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: true)).Should().Be("NoEncontrada");
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: false)).Should().Be("NoEncontrada");
+            (await EstadoAsync(asignacion.Id)).Estado.Should().Be("PendienteDeConfirmar");
+            contrato.VincularTenantContratista(_tec.Id);
+            await contexto.SaveChangesAsync();
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: true)).Should().Be("Confirmada");
+        }
 
         // El contrato cambia de Centro: la asignación de Ana nombra el anterior, ya no daría lectura (C4) y tampoco se decide.
         await EjecutarComoPropietarioAsync(
@@ -615,10 +687,13 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         public Task<bool> ConexionIntegracionVisibleAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) => Actual.ConexionIntegracionVisibleAsync(conexionIntegracionId, cancellationToken);
     }
 
-    /// <summary>La función real; justo después, con sus bloqueos tomados, otra transacción retira la cartera.</summary>
+    /// <summary>La función real y una pérdida simulada de visibilidad tras la espera, por ejemplo por vencimiento.</summary>
     private sealed class DecisorQueRetiraLaCartera(IDecisorAsignacionTrabajadorTce real, CarteraQueSeRetiraAlDecidir cartera)
         : IDecisorAsignacionTrabajadorTce
     {
+        public Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            real.BloquearCarteraAsync(usuarioId, cancellationToken);
+
         public async Task<RespuestaDecisionAsignacion> DecidirAsync(
             Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
         {
