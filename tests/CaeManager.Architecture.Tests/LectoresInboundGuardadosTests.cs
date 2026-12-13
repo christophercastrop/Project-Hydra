@@ -272,9 +272,12 @@ public class LectoresInboundGuardadosTests
     }
 
     [Theory]
+    [InlineData("string valor;", "string valor = string.Empty;")]
+    [InlineData("falloDeConsulta = ex;\n                        throw;",
+        "falloDeConsulta = ex;\n                        valor = nameof(ResultadoVinculoPorCif.Vinculado);")]
     [InlineData("if (!await revalidarCartera(ct))\n                        throw new CarteraPerdidaEnVinculoException();", "")]
     [InlineData("resultado == ResultadoVinculoPorCif.Vinculado", "resultado != ResultadoVinculoPorCif.Vinculado")]
-    public void Control_auditar_sin_revalidar_o_para_otro_resultado_da_rojo(string original, string mutado)
+    public void Control_alterar_la_consulta_la_revalidacion_o_la_condicion_de_auditoria_da_rojo(string original, string mutado)
     {
         var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
         fuente.Should().Contain(original);
@@ -705,9 +708,19 @@ public class LectoresInboundGuardadosTests
 
         // Sentencias directas y consecutivas. Encontrar una revalidación en otra rama o en una lambda diferida no basta.
         return EmpiezaPorLaGuarda(modelo, vinculacion, VincularBajoTransaccionPropia, guarda)
-            && cuerpo.Statements is [_, TryStatementSyntax consulta, var revalidacion, var resultado, var auditoriaCondicional, var salida]
-            && consulta.Block.Statements is [var lectura]
-            && Equivale(lectura, "valor = await consulta.SingleAsync(ct);")
+            && cuerpo.Statements is [var declaracion, var consulta, var revalidacion, var resultado, var auditoriaCondicional, var salida]
+            && Equivale(declaracion, "string valor;")
+            && Equivale(consulta, """
+                try
+                {
+                    valor = await consulta.SingleAsync(ct);
+                }
+                catch (PostgresException ex) when (ex.SqlState is LimiteSuperado or SinPermiso)
+                {
+                    falloDeConsulta = ex;
+                    throw;
+                }
+                """)
             && Equivale(revalidacion, "if (!await revalidarCartera(ct)) throw new CarteraPerdidaEnVinculoException();")
             && Equivale(resultado, "var resultado = Enum.Parse<ResultadoVinculoPorCif>(valor);")
             && auditoriaCondicional == condicion

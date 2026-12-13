@@ -9,6 +9,7 @@ using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -87,6 +88,31 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_adaptador_traduce_54000_a_LimiteSuperado_al_agotar_los_cotejos_del_Usuario()
+    {
+        await AgotarLimiteDeCotejosPorUsuarioAsync();
+        var version = await VersionAsync(_contrato);
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+
+        (await vinculo.VincularAsync(_contrato, version, CarteraVigente))
+            .Should().Be(ResultadoVinculoPorCif.LimiteSuperado);
+        await ComprobarReversionAsync(_tce.Id, _contrato, version, AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora);
+    }
+
+    [Fact]
+    public async Task El_adaptador_traduce_42501_a_Denegado_para_un_Tenant_TCE_sin_linea_Inbound()
+    {
+        var version = await VersionAsync(_contratoSinLinea);
+        await using var contexto = ContextoRuntime(_tceSinLinea.Id);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+
+        (await vinculo.VincularAsync(_contratoSinLinea, version, CarteraVigente))
+            .Should().Be(ResultadoVinculoPorCif.Denegado);
+        await ComprobarReversionAsync(_tceSinLinea.Id, _contratoSinLinea, version);
+    }
+
+    [Fact]
     public async Task El_adaptador_vincula_y_escribe_una_fila_Modificado_del_contrato_con_el_Usuario_firmado()
     {
         var version = await VersionAsync(_contrato);
@@ -124,7 +150,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         contexto.SavingChanges -= DesbordarAccion;
         contexto.ChangeTracker.Entries<RegistroAuditoria>().Should().BeEmpty();
         (await contexto.SaveChangesAsync()).Should().Be(0);
-        await ComprobarReversionAsync(version);
+        await ComprobarReversionAsync(_tce.Id, _contrato, version);
 
         void DesbordarAccion(object? remitente, SavingChangesEventArgs argumentos)
         {
@@ -147,17 +173,17 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
 
         (await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
             .Should().ThrowAsync<PostgresException>()).Which.Should().BeSameAs(error);
-        await ComprobarReversionAsync(version);
+        await ComprobarReversionAsync(_tce.Id, _contrato, version);
     }
 
-    private async Task ComprobarReversionAsync(Guid version)
+    private async Task ComprobarReversionAsync(Guid tenantTceId, Guid contratoId, Guid version, long trazasPrevias = 0)
     {
-        await using var lectura = Contexto(_tce.Id);
-        var contrato = await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+        await using var lectura = Contexto(tenantTceId);
+        var contrato = await lectura.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
         contrato.TenantContratistaId.Should().BeNull();
         contrato.Version.Should().Be(version);
-        (await lectura.RegistrosAuditoria.AnyAsync(r => r.EntidadId == _contrato)).Should().BeFalse();
-        (await ContarTrazaAsync(_tce.Id)).Should().Be(0);
+        (await lectura.RegistrosAuditoria.AnyAsync(r => r.EntidadId == contratoId)).Should().BeFalse();
+        (await ContarTrazaAsync(tenantTceId)).Should().Be(trazasPrevias);
         await using var consultado = Contexto(_tec.Id);
         (await consultado.ConsultasCifInbound.AnyAsync()).Should().BeFalse();
     }
