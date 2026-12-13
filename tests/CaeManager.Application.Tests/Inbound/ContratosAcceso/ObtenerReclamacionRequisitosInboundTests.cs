@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
@@ -13,6 +14,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.PendientesValidacion;
@@ -70,6 +72,59 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Solo_se_reclama_en_el_contrato_con_asignacion_confirmada_y_vigente()
+    {
+        var otro = Contrato(_centro.Id, _montajes.Id);
+        var lecturas = 0;
+        _contratos.AlLeerAsignaciones = _ => lecturas++;
+        var pilar = Guid.NewGuid();
+        foreach (var contrato in new[] { _contrato, otro })
+            Dar(pilar, "Pilar", _formacion, Dia, contrato)
+                .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar).Retirar(_usuario, Ahora.UtcDateTime);
+        foreach (var estado in new[] { EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, EstadoAsignacionTrabajadorContrato.Rechazada })
+        {
+            var trabajador = Guid.NewGuid();
+            _contratos.SembrarAsignacion(_contrato, _tenantContratista, trabajador, estado);
+            Dar(trabajador, "Ana", _formacion, Dia.AddYears(-2));
+        }
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        empresa.Pendientes.Count(p => p.TrabajadorOrigenId is null).Should().Be(2);
+        var pendiente = empresa.Pendientes.Where(p => p.TrabajadorOrigenId is not null).Should().ContainSingle().Subject;
+        pendiente.TrabajadorOrigenId.Should().Be(pilar);
+        pendiente.ContratoAccesoId.Should().Be(otro.Id);
+        lecturas.Should().Be(1);
+
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar);
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Where(p => p.TrabajadorOrigenId == pilar)
+            .Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(new[] { _contrato.Id, otro.Id });
+    }
+
+    [Fact]
+    public async Task Sin_linea_Inbound_vigente_la_reclamacion_no_devuelve_ni_siquiera_el_seguro_de_Empresa_pendiente()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var mediador = new MediatorFalso { Respuesta = false };
+
+        var resultado = await CrearHandler(mediador).Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None);
+
+        resultado.Should().BeNull();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<LineaInboundVigenteQuery>();
+    }
+
+    [Fact]
+    public async Task Si_falla_la_lectura_de_asignaciones_no_se_devuelve_una_reclamacion_parcial()
+    {
+        Dar(Guid.NewGuid(), "Pilar", _formacion, Dia.AddYears(-2));
+        _contratos.AlLeerAsignaciones = _ => throw new InvalidOperationException("Fallo de lectura de asignaciones");
+
+        await FluentActions.Awaiting(() => Consultar()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Fallo de lectura de asignaciones");
+    }
+
+    [Fact]
     public async Task Un_requisito_obligatorio_sin_documento_validado_sale_en_pendientes_con_su_causa()
     {
         // Un documento subido y aún sin validar no existe como evidencia: solo se registra lo que valida el Gestor CAE.
@@ -92,7 +147,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
 
         var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
@@ -294,7 +349,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var olas = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.OlasDelDia);
         var rango = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
@@ -463,7 +518,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         // IN-D7: un veredicto saca la entrada del índice; lo rechazado vuelve a reclamarse.
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(ivan, _formacion).ResolverConVeredicto(Ahora.UtcDateTime);
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
 
@@ -478,9 +533,9 @@ public class ObtenerReclamacionRequisitosInboundTests
         var ivan = Guid.NewGuid();
         var pilar = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(pilar, _formacion);
 
         var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject;
@@ -811,13 +866,18 @@ public class ObtenerReclamacionRequisitosInboundTests
         ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.OlasDelDia)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
-        var handler = new ObtenerReclamacionRequisitosInboundQueryHandler(
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, puerta, alcance);
+        return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None)
+            ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
+    }
+
+    private ObtenerReclamacionRequisitosInboundQueryHandler CrearHandler(
+        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
+        new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
             _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
-        return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
-    }
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador);
 
     private ContratoAcceso Contrato(Guid centroId, Guid empresaId, Guid? clienteId = null, DateOnly? inicio = null)
     {
@@ -856,6 +916,8 @@ public class ObtenerReclamacionRequisitosInboundTests
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
+        if (trabajador is { } trabajadorId)
+            _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, trabajadorId);
         return evidencia;
     }
 

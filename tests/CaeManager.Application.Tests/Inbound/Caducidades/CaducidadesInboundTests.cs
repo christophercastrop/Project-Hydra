@@ -301,6 +301,7 @@ public class CaducidadesInboundTests
         Dar(formacion, venc: Hoy.AddDays(-2), trabajador: pilar);
         // Fija 12 meses: vence emision + 12 meses.
         Dar(aptitud, emision: Hoy.AddMonths(-12).AddDays(diasHastaElVencimiento), conclusion: ConclusionAptitud.Apto, trabajador: pilar);
+        _contratos.AlLeerAsignaciones = _ => throw new InvalidOperationException("Caducidades no tiene usuario firmado.");
 
         var resultado = await Emitir();
 
@@ -550,7 +551,8 @@ public class CaducidadesInboundTests
             1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
 
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
-            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy, CancellationToken.None))
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
+            soloTrabajadoresConfirmados: false, CancellationToken.None))
             .Single().Requisitos;
         alVuelo.Should().HaveCount(2).And.OnlyContain(r => r.Valorado.Resultado.Estado == EstadoAptitudInbound.Apto);
         contexto.Actuales.Should().HaveCount(4);

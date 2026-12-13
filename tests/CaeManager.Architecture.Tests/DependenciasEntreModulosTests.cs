@@ -12,8 +12,8 @@ namespace CaeManager.Architecture.Tests;
 /// (<c>NUEVA</c> o <c>CRECE</c>); una baja obliga a borrar la línea (<c>BAJA</c> u <c>OBSOLETA</c>): la deuda solo baja.
 ///
 /// <para>
-/// <b>Direcciones prohibidas</b> (ADR-013 § 4.1, reglas 1 a 3; D-F2 para Facturación): Inbound -> Outbound (cerrada, solo
-/// K-5 hasta B-22), Outbound -> Inbound (cerrada y vacía desde que M2 cerró K-2), Núcleo -> Inbound (cerrada y vacía desde que
+/// <b>Direcciones prohibidas</b> (ADR-013 § 4.1, reglas 1 a 3; D-F2 para Facturación): Inbound -> Outbound (cerrada y vacía
+/// desde B-22a), Outbound -> Inbound (cerrada y vacía desde que M2 cerró K-2), Núcleo -> Inbound (cerrada y vacía desde que
 /// M2 cerró K-1, K-3 y K-17) y Núcleo -> Outbound (deuda que solo baja), Facturación
 /// -> fuera del Núcleo y «nadie depende de Facturación». Permitidas y no listadas: todos -> Núcleo, y el punto de
 /// composición, que puede referenciar todos los módulos (regla 4). Las referencias a <c>Composicion</c> se miden y se
@@ -59,8 +59,7 @@ public class DependenciasEntreModulosTests(ITestOutputHelper salida)
     private static readonly Lista[] Listas =
     [
         new("Modulos-Inbound-a-Outbound", [(Modulo.Inbound, Modulo.Outbound)], Grano.Tipo,
-            "Inbound -> Outbound: lista cerrada, no admite altas (ADR-013 § 4.3). Hoy solo K-5 (EvidenciaInbound reutiliza el " +
-            "estado de acreditación de Outbound) hasta B-22. Sube al Núcleo lo que Inbound necesita; no añadas la línea."),
+            "Inbound -> Outbound: lista cerrada y vacía (ADR-013 § 4.3). Inbound no conoce a Outbound."),
         new("Modulos-Outbound-a-Inbound", [(Modulo.Outbound, Modulo.Inbound)], Grano.Tipo,
             "Outbound -> Inbound: lista cerrada y vacía (ADR-013 § 4.3; K-2 se cerró en M2). Outbound no conoce a Inbound: " +
             "lo que ambos necesitan sube al Núcleo o entra por un puerto suyo; no añadas la línea."),
@@ -117,24 +116,12 @@ public class DependenciasEntreModulosTests(ITestOutputHelper salida)
             "quitar un par de una lista deja esa dirección sin vigilar; añadir uno exige decidirlo en el ADR, no aquí");
     }
 
-    private static readonly string[] DestinosDeK5 = ["Domain.Documentos.EstadoAcreditacion", "Domain.Documentos.CausaRechazoAcreditacion"];
-
-    /// <summary>
-    /// «Cerrada» no es una promesa de la guía: el conjunto permitido está en código. Añadir a mano una línea nueva a
-    /// <c>Modulos-Inbound-a-Outbound.txt</c> (la lista cerrada) no deja el test de la lista en verde por sí sola.
-    /// </summary>
     [Fact]
-    public void Inbound_a_Outbound_es_una_lista_cerrada_que_solo_admite_K5()
+    public void Inbound_a_Outbound_es_una_lista_cerrada_y_vacia()
     {
         var lineas = ListaCongelada.Leer(File.ReadAllText(ListaCongelada.RutaDeLista("Modulos-Inbound-a-Outbound"))).Keys;
 
-        foreach (var linea in lineas)
-        {
-            System.Text.RegularExpressions.Regex.IsMatch(linea.Lugar, @"\bEvidencias?Inbound").Should().BeTrue(
-                $"solo la evidencia Inbound reutiliza el estado de acreditación (K-5): «{linea.Lugar}» no es de ese grupo");
-            DestinosDeK5.Select(d => $"Outbound: {d}").Should().Contain(linea.Simbolo,
-                "el único destino Outbound permitido es el estado de acreditación y su causa de rechazo (K-5, hasta B-22)");
-        }
+        lineas.Should().BeEmpty("Inbound -> Outbound quedó vacía al cerrar K-5 (ADR-013 B-22a) y no admite altas");
     }
 
     [Fact]

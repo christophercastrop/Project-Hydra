@@ -13,6 +13,7 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using MediatR;
@@ -109,10 +110,10 @@ public sealed record RequerimientoTecDto(
 /// <summary>
 /// El veredicto del Tenant TCE que vale para un requerimiento (P-4: sin identidad de quién validó o rechazó).
 /// <see cref="MotivoRechazo"/> solo llega con <see cref="EstadoVeredictoTec.Rechazada"/> y nunca en un documento de salud,
-/// porque la función ya lo calla (<see cref="VeredictoTecDto"/>).
+/// porque la función ya lo calla (<see cref="VeredictoTecDto"/>). Solo la causa visible permite distinguir Incompleto.
 /// </summary>
 public sealed record VeredictoRequerimientoTecDto(
-    EstadoVeredictoTec Estado, string? MotivoRechazo, DateTime FechaVeredictoUtc, Guid DocumentoOrigenId);
+    EstadoVeredictoTec Estado, string? MotivoRechazo, DateTime FechaVeredictoUtc, Guid DocumentoOrigenId, bool EsIncompleto = false);
 
 /// <summary>
 /// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: tipo de documento × sujeto asignado × documento
@@ -166,8 +167,8 @@ public sealed record VeredictoRequerimientoTecDto(
 /// Tenant TCE (el tipo adjudicado por el validador) y Documento de origen, y solo con los documentos operativos
 /// del sujeto. Si alguno está Aceptado, el requerimiento está Validado: se elige la mejor evidencia por nivel con sus
 /// fechas transcritas y se muestra la vigencia del nivel más restrictivo, aunque se hayan corregido las fechas del
-/// Documento de origen. Sin evidencias Aceptadas, manda el documento vigente efectivo: Rechazado con su motivo
-/// (callado en salud) si ese es su veredicto, o Pendiente de validar.
+/// Documento de origen. Sin evidencias Aceptadas, manda el documento vigente efectivo. Un rechazo con causa visible
+/// Incompleto se distingue del resto. En salud la base oculta tanto la causa como el motivo.
 /// Una aptitud médica de solo conclusión Aceptada no llega (la función la calla: puede ser «No apto»), así que sigue
 /// pendiente de validar. La subida (<c>SubirDocumentoRequerimientoTecCommand</c> y su adaptador) pide la Query sin
 /// veredictos: solo necesita la aplicabilidad.
@@ -372,7 +373,9 @@ public class ObtenerRequerimientosTecQueryHandler(
                         veredicto.Estado,
                         veredicto.Estado == EstadoVeredictoTec.Rechazada ? veredicto.MotivoRechazo : null,
                         veredicto.FechaVeredictoUtc,
-                        veredicto.DocumentoOrigenId));
+                        veredicto.DocumentoOrigenId,
+                        EsIncompleto: veredicto.Estado == EstadoVeredictoTec.Rechazada
+                            && veredicto.CausaRechazo == CausaRechazoEvidenciaInbound.Incompleto));
 
         // «Cubre N niveles»: un requerimiento por (contrato de acceso, tipo de documento del Tenant TCE, sujeto). Cada nivel
         // se filtra por sujeto antes de fusionar, para que un nivel que no se le pide no endurezca ni quite nada.
