@@ -68,7 +68,7 @@ public partial class GestionCuentasCommandsTests
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae", pendiente: true) };
         var actor = ActorCon(rol);
 
-        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion("GestorCae"), default))
+        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion("GestorCae"), default))
             .Error.Should().Be(AutoridadSobreCuentas.SinAutoridad);
         (await new CambiarActivacionUsuarioCommandHandler(puerto, actor, EnSuTenant, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(), new CaeManager.Application.Tests.Clientes.BloqueoCarteraUsuarioFalso(), new CatalogoIncorporacionCarteraFalso(), new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(), HayOtroAdministrador, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(), new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa()).Handle(new(Cuenta, false), default))
             .Error.Should().Be(AutoridadSobreCuentas.SinAutoridad);
@@ -171,7 +171,7 @@ public partial class GestionCuentasCommandsTests
     {
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("Administrador"), default);
 
         resultado.Error.Should().Be(AutoridadSobreCuentas.SoloUnAdministradorConcedeAdministrador);
@@ -183,7 +183,7 @@ public partial class GestionCuentasCommandsTests
     {
         var puerto = new GestionCuentasFalsa { [Actor] = CuentaPropia("DireccionCae", id: Actor) };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(new EditarUsuarioCommand(Actor, "Yo", "Administrador", null, null, false), default);
 
         resultado.Error.Should().Be(AutoridadSobreCuentas.SoloUnAdministradorConcedeAdministrador);
@@ -195,7 +195,7 @@ public partial class GestionCuentasCommandsTests
     {
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("Administrador"), default);
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
@@ -277,7 +277,7 @@ public partial class GestionCuentasCommandsTests
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae", pendiente: true) with { EsPropiaDelTenantActual = false } };
         var actor = ActorCon("Administrador");
 
-        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion("GestorCae"), default))
+        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion("GestorCae"), default))
             .Error.Should().Be(AutoridadSobreCuentas.NoEncontrado);
         (await new CambiarActivacionUsuarioCommandHandler(puerto, actor, EnSuTenant, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(), new CaeManager.Application.Tests.Clientes.BloqueoCarteraUsuarioFalso(), new CatalogoIncorporacionCarteraFalso(), new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(), HayOtroAdministrador, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(), new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa()).Handle(new(Cuenta, false), default))
             .Error.Should().Be(AutoridadSobreCuentas.NoEncontrado);
@@ -324,7 +324,7 @@ public partial class GestionCuentasCommandsTests
     {
         var puerto = new GestionCuentasFalsa { [Actor] = CuentaPropia("Administrador", id: Actor) };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(new EditarUsuarioCommand(Actor, "Yo", "Administrador", null, null, true), default);
 
         resultado.Error.Should().Be(EditarUsuarioCommandHandler.AutogestionPermisoSensible);
@@ -341,7 +341,7 @@ public partial class GestionCuentasCommandsTests
             [Cuenta] = CuentaPropia("GestorCae") with { PermisoConsultarAccesoDocumentosSensibles = true },
         };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("Administrador", permiso: true), default);
 
         resultado.Error.Should().Be(AutoridadSobreCuentas.SoloUnAdministradorConcedeAdministrador);
@@ -357,7 +357,7 @@ public partial class GestionCuentasCommandsTests
             [Cuenta] = CuentaPropia("Administrador") with { PermisoConsultarAccesoDocumentosSensibles = true },
         };
 
-        await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        await new EditarUsuarioCommandHandler(puerto, ActorCon("DireccionCae"), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("Administrador", permiso: false), default);
 
         puerto.Datos.Should().ContainSingle().Which.PermisoConsultarAccesoDocumentosSensibles.Should().BeTrue();
@@ -371,7 +371,7 @@ public partial class GestionCuentasCommandsTests
         // destino lo cierra: desde fuera de su Tenant de origen nadie gestiona una cuenta de Propiedad.
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("Administrador") };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador", OtroTenant), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador", OtroTenant), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("Administrador"), default);
 
         resultado.Error.Should().Be(CuentasConRolDePropiedad.SoloElTenantPropietario);
@@ -383,7 +383,7 @@ public partial class GestionCuentasCommandsTests
     {
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador", OtroTenant), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador", OtroTenant), EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("DireccionCae"), default);
 
         resultado.Error.Codigo.Should().Be("Usuarios.RolReservadoAlTenantDeOrigen");
@@ -1558,9 +1558,9 @@ public partial class GestionCuentasCommandsTests
         var actor = QuienAdministraPorEncargo(rolElevado);
         var esperado = CuentasConRolDePropiedad.SoloElTenantPropietario;
 
-        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion(rolDeLaCuenta), default))
+        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion(rolDeLaCuenta), default))
             .Error.Should().Be(esperado, "ni siquiera conservando su rol: cambiarle el nombre ya es gestionarla");
-        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion("GestorCae"), default))
+        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion("GestorCae"), default))
             .Error.Should().Be(esperado, "degradarla tampoco");
         // Asignar un rol suelto es solo del Administrador: a Dirección CAE la para antes su falta de autoridad.
         (await new AsignarRolACuentaCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte())
@@ -1588,7 +1588,7 @@ public partial class GestionCuentasCommandsTests
 
         (await NuevoAlta(puerto, actor, EnSuTenant).Handle(Alta(rolDePropiedad), default))
             .Error.Codigo.Should().Be("Usuarios.RolReservadoAlTenantDeOrigen");
-        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion(rolDePropiedad), default))
+        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion(rolDePropiedad), default))
             .Error.Codigo.Should().Be("Usuarios.RolReservadoAlTenantDeOrigen");
         (await new AsignarRolACuentaCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte())
                 .Handle(new AsignarRolACuentaCommand(Cuenta, rolDePropiedad), default))
@@ -1612,7 +1612,7 @@ public partial class GestionCuentasCommandsTests
                 new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(), encargoActual: pleno)
             .Handle(Alta("Administrador"), default)).EsExitoso.Should().BeTrue("da de alta al Administrador propio");
         (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(),
-                new AsignacionAutomaticaInerte(), HayOtroAdministrador, encargoActual: pleno)
+                new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso(), encargoActual: pleno)
             .Handle(Edicion("DireccionCae"), default)).EsExitoso.Should().BeTrue();
         (await new GenerarActivacionUsuarioCommandHandler(puerto, actor, EnSuTenant, encargoActual: pleno)
             .Handle(new(Cuenta), default)).EsExitoso.Should().BeTrue();
@@ -1695,7 +1695,7 @@ public partial class GestionCuentasCommandsTests
         var actor = QuienAdministraPorEncargo();
 
         (await NuevoAlta(puerto, actor, EnSuTenant).Handle(Alta("GestorCae"), default)).EsExitoso.Should().BeTrue();
-        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion("CoordinadorCae"), default))
+        (await new EditarUsuarioCommandHandler(puerto, actor, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion("CoordinadorCae"), default))
             .EsExitoso.Should().BeTrue();
         (await new GenerarActivacionUsuarioCommandHandler(puerto, actor, EnSuTenant).Handle(new(Cuenta), default))
             .EsExitoso.Should().BeTrue();
@@ -1710,7 +1710,7 @@ public partial class GestionCuentasCommandsTests
         var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("Administrador", pendiente: true) };
         var administradorPropio = ActorCon("Administrador");
 
-        (await new EditarUsuarioCommandHandler(puerto, administradorPropio, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador).Handle(Edicion("Administrador"), default))
+        (await new EditarUsuarioCommandHandler(puerto, administradorPropio, EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso()).Handle(Edicion("Administrador"), default))
             .EsExitoso.Should().BeTrue();
         (await new GenerarActivacionUsuarioCommandHandler(puerto, administradorPropio, EnSuTenant).Handle(new(Cuenta), default))
             .EsExitoso.Should().BeTrue();
@@ -1784,7 +1784,7 @@ public partial class GestionCuentasCommandsTests
         var automatica = new AsignacionAutomaticaInerte();
         var transaccion = new TransaccionDeComandoFalsa();
 
-        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, transaccion, automatica, HayOtroAdministrador)
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant, transaccion, automatica, HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion(rol), default);
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
@@ -1799,7 +1799,7 @@ public partial class GestionCuentasCommandsTests
         var transaccion = new TransaccionDeComandoFalsa();
 
         var resultado = await new EditarUsuarioCommandHandler(
-                puerto, ActorCon("Administrador"), EnSuTenant, transaccion, new AsignacionAutomaticaInerte { Resultado = false }, HayOtroAdministrador)
+                puerto, ActorCon("Administrador"), EnSuTenant, transaccion, new AsignacionAutomaticaInerte { Resultado = false }, HayOtroAdministrador, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("CoordinadorCae"), default);
 
         resultado.Error.Should().Be(EditarUsuarioCommandHandler.RolNoCambiado);
@@ -1847,7 +1847,7 @@ public partial class GestionCuentasCommandsTests
 
         var promocion = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
         var editada = await new EditarUsuarioCommandHandler(promocion, actor, EnSuTenant, new TransaccionDeComandoFalsa(),
-                new AsignacionAutomaticaInerte(), HayOtroAdministrador, PorAsignacionDeOperacion)
+                new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso(), PorAsignacionDeOperacion)
             .Handle(Edicion("Administrador"), default);
         editada.EsExitoso.Should().BeTrue(editada.EsFallido ? editada.Error.Mensaje : "");
         promocion.CambiosDeRol.Should().Equal("Administrador");
@@ -1875,7 +1875,7 @@ public partial class GestionCuentasCommandsTests
 
         var promocion = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
         (await new EditarUsuarioCommandHandler(promocion, actor, EnSuTenant, new TransaccionDeComandoFalsa(),
-                new AsignacionAutomaticaInerte(), HayOtroAdministrador, PorAsignacionDeOperacion)
+                new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso(), PorAsignacionDeOperacion)
             .Handle(Edicion("Administrador"), default))
             .EsFallido.Should().BeTrue();
 
@@ -1911,7 +1911,7 @@ public partial class GestionCuentasCommandsTests
         var promocion = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
 
         var resultado = await new EditarUsuarioCommandHandler(promocion, PersonaDelOperadorCaeExterno("Administrador"), EnSuTenant,
-                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new OperaPorAsignacionFija(false))
+                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso(), new OperaPorAsignacionFija(false))
             .Handle(Edicion("Administrador"), default);
 
         resultado.Error.Codigo.Should().Be("Usuarios.RolReservadoAlTenantDeOrigen");
@@ -1925,7 +1925,7 @@ public partial class GestionCuentasCommandsTests
         var promocion = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
 
         var resultado = await new EditarUsuarioCommandHandler(promocion, new ActorConRolesDistintos("Administrador", "DireccionCae"),
-                EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, PorAsignacionDeOperacion)
+                EnSuTenant, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), HayOtroAdministrador, new BloqueoCarteraUsuarioFalso(), PorAsignacionDeOperacion)
             .Handle(Edicion("Administrador"), default);
 
         resultado.Error.Should().Be(AutoridadSobreCuentas.SoloUnAdministradorConcedeAdministrador);
@@ -1944,7 +1944,7 @@ public partial class GestionCuentasCommandsTests
         var administradores = new AdministradoresDelTenantFalso(false);
 
         var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant,
-                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores)
+                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores, new BloqueoCarteraUsuarioFalso())
             .Handle(new EditarUsuarioCommand(id, "Nombre", "DireccionCae", null, null, false), default);
 
         resultado.Error.Should().Be(AutoridadSobreCuentas.UltimoAdministrador);
@@ -1955,16 +1955,40 @@ public partial class GestionCuentasCommandsTests
     [Fact]
     public async Task Degradar_un_Administrador_con_otro_en_el_Tenant_si_se_puede_y_vuelve_a_comprobarse_con_candado()
     {
-        var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("Administrador") };
         var administradores = new AdministradoresDelTenantFalso(true);
+        var puerto = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("Administrador"), Eventos = administradores.Llamadas };
+        var bloqueo = new BloqueoCarteraUsuarioFalso { Eventos = administradores.Llamadas };
 
         var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant,
-                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores)
+                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores, bloqueo)
             .Handle(Edicion("DireccionCae"), default);
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : "");
         puerto.CambiosDeRol.Should().Equal("DireccionCae");
-        administradores.Llamadas.Should().Equal($"bloquear:{Tenant}", $"esUltimo:{Tenant}:{Cuenta}");
+        administradores.Llamadas.Should().Equal($"bloquear:{Tenant}", $"esUltimo:{Tenant}:{Cuenta}", "exclusivo", "datos", "rol");
+        bloqueo.Exclusivos.Should().Equal(Cuenta);
+    }
+
+    [Fact]
+    public async Task Quitar_el_equipo_sin_cambiar_el_rol_toma_el_exclusivo_antes_de_escribir_en_cada_intento()
+    {
+        var eventos = new List<string>();
+        var puerto = new GestionCuentasFalsa
+        {
+            [Cuenta] = CuentaPropia("GestorCae") with { CoordinadorUsuarioId = Guid.NewGuid() },
+            Eventos = eventos
+        };
+        var bloqueo = new BloqueoCarteraUsuarioFalso { Eventos = eventos };
+        var administradores = new AdministradoresDelTenantFalso(false);
+
+        var resultado = await new EditarUsuarioCommandHandler(puerto, ActorCon("Administrador"), EnSuTenant,
+                new TransaccionQueReintenta(eventos), new AsignacionAutomaticaInerte(), administradores, bloqueo)
+            .Handle(Edicion("GestorCae"), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        eventos.Should().Equal("inicio", "exclusivo", "datos", "reintento", "exclusivo", "datos");
+        bloqueo.Exclusivos.Should().Equal(Cuenta, Cuenta);
+        administradores.Llamadas.Should().BeEmpty();
     }
 
     [Fact]
@@ -1974,7 +1998,7 @@ public partial class GestionCuentasCommandsTests
         var transaccion = new TransaccionDeComandoFalsa();
         var editada = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
         (await new EditarUsuarioCommandHandler(editada, ActorCon("DireccionCae"), EnSuTenant,
-                transaccion, new AsignacionAutomaticaInerte(), new AdministradoresDelTenantFalso(false))
+                transaccion, new AsignacionAutomaticaInerte(), new AdministradoresDelTenantFalso(false), new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("CoordinadorCae"), default))
             .Error.Codigo.Should().Be(AutoridadSobreCuentas.UltimoAdministrador.Codigo);
         editada.Escrituras.Should().BeEmpty();
@@ -1995,21 +2019,23 @@ public partial class GestionCuentasCommandsTests
     }
 
     [Fact]
-    public async Task Conservar_el_rol_o_conceder_Administrador_no_pasa_por_la_guarda()
+    public async Task Solo_conceder_Administrador_anticipa_el_bloqueo_del_trigger_sin_comprobar_el_ultimo()
     {
         var administradores = new AdministradoresDelTenantFalso(false);
 
         var administrador = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("Administrador") };
         (await new EditarUsuarioCommandHandler(administrador, ActorCon("Administrador"), EnSuTenant,
-                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores)
+                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores, new BloqueoCarteraUsuarioFalso())
             .Handle(Edicion("Administrador"), default)).EsExitoso.Should().BeTrue("conservar el rol no lo retira");
 
-        var gestor = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae") };
+        administradores.Llamadas.Should().BeEmpty();
+        var gestor = new GestionCuentasFalsa { [Cuenta] = CuentaPropia("GestorCae"), Eventos = administradores.Llamadas };
+        var bloqueo = new BloqueoCarteraUsuarioFalso { Eventos = administradores.Llamadas };
         (await new EditarUsuarioCommandHandler(gestor, ActorCon("Administrador"), EnSuTenant,
-                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores)
+                new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), administradores, bloqueo)
             .Handle(Edicion("Administrador"), default)).EsExitoso.Should().BeTrue("conceder Administrador no retira a nadie");
 
-        administradores.Llamadas.Should().BeEmpty();
+        administradores.Llamadas.Should().Equal($"bloquear:{Tenant}", "exclusivo", "datos", "rol");
     }
 
     [Theory]
@@ -2111,6 +2137,19 @@ public partial class GestionCuentasCommandsTests
             new CatalogoIncorporacionCarteraFalso(), new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(),
             administradores, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(),
             new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa());
+
+    private sealed class TransaccionQueReintenta(List<string> eventos) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            eventos.Add("inicio");
+            var primero = await operacion(cancellationToken);
+            if (primero.EsFallido) return primero;
+            // Simula un fallo transitorio antes del COMMIT. El doble de cuentas no persiste los datos.
+            eventos.Add("reintento");
+            return await operacion(cancellationToken);
+        }
+    }
 
     private sealed class AdministradoresDelTenantFalso(bool hayOtro) : IAdministradoresDelTenant
     {
@@ -2228,6 +2267,7 @@ public partial class GestionCuentasCommandsTests
 
         public Task<Result> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, CancellationToken cancellationToken = default)
         {
+            Eventos?.Add("datos");
             Datos.Add(datos);
             Escrituras.Add($"datos:{usuarioId}");
             return Task.FromResult(Result.Exito());
@@ -2235,6 +2275,7 @@ public partial class GestionCuentasCommandsTests
 
         public Task<ResultadoCambioRol> CambiarRolAsync(Guid usuarioId, string rolNuevo, CancellationToken cancellationToken = default)
         {
+            Eventos?.Add("rol");
             CambiosDeRol.Add(rolNuevo);
             Escrituras.Add($"cambiarRol:{usuarioId}:{rolNuevo}");
             return Task.FromResult(new ResultadoCambioRol(DesenlaceCambioRol.Cambiado));

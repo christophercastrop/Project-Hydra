@@ -49,6 +49,15 @@
     }
     else
     {
+        @* Centro de baja con entradas abiertas: el aviso explica por qué el lector solo admite salidas (Chris, 2026-12-13). La región
+           existe siempre para que se anuncie un cambio, y el campo lo lleva en su descripción porque recibe el foco al abrir. *@
+        <div role="status" data-pieza="porteria-estado-centro">
+            @if (CentroCerrado)
+            {
+                <div id="porteria-centro-cerrado" class="alerta-info" data-pieza="porteria-centro-cerrado">@Textos["CentroCerrado"]</div>
+            }
+        </div>
+
         <section class="porteria-lectura" data-pieza="porteria-lectura">
             <label class="porteria-etiqueta" for="porteria-codigo">@Textos["CodigoEtiqueta"]</label>
             <div class="porteria-fila">
@@ -61,7 +70,7 @@
                        autocapitalize="off"
                        spellcheck="false"
                        autofocus
-                       aria-describedby="porteria-codigo-ayuda"
+                       aria-describedby="@(CentroCerrado ? "porteria-centro-cerrado porteria-codigo-ayuda" : "porteria-codigo-ayuda")"
                        data-pieza="porteria-codigo"
                        @bind="_codigo"
                        @bind:event="oninput"
@@ -231,6 +240,8 @@
     // El campo de lectura solo está pintado fuera de la carga, del error de carga y del Centro no asignado (ver el marcado).
     private bool CampoPintado => !_cargando && !_errorCarga && !_noAsignado;
 
+    private bool CentroCerrado => _centro is { SoloSalida: true };
+
     private async Task CargarAsync()
     {
         var generacion = _generacion;
@@ -390,6 +401,14 @@
                 : token;
             _claveEntrada = IdentificadorEntidad.Nuevo();
             _claveSalida = IdentificadorEntidad.Nuevo();
+
+            // «Solo salida» vale tanto para un Centro de baja como para una credencial que ya no sirve en un Centro vigente: la
+            // respuesta no dice cuál de los dos es, así que el aviso de Centro cerrado se contrasta con «Mis Centros».
+            if (resultado.Valor.SoloSalida)
+            {
+                StateHasChanged();
+                await ActualizarCentroAsync(generacion);
+            }
         }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
@@ -414,6 +433,22 @@
                 _comprobando = false;
                 _enfocar = !_noAsignado;
             }
+        }
+    }
+
+    // Solo refresca el Centro pintado, sin tocar lo comprobado: la salida se puede registrar aunque esta lectura falle.
+    private async Task ActualizarCentroAsync(int generacion)
+    {
+        var centroId = CentroId;
+        try
+        {
+            var centros = await Mediator.Send(new ObtenerMisCentrosDeControlAccesoQuery(), _ciclo.Token);
+            if (generacion == _generacion && centros.FirstOrDefault(c => c.CentroId == centroId) is { } actual)
+                _centro = actual;
+        }
+        catch (Exception)
+        {
+            // Se queda el último estado conocido; el servidor decide al registrar.
         }
     }
 

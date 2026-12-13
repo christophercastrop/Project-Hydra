@@ -11,10 +11,17 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeF
 /// <summary>Datos de presentación de los contratos de acceso visibles, identificados por su Id.</summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerDatosDeFilasContratoAccesoQuery(IReadOnlyList<Guid> ContratoIds)
-    : IRequest<IReadOnlyList<DatosFilaContratoAccesoDto>>;
+    : IRequest<IReadOnlyList<DatosFilaContratoAccesoDto>>
+{
+    public bool IncluirNombresDeParticipaciones { get; init; }
+}
 
 public record DatosFilaContratoAccesoDto(
-    Guid ContratoAccesoId, string? EmpresaNombre, string? EmpresaCif, string? CentroNombre, string? ClienteEmpresarialNombre);
+    Guid ContratoAccesoId, string? EmpresaNombre, string? EmpresaCif, string? CentroNombre, string? ClienteEmpresarialNombre)
+{
+    /// <summary>Solo para la ficha. Las Empresas contratistas no visibles no aportan ninguna entrada.</summary>
+    public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; init; }
+}
 
 public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
     IContratosAccesoQueryContext contratosContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
@@ -46,7 +53,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
         var empresasContratistas = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresas, alcanceDatos, usuario, cancellationToken);
 
-        return await (
+        var filas =
             from contrato in contratos
             join empresa in empresasContratistas on contrato.EmpresaContratistaId equals empresa.Id into empresasDelContrato
             from empresa in empresasDelContrato.DefaultIfEmpty()
@@ -54,10 +61,32 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
             from centro in centrosDelContrato.DefaultIfEmpty()
             join clienteEmpresarial in empresas on contrato.ClienteEmpresarialId equals clienteEmpresarial.Id into clientesDelContrato
             from clienteEmpresarial in clientesDelContrato.DefaultIfEmpty()
-            select new DatosFilaContratoAccesoDto(
-                contrato.Id, empresa == null ? null : empresa.RazonSocial, empresa == null ? null : empresa.Cif,
-                centro == null || clienteEmpresarial == null ? null : centro.Nombre,
-                centro == null || clienteEmpresarial == null ? null : clienteEmpresarial.RazonSocial))
-            .ToListAsync(cancellationToken);
+            select new
+            {
+                contrato,
+                Datos = new DatosFilaContratoAccesoDto(
+                    contrato.Id, empresa == null ? null : empresa.RazonSocial, empresa == null ? null : empresa.Cif,
+                    centro == null || clienteEmpresarial == null ? null : centro.Nombre,
+                    centro == null || clienteEmpresarial == null ? null : clienteEmpresarial.RazonSocial)
+            };
+
+        if (!request.IncluirNombresDeParticipaciones)
+            return await filas.Select(f => f.Datos).ToListAsync(cancellationToken);
+
+        // La misma proyección de Empresas contratistas para todo el historial, incluidas las retiradas y anuladas.
+        var fichas = await (
+            from fila in filas
+            select new
+            {
+                fila.Datos,
+                Nombres = (from participacion in fila.contrato.Participaciones
+                           join empresa in empresasContratistas on participacion.EmpresaContratistaId equals empresa.Id
+                           select new { participacion.Id, empresa.RazonSocial }).ToList()
+            }).ToListAsync(cancellationToken);
+
+        return fichas.Select(f => f.Datos with
+        {
+            NombresPorParticipacion = f.Nombres.ToDictionary(p => p.Id, p => p.RazonSocial)
+        }).ToList();
     }
 }

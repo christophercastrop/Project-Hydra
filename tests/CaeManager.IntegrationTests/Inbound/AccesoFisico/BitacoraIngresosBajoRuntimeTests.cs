@@ -99,7 +99,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Con_ambas_horas_empatadas_los_presentes_coinciden_con_el_ultimo_movimiento_de_PostgreSQL()
     {
-        var hora = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy());
+        var dia = DiaDeNegocio.Hoy();
+        var hora = DiaDeNegocio.InicioEnUtc(dia);
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
         var repositorio = new RegistroAccesoRepository(contexto);
         var consulta = new ObtenerPresentesAhoraDelCentroQueryHandler(
@@ -125,7 +126,42 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
 
             ultimo!.Id.Should().Be(mayor);
             resultado.Total.Should().Be(ultimo.Tipo == TipoRegistroAcceso.Entrada ? 1 : 0);
+
+            var bitacora = await ConsultarAsync(_tceX, _usuarioX, new(lugar.Sitio.CentroId));
+            bitacora.Ingresos.Elementos.Single().SalidaUtc.Should().Be(ganaEntrada ? null : hora);
+            bitacora.EntradasSinSalida.Should().Be(resultado.Total);
+            var informe = await InformarAsync(_tceX, _usuarioX, new(dia, dia, lugar.Sitio.CentroId));
+            informe.Totales.IngresosSinSalida.Should().Be(resultado.Total);
+            informe.Totales.Ingresos.Should().Be(ganaEntrada ? 0 : 1);
         }
+    }
+
+    [Fact]
+    public async Task Una_salida_corregida_solo_cierra_la_ultima_de_dos_entradas_empatadas_en_hora_efectiva()
+    {
+        var hora = A(10);
+        var sujeto = new RegistroAcceso.Sujeto(_a.Credencial, _tecT.Id, _trabajador, "Ana Pérez");
+        RegistroAcceso Entrada(DateTime registrada) => RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio, sujeto,
+            VeredictoRegistroAcceso.Autorizado, hora, registrada, _usuarioX, null, Guid.NewGuid());
+        var primera = Entrada(hora);
+        var segunda = Entrada(A(10, 1));
+        var salida = RegistroAcceso.RegistrarSalida(segunda, MedioRegistroAcceso.PorteriaWeb, sujeto,
+            VeredictoRegistroAcceso.Autorizado, A(9), A(9), _usuarioX, null, Guid.NewGuid());
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            // El Id contradice el orden de registro y la hora de registro de la salida contradice la corrección.
+            contexto.Entry(primera).Property(r => r.Id).CurrentValue = Guid.CreateVersion7(new DateTimeOffset(A(11)));
+            contexto.Entry(segunda).Property(r => r.Id).CurrentValue = Guid.CreateVersion7(new DateTimeOffset(hora));
+            contexto.RegistrosAcceso.AddRange(primera, segunda, salida);
+            await contexto.SaveChangesAsync();
+        }
+
+        var bitacora = await ConsultarAsync(_tceX, _usuarioX, new());
+        bitacora.Ingresos.Elementos.Single(i => i.EntradaId == primera.Id).SalidaUtc.Should().BeNull();
+        bitacora.Ingresos.Elementos.Single(i => i.EntradaId == segunda.Id).SalidaUtc.Should().Be(hora);
+        var informe = await InformarAsync(_tceX, _usuarioX, new(Dia, Dia));
+        informe.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 1, 1, TimeSpan.Zero));
     }
 
     [Fact]

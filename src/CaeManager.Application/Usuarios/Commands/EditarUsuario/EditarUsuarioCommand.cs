@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using CaeManager.Application.Clientes;
+using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -83,6 +84,7 @@ public class EditarUsuarioCommandHandler(
     ITransaccionDeComando transaccion,
     IAsignacionAutomaticaDePrincipal asignacionAutomatica,
     IAdministradoresDelTenant administradores,
+    IBloqueoCarteraUsuario bloqueoCartera,
     IEncargoDeAdministracionActual? encargoActual = null)
     : IRequestHandler<EditarUsuarioCommand, Result>
 {
@@ -179,7 +181,21 @@ public class EditarUsuarioCommandHandler(
                 if (quedaAdministrador.EsFallido)
                     return quedaAdministrador;
             }
+            else if (concedeRol && tenantActual.TenantId is { } tenantId)
+            {
+                // Al conceder Administrador del Tenant, el trigger de alta pedirá este mismo
+                // bloqueo. Lo anticipamos para no invertir el orden con la desactivación. A cambio se
+                // invierte con app_conceder_administrador_por_plataforma y con AsignarRolACuentaCommand,
+                // que escriben antes la fila: si coinciden en la misma cuenta, PostgreSQL puede abortar
+                // una de las dos (40P01) y la estrategia de ejecución la repite.
+                await administradores.BloquearAsync(tenantId, ct);
+            }
 
+            // Cambiar de equipo puede recortar el ámbito efectivo del Coordinador CAE anterior
+            // aun sin cambiar de rol. El exclusivo cubre ambas escrituras hasta el COMMIT. Reactivar
+            // la cuenta o asignarle un rol escribe la fila antes de pedir la cartera: a la vez que esta
+            // edición y sobre la misma cuenta, cabe el mismo 40P01.
+            await bloqueoCartera.BloquearExclusivoAsync(request.UsuarioId, ct);
             var datos = await cuentas.ActualizarDatosAsync(request.UsuarioId, new DatosCuentaUsuario(
                 request.NombreCompleto,
                 request.Rol == AutoridadSobreCuentas.RolGestorCae ? request.CoordinadorUsuarioId : null,

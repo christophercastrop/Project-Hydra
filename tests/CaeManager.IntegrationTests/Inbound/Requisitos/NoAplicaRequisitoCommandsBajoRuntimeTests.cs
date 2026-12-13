@@ -23,9 +23,11 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -239,6 +241,41 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Editar_tras_retirar_el_requisito_responde_como_en_otro_Tenant_y_conserva_la_fila()
+    {
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var marcado = await Marcar(contexto).Handle(
+            new MarcarNoAplicaRequisitoCommand(_contrato, _requisitoN2, null, "Tarea prevista", "Ana Ruiz",
+                "Directora de PRL", _respaldo, Hoy.AddDays(7)), CancellationToken.None);
+        marcado.EsExitoso.Should().BeTrue(marcado.Error.Mensaje);
+        var lectura = await Leer(contexto).Handle(new ObtenerRequisitosNoAplicaContratoQuery(_contrato), CancellationToken.None);
+        var fila = lectura!.Requisitos.Single(r => r.RequisitoId == _requisitoN2);
+        var leido = fila.NoAplica.Single();
+        var cambio = new EditarNoAplicaRequisitoCommand(leido.ExcepcionId, leido.Version, "Cambio de tarea",
+            leido.AutorizadoPorNombre, leido.AutorizadoPorCargo, _respaldo, Hoy.AddDays(30));
+        var obsoleto = cambio with { Version = Guid.NewGuid() };
+        var editar = Editar(contexto);
+        (await editar.Handle(obsoleto, CancellationToken.None)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+
+        await using (var segundo = Contexto(_tceX.Id, _usuarioX))
+        {
+            var plantilla = await segundo.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.Id == fila.PlantillaId);
+            plantilla.RetirarRequisito(_requisitoN2);
+            await segundo.SaveChangesAsync();
+        }
+
+        await using var otroTenant = Contexto(_tceY.Id, _usuarioY);
+        var ajeno = await Editar(otroTenant).Handle(cambio, CancellationToken.None);
+        ajeno.Error.Should().Be(NoAplicaRequisitoErrores.NoEncontrado);
+        (await editar.Handle(cambio, CancellationToken.None)).Error.Should().Be(ajeno.Error);
+        (await editar.Handle(obsoleto, CancellationToken.None)).Error.Should().Be(ajeno.Error);
+        var conservada = await contexto.ExcepcionesRequisito.AsNoTracking().SingleAsync(e => e.Id == leido.ExcepcionId);
+        conservada.Motivo.Should().Be(leido.Motivo);
+        conservada.VigenteHasta.Should().Be(leido.VigenteHasta);
+        conservada.Version.Should().Be(leido.Version);
+    }
+
+    [Fact]
     public async Task Marcar_sobre_un_requisito_N1_falla_en_el_Command_y_la_base_lo_rechaza_aunque_se_salte_el_dominio()
     {
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
@@ -371,7 +408,10 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
 
     private static EditarNoAplicaRequisitoCommandHandler Editar(CaeManagerDbContext contexto) =>
         new(new ExcepcionRequisitoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(),
-            new TransaccionDeComando(contexto), contexto, Reloj, new AutorizacionQuePermite());
+            new TransaccionDeComando(contexto), contexto, Reloj, new AutorizacionQuePermite(),
+            new Mediator(new ServiceCollection()
+                .AddSingleton<IRequestHandler<ObtenerRequisitosNoAplicaContratoQuery, RequisitosNoAplicaContratoDto?>>(Leer(contexto))
+                .BuildServiceProvider()));
 
     private static ObtenerRequisitosNoAplicaContratoQueryHandler Leer(CaeManagerDbContext contexto) =>
         new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite(), contexto);

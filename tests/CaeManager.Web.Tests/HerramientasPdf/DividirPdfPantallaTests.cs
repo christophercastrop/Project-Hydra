@@ -336,6 +336,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         descarga.SetupVoid("descargarPdf", _ => true).SetVoidResult();
         var cut = Renderizar();
         await SubirAsync(cut);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
         Pulsar(cut, "Descargar 3 PDF");
 
@@ -393,6 +394,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         descarga.SetupVoid("descargarPdf", _ => true).SetException(new Microsoft.JSInterop.JSException("el navegador no pudo"));
         var cut = Renderizar();
         await SubirAsync(cut);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
         Pulsar(cut, "Descargar 3 PDF");
 
@@ -444,6 +446,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         _mediador.CodigoFalloExtraccion = ErroresDivisorPdf.DemasiadoGrande;
         var cut = Renderizar();
         await SubirAsync(cut);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
         Pulsar(cut, "Descargar 3 PDF");
 
@@ -519,6 +522,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         };
         var cut = Renderizar(tenant: tenant);
         await SubirAsync(cut);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
         Pulsar(cut, "Descargar 3 PDF");
 
@@ -544,6 +548,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         descarga.SetupVoid("descargarPdf", _ => true).SetVoidResult();
         var cut = Renderizar(tenant: tenant);
         await SubirAsync(cut);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
         Pulsar(cut, "Descargar 3 PDF");
 
@@ -782,6 +787,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         _mediador.Divisor = new DivisorQueLanza(paginaQueLanza: 3);
         var cut = Renderizar();
         await SubirAsync(cut);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
 
         Pulsar(cut, "Descargar 3 PDF");
 

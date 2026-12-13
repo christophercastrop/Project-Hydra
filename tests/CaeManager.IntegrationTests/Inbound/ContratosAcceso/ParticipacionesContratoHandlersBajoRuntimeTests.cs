@@ -134,7 +134,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         var retirada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(-1), antes.Version);
         retirada.EsExitoso.Should().BeTrue(because: Motivo(retirada));
         await SalirAsync(retirada.Valor, anular: false);
-        var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(1), (await LeerAsync()).Version);
+        // El alta debe seguir siendo futura cuando el disparador consulte el día de PostgreSQL.
+        var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), (await LeerAsync()).Version);
         anulada.EsExitoso.Should().BeTrue(because: Motivo(anulada));
         await SalirAsync(anulada.Valor, anular: true);
 
