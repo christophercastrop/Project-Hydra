@@ -91,7 +91,10 @@ public record ReclamacionEmpresaContratistaDto(
     IReadOnlyList<AvisoVencimientoDto> Avisos);
 
 /// <summary>Lo que el Gestor CAE tiene que reclamar en el día de negocio de la petición, agrupado por Empresa contratista.</summary>
-public record ReclamacionRequisitosInboundDto(IReadOnlyList<ReclamacionEmpresaContratistaDto> EmpresasContratistas)
+/// <param name="EmpresasContratistas">Empresas contratistas con pendientes o avisos.</param>
+/// <param name="ParticipacionesSinValorar">Participaciones vigentes de la cartera visible sin vínculo único con un Tenant TEC.</param>
+public record ReclamacionRequisitosInboundDto(
+    IReadOnlyList<ReclamacionEmpresaContratistaDto> EmpresasContratistas, int ParticipacionesSinValorar = 0)
 {
     public static ReclamacionRequisitosInboundDto Vacio { get; } = new([]);
 }
@@ -165,8 +168,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// <b>Huecos declarados.</b> (1) Contacto: no hay en el modelo un contacto de reclamación de la Empresa contratista que el Tenant
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
-/// requisito por sujeto y Participación vigente, como el informe. Sin vínculo único con el Tenant TEC se registra el
-/// problema y no se atribuye la fila a ninguna Empresa contratista. (4) Solo aparece el Trabajador con evidencia y
+/// requisito por sujeto y Participación vigente, como el informe. Sin vínculo único con el Tenant TEC solo se cuenta la
+/// Participación como sin valorar, sin atribuir la fila a ninguna Empresa contratista. (4) Solo aparece el Trabajador con evidencia y
 /// asignación confirmada y vigente en el contrato de acceso.
 /// Con un <c>Dia</c> futuro se omiten los Trabajadores de un contrato que hoy aún no ha empezado, aunque ya esté vigente
 /// el día pedido, porque las asignaciones se consultan con la vigencia de hoy.
@@ -175,6 +178,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// y varias peticiones con días futuros distintos acotan la fecha: el día en que deja de salir como Aviso y pasa a Pendiente (sin
 /// tolerancia, R-6) es el vencimiento. No da más que lo que ya ve quien tiene <see cref="CapacidadInbound.ValidarInbound"/> (la
 /// fecha del original en la cola de validación) ni que la serie diaria de olas; acotar <c>Dia</c> por arriba queda por decidir.
+/// (6) Como en el informe, <c>SePideA</c> usa <c>ContratoAcceso.PaisEmpresaContratista</c> para todas las Participaciones.
+/// Hay que resolver el país de cada Empresa contratista antes de permitir un segundo vínculo con un Tenant TEC.
 /// </para>
 /// </summary>
 public class ObtenerReclamacionRequisitosInboundQueryHandler(
@@ -214,9 +219,10 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(
             contratosContext, alcanceDatos, hoy, cancellationToken, incluirSinVinculo: true);
+        var sinValorar = 0;
         var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
-            soloTrabajadoresConfirmados: true, cancellationToken, registroVinculos: registro);
+            soloTrabajadoresConfirmados: true, cancellationToken, registroVinculos: registro, informarSinValorar: total => sinValorar = total);
         var subidosSinValidar = await SubidosSinValidarAsync(
             centros.SelectMany(c => c.Contratos).Select(c => c.Id).ToList(), cancellationToken);
         foreach (var centro in centros)
@@ -260,7 +266,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
 
         var empresaIds = pendientes.Select(p => p.EmpresaId).Concat(avisos.Select(a => a.EmpresaId)).Distinct().ToList();
         if (empresaIds.Count == 0)
-            return ReclamacionRequisitosInboundDto.Vacio;
+            return new ReclamacionRequisitosInboundDto([], sinValorar);
 
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
@@ -278,7 +284,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                     .ThenBy(f => f.ContratoAccesoId).ToList()))
             .OrderBy(e => e.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.EmpresaContratistaId)
             .ToList();
-        return new ReclamacionRequisitosInboundDto(empresas);
+        return new ReclamacionRequisitosInboundDto(empresas, sinValorar);
     }
 
     /// <summary>

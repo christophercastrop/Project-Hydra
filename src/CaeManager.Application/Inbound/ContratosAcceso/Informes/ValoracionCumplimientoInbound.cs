@@ -135,15 +135,21 @@ internal static class ValoracionCumplimientoInbound
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         List<Guid> centroIds, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken,
-        ILogger? registroVinculos = null)
+        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null)
     {
         if (centroIds.Count == 0)
             return [];
 
         var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(
             contratosContext.ContratosAcceso.AsNoTracking().Where(c => centroIds.Contains(c.CentroId)), alcanceDatos, cancellationToken);
+        var sinVinculo = 0;
+        var conVinculoAmbiguo = 0;
         var contratos = await ValoradorRequisitoInbound.ContratosDelLoteQueCuentanAsync(
-            visibles, hoy, cancellationToken, registroVinculos is null ? null : RevisarVinculos);
+            visibles, hoy, cancellationToken, informarSinValorar is null && registroVinculos is null ? null : RevisarVinculos);
+        informarSinValorar?.Invoke(sinVinculo + conVinculoAmbiguo);
+        if (sinVinculo > 0)
+            registroVinculos?.LogWarning(
+                "Reclamación Inbound con {ParticipacionesSinVinculo} Participaciones sin valorar por vínculo ausente.", sinVinculo);
         if (contratos.Count == 0)
             return [];
 
@@ -155,8 +161,9 @@ internal static class ValoracionCumplimientoInbound
         {
             // Una procedencia desconocida es distinta de la de una Participación histórica, que simplemente ya no cuenta.
             var origenes = contratos.SelectMany(c => c.Participaciones.Select(p => (c.Id, p.TenantContratistaId))).ToHashSet();
-            if (delLote.Any(e => !origenes.Contains((e.ContratoAccesoId, e.TenantOrigenId))))
-                registroVinculos.LogWarning("Reclamación Inbound con evidencias sin vínculo de procedencia en el contrato.");
+            foreach (var contratoId in delLote.Where(e => !origenes.Contains((e.ContratoAccesoId, e.TenantOrigenId)))
+                .Select(e => e.ContratoAccesoId).Distinct())
+                registroVinculos.LogWarning("Reclamación Inbound con evidencias sin vínculo de procedencia en el contrato {ContratoId}.", contratoId);
         }
 
         // Los «No apto» se reparten por Centro antes de filtrar las asignaciones. También cuentan los de
@@ -195,10 +202,14 @@ internal static class ValoracionCumplimientoInbound
         {
             foreach (var grupo in contrato.Participaciones.Where(p => p.VigenteEn(hoy)).GroupBy(p => p.TenantContratistaId))
             {
+                var cantidad = grupo.Count();
                 if (grupo.Key is null)
-                    registroVinculos?.LogWarning("Reclamación Inbound sin atribución por vínculo ausente en el contrato {ContratoId}.", contrato.Id);
-                else if (grupo.Skip(1).Any())
+                    sinVinculo += cantidad;
+                else if (cantidad > 1)
+                {
+                    conVinculoAmbiguo += cantidad;
                     registroVinculos?.LogWarning("Reclamación Inbound sin atribución por vínculo ambiguo en el contrato {ContratoId}.", contrato.Id);
+                }
             }
         }
     }

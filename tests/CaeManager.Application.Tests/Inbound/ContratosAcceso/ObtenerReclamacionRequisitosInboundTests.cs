@@ -363,6 +363,34 @@ public class ObtenerReclamacionRequisitosInboundTests
         empresa.Pendientes.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_contrato.Id);
     }
 
+    [Fact]
+    public async Task Con_la_primera_Empresa_contratista_al_dia_y_la_segunda_sin_vinculo_queda_una_Participacion_sin_valorar()
+    {
+        Dar(null, _montajes.RazonSocial, _seguro, Dia, venc: Dia.AddMonths(2));
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(1));
+
+        var resultado = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+
+        resultado.EmpresasContratistas.Should().BeEmpty();
+        resultado.ParticipacionesSinValorar.Should().Be(1, "la Participación futura aún no cuenta");
+    }
+
+    [Fact]
+    public async Task Los_vinculos_ausentes_se_cuentan_por_Participacion_y_se_registran_una_sola_vez_en_todo_el_lote()
+    {
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+        Contrato(_centro.Id, _montajes.Id).AnadirParticipacion(Guid.NewGuid(), Dia);
+
+        var resultado = await Consultar();
+
+        resultado.EmpresasContratistas.Should().ContainSingle().Which.Pendientes.Should().HaveCount(2);
+        resultado.ParticipacionesSinValorar.Should().Be(3);
+        _registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain("vínculo ausente").And.Contain("ParticipacionesSinVinculo=3");
+    }
+
     [Theory]
     [InlineData(false, "vínculo ausente")]
     [InlineData(true, "vínculo ambiguo")]
@@ -375,8 +403,10 @@ public class ObtenerReclamacionRequisitosInboundTests
                 .SetValue(_contrato.Participaciones.Single(), null);
         Dar(null, _montajes.RazonSocial, _seguro, Dia, venc: Dia.AddDays(7));
 
-        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+        var resultado = await Consultar();
 
+        resultado.EmpresasContratistas.Should().BeEmpty();
+        resultado.ParticipacionesSinValorar.Should().Be(ambiguo ? 2 : 1);
         _registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
             .Contain(motivo).And.NotContain(_montajes.RazonSocial);
     }
@@ -392,7 +422,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         empresa.Avisos.Should().BeEmpty();
         empresa.Pendientes.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(_seguro.Id);
         _registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
-            .Contain("sin vínculo de procedencia").And.NotContain("Empresa ajena");
+            .Contain("sin vínculo de procedencia").And.Contain($"ContratoId={_contrato.Id}").And.NotContain("Empresa ajena");
     }
 
     [Fact]
@@ -587,11 +617,12 @@ public class ObtenerReclamacionRequisitosInboundTests
         _plantillas.Plantillas.Add(plantilla2);
         var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
         _empresas.ListaEmpresas.Add(cimentaciones);
-        Contrato(centro2.Id, cimentaciones.Id);
+        Contrato(centro2.Id, cimentaciones.Id).AnadirParticipacion(Guid.NewGuid(), Dia);
 
         var resultado = await Consultar(alcance: new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]));
 
+        resultado.ParticipacionesSinValorar.Should().Be(0);
         resultado.EmpresasContratistas.Should().ContainSingle("la Empresa del Centro fuera de la cartera no sale ni por nombre")
             .Which.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
     }
@@ -599,6 +630,8 @@ public class ObtenerReclamacionRequisitosInboundTests
     [Fact]
     public async Task Una_cartera_que_no_ve_al_Cliente_empresarial_del_contrato_no_obtiene_nada()
     {
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+
         var resultado = await Consultar(alcance: new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()], centroIdsVisibles: [_centro.Id]));
 
