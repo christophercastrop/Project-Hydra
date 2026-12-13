@@ -124,7 +124,7 @@
     <value>Vigència</value>
   </data>
   <data name="ColTrabajadores" xml:space="preserve">
-    <value>Treballadors</value>
+    <value>Treballadors confirmats</value>
   </data>
   <data name="ColPendiente" xml:space="preserve">
     <value>Pendent</value>
@@ -166,7 +166,7 @@
     <value>—</value>
   </data>
   <data name="SinDatoTitulo" xml:space="preserve">
-    <value>Encara no disponible: es mostrarà quan estigui connectat.</value>
+    <value>Dada no disponible</value>
   </data>
   <data name="EmpresaNoDisponible" xml:space="preserve">
     <value>Empresa no accessible</value>
@@ -328,7 +328,7 @@
     <value>Indicadors del contracte d&apos;accés</value>
   </data>
   <data name="KpiTrabajadores" xml:space="preserve">
-    <value>Treballadors</value>
+    <value>Treballadors confirmats</value>
   </data>
   <data name="KpiSubcontratas" xml:space="preserve">
     <value>Subcontractes</value>

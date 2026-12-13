@@ -125,33 +125,32 @@
                                 }
                                 else
                                 {
-                                    @* shortcut: sin backend, cablear cuando entre B-17 (Trabajadores con cupo). *@
                                     <div title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</div>
                                     <div class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, Textos)</div>
                                 }
                             </td>
                             <td>
-                                @if (_actividad.TryGetValue(contrato.Id, out var pendiente))
+                                @if (_actividad.TryGetValue(contrato.Id, out var pendiente)
+                                    && pendiente.SolicitudesPendientes is int solicitudes && pendiente.RequerimientosPendientes is int requerimientos)
                                 {
-                                    @if (pendiente.SolicitudesPendientes == 0 && pendiente.RequerimientosPendientes == 0)
+                                    @if (solicitudes == 0 && requerimientos == 0)
                                     {
                                         <span>@Textos["PendienteAlDia"]</span>
                                     }
                                     else
                                     {
-                                        @if (pendiente.SolicitudesPendientes > 0)
+                                        @if (solicitudes > 0)
                                         {
-                                            <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">@Textos["PendienteSolicitudes", pendiente.SolicitudesPendientes]</Badge>
+                                            <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">@Textos["PendienteSolicitudes", solicitudes]</Badge>
                                         }
-                                        @if (pendiente.RequerimientosPendientes > 0)
+                                        @if (requerimientos > 0)
                                         {
-                                            <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["PendienteRequerimientos", pendiente.RequerimientosPendientes]</Badge>
+                                            <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["PendienteRequerimientos", requerimientos]</Badge>
                                         }
                                     }
                                 }
                                 else
                                 {
-                                    @* shortcut: sin backend, cablear cuando entren B-17 (solicitudes) y B-11 (requerimientos). *@
                                     <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
                                 }
                             </td>
