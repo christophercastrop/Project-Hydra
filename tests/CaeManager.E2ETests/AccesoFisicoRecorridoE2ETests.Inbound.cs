@@ -29,7 +29,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await ribera.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
         var dialogo = ribera.GetByRole(AriaRole.Dialog);
         await Expect(dialogo).ToContainTextAsync(aviso);
-        await Expect(dialogo).ToContainTextAsync("confirma o rechaza la asignación.");
+        await Expect(dialogo).Not.ToContainTextAsync("confirma o rechaza la asignación.");
         await dialogo.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {trabajador}" }).CheckAsync();
         await BotonDelDialogo(ribera, "Asignar 1 Trabajador").ClickAsync();
         await Expect(ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });

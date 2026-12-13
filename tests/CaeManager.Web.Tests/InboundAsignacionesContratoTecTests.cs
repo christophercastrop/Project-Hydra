@@ -487,6 +487,33 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     }
 
     [Fact]
+    public void Si_cambia_la_confirmacion_antes_de_retirar_el_drawer_muestra_el_aviso_de_entrega_releido()
+    {
+        var pendiente = new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false);
+        var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", null, "Activo",
+            new DateOnly(2026, 12, 14), null, [pendiente],
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", null, YaAsignado: false)], PuedeAsignar: true);
+        var mediador = new MediadorFijo(detalle: dto, quienLee: LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee));
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
+        var cut = Render<DetalleContratoAccesoTec>(p => p.Add(c => c.ContratoAccesoId, ContratoId));
+        cut.FindComponent<AsignarTrabajadoresDrawer>().Instance.Detalle.Entrega.Should().Be(EstadoEntregaTec.LecturaVigente);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+
+        mediador.Detalle = dto with { Asignaciones = [pendiente with { Confirmada = true }] };
+        mediador.QuienLee = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.RevocadaPorTi);
+        Confirmar(cut).Click();
+
+        mediador.Recibidos.Select(p => p.GetType()).Should().Equal(
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery),
+            typeof(ObtenerAsignacionesContratoTecQuery), typeof(ObtenerQuienLeeQuery));
+        cut.Find("[data-retirar-cambio]").Should().NotBeNull();
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cancelar").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").Click();
+        cut.Find(".atd-aviso-info").TextContent.Should().Contain("Ahora mismo no se entregan ni se validan.");
+    }
+
+    [Fact]
     public void Retirar_una_Confirmada_manda_esa_asignacion_avisa_al_Cliente_y_la_tabla_refleja_la_relectura()
     {
         var restante = Detalle(asignaciones: [new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)]);
@@ -1406,8 +1433,11 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var cut = Render<AsignarTrabajadoresDrawer>(p => p.Add(c => c.Visible, true).Add(c => c.Detalle, detalle!));
 
         var texto = cut.Find(".atd-aviso-info").TextContent;
-        texto.Should().Contain("Quedarán «Pendiente de confirmar»: Conservas Rías Altas S.A. confirma o rechaza la asignación.")
-            .And.NotContain("se aportan solos").And.NotContain("Pendiente de validación");
+        texto.Should().NotContain("se aportan solos").And.NotContain("Pendiente de validación");
+        if (lectura is EstadoLecturaTenantTce.SinConsentimiento or EstadoLecturaTenantTce.RevocadaPorTi)
+            texto.Should().NotContain("confirma o rechaza la asignación.");
+        else
+            texto.Should().Contain("Quedarán «Pendiente de confirmar»: Conservas Rías Altas S.A. confirma o rechaza la asignación.");
         if (aviso is null)
             texto.Should().NotContain("se guardan en tu organización");
         else
@@ -1834,17 +1864,19 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         bool fallaLectura = false) : IMediator
     {
         public List<object> Recibidos { get; } = [];
+        public AsignacionesContratoTecDto? Detalle { get; set; } = detalle;
+        public QuienLeeDto? QuienLee { get; set; } = quienLee;
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Recibidos.Add(request);
             object? respuesta = request switch
             {
-                ObtenerAsignacionesContratoTecQuery => detalle,
+                ObtenerAsignacionesContratoTecQuery => Detalle,
                 AsignarTrabajadoresContratoAccesoCommand => alAsignar,
                 RetirarTrabajadorContratoAccesoCommand => alRetirar,
                 ObtenerQuienLeeQuery when fallaLectura => throw new InvalidOperationException("Fallo de lectura"),
-                ObtenerQuienLeeQuery => quienLee,
+                ObtenerQuienLeeQuery => QuienLee,
                 _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
             };
             return Task.FromResult((TResponse)respuesta!);
