@@ -1126,7 +1126,10 @@
     <value>{0} · {1}</value>
   </data>
   <data name="CredSinDocumentos" xml:space="preserve">
-    <value>Sin documentos validados todavía</value>
+    <value>Para emitir el carné se necesita una evidencia aceptada del trabajador en este contrato.</value>
+  </data>
+  <data name="CredSinAsignacionVigente" xml:space="preserve">
+    <value>Comprueba que la asignación del trabajador esté confirmada y que el contrato y el centro sigan vigentes.</value>
   </data>
   <data name="CredMasAcciones" xml:space="preserve">
     <value>Más acciones de la credencial de {0}</value>
@@ -1219,10 +1222,10 @@
     <value>El carné que el Trabajador ya tenga no abrirá ningún Centro. {0} tendrá que descargar el nuevo.</value>
   </data>
   <data name="CredRegenerarNotaSerie" xml:space="preserve">
-    <value>Pasa a la serie {0}, con el nombre y el documento actualizados.</value>
+    <value>Pasa a la serie {0} con los datos de la evidencia aceptada más reciente.</value>
   </data>
   <data name="CredRegenerarNotaCuando" xml:space="preserve">
-    <value>Sirve para un carné filtrado, o si se ha corregido un dato del Trabajador.</value>
+    <value>Si ha cambiado el DNI, el NIE o el pasaporte, comprueba que esa evidencia recoja el documento corregido antes de regenerar la credencial.</value>
   </data>
   <data name="CredToastRegenerada" xml:space="preserve">
     <value>Credencial regenerada: serie {0}. La serie {1} ya no vale.</value>

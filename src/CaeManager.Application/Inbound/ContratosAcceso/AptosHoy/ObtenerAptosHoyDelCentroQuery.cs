@@ -106,7 +106,7 @@ public static class DniParcialAptosHoy
 }
 
 /// <summary>
-/// «Aptos hoy» del Centro: el estado de cada Trabajador con evidencia Inbound y asignación individual confirmada y vigente
+/// «Aptos hoy» del Centro: el estado de cada Trabajador con evidencia Aceptada y asignación individual confirmada y vigente
 /// en el día de negocio de hoy (<see cref="DiaDeNegocio.Hoy()"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -125,7 +125,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// Anulada, nunca. Las evidencias de un Tenant TEC sin participación vigente en el contrato no dan fila ni acreditan nada, aunque
 /// otra participación del mismo contrato siga activa, y un contrato sin ninguna participación vigente y vinculada no cuenta.
 /// La Empresa contratista de la fila es la de esa participación. Cada Trabajador requiere una asignación individual confirmada
-/// y vigente del mismo Tenant TEC, contrato y Centro. Por cada requisito activo que bloquea
+/// y vigente del mismo Tenant TEC, contrato y Centro y una evidencia Aceptada propia para acreditar su identidad.
+/// Si otro contrato del Centro solo tiene rechazadas, sus requisitos bloqueantes siguen contando. Por cada requisito activo que bloquea
 /// con los valores de ese contrato (resueltos por <see cref="ResolucionRequisitosPorCapas"/>, B-15: las capas que alcanzan a
 /// ese contrato, que son la plantilla del Centro, las exigencias de su Cliente empresarial (nunca las de otro Cliente empresarial con contrato en el mismo Centro, CA-1), las plantillas de sus Actividades y
 /// las de sus riesgos Validados; en la Empresa contratista, <c>SePideA</c> con el país del contrato, y sin país se pide todo; los
@@ -146,7 +147,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// </para>
 ///
 /// <para>
-/// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia (D2 i): quien no tiene ninguna no sale.
+/// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia Aceptada en un contrato que cuenta.
 /// (2) Retirar con fecha un ajuste o una Actividad del contrato (B15b-5, decisión del 2026-12-05) solo se lee: no cuenta un ajuste
 /// anulado ni una Actividad que no vale hoy en el contrato (anulada, cerrada antes de hoy o que empieza después); el
 /// ámbito y el criterio de un «Incluir» no deciden lo que se exige y no se leen aquí. (3) En el Trabajador ni la
@@ -171,7 +172,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// Cliente empresarial, y se suma como ajeno a cada contrato para el bloqueo y para el corte de la regla anterior: un «No apto»
 /// de un contrato que cuenta también evalúa a los demás del Trabajador cuando se cumple esa
 /// condición (si no, un apto anterior a ese «No apto» revivía en otro contrato). De los contratos que no cuentan no sale ninguna fila ni ninguna acreditación positiva, y el
-/// Trabajador sin ninguna evidencia en un contrato que cuenta sigue sin aparecer (hueco 1). Un «No apto» de un contrato que la
+/// Trabajador sin evidencia Aceptada en un contrato que cuenta sigue sin aparecer (hueco 1). Un «No apto» de un contrato que la
 /// Asignación de Cartera del actor no deja ver no se lee (no se cambia la autorización). (8) Cada evidencia es de un
 /// contrato: un Trabajador en dos contratos se evalúa en cada uno y sale una sola vez, con el estado menos favorable de todos
 /// ellos (decisión del 2026-11-17, P3 punto 4); la fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus

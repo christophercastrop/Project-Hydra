@@ -96,6 +96,14 @@ else
                                     {
                                         <span class="inbound-secundario">@detalle</span>
                                     }
+                                    @if (!fila.TieneDocumentoValidado)
+                                    {
+                                        <span class="inbound-secundario">@Textos["CredSinDocumentos"]</span>
+                                    }
+                                    else if (_datos.PuedeGestionar && !fila.PuedeEmitir)
+                                    {
+                                        <span class="inbound-secundario">@Textos["CredSinAsignacionVigente"]</span>
+                                    }
                                 }
                             </td>
                             @if (_datos.PuedeGestionar)

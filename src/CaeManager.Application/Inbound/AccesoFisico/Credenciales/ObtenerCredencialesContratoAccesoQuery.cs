@@ -26,7 +26,7 @@ public record CredencialResumenDto(
 
 /// <param name="TenantOrigenId">El Tenant TEC del Trabajador (procedencia, sin FK), el que piden los comandos de la credencial.</param>
 /// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato.</param>
-/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, una evidencia Aceptada en este contrato (de ella salen el nombre y el documento que enseña el diálogo) y un contrato que la sostiene en la Asignación de Cartera con su Centro sin baja lógica (A-4).</param>
+/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, una evidencia Aceptada en este contrato (de ella sale el nombre del diálogo) y un contrato que la sostiene en la Asignación de Cartera con su Centro sin baja lógica (A-4).</param>
 /// <param name="AccesoHoy">
 /// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy
 /// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual

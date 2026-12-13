@@ -134,6 +134,40 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task El_documento_corregido_impide_otra_entrada_y_permite_cerrar_la_anterior()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        _contratos.TrabajadorConDocumentoCorregido = _trabajador;
+
+        var dto = await ComprobarOk(token);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequiereReemision.Should().BeTrue();
+        dto.DocumentoIdentidad.Should().Be("****678Z");
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task La_unica_evidencia_rechazada_no_da_identidad_aunque_no_haya_requisitos_bloqueantes()
+    {
+        _plantillas.Plantillas.Clear();
+        var evidencia = Dar(_formacion, new DateOnly(2026, 6, 1));
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(token);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequiereReemision.Should().BeFalse();
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+    }
+
+    [Fact]
     public async Task La_porteria_con_todo_en_regla_ve_Autorizado_con_nombre_DNI_parcial_Empresa_y_fecha_maxima()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));

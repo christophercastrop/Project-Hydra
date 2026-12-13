@@ -1195,6 +1195,50 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Corregir_el_DNI_permite_salir_pero_solo_se_vuelve_a_entrar_con_la_serie_regenerada()
+    {
+        var (_, portero, anterior) = await PrepararEntradaAutorizadaAsync();
+        var centro = _contrato.CentroId;
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
+        var autorizacion = new AutorizacionInbound(usuario);
+        var firmante = new FirmanteQueAcepta(anterior, centro);
+        var credenciales = new CredencialAccesoRepository(porteria);
+        var asignaciones = new UsuarioControlAccesoCentroRepository(porteria);
+        var registros = new RegistroAccesoRepository(porteria);
+        (await EntrarAsync(porteria, portero, anterior)).EsExitoso.Should().BeTrue();
+
+        await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var ana = await origen.Trabajadores.SingleAsync(t => t.Id == _ana);
+            ana.CorregirDocumentoIdentidad("87654321X");
+            await origen.SaveChangesAsync();
+        }
+
+        var comprobar = new ComprobarCredencialQueryHandler(firmante, credenciales, asignaciones,
+            porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion,
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(portero)),
+            new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros);
+        var denegada = (await comprobar.Handle(new("token", centro), default)).Valor;
+        denegada.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        denegada.RequiereReemision.Should().BeTrue();
+        denegada.DocumentoIdentidad.Should().Be("****678Z");
+
+        var salir = new RegistrarSalidaCommandHandler(firmante, credenciales, asignaciones, porteria, porteria, porteria, porteria,
+            Alcance(), usuario, autorizacion, registros, new TransaccionDeComando(porteria), TimeProvider.System);
+        (await salir.Handle(new("token", centro, Guid.NewGuid()), default)).EsExitoso.Should().BeTrue();
+        (await EntrarAsync(porteria, portero, anterior)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+
+        await RegistrarAsync(_aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto);
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        (await RegenerarAsync(gestion, anterior, gestion)).Valor.Should().Be(2);
+        var actual = await gestion.CredencialesAcceso.AsNoTracking().SingleAsync();
+        actual.SujetoDocumentoIdentidad.Should().Be("87654321X");
+        (await EntrarAsync(porteria, portero, anterior)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        (await EntrarAsync(porteria, portero, actual)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
     {
         var (evidencia, portero, credencial) = await PrepararEntradaAutorizadaAsync();

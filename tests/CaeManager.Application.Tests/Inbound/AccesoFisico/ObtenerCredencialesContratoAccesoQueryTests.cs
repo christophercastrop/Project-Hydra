@@ -362,6 +362,8 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             "la evidencia de la Empresa contratista no es de ningún Trabajador");
         var fila = dto.Trabajadores.Single(t => t.TrabajadorOrigenId == marta);
         fila.TieneDocumentoValidado.Should().BeFalse("su única evidencia está rechazada");
+        fila.AccesoHoy.Should().BeNull("ni siquiera sin requisitos bloqueantes hay identidad acreditada");
+        fila.PuedeEmitir.Should().BeFalse();
         fila.Nombre.Should().Be("Marta Ruiz", "sin evidencia Aceptada, el nombre sale de la más reciente");
         dto.Trabajadores.Where(t => t.TrabajadorOrigenId != marta).Should().OnlyContain(t => t.TieneDocumentoValidado);
     }

@@ -966,6 +966,25 @@ public class EvaluadorAptitudInboundTests
         evaluacion.ContratosPorId.Should().NotContainKey(otro.Id);
     }
 
+    [Fact]
+    public async Task La_ultima_rechazada_no_da_identidad_ni_levanta_el_bloqueo_de_otro_contrato_del_mismo_Centro()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(pilar, "Nombre incorrecto", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Nombre incorrecto", _usuario, Ahora.UtcDateTime);
+
+        var evaluacion = await Evaluar(pilar);
+        evaluacion.Identidades.Should().NotContainKey((pilar, otro.Id));
+        var fila = evaluacion.Trabajadores.Single().Dto;
+        fila.Nombre.Should().Be("Pilar Sanjuán");
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
