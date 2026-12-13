@@ -18,7 +18,7 @@ public interface IDecisorAsignacionTrabajadorTce
 {
     /// <summary>
     /// Toma el bloqueo compartido de cartera de la cuenta indicada y de las cuentas de su equipo
-    /// identificadas antes de bloquear. La composición del equipo puede cambiar durante la espera.
+    /// identificadas antes de bloquear. No cubre las cuentas que se incorporen después de esa consulta.
     /// Dura hasta el final de la transacción. Quien llama debe releer el ámbito efectivo tras la espera.
     /// </summary>
     Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default);

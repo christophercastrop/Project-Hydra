@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using CaeManager.Application.Clientes;
+using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -83,6 +84,7 @@ public class EditarUsuarioCommandHandler(
     ITransaccionDeComando transaccion,
     IAsignacionAutomaticaDePrincipal asignacionAutomatica,
     IAdministradoresDelTenant administradores,
+    IBloqueoCarteraUsuario bloqueoCartera,
     IEncargoDeAdministracionActual? encargoActual = null)
     : IRequestHandler<EditarUsuarioCommand, Result>
 {
@@ -179,10 +181,16 @@ public class EditarUsuarioCommandHandler(
                 if (quedaAdministrador.EsFallido)
                     return quedaAdministrador;
             }
+            else if (concedeRol && tenantActual.TenantId is { } tenantId)
+            {
+                // Al conceder Administrador del Tenant, el trigger de alta pedirá este mismo
+                // bloqueo. Lo anticipamos para no invertir el orden con la desactivación.
+                await administradores.BloquearAsync(tenantId, ct);
+            }
 
-            // Cambiar o quitar CoordinadorUsuarioId puede recortar el ámbito efectivo del anterior
-            // Coordinador CAE incluso sin cambio de rol. Esta edición no toma el exclusivo de cartera
-            // de la cuenta editada y puede confirmarse durante una decisión del Tenant TCE.
+            // Cambiar de equipo puede recortar el ámbito efectivo del Coordinador CAE anterior
+            // aun sin cambiar de rol. El exclusivo cubre ambas escrituras hasta el COMMIT.
+            await bloqueoCartera.BloquearExclusivoAsync(request.UsuarioId, ct);
             var datos = await cuentas.ActualizarDatosAsync(request.UsuarioId, new DatosCuentaUsuario(
                 request.NombreCompleto,
                 request.Rol == AutoridadSobreCuentas.RolGestorCae ? request.CoordinadorUsuarioId : null,

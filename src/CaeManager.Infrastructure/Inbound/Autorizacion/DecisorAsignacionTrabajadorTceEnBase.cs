@@ -20,9 +20,10 @@ public class DecisorAsignacionTrabajadorTceEnBase(CaeManagerDbContext dbContext)
     {
         // En el Tenant de origen el Coordinador CAE puede decidir por la cartera de su equipo
         // (AlcanceDatosService.ObtenerCarteraParaCoordinadorAsync). Se ordenan juntas las claves conocidas.
-        // Una cuenta incorporada después de esta consulta puede aportar cartera en la relectura del
-        // ámbito efectivo sin estar bloqueada. Repetir la consulta no estabiliza el equipo y añadir
-        // claves menores con las mayores ya tomadas puede provocar un interbloqueo.
+        // EditarUsuarioCommand bloquea solo la cuenta editada. Si se incorpora después de esta
+        // consulta, su clave falta aquí y puede aportar cartera en la relectura del ámbito efectivo.
+        // Repetir la consulta no estabiliza el equipo y añadir claves menores con las mayores ya
+        // tomadas puede provocar un interbloqueo.
         var equipo = await dbContext.Users
             .Where(u => u.CoordinadorUsuarioId == usuarioId)
             .Select(u => u.Id)

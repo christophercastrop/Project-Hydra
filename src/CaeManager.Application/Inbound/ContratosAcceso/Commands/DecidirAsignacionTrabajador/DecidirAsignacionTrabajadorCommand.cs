@@ -105,10 +105,11 @@ public static class DecisionAsignacionTrabajadorErrores
 /// pide después la cartera, y la decisión no pide el Centro.
 /// </para>
 /// <para>
-/// El compartido solo serializa la decisión frente a quien tome el exclusivo de cartera de una de las cuentas
-/// bloqueadas. Hoy ninguna vía de producción lo toma para cerrar la Asignación de Cartera interna del Tenant TCE.
-/// Se relee el ámbito efectivo tras el bloqueo y tras la función. Entre la última comprobación y el COMMIT aún
-/// pueden cambiar el equipo o el rol, expirar la cartera interna o cerrarse la Asignación de Operación.
+/// Para las cuentas bloqueadas, el compartido serializa la decisión con los cambios de equipo y de rol de
+/// <c>EditarUsuarioCommand</c>. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
+/// de sesión. Una cuenta incorporada después de enumerar el equipo puede aportar cartera sin quedar bloqueada.
+/// Hasta el COMMIT aún puede expirar la Asignación de Cartera interna o cerrarse la Asignación de Operación.
+/// Hoy ninguna vía de producción toma el exclusivo para cerrar la Asignación de Cartera interna del Tenant TCE.
 /// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).
 /// </para>
 /// <para>
@@ -158,7 +159,7 @@ public class DecidirAsignacionTrabajadorCommandHandler(
             if (actor.ActorRealUsuarioId is { } usuarioId)
                 await decisor.BloquearCarteraAsync(usuarioId, ct);
 
-            // Una retirada que ganó el exclusivo pudo confirmarse durante la espera de este intento.
+            // Una retirada de cartera o un cambio de equipo pudo confirmarse durante la espera.
             invalidadorAlcance.Invalidar();
             if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);

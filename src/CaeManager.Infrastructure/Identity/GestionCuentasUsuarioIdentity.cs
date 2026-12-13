@@ -118,7 +118,7 @@ public class GestionCuentasUsuarioIdentity(
             if (usuario is null) return Result.Fallo(ErrorCuentaNoEncontrada);
 
             usuario.NombreCompleto = datos.NombreCompleto;
-            // La lectura en fresco no serializa este cambio de equipo con el bloqueo compartido de cartera.
+            // EditarUsuarioCommand ya tiene el exclusivo de cartera de esta cuenta hasta el COMMIT.
             usuario.CoordinadorUsuarioId = datos.CoordinadorUsuarioId;
             usuario.ClienteId = datos.ClienteId;
             usuario.PermisoConsultarAccesoDocumentosSensibles = datos.PermisoConsultarAccesoDocumentosSensibles;

@@ -356,7 +356,7 @@ public class CambiarActivacionUsuarioCommandHandler(
             return Result.Fallo(DecisionDeCarteraRequerida);
 
         // Mover o retirar una cartera exige autoridad sobre ella, no solo sobre la cuenta. Se comprueba
-        // bajo el exclusivo de cartera, que EditarUsuarioCommand no toma al cambiar de equipo.
+        // bajo el mismo exclusivo de la cuenta que toma EditarUsuarioCommand al cambiar de equipo.
         var autoridad = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
             usuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct);
         if (autoridad.EsFallido)
