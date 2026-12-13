@@ -253,8 +253,39 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[data-estado=Guardado]").Click();
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Guardado");
         cut.Find(".req-nombre").Click();
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Todavía no se entregan ni se validan.")
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Ahora mismo no se entregan ni se validan.")
             .And.NotContain("Pendiente de validar");
+    }
+
+    [Fact]
+    public async Task Al_recargar_sin_documentos_guardados_se_quita_solo_el_filtro_Guardado()
+    {
+        var datos = Datos();
+        var guardado = datos[2] with { Estado = EstadoRequerimientoTec.Guardado, Entrega = EstadoEntregaTec.SinEntrega, HayDocumento = true };
+        var lista = new RequerimientosDoble(true, [guardado, datos[0], datos[1]]);
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        var cut = Render<Requerimientos>();
+        cut.Find("[data-estado=Guardado]").Click();
+        cut.Find("[data-estado=PendienteDeSubir]").Click();
+        cut.FindAll("tbody tr").Should().HaveCount(2);
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        lista.Datos =
+        [
+            datos[2],
+            datos[0] with { Estado = EstadoRequerimientoTec.PendienteDeValidar, HayDocumento = true, Accion = AccionRequerimientoTec.Ninguna },
+            datos[1],
+        ];
+        await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+
+        cut.FindAll("[data-estado=Guardado]").Should().BeEmpty();
+        cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
+        cut.Find("[data-estado=PendienteDeSubir]").Click();
+        cut.FindAll("tbody tr").Should().HaveCount(3);
     }
 
     [Fact]
@@ -422,7 +453,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Theory]
-    [InlineData(EstadoEntregaTec.SinEntrega, "Todavía no se entregan ni se validan.")]
+    [InlineData(EstadoEntregaTec.SinEntrega, "Ahora mismo no se entregan ni se validan.")]
     [InlineData(EstadoEntregaTec.NoDisponible, "El estado de la entrega y la validación no está disponible.")]
     public void SubirDocumento_avisa_antes_y_despues_de_guardar_el_PDF(EstadoEntregaTec entrega, string mensaje)
     {

@@ -53,7 +53,7 @@
     </div>
     <div class="atd-aviso-info" role="note">
         <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" />
-        <span>@(PresentacionTenantTec.AvisoEntrega(Textos, Detalle.Entrega) ?? Textos["AcAvisoPendientes", Detalle.Cliente].Value)</span>
+        <span>@Textos["AcAvisoPendientes", Detalle.Cliente] @PresentacionTenantTec.AvisoEntrega(Textos, Detalle.Entrega)</span>
     </div>
 </DrawerFormulario>
 @code {

@@ -18,14 +18,14 @@ namespace CaeManager.Web.Tests;
 
 internal static class LecturaParaEntregaTec
 {
-    public static QuienLeeDto Panorama(Guid contratoId, EstadoLecturaTenantTce estado)
+    public static QuienLeeDto Panorama(Guid contratoId, EstadoLecturaTenantTce estado, bool enVigor = true)
     {
         var fecha = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
         var revocada = estado == EstadoLecturaTenantTce.RevocadaPorTi;
         return new QuienLeeDto(
             estado == EstadoLecturaTenantTce.SinConsentimiento ? null : new ConsentimientoVigenteDto(Guid.NewGuid(), fecha, "v1", null),
             [new TenantTceQuienLeeDto(Guid.NewGuid(), null, revocada ? fecha : null, EstadoConfirmacionPar.Confirmado, 0, null,
-                [new ContratoQuienLeeDto(contratoId, Guid.NewGuid(), null, "Activo", DateOnly.FromDateTime(fecha), null, true)], estado)],
+                [new ContratoQuienLeeDto(contratoId, Guid.NewGuid(), null, "Activo", DateOnly.FromDateTime(fecha), null, enVigor)], estado)],
             TieneCuentaPropiaAdministradora: true);
     }
 }
@@ -104,13 +104,14 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
     [Theory]
-    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, false, EstadoEntregaTec.SinEntrega)]
-    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, false, EstadoEntregaTec.SinEntrega)]
-    [InlineData(EstadoLecturaTenantTce.Lee, false, EstadoEntregaTec.LecturaVigente)]
-    [InlineData(null, false, EstadoEntregaTec.NoDisponible)]
-    [InlineData(null, true, EstadoEntregaTec.NoDisponible)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, true, false, EstadoEntregaTec.SinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, true, false, EstadoEntregaTec.SinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.Lee, true, false, EstadoEntregaTec.LecturaVigente)]
+    [InlineData(EstadoLecturaTenantTce.Lee, false, false, EstadoEntregaTec.SinEntrega)]
+    [InlineData(null, true, false, EstadoEntregaTec.NoDisponible)]
+    [InlineData(null, true, true, EstadoEntregaTec.NoDisponible)]
     public async Task La_lectura_informa_sin_impedir_la_subida_ni_alterar_veredictos(
-        EstadoLecturaTenantTce? lectura, bool falla, EstadoEntregaTec entrega)
+        EstadoLecturaTenantTce? lectura, bool enVigor, bool falla, EstadoEntregaTec entrega)
     {
         var fila = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true);
         var mediador = new MediadorDePrueba([
@@ -119,7 +120,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             fila with { Id = Guid.NewGuid(), Veredicto = Aceptado() },
         ])
         {
-            Panorama = lectura is { } estado ? LecturaParaEntregaTec.Panorama(ContratoId, estado) : null,
+            Panorama = lectura is { } estado ? LecturaParaEntregaTec.Panorama(ContratoId, estado, enVigor) : null,
             FallaLectura = falla,
         };
 

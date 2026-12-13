@@ -231,6 +231,8 @@
                 .Where(e => e != EstadoRequerimientoTec.Guardado || _todos.Any(r => r.Estado == e))
                 .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
                 .ToList();
+            _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
+                .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
             _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
                 .Select(c => new PestanaDefinicion(c, c)
                 {

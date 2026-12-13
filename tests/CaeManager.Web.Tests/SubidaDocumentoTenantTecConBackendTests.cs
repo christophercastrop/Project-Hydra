@@ -339,8 +339,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
     [Theory]
     [InlineData(EstadoLecturaTenantTce.Lee, "Pendiente de validar")]
-    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, "Todavía no se entregan ni se validan.")]
-    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, "Todavía no se entregan ni se validan.")]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, "Ahora mismo no se entregan ni se validan.")]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, "Ahora mismo no se entregan ni se validan.")]
     [InlineData(null, "El estado de la entrega y la validación no está disponible.")]
     public void La_pantalla_con_los_adaptadores_reales_sube_y_al_cerrar_refresca_el_estado_del_requerimiento(
         EstadoLecturaTenantTce? lectura, string mensaje)

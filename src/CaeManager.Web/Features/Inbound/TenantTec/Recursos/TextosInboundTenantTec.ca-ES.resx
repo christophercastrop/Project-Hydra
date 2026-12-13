@@ -241,7 +241,7 @@
     <value>Desat</value>
   </data>
   <data name="AvisoSinEntrega" xml:space="preserve">
-    <value>Els documents que puges per a aquest contracte es desen a la teva organització. Encara no es lliuren ni es validen.</value>
+    <value>Els documents que puges per a aquest contracte es desen a la teva organització. Ara mateix no es lliuren ni es validen.</value>
   </data>
   <data name="AvisoEntregaDesconocida" xml:space="preserve">
     <value>Els documents que puges per a aquest contracte es desen a la teva organització. L’estat del lliurament i de la validació no està disponible.</value>
@@ -1000,7 +1000,7 @@
     <value>Seleccionar {0}</value>
   </data>
   <data name="AcAvisoPendientes" xml:space="preserve">
-    <value>Quedaran «Pendent de confirmar»: {0} confirma o rebutja l&apos;assignació. Els documents que ja tinguis s&apos;aporten sols al Centre com a «Pendent de validació»; el que falti ho puges després.</value>
+    <value>Quedaran «Pendent de confirmar»: {0} confirma o rebutja l&apos;assignació.</value>
   </data>
   <data name="AcAsignarN" xml:space="preserve">
     <value>Assignar {0} Treballadors</value>

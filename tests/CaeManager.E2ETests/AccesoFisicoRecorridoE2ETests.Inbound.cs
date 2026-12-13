@@ -16,7 +16,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     public async Task Sin_consentimiento_Ribera_asigna_y_guarda_el_PDF_pero_el_Tenant_TCE_no_recibe_la_asignacion()
     {
         const string trabajador = "Rubén Escartín Mur";
-        const string aviso = "Los documentos que subes para este contrato se guardan en tu organización. Todavía no se entregan ni se validan.";
+        const string aviso = "Los documentos que subes para este contrato se guardan en tu organización. Ahora mismo no se entregan ni se validan.";
         await using var contextoRibera = await fixture.Browser.NewContextAsync();
         var ribera = await EntrarAsync(contextoRibera, "usuario.ribera.inbound@caemanager.local");
         await AbrirAsync(ribera, "mis-contratos-acceso");
@@ -29,6 +29,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await ribera.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
         var dialogo = ribera.GetByRole(AriaRole.Dialog);
         await Expect(dialogo).ToContainTextAsync(aviso);
+        await Expect(dialogo).ToContainTextAsync("confirma o rechaza la asignación.");
         await dialogo.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {trabajador}" }).CheckAsync();
         await BotonDelDialogo(ribera, "Asignar 1 Trabajador").ClickAsync();
         await Expect(ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
@@ -256,7 +257,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(moncayo, $"mis-contratos-acceso/{contrato}");
         await moncayo.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
         var alta = moncayo.GetByRole(AriaRole.Dialog);
-        await Expect(alta).ToContainTextAsync("se aportan solos");
+        await Expect(alta).ToContainTextAsync("confirma o rechaza la asignación.");
+        await Expect(alta).Not.ToContainTextAsync("se aportan solos");
         await Expect(alta).Not.ToContainTextAsync("se guardan en tu organización");
         await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {Marina}" }).CheckAsync();
         await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {Javier}" }).CheckAsync();
