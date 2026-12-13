@@ -266,10 +266,12 @@ public partial class ContratosAccesoLista
             _altaVisible = false;
     }
 
-    private async Task AltaCreadaAsync(Guid id)
+    private Task AltaCreadaAsync(Guid id) => AltaAgrupadaCreadaAsync(1);
+
+    private async Task AltaAgrupadaCreadaAsync(int cantidad)
     {
         _altaVisible = false;
-        ToastService.Mostrar(Textos["ToastAlta"], TonoToast.Exito);
+        ToastService.Mostrar(cantidad == 1 ? Textos["ToastAlta"] : Textos["ToastAltaAgrupada", cantidad], TonoToast.Exito);
         await CargarAsync();
     }
 }

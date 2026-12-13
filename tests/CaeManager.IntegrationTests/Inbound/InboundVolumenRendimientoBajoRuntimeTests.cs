@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
@@ -15,6 +17,7 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -125,9 +128,10 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 /// «Documentos por validar» del Gestor CAE (<see cref="ObtenerColaValidacionInboundQueryHandler"/>, la «bandeja» de la § 2: ≤ 300
 /// ms con ~1.000 documentos pendientes) y el evaluador de aptitud sobre el Centro con más Trabajadores
 /// (<see cref="ObtenerAptosHoyDelCentroQueryHandler"/>, que la § 2 no fija: se publica la medida, sin umbral).
+/// En el informe y la reclamación compara el número de consultas EF del Centro mayor con el de todos los Centros (H-5).
 ///
 /// <para>
-/// <b>Qué se mide.</b> El handler entero, con una conexión nueva por llamada bajo cae_app_runtime y contexto firmado (RLS
+/// <b>Qué se cronometra.</b> El handler entero, con una conexión nueva por llamada bajo cae_app_runtime y contexto firmado (RLS
 /// efectiva), como una petición; una llamada de calentamiento y siete medidas, de las que se da la mediana. La cola incluye las
 /// lecturas entre Tenants (una función SECURITY DEFINER por contrato, con su traza en el Tenant propietario), que es el coste
 /// real de listarla hoy. No mide el pintado de la primera página ni la red (la § 2 pide «en servidor y primera página pintada»:
@@ -293,17 +297,17 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     [Fact]
     public async Task La_cola_de_validacion_lista_los_pendientes_del_perfil_y_se_mide_contra_300_ms()
     {
-        var consultas = 0;
+        var consultas = new List<string>();
         var (tiempos, filas) = await MedirAsync(async db =>
         {
-            consultas = 0;
+            consultas.Clear();
             var handler = new ObtenerColaValidacionInboundQueryHandler(
                 db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db,
                 new AutorizacionInboundQuePermite(), db);
             var cola = await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
-            consultas.Should().Be(7);
+            consultas.Should().HaveCount(7);
             return cola.Count;
-        }, () => consultas++);
+        }, consultas);
 
         // Duro: lo que prueba que se mide la cola del perfil y no una lista vacía o a medias.
         filas.Should().Be(PerfilVolumenInbound.PendientesEnLaCola,
@@ -313,7 +317,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var mediana = Mediana(tiempos);
         Publicar(
             $"MEDIDA cola de validación: {filas} documentos pendientes en {PerfilVolumenInbound.ContratosLeidos} contratos " +
-            $"leídos de {PerfilVolumenInbound.Contratos.Count}; {consultas} consultas EF; mediana {mediana} ms (mínimo {tiempos.Min()}, máximo {tiempos.Max()}; {Repeticiones} medidas tras calentar); " +
+            $"leídos de {PerfilVolumenInbound.Contratos.Count}; {consultas.Count} consultas EF; mediana {mediana} ms (mínimo {tiempos.Min()}, máximo {tiempos.Max()}; {Repeticiones} medidas tras calentar); " +
             $"umbral de la § 2: {UmbralColaMilisegundos} ms.");
 
         try
@@ -363,18 +367,80 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             "para el evaluador (sus filas más cercanas son 300 ms por página de listado y 500 ms para la ficha de un Centro).");
     }
 
+    [Fact]
+    public async Task Informe_y_reclamacion_conservan_el_Centro_mayor_sin_mas_lecturas_al_incluir_los_demas_Centros()
+    {
+        Guid mayor;
+        await using (var db = ContextoTce())
+            mayor = await db.Centros.Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+                .Select(c => c.Id).SingleAsync();
+
+        async Task<(InformeCumplimientoInboundDto Informe, ReclamacionRequisitosInboundDto Reclamacion,
+            int LecturasInforme, int LecturasReclamacion)> Medir(IReadOnlyList<Guid>? centroIds)
+        {
+            var consultas = new List<string>();
+            await using var contexto = ContextoTce(consultas);
+            var cartera = new AlcanceDatosServiceFalso(centroIds: centroIds);
+            var puerta = new AutorizacionInboundQuePermite();
+            using var servicios = new ServiceCollection()
+                .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                    contexto, new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, TimeProvider.System))
+                .BuildServiceProvider();
+            var mediador = new Mediator(servicios);
+
+            int Lecturas(string nombre)
+            {
+                // El Centro mayor ya tiene evidencias de Trabajadores de los siete Tenants TEC.
+                consultas.Count(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas")).Should().Be(PerfilVolumenInbound.TenantsTec);
+                Publicar($"H-5 {nombre} con {centroIds?.Count ?? PerfilVolumenInbound.Centros} Centros y " +
+                    $"{PerfilVolumenInbound.TenantsTec} Tenants TEC, {consultas.Count} consultas EF.");
+                return consultas.Count;
+            }
+
+            var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
+            var lecturasInforme = Lecturas("informe");
+            consultas.Clear();
+            var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                .Handle(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
+            return (informe, reclamacion, lecturasInforme, Lecturas("reclamación"));
+        }
+
+        var uno = await Medir([mayor]);
+        var todos = await Medir(null);
+        todos.LecturasInforme.Should().Be(uno.LecturasInforme);
+        todos.LecturasReclamacion.Should().Be(uno.LecturasReclamacion);
+        todos.Informe.Centros.Should().HaveCount(PerfilVolumenInbound.Centros);
+        todos.Informe.Centros.Single(c => c.CentroId == mayor).Should()
+            .BeEquivalentTo(uno.Informe.Centros.Single(), opciones => opciones.WithStrictOrdering());
+        var empresas = todos.Reclamacion.EmpresasContratistas;
+        empresas.SelectMany(e => e.Pendientes).Should().Contain(p => p.CentroId != mayor);
+        uno.Reclamacion.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotBeEmpty();
+        empresas.Select(e => e with
+        {
+            Pendientes = e.Pendientes.Where(p => p.CentroId == mayor).ToList(),
+            Avisos = e.Avisos.Where(a => a.CentroId == mayor).ToList()
+        })
+            .Where(e => e.Pendientes.Count + e.Avisos.Count > 0)
+            .Should().BeEquivalentTo(uno.Reclamacion.EmpresasContratistas, opciones => opciones.WithStrictOrdering());
+    }
+
     private async Task<(long[] Milisegundos, int Filas)> MedirAsync(Func<CaeManagerDbContext, Task<int>> ejecutar,
-        Action? contarConsulta = null)
+        List<string>? consultas = null)
     {
         // Calentamiento: JIT, plan de consulta y conexión del pool; no cuenta.
-        await using (var calentamiento = ContextoTce(contarConsulta))
+        await using (var calentamiento = ContextoTce(consultas))
             await ejecutar(calentamiento);
 
         var tiempos = new long[Repeticiones];
         var filas = 0;
         for (var i = 0; i < Repeticiones; i++)
         {
-            await using var db = ContextoTce(contarConsulta);
+            await using var db = ContextoTce(consultas);
             var reloj = Stopwatch.StartNew();
             filas = await ejecutar(db);
             tiempos[i] = reloj.ElapsedMilliseconds;
@@ -406,18 +472,19 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         new(fixture.Siembra.GestoraCaeId, Roles.GestorCae, tenantOrigenId: fixture.Siembra.TenantTceId);
 
     /// <summary>cae_app_runtime con contexto firmado: el Tenant TCE y su Gestora CAE, como una petición suya.</summary>
-    private CaeManagerDbContext ContextoTce(Action? contarConsulta = null)
+    private CaeManagerDbContext ContextoTce(List<string>? consultas = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             BaseDatosPostgresDePruebas.CadenaComoRuntime(fixture.Arnes.CadenaPropietario),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (consultas is not null)
+            opciones.LogTo((evento, _) => evento == RelationalEventId.CommandExecuted,
+                datos => consultas.Add(((CommandExecutedEventData)datos).Command.CommandText));
         opciones.AddInterceptors(
             new TenantSelladoInterceptor(tenant),
             new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), UsuarioGestora(), BaseDatosPostgresDePruebas.FirmanteContextoRls),
             new ConcurrenciaOptimistaInterceptor());
-        if (contarConsulta is not null)
-            opciones.LogTo((evento, _) => evento == RelationalEventId.CommandExecuted, _ => contarConsulta());
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 

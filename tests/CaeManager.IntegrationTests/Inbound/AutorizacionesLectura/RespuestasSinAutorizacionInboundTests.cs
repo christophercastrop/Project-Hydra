@@ -56,6 +56,7 @@ using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisi
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -102,6 +103,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private readonly Guid _porteroTce = Guid.NewGuid();
     private Guid _contratoPendiente, _usuarioRibera, _empresaContratistaLocal, _tipoSubida;
     private ContratoAcceso _contrato = null!;
+    private Centro _centroLocal = null!;
     private AsignacionTrabajadorContratoAcceso _asignacion = null!;
     private Guid _consentimientoAjeno;
     private Documento _documento = null!;
@@ -165,6 +167,12 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         var contraparte = Empresa.CrearComoContraparte("Empresa contratista local", "B10380194");
         activo.Empresas.Add(contraparte);
         _empresaContratistaLocal = contraparte.Id;
+        var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial local", "B10380186", false, null, null);
+        activo.Empresas.Add(clienteEmpresarial);
+        _centroLocal = new Centro(clienteEmpresarial.Id, clienteEmpresarial.Id, "Nave local");
+        // El alta ordena por Id. El Centro válido debe guardarse antes de buscar el ajeno o el inexistente.
+        activo.Entry(_centroLocal).Property(c => c.Id).CurrentValue = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        activo.Centros.Add(_centroLocal);
         activo.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_SomontanoPrueba",
             TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-10), ahora));
         await activo.SaveChangesAsync();
@@ -433,9 +441,21 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         async Task<(string Codigo, string Mensaje, TimeSpan? ReintentarTras)> EjecutarAsync(object comando)
         {
             await using var ambito = servicios.CreateAsyncScope();
+            var guardadosEnTransaccion = new HashSet<Guid>();
+            if (comando is CrearContratosAccesoCommand)
+            {
+                var db = Assert.IsType<CaeManagerDbContext>(ambito.ServiceProvider.GetRequiredService<IContratosAccesoQueryContext>());
+                db.SavedChanges += (_, _) =>
+                {
+                    if (db.Database.CurrentTransaction is not null)
+                        guardadosEnTransaccion.UnionWith(db.ContratosAcceso.Local.Select(c => c.CentroId));
+                };
+            }
             var respuesta = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(comando);
             var resultado = respuesta.Should().BeAssignableTo<Result>().Which;
             resultado.EsFallido.Should().BeTrue();
+            if (comando is CrearContratosAccesoCommand)
+                guardadosEnTransaccion.Should().ContainSingle().Which.Should().Be(_centroLocal.Id);
             (await ContarAsync(recuentos)).Should().Equal(antes);
             return (resultado.Error.Codigo, resultado.Error.Mensaje, resultado.Error.ReintentarTras);
         }
@@ -520,6 +540,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(c.CentroId, ContratoAccesoErrores.CentroNoEncontrado,
             id => new CrearContratoAccesoCommand(c.ClienteEmpresarialId, id, _empresaContratistaLocal, _hoy, null, null,
                 ContactoNombre: "Ana Ruiz", ContactoCorreo: "ana.ruiz@example.com"));
+        yield return new(c.CentroId, CrearContratosAccesoCommand.FalloEnCentro(1, ContratoAccesoErrores.CentroNoEncontrado),
+            id => new CrearContratosAccesoCommand(new CrearContratoAccesoCommand(
+                _centroLocal.ClienteId, _centroLocal.Id, _empresaContratistaLocal, _hoy, null, null,
+                ContactoNombre: "Ana Ruiz", ContactoCorreo: "ana.ruiz@example.com"), [id]));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new ActualizarContratoAccesoCommand(id, null, CambioNotasContrato.Fijar("Revisión"), c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
