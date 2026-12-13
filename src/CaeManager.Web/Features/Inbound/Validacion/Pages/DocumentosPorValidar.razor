@@ -13,7 +13,7 @@
    IA, así que nada entra en lote (B-27). «Exportar a Excel» de la maqueta tampoco está: no hay endpoint hasta B-21. La línea Inbound activa
    (gate B-01) la impone la base; la pantalla no tiene aún una consulta con la que ocultarse sola. *@
 <PageTitle>@TituloPagina</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@TituloPagina" />
+<TituloDePaginaSinPrerender Titulo="@(TituloPagina)" />
 
 <div class="contenedor-pagina lista-design dpv">
     <CabeceraListado Grupo="@TextosValidacion["Validacion"]" Titulo="@TextosValidacion["DocumentosPorValidar"]" Contador="@(HayDatos ? Visibles.Count : null)">
