@@ -10,8 +10,8 @@ public class SenalInboundConfiguration : IEntityTypeConfiguration<SenalInbound>
     public void Configure(EntityTypeBuilder<SenalInbound> builder)
     {
         // Respaldo en la base de SenalInbound. RLS, privilegios (el runtime no inserta ni borra), el disparador y la función
-        // app_inbound_senalar viven en la migración AnadeSenalesInbound; el tipo PerfilTrabajadorCambiado, en
-        // AnadeLecturaPerfilesDelContratoInbound (IN-43b).
+        // app_inbound_senalar viven en la migración AnadeSenalesInbound. RecuperaSenalesInbound añade
+        // app_inbound_recuperar_senal. AnadeLecturaPerfilesDelContratoInbound añade el tipo PerfilTrabajadorCambiado (IN-43b).
         builder.ToTable("SenalesInbound", t =>
         {
             t.HasCheckConstraint(
@@ -30,8 +30,8 @@ public class SenalInboundConfiguration : IEntityTypeConfiguration<SenalInbound>
 
         builder.Property(s => s.Tipo).HasConversion<string>().HasMaxLength(30).IsRequired();
 
-        // Idempotencia de app_inbound_senalar: una sola señal sin procesar por contrato, tipo y objeto (ON CONFLICT DO
-        // NOTHING). Procesada, el hueco se libera y una subida posterior vuelve a avisar.
+        // app_inbound_senalar y app_inbound_recuperar_senal comparten el límite de una señal sin procesar por
+        // contrato, tipo y objeto (ON CONFLICT DO NOTHING). La recuperación también respeta una señal ya procesada.
         builder.HasIndex(s => new { s.TenantId, s.ContratoAccesoId, s.Tipo, s.ObjetoId })
             .IsUnique()
             .HasFilter($"\"{nameof(SenalInbound.ProcesadaEnUtc)}\" IS NULL")

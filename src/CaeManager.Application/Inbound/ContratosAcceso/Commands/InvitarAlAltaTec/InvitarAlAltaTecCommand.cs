@@ -32,6 +32,7 @@ public sealed class InvitarAlAltaTecCommandHandler(
     IAutorizacionInbound autorizacionInbound,
     IInvalidadorAlcance invalidadorAlcance,
     IBloqueoEmpresaContratistaDelAtajo bloqueo,
+    PuedeConsultarInvitacionesAltaTec puedeConsultarInvitaciones,
     IInvitacionAltaTecRepository invitaciones,
     IUnitOfWork unitOfWork,
     ITransaccionDeComando transaccion,
@@ -62,7 +63,7 @@ public sealed class InvitarAlAltaTecCommandHandler(
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
         if (Validar(contrato, request.Version) is { } error)
             return Result.Fallo(error);
-        if (!correo.Habilitado || !invitaciones.PuedeIniciar)
+        if (!puedeConsultarInvitaciones() || !correo.Habilitado || !invitaciones.PuedeIniciar)
             return Result.Fallo(NoDisponible);
 
         var previa = await invitaciones.ObtenerAsync(contrato.Id, cancellationToken);

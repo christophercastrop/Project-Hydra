@@ -18,6 +18,7 @@ using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Subcontratas;
 using CaeManager.Application.Trabajadores.Deteccion;
@@ -36,6 +37,7 @@ public static class ApplicationServiceCollectionExtensions
         var ensamblado = Assembly.GetExecutingAssembly();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(ensamblado));
+        services.AddTransient<CrearContratoAccesoCommandHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Centros.Queries.ObtenerCentroPorId.ObtenerCentroPorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Clientes.Queries.ObtenerClientePorId.ObtenerClientePorIdQueryHandler>();
         services.AddScoped<IVisibilidadFichaDeAuditoria, Documentos.Queries.ObtenerDocumentoPorId.ObtenerDocumentoPorIdQueryHandler>();
@@ -128,6 +130,12 @@ public static class ApplicationServiceCollectionExtensions
             CaeManager.Application.Plataforma.RegistroLecturaSesionPrivilegiadaNoDisponible>();
         services.TryAddScoped<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada,
             CaeManager.Application.Plataforma.CoordenadaSesionPrivilegiadaAusente>();
+        services.AddScoped<PuedeConsultarInvitacionesAltaTec>(sp =>
+        {
+            // Incluso caducada, la selección mantiene cae_app_soporte, sin lectura de invitaciones.
+            var coordenada = sp.GetRequiredService<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada>();
+            return () => !coordenada.HaySeleccionada;
+        });
         services.AddScoped<IAutorizacionEscrituraEfectiva, AutorizacionEscrituraEfectiva>();
         services.AddScoped<CaeManager.Application.Comercial.LineaOutbound.IEstadoLineaOutbound,
             CaeManager.Application.Comercial.LineaOutbound.EstadoLineaOutboundService>();

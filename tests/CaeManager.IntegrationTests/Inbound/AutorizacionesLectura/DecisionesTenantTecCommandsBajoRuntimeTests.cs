@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
@@ -159,6 +160,107 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
+    public async Task Retirar_con_el_contrato_oculto_impide_que_la_reincorporacion_reanude_la_lectura_de_Ana()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        var asignada = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+        asignada.EsExitoso.Should().BeTrue();
+        await LeeAsync([_deEmpresa, _deAna], "control con la asignación confirmada por el Tenant TCE");
+
+        (await OcultasAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
+
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380236");
+            contexto.Empresas.Add(otra);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
+            contrato.AnadirParticipacion(otra.Id, _hoy.AddDays(-10));
+            await contexto.SaveChangesAsync();
+            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-1), _adminTce, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await NoLeeAsync("la Participación del Tenant TEC ya no está vigente");
+        (await OcultasAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty();
+        var fila = (await OcultasAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which;
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            var propia = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == asignada.Valor);
+            fila.Should().Be(new AsignacionSinContratoVisibleTecDto(_tce.Id, asignada.Valor, "Ana Pérez", true, propia.AsignadaEnUtc));
+        }
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId), default))).EsExitoso.Should().BeTrue();
+        (await OcultasAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
+
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
+            contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy);
+            await contexto.SaveChangesAsync();
+        }
+        await LeeAsync([_deEmpresa], "la Participación vuelve a dar lectura de la Empresa, pero no de Ana");
+        await using var tce = Contexto(_tce.Id, _usuarioTce);
+        (await new LectorDocumentosInboundEnBase(tce).ArchivoAutorizadoAsync(_pendiente, _deAna)).Should().BeNull();
+    }
+
+    private Task<IReadOnlyList<AsignacionSinContratoVisibleTecDto>> OcultasAsync(Guid tenant, Guid usuario) =>
+        EjecutarAsync(tenant, usuario, p => p.SinContratoVisible().Handle(new(), default));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Se_puede_retirar_con_Participacion_anulada_o_linea_Inbound_del_Tenant_TCE_caducada(bool anular)
+    {
+        var contratoId = _pendiente;
+        if (anular)
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            var propia = await contexto.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync();
+            var contratista = await contexto.Empresas.Where(e => e.Cif == "B10380194").Select(e => e.Id).SingleAsync();
+            var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380236");
+            contexto.Empresas.Add(otra);
+            var futuro = ContratoAcceso.Crear(propia, _centro, contratista, _hoy.AddDays(10), null, null);
+            futuro.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(futuro);
+            await contexto.SaveChangesAsync();
+            futuro.AnadirParticipacion(otra.Id, _hoy.AddDays(10));
+            await contexto.SaveChangesAsync();
+            contratoId = futuro.Id;
+        }
+
+        var asignada = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(contratoId, _centro, _ana), default));
+        asignada.EsExitoso.Should().BeTrue();
+        (await OcultasAsync(_tec.Id, _usuarioTec)).Should().BeEmpty("el contrato todavía es visible");
+
+        if (anular)
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == contratoId);
+            contrato.AnularParticipacion(contrato.EmpresaContratistaId, _adminTce, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+        else
+        {
+            await using var contexto = Contexto(_tce.Id);
+            var linea = await contexto.ProductosContratados.SingleAsync(p => p.TenantId == _tce.Id && p.Linea == LineaProductoContratado.Inbound);
+            var ahora = DateTime.UtcNow;
+            linea.Finalizar(ahora, ahora);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await OcultasAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty();
+        var fila = (await OcultasAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which;
+        fila.AsignacionId.Should().Be(asignada.Valor);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
+            new RetirarTrabajadorContratoAccesoCommand(fila.AsignacionId), default))).EsExitoso.Should().BeTrue();
+        (await OcultasAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Solo_por_Commands_confirmar_el_par_acepta_los_contratos_y_asignar_y_retirar_abren_y_cierran_la_lectura_del_Trabajador()
     {
         await NoLeeAsync("control: con consentimiento, pero los contratos esperan y el par no está confirmado (C3)");
@@ -232,12 +334,48 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(DecisionContratoTec.Aceptar, "Activo")]
+    [InlineData(DecisionContratoTec.Rechazar, "Rechazado")]
+    public async Task El_Tenant_TEC_ve_y_decide_el_contrato_Pendiente_con_Participacion_futura(DecisionContratoTec decision, string estado)
+    {
+        Guid futuro;
+        var inicio = _hoy.AddDays(10);
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var propia = await contexto.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync();
+            var contratista = await contexto.Empresas.Where(e => e.Cif == "B10380194").Select(e => e.Id).SingleAsync();
+            var contrato = ContratoAcceso.Crear(propia, _centro, contratista, inicio, null, null, pendienteDeConfirmar: true);
+            contrato.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(contrato);
+            await contexto.SaveChangesAsync();
+            futuro = contrato.Id;
+        }
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var lista = await new LectorContratosVinculadosTecEnBase(contexto).ContratosVinculadosAsync();
+            var pendiente = lista.Should().ContainSingle(c => c.ContratoAccesoId == futuro).Subject;
+            pendiente.Estado.Should().Be("PendienteDeConfirmar");
+            pendiente.FechaInicio.Should().Be(inicio);
+        }
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(futuro, decision), default))).EsExitoso.Should().BeTrue();
+        (await EstadoAsync(futuro)).Should().Be(estado);
+        if (decision == DecisionContratoTec.Aceptar)
+        {
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+                new AsignarTrabajadorContratoAccesoCommand(futuro, _centro, _ana), default))).EsExitoso.Should().BeTrue();
+            (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1);
+        }
+    }
+
     /// <summary>
     /// Hallazgo 1 de Codex en la PR #483 (CONTRATO de la coordinadora, 2026-12-10): el vínculo histórico del contrato no basta
     /// para asignar. <c>app_inbound_tec_participacion_asignable(p_contrato)</c> exige una Participación Activa del Tenant TEC y un contrato
-    /// no terminal, sin mirar fechas. Con el mismo criterio en el singular y en el lote: se rechaza con la Participación
-    /// retirada, con la Participación anulada y con el contrato finalizado; se permite con el contrato Pendiente de confirmar
-    /// y con uno aceptado que aún no ha empezado.
+    /// no terminal, sin mirar fechas. Antes de esa comprobación, ambos comandos buscan el contrato en la lista del
+    /// Tenant TEC. Una Participación Anulada o con retirada efectiva ya no permite encontrarlo.
     /// </summary>
     [Fact]
     public async Task Solo_se_asigna_con_Participacion_Activa_del_Tenant_TEC_y_contrato_no_terminal_aunque_no_haya_empezado()
@@ -275,14 +413,20 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             (retirada, anulada, finalizado, futuro) = (conRetirada.Id, conAnulada.Id, conCierre.Id, aunNoEmpieza.Id);
         }
 
-        foreach (var (contrato, motivo) in new[] { (retirada, "Participación retirada"), (anulada, "Participación anulada"), (finalizado, "contrato finalizado") })
+        var noEncontrado = DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo;
+        foreach (var (contrato, motivo, error) in new[]
+                 {
+                     (retirada, "Participación retirada", noEncontrado),
+                     (anulada, "Participación anulada", noEncontrado),
+                     (finalizado, "contrato finalizado", DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo),
+                 })
         {
             (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
                 new AsignarTrabajadorContratoAccesoCommand(contrato, _centro, _ana), default)))
-                .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, $"singular, {motivo}");
+                .Error.Codigo.Should().Be(error, $"singular, {motivo}");
             (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
                 new AsignarTrabajadoresContratoAccesoCommand(contrato, _centro, [_ana]), default)))
-                .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, $"lote, {motivo}");
+                .Error.Codigo.Should().Be(error, $"lote, {motivo}");
         }
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(0);
 
@@ -843,6 +987,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), C, repositorio ?? new DecisionesTenantTecRepository(C), C, C,
                 new BloqueoTrabajadoresAsignablesEnBase(C), TimeProvider.System);
+
+        public MediatR.IRequestHandler<ObtenerAsignacionesSinContratoVisibleTecQuery, IReadOnlyList<AsignacionSinContratoVisibleTecDto>> SinContratoVisible() =>
+            new ObtenerAsignacionesContratoTecQueryHandler(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(),
+                Cuentas(), new LectorContratosVinculadosTecEnBase(C), C, C, C);
 
         public RetirarTrabajadorContratoAccesoCommandHandler Retirar() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),

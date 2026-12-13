@@ -61,6 +61,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence.Seed;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -128,6 +129,8 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.ExcepcionesRequisito => ExcepcionesRequisito.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.EquivalenciasDocumentales => EquivalenciasDocumentales.AsNoTracking();
+    IQueryable<Guid> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.TiposDocumentoArchivadosIds =>
+        TiposDocumento.Where(t => t.Archivado).Select(t => t.Id);
 
     // Capas del contrato de acceso (B-15-esquema), del Tenant TCE con RLS por Tenant: Actividades y riesgos del contrato y
     // ajustes por contrato y requisito. Los lee la resolución por capas de la aptitud Inbound (B-15b).
@@ -406,8 +409,8 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.ConsentimientosLecturaDocumental => ConsentimientosLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.RevocacionesLecturaTenantTce => RevocacionesLecturaTenantTce;
-    // B-21a (X-3): señales sin datos del Tenant TEC al Tenant TCE, que solo inserta app_inbound_senalar. Sin lector
-    // todavía: el procesador de señales es B-12b.
+    // X-3: app_inbound_senalar entrega el aviso inmediato al Tenant TCE y app_inbound_recuperar_senal recupera
+    // los avisos de Documentos desde el Tenant TEC. El consumo en el Tenant TCE es independiente (B-12b).
     public DbSet<CaeManager.Domain.Inbound.Senales.SenalInbound> SenalesInbound => Set<CaeManager.Domain.Inbound.Senales.SenalInbound>();
     // B-21b (IN-D7 y D-4): índice de documentos por validar del Tenant TCE, solo metadatos. Sin escritor ni lector todavía:
     // lo escribe el procesador de señales (B-12b) y lo leen el selector de reclamación y la cola de Documentación pendiente.
@@ -1030,6 +1033,9 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    internal static bool TrabajadorAsignadoAlContrato(Guid contratoId, Guid trabajadorId) =>
+        throw new InvalidOperationException("La asignación del Trabajador solo se comprueba en PostgreSQL.");
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -1038,6 +1044,9 @@ public partial class CaeManagerDbContext(
         builder.MapearTextoDeBusqueda();
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
+        FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
+        builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
+            .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
 
         // Cifrado en reposo de credenciales de plataformas externas (ver Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Datos sensibles").
         var conversorCredenciales = new ValueConverter<string?, string?>(

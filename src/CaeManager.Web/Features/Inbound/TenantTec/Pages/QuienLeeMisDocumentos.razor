@@ -20,6 +20,8 @@
     <CabeceraListado Titulo="@Textos["QlTitulo"]"
                      Contador="@(_panorama is null ? null : _panorama.Clientes.Count)" />
 
+    <div role="status">@_confirmacionRetirada</div>
+
     @if (_cargando)
     {
         <EstadoCargando Filas="3" />
@@ -53,7 +55,11 @@
             </div>
             <p>@Textos["QlCobertura"]</p>
             <p class="det-sub">@Textos["QlAvisoValidar"]</p>
-            @if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
+            @if (_panorama.TieneCuentaPropiaAdministradora && autorizacion.Concedida && autorizacion.ConsentimientoId is { } id)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirRevocacionUnica(id)">@Textos["QlRevocarAutorizacion"]</Boton>
+            }
+            else if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
             {
                 if (_panorama.Autorizante is not null)
                 {
@@ -129,13 +135,9 @@
                                 }
                             </td>
                             <td class="req-accion">
-                                @if (_panorama.TieneCuentaPropiaAdministradora && revocadoEl is null)
+                                @if (_panorama.TieneCuentaPropiaAdministradora)
                                 {
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => _aRevocar = c">@Textos["Revocar"]</Boton>
-                                }
-                                else if (_panorama.TieneCuentaPropiaAdministradora)
-                                {
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AutorizarClienteAsync(c)">@Textos["Autorizar"]</Boton>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirCambioLectura(c)">@(revocadoEl is null ? Textos["Revocar"] : Textos["Autorizar"])</Boton>
                                 }
                             </td>
                         </tr>
@@ -146,9 +148,13 @@
             @* Confirmar a un Cliente «sin confirmar» se hace en «Contratos de acceso», que todavía no tiene entrada de menú. *@
             <p><a href="/inbound/mis-contratos-acceso" data-enlace-contratos>@Textos["McEnlace"]</a></p>
         }
+        @if (_panorama.TieneCuentaPropiaAdministradora && _panorama.Clientes.Any(c => c.AsignacionesSinContratoVisible.Count > 0))
+        {
+            <AsignacionesSinContratoVisible Clientes="_panorama.Clientes" AlTerminar="TrasRetiradaAsync" />
+        }
     }
 
-    @if (_errorAccion is not null && _dialogoAutorizacion is null && _aRevocar is null)
+    @if (_errorAccion is not null && _dialogoAutorizacion is null && _lecturaPendiente is null && _consentimientoARevocar is null)
     {
         <p role="alert" class="det-motivo">@_errorAccion</p>
     }
@@ -161,16 +167,31 @@
                               OnAutorizar="ConcederAsync" />
 }
 
-<DialogoConfirmacion Visible="@(_aRevocar is not null)" VisibleChanged="v => { if (!v) _aRevocar = null; }"
-                     Titulo="@Textos["QlRevocarTitulo", _aRevocar?.Cliente ?? string.Empty]" Mensaje="@Textos["QlRevocarIntro"]"
+<DialogoConfirmacion Visible="@(_consentimientoARevocar is not null)" VisibleChanged="v => { if (!v) _consentimientoARevocar = null; }"
+                     Titulo="@Textos["QlRevocarAutorizacion"]" Mensaje="@Textos["QlRevocarAutorizacionAviso"]"
                      TextoBotonConfirmar="@Textos["Revocar"]" TextoBotonDescartar="@Textos["Cancelar"]"
-                     EnProgreso="_enviando" OnConfirmar="RevocarAsync">
-    <ul class="ql-consecuencias">
-        <li>@Textos["QlRevocar1"]</li>
-        <li>@Textos["QlRevocar2"]</li>
-        <li>@Textos["QlRevocar3"]</li>
-        <li>@Textos["QlRevocar4"]</li>
-    </ul>
+                     EnProgreso="_enviando" OnConfirmar="RevocarAutorizacionAsync">
+    @if (_errorAccion is not null)
+    {
+        <p role="alert" class="det-motivo">@_errorAccion</p>
+    }
+</DialogoConfirmacion>
+
+<DialogoConfirmacion Visible="@(_lecturaPendiente is not null)" VisibleChanged="v => { if (!v) _lecturaPendiente = null; }"
+                     Titulo="@(Restablecer ? Textos["QlRestablecerTitulo", _lecturaPendiente?.Cliente ?? string.Empty] : Textos["QlRevocarTitulo", _lecturaPendiente?.Cliente ?? string.Empty])"
+                     Mensaje="@(Restablecer ? Textos["QlRestablecerIntro"] : Textos["QlRevocarIntro"])"
+                     TextoBotonConfirmar="@(Restablecer ? Textos["Autorizar"] : Textos["Revocar"])" TextoBotonDescartar="@Textos["Cancelar"]"
+                     VarianteConfirmar="@(Restablecer ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
+                     EnProgreso="_enviando" OnConfirmar="CambiarLecturaAsync">
+    @if (!Restablecer)
+    {
+        <ul class="ql-consecuencias">
+            <li>@Textos["QlRevocar1"]</li>
+            <li>@Textos["QlRevocar2"]</li>
+            <li>@Textos["QlRevocar3"]</li>
+            <li>@Textos["QlRevocar4"]</li>
+        </ul>
+    }
     @if (_errorAccion is not null)
     {
         <p role="alert" class="det-motivo">@_errorAccion</p>
@@ -251,7 +272,10 @@
     private string? _errorAccion;
     private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec Empresa)? _dialogoAutorizacion;
     private string? _confirmacion;
-    private LecturaClienteTec? _aRevocar;
+    private string? _confirmacionRetirada;
+    private LecturaClienteTec? _lecturaPendiente;
+    private bool Restablecer => _lecturaPendiente?.RevocadoEl is not null;
+    private Guid? _consentimientoARevocar;
     private LecturaClienteTec? _registroDe;
     private IReadOnlyList<RegistroLecturaTec> _registro = [];
     private string _filtroDocumento = string.Empty;
@@ -266,8 +290,18 @@
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
-    private async Task CargarAsync(bool trasConcesion = false)
+    private async Task TrasRetiradaAsync((string Mensaje, bool Exito) resultado)
     {
+        _errorAccion = resultado.Exito ? null : resultado.Mensaje;
+        _confirmacionRetirada = resultado.Exito ? resultado.Mensaje : null;
+        _confirmacion = null;
+        await CargarAsync(trasRetirada: true);
+    }
+
+    private async Task CargarAsync(bool trasConcesion = false, bool trasRetirada = false)
+    {
+        _consentimientoARevocar = null;
+        _lecturaPendiente = null;
         _cargando = true;
         _errorCarga = false;
         try
@@ -275,11 +309,10 @@
             _panorama = QuienLee.Disponible ? await QuienLee.ObtenerAsync() : null;
             if (_panorama is not { TieneCuentaPropiaAdministradora: true })
             {
-                _aRevocar = null;
                 _dialogoAutorizacion = null;
             }
         }
-        catch (Exception excepcion) when (trasConcesion || excepcion is not OperationCanceledException)
+        catch (Exception excepcion) when (trasConcesion || trasRetirada || excepcion is not OperationCanceledException)
         {
             if (!trasConcesion)
                 Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
@@ -287,7 +320,6 @@
             // Sin panorama nuevo no se conserva el anterior: tras una acción denegada, la cuenta propia que decía y el
             // diálogo abierto dejarían reintentar lo que el Command acaba de rechazar.
             _panorama = null;
-            _aRevocar = null;
             _dialogoAutorizacion = null;
         }
         finally
@@ -341,8 +373,29 @@
         _filtroHasta = null;
     }
 
+    private void AbrirRevocacionUnica(Guid id)
+    {
+        if (_enviando)
+            return;
+
+        _errorAccion = null;
+        _consentimientoARevocar = id;
+    }
+
+    private void AbrirCambioLectura(LecturaClienteTec lectura)
+    {
+        if (_enviando)
+            return;
+
+        _errorAccion = null;
+        _lecturaPendiente = lectura;
+    }
+
     private void AbrirAutorizacion()
     {
+        if (_enviando)
+            return;
+
         _errorAccion = null;
         if (_panorama?.Autorizante is { } empresa)
             _dialogoAutorizacion = (TextoAutorizacionUnica.Vigente, empresa);
@@ -356,6 +409,7 @@
         _enviando = true;
         try
         {
+            _confirmacionRetirada = null;
             RespuestaAccionTec? respuesta;
             try
             {
@@ -387,20 +441,25 @@
 
     // Se restablece la revocación que se ve en la fila, no «la vigente»: si otra cuenta Administrador del Tenant TEC la
     // restableció y volvió a revocar, el Command no cierra la nueva y el panorama se recarga. Sin revocación identificada no hay nada que enviar.
-    private Task AutorizarClienteAsync(LecturaClienteTec cliente) =>
-        EjecutarAsync(() => cliente.RevocacionId is { } revocacionId
-            ? QuienLee.AutorizarAsync(cliente.ClienteEmpresarialId, revocacionId)
-            : Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Error), "QlAutorizarError", null);
-
-    private Task RevocarAsync()
+    private Task CambiarLecturaAsync()
     {
-        var cliente = _aRevocar;
-        return cliente is null
-            ? Task.CompletedTask
-            : EjecutarAsync(() => QuienLee.RevocarAsync(cliente.ClienteEmpresarialId), "QlRevocarError", () => _aRevocar = null);
+        if (_lecturaPendiente is not { } lectura)
+            return Task.CompletedTask;
+
+        if (lectura.RevocadoEl is null)
+            return EjecutarAsync(() => QuienLee.RevocarAsync(lectura.ClienteEmpresarialId), "QlRevocarError");
+
+        return EjecutarAsync(() => lectura.RevocacionId is { } revocacionId
+            ? QuienLee.AutorizarAsync(lectura.ClienteEmpresarialId, revocacionId)
+            : Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Error), "QlAutorizarError");
     }
 
-    private async Task EjecutarAsync(Func<Task<RespuestaAccionTec>> accion, string claveError, Action? alTerminar)
+    private Task RevocarAutorizacionAsync() =>
+        _consentimientoARevocar is { } id
+            ? EjecutarAsync(() => QuienLee.RevocarAutorizacionUnicaAsync(id), "QlRevocarError")
+            : Task.CompletedTask;
+
+    private async Task EjecutarAsync(Func<Task<RespuestaAccionTec>> accion, string claveError)
     {
         if (_enviando || _panorama is not { TieneCuentaPropiaAdministradora: true })
         {
@@ -409,13 +468,13 @@
 
         _enviando = true;
         _confirmacion = null;
+        _confirmacionRetirada = null;
         _errorAccion = null;
         try
         {
             var respuesta = await accion();
             if (respuesta.Resultado == ResultadoAccionTec.Hecho)
             {
-                alTerminar?.Invoke();
                 await CargarAsync();
             }
             else

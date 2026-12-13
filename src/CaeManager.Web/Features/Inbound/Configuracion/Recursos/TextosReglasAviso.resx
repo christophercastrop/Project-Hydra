@@ -345,6 +345,12 @@
   <data name="FaltaCuerpo" xml:space="preserve">
     <value>Escribe un cuerpo de hasta 4000 caracteres.</value>
   </data>
+  <data name="SinAsunto" xml:space="preserve">
+    <value>(sin asunto)</value>
+  </data>
+  <data name="SinCuerpo" xml:space="preserve">
+    <value>(sin cuerpo)</value>
+  </data>
   <data name="Asunto" xml:space="preserve">
     <value>Asunto</value>
   </data>

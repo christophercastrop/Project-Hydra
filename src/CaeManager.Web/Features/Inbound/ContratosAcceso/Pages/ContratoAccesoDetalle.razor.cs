@@ -4,7 +4,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
-using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -12,6 +11,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
@@ -42,7 +42,6 @@ public partial class ContratoAccesoDetalle
     [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
-    [Inject] private ICoordenadaSesionPrivilegiada Coordenada { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
@@ -71,6 +70,7 @@ public partial class ContratoAccesoDetalle
             return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
         }
     }
+    private readonly SerieDeLecturas _serie = new();
     private int _lecturaFicha;
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
@@ -83,11 +83,14 @@ public partial class ContratoAccesoDetalle
     private bool _puedeEscribir;
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
+    private bool _envioSinEstado;
     private bool _editandoCondiciones;
     private bool _editandoFinYNotas;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
+    private Guid? _participacionHistorial;
+    private PanelActividadesContrato? _actividades;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
@@ -97,6 +100,7 @@ public partial class ContratoAccesoDetalle
     private const string PestanaSolicitudes = "Solicitudes";
     private const string PestanaTrabajadores = "Trabajadores";
     private const string PestanaParticipaciones = "Participaciones";
+    private const string PestanaActividades = "Actividades";
     private const string PestanaEmpresas = "Empresas";
     private const string PestanaRequerimientos = "Requerimientos";
 
@@ -106,7 +110,7 @@ public partial class ContratoAccesoDetalle
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
     private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
-    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true;
+    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true && _actividades?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
 
@@ -116,7 +120,7 @@ public partial class ContratoAccesoDetalle
     private bool PuedeVincular =>
         !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
-    private bool PuedeInvitar => PuedeVincular && _puedeEscribir && !Coordenada.HaySeleccionada
+    private bool PuedeInvitar => PuedeVincular && _puedeEscribir
         && _invitacion is { Habilitada: true, PuedeEnviar: true, SinContacto: false }
         && (_invitacion.Estado is null or EstadoInvitacionAltaTecInbound.Pendiente
             || _invitacion is { Estado: EstadoInvitacionAltaTecInbound.Fallida, Version: not null });
@@ -125,7 +129,7 @@ public partial class ContratoAccesoDetalle
     private string BotonInvitacion => EsReintento ? Textos["InvReintentar"] : Textos["InvEnviar"];
     private bool FaltaContacto => PuedeVincular && _invitacion is
     { Habilitada: true, SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
-    private bool MostrarInvitacion => _puedeEscribir && !Coordenada.HaySeleccionada
+    private bool MostrarInvitacion => _puedeEscribir
         && (_avisoInvitacion is not null || PuedeInvitar || FaltaContacto || EstadoInvitacion is not null);
 
     private string? EstadoInvitacion => _invitacion?.Estado switch
@@ -234,6 +238,7 @@ public partial class ContratoAccesoDetalle
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaParticipaciones, TextosParticipaciones["Pestana"]),
+                new PestanaDefinicion(PestanaActividades, TextosActividades["Pestana"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];
@@ -256,6 +261,8 @@ public partial class ContratoAccesoDetalle
         _visita++;
         _fila = null;
         _participaciones = null;
+        _actividades = null;
+        _participacionHistorial = null;
         _renovando = false;
         _vinculando = false;
         _editandoCondiciones = false;
@@ -264,11 +271,27 @@ public partial class ContratoAccesoDetalle
         _enProgreso = false;
         _errorAccion = null;
         _resultadoAsignaciones = null;
+        ReiniciarInvitacion();
+    }
+
+    private void ReiniciarInvitacion()
+    {
+        _invitacion = null;
+        _avisoInvitacion = null;
+        _envioSinEstado = false;
     }
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
 
-    private Task ActualizarParticipacionesAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
+    private Task ReleerFichaAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
+
+    private Task ActualizarActividadesAsync(Guid contratoId)
+    {
+        if (Id != contratoId) return Task.CompletedTask;
+        // El panel se monta con la ficha releída, también si hubo que reintentar la lectura.
+        _pestanaActiva = PestanaRequerimientos;
+        return ReleerFichaAsync(contratoId);
+    }
 
     // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
     private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
@@ -280,7 +303,7 @@ public partial class ContratoAccesoDetalle
 
     private Task ActualizarTrabajadoresAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
 
-    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? avisoInvitacion = null)
+    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? codigoFalloEnvio = null)
     {
         if (Id != contratoId) return;
         var lectura = ++_lecturaFicha;
@@ -289,8 +312,7 @@ public partial class ContratoAccesoDetalle
             _accion = AccionContrato.Ninguna;
             _enProgreso = false;
         }
-        _invitacion = null;
-        _avisoInvitacion = null;
+        ReiniciarInvitacion();
         // Mientras se relee la ficha, las filas visibles pueden ser anteriores a la decisión.
         _asignacionesReleidas = false;
         _cargando = mostrarEsqueleto;
@@ -298,7 +320,9 @@ public partial class ContratoAccesoDetalle
         _errorCarga = false;
         try
         {
-            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId));
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (lectura != _lecturaFicha) return;
+            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId) { IncluirActividades = true });
             if (lectura != _lecturaFicha) return;
             if (contrato is null)
             {
@@ -316,15 +340,21 @@ public partial class ContratoAccesoDetalle
             var actividades = await Actividad.ObtenerAsync([contrato.Id]);
             var puedeEscribir = await PuedeEscribirAsync();
             if (lectura != _lecturaFicha) return;
-            // La coordenada, incluso caducada, selecciona cae_app_soporte, sin lectura de invitaciones.
-            if (puedeEscribir && !Coordenada.HaySeleccionada)
+            if (puedeEscribir)
             {
                 try
                 {
                     var invitacion = await Mediator.Send(new ObtenerEstadoInvitacionAltaTecQuery(contrato.Id));
                     if (lectura != _lecturaFicha) return;
                     _invitacion = invitacion;
-                    _avisoInvitacion = avisoInvitacion;
+                    _envioSinEstado = invitacion is null && codigoFalloEnvio is not null;
+                    _avisoInvitacion = codigoFalloEnvio switch
+                    {
+                        null => null,
+                        _ when _envioSinEstado => Textos["InvNoDisponible"].Value,
+                        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
+                        _ => Textos["InvErrorEnvio"].Value,
+                    };
                 }
                 catch (Exception)
                 {
@@ -399,7 +429,9 @@ public partial class ContratoAccesoDetalle
         var lectura = _lecturaFicha;
         try
         {
-            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (lectura != _lecturaFicha) return;
+            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id) { IncluirActividades = true });
             if (contrato is null || lectura != _lecturaFicha) return;
             var ficha = await Resolutor.ResolverFichaAsync(contrato);
             if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
@@ -410,7 +442,10 @@ public partial class ContratoAccesoDetalle
         }
     }
 
-    private void CambiarPestana(string id) => _pestanaActiva = id;
+    private void CambiarPestana(string id)
+    {
+        if (_actividades?.DialogoAbierto != true) _pestanaActiva = id;
+    }
 
     private void IrABreadcrumb(int indice)
     {
@@ -541,9 +576,7 @@ public partial class ContratoAccesoDetalle
         }
 
         // El cotejo nunca se describe por su resultado. La relectura decide si cabe un reintento y con qué versión.
-        var mostrarError = resultado.EsFallido && resultado.Error.Codigo is not
-            ("Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada");
-        await CargarFichaAsync(contratoId, mostrarEsqueleto: true, avisoInvitacion: mostrarError ? Textos["InvErrorEnvio"].Value : null);
+        await CargarFichaAsync(contratoId, mostrarEsqueleto: true, codigoFalloEnvio: resultado.EsFallido ? resultado.Error.Codigo : null);
     }
 
     private async Task ConfirmarAccionAsync()

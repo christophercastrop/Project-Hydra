@@ -51,7 +51,10 @@ public class EquivalenciaDocumentalCommandsTests
 
     public EquivalenciaDocumentalCommandsTests()
     {
-        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas)
+        {
+            TiposDocumentoArchivadosIds = _tiposConsulta.TiposDocumento.Where(t => t.Archivado).Select(t => t.Id)
+        };
         _equivalencias = new EquivalenciasRepositorioFalso(_plantillasConsulta.Equivalencias);
         _formacion = Tipo("Carné de operador de plataforma elevadora", AmbitoAplicacion.Trabajador);
         _certificado = Tipo("Certificado de formación IPAF", AmbitoAplicacion.Trabajador);
@@ -91,6 +94,56 @@ public class EquivalenciaDocumentalCommandsTests
         datos!.AdmiteAlta.Should().BeTrue();
         datos.PuedeEditar.Should().BeTrue();
         datos.Activas.Should().Equal(new EquivalenciaDocumentalDto(vigente.Id, _certificado.Id, vigente.Version));
+    }
+
+    [Fact]
+    public async Task Archivar_el_tipo_entre_lecturas_impide_el_alta_incluso_tras_retirar_la_ultima_equivalencia()
+    {
+        await EquivalenciaGuardada();
+        (await Leer(_requisito.Id))!.AdmiteAlta.Should().BeTrue();
+
+        _formacion.Archivar(sustituto: null);
+        var datos = await Leer(_requisito.Id);
+
+        datos!.TipoRequisitoArchivado.Should().BeTrue();
+        datos.AdmiteAlta.Should().BeFalse();
+        datos.PuedeEditar.Should().BeTrue();
+        var fila = datos.Activas.Should().ContainSingle().Which;
+        var retirada = await Retirar().Handle(new RetirarEquivalenciaDocumentalCommand(fila.Id, fila.Version), CancellationToken.None);
+        retirada.EsExitoso.Should().BeTrue();
+
+        var sinEquivalencias = await Leer(_requisito.Id);
+        sinEquivalencias!.Activas.Should().BeEmpty();
+        sinEquivalencias.TipoRequisitoArchivado.Should().BeTrue();
+        sinEquivalencias.AdmiteAlta.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public async Task Archivar_el_tipo_propio_afecta_a_todas_las_equivalencias_y_el_equivalente_solo_a_su_fila(
+        bool propioArchivado, bool equivalenteArchivado, bool certificadoSinEfecto)
+    {
+        var certificado = await EquivalenciaGuardada();
+        var otro = Tipo("Otro certificado", AmbitoAplicacion.Trabajador);
+        var segunda = EquivalenciaDocumental.Crear(otro, _requisito);
+        _equivalencias.Filas.Add(segunda);
+        if (propioArchivado) _formacion.Archivar(sustituto: null);
+        if (equivalenteArchivado) _certificado.Archivar(sustituto: null);
+
+        var datos = await Leer(_requisito.Id);
+
+        datos!.PuedeEditar.Should().BeTrue();
+        datos.TipoRequisitoArchivado.Should().Be(propioArchivado);
+        datos.AdmiteAlta.Should().Be(!propioArchivado);
+        datos.Activas.Should().BeEquivalentTo(new[]
+        {
+            new EquivalenciaDocumentalDto(certificado.Id, _certificado.Id, certificado.Version, propioArchivado, equivalenteArchivado),
+            new EquivalenciaDocumentalDto(segunda.Id, otro.Id, segunda.Version, propioArchivado)
+        });
+        datos.Activas.Single(e => e.Id == certificado.Id).SinEfectoPorTipoArchivado.Should().Be(certificadoSinEfecto);
     }
 
     [Fact]

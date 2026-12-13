@@ -71,17 +71,32 @@ public sealed class ServicioReglasAvisoConBackend(ISender mediador, IStringLocal
 
 // ------------------------------------------------------------------------------------------------ Gobierno de Inbound (pantalla 20, B-36)
 
-public sealed record CadenaConfigurada(CadenaInbound Id, string Situacion, string Modo, string Funcionamiento);
+public sealed record CadenaConfigurada(CadenaInbound Id, string Situacion, ModoCadena Modo, string RotuloModo, string Funcionamiento);
 
 public sealed record CambioDeAjusteInbound(int Version, DateTime CuandoUtc, string Ajuste, string Antes, string Despues);
 
 public sealed record ConfiguracionCadenasInbound(
     int Version, bool EsPorOmision, IReadOnlyList<CadenaConfigurada> Cadenas,
-    IReadOnlyList<CambioDeAjusteInbound> Historial, int? AntesDeVersion);
+    IReadOnlyList<CambioDeAjusteInbound> Historial, int? AntesDeVersion, bool PuedeCambiarModo);
+
+public enum ResultadoCambioCadena
+{
+    Guardado,
+    Conflicto,
+    SinPermiso,
+    Rechazado,
+    SeleccionObsoleta,
+    OrganizacionSuspendida,
+    SoloLecturaComercial,
+    RolSoloLectura,
+    SesionPrivilegiadaSoloLectura,
+    SinLineaInbound,
+}
 
 public interface IConfiguracionCadenasInbound
 {
     Task<ConfiguracionCadenasInbound?> ObtenerAsync(int? antesDeVersion = null, CancellationToken cancellationToken = default);
+    Task<ResultadoCambioCadena> CambiarModoAsync(CadenaInbound cadena, ModoCadena modo, int versionEsperada, CancellationToken cancellationToken = default);
 }
 
 public sealed record TenantTceConvalidable(Guid Id, string Nombre, string Nota);

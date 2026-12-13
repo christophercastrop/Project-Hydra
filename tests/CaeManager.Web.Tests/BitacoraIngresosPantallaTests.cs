@@ -576,12 +576,12 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = await ResumenConFechasAsync();
         var consultas = mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Count();
 
-        cut.Find("button[data-agrupar=empresa]").Click();
+        await cut.Find("button[data-agrupar=empresa]").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("table[data-tabla=resumen] thead th")[0].TextContent.Trim().Should().Be("Empresa contratista");
         cut.FindAll("tbody tr").Select(f => f.GetAttribute("data-resumen")).Should().Equal("Montajes Moncayo S.L.");
 
-        cut.Find("button[data-agrupar=centro]").Click();
+        await cut.Find("button[data-agrupar=centro]").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("table[data-tabla=resumen] thead th")[0].TextContent.Trim().Should().Be("Centro");
         cut.FindAll("tbody tr").Select(f => f.GetAttribute("data-resumen")).Should().Equal("Planta Zaragoza Norte");
@@ -639,7 +639,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
     {
         PrepararInforme();
         var cut = await ResumenConFechasAsync();
-        cut.Find($"button[data-agrupar={agrupar}]").Click();
+        await cut.Find($"button[data-agrupar={agrupar}]").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("table[data-tabla=resumen] thead th")[4].TextContent.Trim().Should().Be("Media por día");
         cut.Find($"tr[data-resumen='{fila}'] td:nth-child(5)").TextContent.Trim().Should().Be(media);

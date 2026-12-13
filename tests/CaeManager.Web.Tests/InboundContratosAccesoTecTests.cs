@@ -308,7 +308,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         var cut = Pintar(new ContratosDoble([]));
 
-        cut.Markup.Should().Contain("Todavía no tienes contratos de acceso");
+        cut.Markup.Should().Contain("No hay contratos de acceso visibles")
+            .And.Contain("participará más adelante");
         cut.FindAll("table").Should().BeEmpty();
     }
 
@@ -659,6 +660,9 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
         public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
             string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
 
         public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) => throw new NotSupportedException();
 

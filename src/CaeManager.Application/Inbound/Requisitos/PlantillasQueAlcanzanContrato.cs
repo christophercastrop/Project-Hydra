@@ -34,7 +34,7 @@ internal static class PlantillasQueAlcanzanContrato
             .Where(r => r.ContratoAccesoId == contrato.Id)
             .Select(r => r.RiesgoId)
             .ToListAsync(cancellationToken);
-        return Filtrar(plantillas, contrato.CentroId, [contrato.ClienteEmpresarialId], actividadIds, riesgoIds);
+        return Filtrar(plantillas, [contrato.CentroId], [contrato.ClienteEmpresarialId], actividadIds, riesgoIds);
     }
 
     private static IQueryable<ActividadContrato> ActividadesNoAnuladas(IContratosAccesoQueryContext contexto) =>
@@ -70,17 +70,17 @@ internal static class PlantillasQueAlcanzanContrato
     }
 
     /// <summary>
-    /// Filtra <paramref name="plantillas"/> a las activas que alcanzan a alguno de unos contratos del Centro
-    /// <paramref name="centroId"/>: la de ese Centro, la de exigencias de uno de sus Clientes empresariales, la de una de sus
+    /// Filtra <paramref name="plantillas"/> a las activas que alcanzan a algún contrato de los Centros
+    /// <paramref name="centroIds"/>: las de esos Centros, la de exigencias de uno de sus Clientes empresariales, la de una de sus
     /// Actividades o la de uno de sus riesgos Validados. Con un solo contrato es exactamente lo que le alcanza; con varios es la
-    /// unión, y <see cref="Alcanza"/> reparte después cada plantilla a los contratos a los que alcanza. No aplica la visibilidad.
+    /// unión. Se reparte después por Centro y con <see cref="Alcanza"/>. No aplica la visibilidad.
     /// </summary>
     public static IQueryable<PlantillaRequisitos> Filtrar(
-        IQueryable<PlantillaRequisitos> plantillas, Guid centroId, List<Guid> clienteEmpresarialIds, List<Guid> actividadIds,
+        IQueryable<PlantillaRequisitos> plantillas, List<Guid> centroIds, List<Guid> clienteEmpresarialIds, List<Guid> actividadIds,
         List<Guid> riesgoIdsValidados) =>
         plantillas
             .Where(p => p.Activa
-                && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
+                && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId != null && centroIds.Contains(p.CentroId.Value)
                     || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
                     && p.ClienteEmpresarialId != null && clienteEmpresarialIds.Contains(p.ClienteEmpresarialId.Value)
                     || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
@@ -88,8 +88,7 @@ internal static class PlantillasQueAlcanzanContrato
                     && riesgoIdsValidados.Contains(p.RiesgoId.Value)));
 
     /// <summary>
-    /// De una plantilla que <see cref="Filtrar"/> ya devolvió para los contratos de un Centro, si alcanza a uno de ellos: el mismo
-    /// criterio, ya sin lo que <see cref="Filtrar"/> garantiza (que está activa y que la del Centro es la de ese Centro), con el
+    /// De una plantilla activa ya acotada al Centro del contrato, si le alcanza por el
     /// Cliente empresarial, las Actividades y los riesgos Validados de ese contrato.
     /// </summary>
     public static bool Alcanza(

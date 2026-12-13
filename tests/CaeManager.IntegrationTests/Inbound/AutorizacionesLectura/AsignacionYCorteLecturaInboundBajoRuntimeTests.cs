@@ -16,6 +16,7 @@ using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -410,6 +411,135 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await LeeAsync(_tce.Id, _usuarioTce, _pendiente, [_deEmpresa, _deAna]);
     }
 
+    [Fact]
+    public async Task Ni_otra_Empresa_activa_ni_el_vinculo_del_contrato_suplen_la_Participacion_anulada_o_eliminada()
+    {
+        var futuro = await PendienteFuturoAsync();
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Should().ContainSingle(c => c.ContratoAccesoId == futuro);
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == futuro);
+            contrato.AnularParticipacion(contrato.EmpresaContratistaId, _adminTce, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        // Solo la siembra puede marcar la baja lógica. El runtime carece de UPDATE sobre EstaEliminado.
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @id""", _pendiente);
+        await NoDecideNiEscribeAsync(futuro, "la Participación del Tenant TEC está anulada y la otra Empresa sigue activa");
+        await NoDecideNiEscribeAsync(_pendiente, "la Participación está eliminada");
+        await NoDecideNiEscribeAsync(_pendienteOtroTec, "la Participación pertenece a otro Tenant TEC");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task La_decision_solo_es_posible_antes_del_dia_de_la_retirada(int diasHastaRetirada)
+    {
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            // La aplicación solo registra retiradas hasta hoy. La base admite también una con efecto mañana.
+            var fechaRetirada = DiaDeNegocio.Hoy().AddDays(diasHastaRetirada);
+            (await contexto.ParticipacionesContratoAcceso.Where(p => p.ContratoAccesoId == _pendiente)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Estado, EstadoParticipacionContrato.Retirada)
+                    .SetProperty(p => p.FechaRetirada, fechaRetirada)
+                    .SetProperty(p => p.RetiradaPorUsuarioId, _adminTce)
+                    .SetProperty(p => p.RetiradaEnUtc, DateTime.UtcNow))).Should().Be(1);
+        }
+
+        if (diasHastaRetirada == 0)
+            await NoDecideNiEscribeAsync(_pendiente, "la retirada ya tiene efecto hoy en Madrid");
+        else
+            (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, false)).Should().Be("Rechazado");
+    }
+
+    [Fact]
+    public async Task La_decision_de_una_Participacion_futura_bloquea_su_anulacion_hasta_el_commit()
+    {
+        var futuro = await PendienteFuturoAsync();
+        await using var decision = Contexto(_tec.Id, _usuarioTec);
+        await using var transaccion = await decision.Database.BeginTransactionAsync();
+        (await DecidirAsync(decision, futuro, true)).Should().Be("Activo");
+        await using var tce = Contexto(_tce.Id, _adminTce);
+        var anulacion = AnularSoloParticipacionAsync(tce, futuro);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena,
+            ((NpgsqlConnection)decision.Database.GetDbConnection()).ProcessID, anulacion,
+            "la decisión retiene la Participación hasta confirmar la transacción");
+        await transaccion.CommitAsync();
+        (await anulacion).Should().Be(1);
+        (await EstadoAsync(futuro)).Should().Be("Activo");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_decision_espera_a_la_anulacion_y_revalida_la_Participacion_antes_de_escribir(bool bloqueaContratoPrimero)
+    {
+        var futuro = await PendienteFuturoAsync();
+        var antes = await FilaPendienteAsync(futuro);
+        await using var tce = Contexto(_tce.Id, _adminTce);
+        await using var transaccion = await tce.Database.BeginTransactionAsync();
+        if (bloqueaContratoPrimero)
+            await tce.Database.ExecuteSqlInterpolatedAsync(
+                $"""SELECT 1 FROM public."ContratosAcceso" WHERE "Id" = {futuro} FOR NO KEY UPDATE""");
+        else
+            (await AnularSoloParticipacionAsync(tce, futuro)).Should().Be(1);
+        var decision = DecidirAsync(_tec.Id, _usuarioTec, futuro, false);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena,
+            ((NpgsqlConnection)tce.Database.GetDbConnection()).ProcessID, decision,
+            "el rechazo espera a la anulación en curso");
+        // Si la decisión ya hubiera bloqueado la Participación antes del contrato, aquí habría un interbloqueo.
+        if (bloqueaContratoPrimero)
+            (await AnularSoloParticipacionAsync(tce, futuro)).Should().Be(1);
+        await transaccion.CommitAsync();
+        (await decision).Should().BeNull();
+        (await FilaPendienteAsync(futuro)).Should().Be(antes);
+    }
+
+    private async Task<Guid> PendienteFuturoAsync()
+    {
+        await using var contexto = Contexto(_tce.Id, _adminTce);
+        var anterior = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _pendiente);
+        var otra = Empresa.CrearComoContraparte("Otra Empresa contratista del contrato", "B10380202");
+        contexto.Empresas.Add(otra);
+        var inicio = _hoy.AddDays(10);
+        var futuro = ContratoAcceso.Crear(anterior.ClienteEmpresarialId, _centro, anterior.EmpresaContratistaId,
+            inicio, null, null, pendienteDeConfirmar: true);
+        futuro.VincularTenantContratista(_tec.Id);
+        futuro.AnadirParticipacion(otra.Id, inicio);
+        contexto.ContratosAcceso.Add(futuro);
+        await contexto.SaveChangesAsync();
+        return futuro.Id;
+    }
+
+    // Aislamos la fila que protege FOR SHARE. Si se renovara también la Version del contrato, su propio
+    // bloqueo podría hacer pasar las carreras incluso sin bloquear la Participación.
+    private Task<int> AnularSoloParticipacionAsync(CaeManagerDbContext contexto, Guid contrato) =>
+        contexto.ParticipacionesContratoAcceso.Where(p => p.ContratoAccesoId == contrato && p.TenantContratistaId == _tec.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Estado, EstadoParticipacionContrato.Anulada)
+                .SetProperty(p => p.RetiradaPorUsuarioId, _adminTce)
+                .SetProperty(p => p.RetiradaEnUtc, DateTime.UtcNow));
+
+    private async Task NoDecideNiEscribeAsync(Guid contrato, string motivo)
+    {
+        var antes = await FilaPendienteAsync(contrato);
+        foreach (var aceptar in new[] { true, false })
+        {
+            (await DecidirAsync(_tec.Id, _usuarioTec, contrato, aceptar)).Should().BeNull(motivo);
+            (await FilaPendienteAsync(contrato)).Should().Be(antes, motivo);
+        }
+    }
+
+    // xmin cambia incluso con un UPDATE que conserve Estado y Version.
+    private async Task<string> FilaPendienteAsync(Guid contrato)
+    {
+        await using var contexto = Contexto(_tce.Id, _adminTce);
+        return await contexto.Database.SqlQuery<string>($"""
+            SELECT xmin::text AS "Value" FROM public."ContratosAcceso"
+             WHERE "Id" = {contrato} AND "Estado" = 'PendienteDeConfirmar'
+            """).SingleAsync();
+    }
+
     /// <summary>
     /// El contrato es una fila del Tenant TCE, que la escribe bajo el runtime: sin el disparador devolvería a Activo lo que el
     /// Tenant TEC rechazó. Mutación declarada: quitar TR_ContratosAcceso_RechazoFinal deja esta prueba en rojo.
@@ -544,7 +674,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     /// <summary>
     /// Hallazgo 11 de la auditoría: «Quién lee mis documentos» toma de <c>app_inbound_tec_participacion_vigente()</c> si cada
     /// contrato vinculado da lectura hoy, con el predicado de la lectura efectiva. Retirada la Participación vinculada, el
-    /// contrato sigue Activo y en la lista de vinculados, pero ya no da lectura, ni al Tenant TCE ni en la pantalla.
+    /// contrato sigue Activo y la función de vigencia devuelve false. La lista del Tenant TEC deja de mostrarlo.
     /// <para>
     /// Se comparan las filas SQL completas que devuelve la función bajo <c>cae_app_runtime</c>, incluidas las propias con
     /// <c>false</c>, y no solo lo que deja pasar el lector, que descarta las <c>false</c>: así la prueba también cae si la
@@ -553,7 +683,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     /// </para>
     /// </summary>
     [Fact]
-    public async Task Participacion_vigente_sigue_a_la_lectura_efectiva_y_la_retirada_la_quita_sin_quitar_el_vinculo()
+    public async Task Retirar_la_Participacion_del_Tenant_TEC_corta_la_lectura_y_oculta_el_contrato_aunque_participe_otra_Empresa()
     {
         var delTec = await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec);
         delTec.Should().BeEquivalentTo(
@@ -590,6 +720,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
 
         (await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().Contain((_contrato, true),
             "añadir otra Empresa contratista sin vínculo conserva la lectura del Tenant TEC");
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Should().ContainSingle(v => v.ContratoAccesoId == _contrato);
 
         await using (var contexto = Contexto(_tce.Id, _adminTce))
         {
@@ -607,12 +738,14 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                 (_contrato, false), (_otroContrato, true), (_deOtroTce, true),
                 (_pendiente, false), (_otroPendiente, false), (_rechazado, false),
             ],
-            "el día de su retirada la Participación ya no da lectura (D3), como en la lectura del Tenant TCE, y el contrato sigue en la lista");
+            "el día de la retirada la función de vigencia aún devuelve el identificador con false (D3)");
         (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo([_otroContrato, _deOtroTce],
             "el lector sigue a la función");
         await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "la Participación vinculada está retirada");
-        var vinculado = (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Single(v => v.ContratoAccesoId == _contrato);
-        vinculado.Estado.Should().Be("Activo", "el vínculo histórico se conserva: el contrato sigue Activo y en la lista");
+        (await EstadoAsync(_contrato)).Should().Be("Activo");
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Select(v => v.ContratoAccesoId).Should().BeEquivalentTo(
+            [_otroContrato, _deOtroTce, _pendiente, _otroPendiente, _rechazado],
+            "la Participación de otra Empresa no permite al Tenant TEC seguir viendo el contrato");
     }
 
     private async Task<IReadOnlySet<Guid>> ConParticipacionVigenteAsync(Guid tenant, Guid usuario)
@@ -829,6 +962,11 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     private async Task<string?> DecidirAsync(Guid tenant, Guid usuario, Guid contrato, bool? aceptar)
     {
         await using var contexto = Contexto(tenant, usuario);
+        return await DecidirAsync(contexto, contrato, aceptar);
+    }
+
+    private static async Task<string?> DecidirAsync(CaeManagerDbContext contexto, Guid contrato, bool? aceptar)
+    {
         return (await contexto.Database.SqlQueryRaw<string?>(
             """SELECT public.app_inbound_tec_decidir_contrato(@contrato, @aceptar) AS "Value" """,
             new NpgsqlParameter("contrato", contrato),

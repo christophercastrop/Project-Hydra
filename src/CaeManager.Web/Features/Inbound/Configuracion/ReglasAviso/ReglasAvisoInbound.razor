@@ -317,12 +317,12 @@
                 }
                 <div class="ra-correo">
                     <div class="ra-correo-c">@T["Internos"]</div>
-                    <div class="ra-correo-a">@Logica.Sustituir(d.Asunto)</div>
+                    <div class="ra-correo-a">@(string.IsNullOrWhiteSpace(d.Asunto) ? T["SinAsunto"].Value : Logica.Sustituir(d.Asunto))</div>
                     @if (d.Disparador == DisparadorAvisoInbound.Vencimiento && _momentoTolerancia)
                     {
                         <span class="ra-tol">@T["EjemploTolerancia"]</span>
                     }
-                    <p class="ra-correo-t">@Logica.Sustituir(d.Cuerpo)</p>
+                    <p class="ra-correo-t">@(string.IsNullOrWhiteSpace(d.Cuerpo) ? T["SinCuerpo"].Value : Logica.Sustituir(d.Cuerpo))</p>
                 </div>
             </section>
         </DrawerFormulario>
@@ -539,6 +539,7 @@
 
     private Task CambiarEstadoAsync(ReglaAvisoDto regla)
     {
+        if (regla.SoloLectura) return Task.CompletedTask;
         var nombre = Logica.Nombre(regla.Ajustes.Nombre, regla.Ajustes.DeSerie);
         return AplicarAsync(new(regla.Activa ? AccionReglaAviso.Pausar : AccionReglaAviso.Reanudar, regla.Referencia),
             regla.Activa ? T["Pausa", nombre] : T["Reanudacion", nombre]);

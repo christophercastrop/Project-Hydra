@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
@@ -6,12 +7,15 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantCont
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Plataforma;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -32,6 +36,7 @@ public class InvitarAlAltaTecCommandTests
     private AlcanceMemoizadoRevocableFalso _cartera = new(new AlcanceDatosServiceFalso());
     private readonly VincularTenantContratistaCommandTests.BloqueoEmpresaFalso _bloqueo = new();
     private readonly InvitacionesFalsas _invitaciones = new();
+    private PuedeConsultarInvitacionesAltaTec _puedeConsultarInvitaciones = () => true;
     private readonly UnitOfWorkFalso _unidad = new();
     private readonly TransaccionFalsa _transaccion = new();
     private readonly CorreoFalso _correo = new();
@@ -56,6 +61,7 @@ public class InvitarAlAltaTecCommandTests
         new AutorizacionInboundQuePermite(),
         _cartera,
         _bloqueo,
+        _puedeConsultarInvitaciones,
         _invitaciones,
         _unidad,
         _transaccion,
@@ -73,9 +79,48 @@ public class InvitarAlAltaTecCommandTests
             _contratos,
             _cartera,
             new AutorizacionInboundQuePermite(),
+            _puedeConsultarInvitaciones,
             _invitaciones,
             _correo);
         return consulta.Handle(new(_contrato.Id), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Con_sesion_privilegiada_seleccionada_incluso_caducada_no_se_lee_envia_ni_reintenta(
+        bool caducada, bool reintento)
+    {
+        var seleccion = new SeleccionPrivilegiada(caducada, _contrato.TenantId);
+        var servicios = new ServiceCollection();
+        servicios.AddApplication();
+        servicios.AddSingleton<ICoordenadaSesionPrivilegiada>(seleccion);
+        servicios.AddSingleton<ISesionPrivilegiadaActual>(seleccion);
+        using var proveedor = servicios.BuildServiceProvider();
+        using var ambito = proveedor.CreateScope();
+        _puedeConsultarInvitaciones = ambito.ServiceProvider.GetRequiredService<PuedeConsultarInvitacionesAltaTec>();
+        if (reintento)
+        {
+            var ahora = _reloj.GetUtcNow().UtcDateTime;
+            var fallida = InvitacionAltaTecInbound.Solicitar(_contrato.Id, ahora);
+            fallida.ReservarEnvio(ahora);
+            fallida.ConfirmarFalloSinEnvio();
+            _invitaciones.Agregar(fallida);
+        }
+
+        (await ConsultarAsync()).Should().BeNull();
+        _invitaciones.Lecturas.Should().Be(0);
+        (await InvitarAsync(_invitaciones.Fila?.Version)).Error.Codigo.Should().Be("InvitacionAltaTec.NoDisponible");
+        _invitaciones.Lecturas.Should().Be(0);
+        _consultas.Cotejos.Should().BeEmpty();
+        _unidad.VecesGuardado.Should().Be(0);
+        _correo.Destinatarios.Should().BeEmpty();
+
+        seleccion.HaySeleccionada = false;
+        (await ConsultarAsync())!.PuedeEnviar.Should().BeTrue();
+        _invitaciones.Lecturas.Should().Be(1);
     }
 
     [Fact]
@@ -383,13 +428,30 @@ public class InvitarAlAltaTecCommandTests
         }
     }
 
+    private sealed class SeleccionPrivilegiada(bool caducada, Guid tenantId)
+        : ICoordenadaSesionPrivilegiada, ISesionPrivilegiadaActual
+    {
+        private readonly SesionPrivilegiadaActiva? _sesion = caducada ? null
+            : new(Guid.NewGuid(), Guid.NewGuid(), tenantId, CapacidadPrivilegio.SoporteLectura, null);
+
+        public bool HaySeleccionada { get; set; } = true;
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(HaySeleccionada ? _sesion : null);
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            ObtenerAsync(cancellationToken);
+    }
+
     internal sealed class InvitacionesFalsas : IInvitacionAltaTecRepository
     {
         public bool PuedeIniciar { get; set; } = true;
+        public int Lecturas { get; private set; }
         public InvitacionAltaTecInbound? Fila { get; private set; }
 
-        public Task<InvitacionAltaTecInbound?> ObtenerAsync(Guid contratoAccesoId, CancellationToken cancellationToken) =>
-            Task.FromResult(Fila?.ContratoAccesoId == contratoAccesoId ? Fila : null);
+        public Task<InvitacionAltaTecInbound?> ObtenerAsync(Guid contratoAccesoId, CancellationToken cancellationToken)
+        {
+            Lecturas++;
+            return Task.FromResult(Fila?.ContratoAccesoId == contratoAccesoId ? Fila : null);
+        }
 
         public void Agregar(InvitacionAltaTecInbound invitacion) => Fila = invitacion;
     }

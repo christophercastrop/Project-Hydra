@@ -83,7 +83,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,
     /// <c>AlcanceEmpresasContratistas</c> y el filtro por Empresa contratista de <c>ObtenerContratosAccesoQuery</c> leen las
     /// participaciones, y desde la parte 2c1 la aptitud y la comprobación de credencial citan la Empresa contratista de la
-    /// participación vigente. El resto de lectores de Application la leen todavía.
+    /// participación vigente. La cola de validación Inbound también resuelve la Empresa contratista por Participación
+    /// vigente del Tenant TEC autorizado. Otros lectores de Application aún usan esta columna.
     /// </summary>
     // shortcut: columna de compatibilidad hasta la parte 2 de IN-44, se retira cuando todos los lectores pasen por la participación
     public Guid EmpresaContratistaId { get; private set; }
@@ -605,9 +606,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// contrato tenga cargadas. La lectura entre Tenants de la base (funciones <c>app_inbound_*</c>) decide desde la parte
     /// 2b3 por la participación vigente, y desde la parte 2c1 también la aptitud y la comprobación de credencial
     /// (<see cref="ParticipacionVigenteDe"/>), así que retirar o anular la participación cierra esa lectura y ese acceso
-    /// aunque esta columna siga vinculada. El universo de contratos del informe de cumplimiento también sale de la
-    /// participación (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>), igual que su recuento,
-    /// que separa por Tenant TEC. Los demás lectores de Application siguen decidiendo por esta columna.
+    /// aunque esta columna siga vinculada. El informe de cumplimiento y la reclamación de requisitos valoran por
+    /// Participación vigente con vínculo único en el contrato para ese Tenant TEC. La reclamación también cuenta las
+    /// Participaciones vigentes sin vínculo único. Las caducidades siguen leyendo esta columna de compatibilidad.
     /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)

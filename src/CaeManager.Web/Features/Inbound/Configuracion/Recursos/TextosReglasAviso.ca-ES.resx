@@ -345,6 +345,12 @@
   <data name="FaltaCuerpo" xml:space="preserve">
     <value>Escriu un cos de fins a 4000 caràcters.</value>
   </data>
+  <data name="SinAsunto" xml:space="preserve">
+    <value>(sense assumpte)</value>
+  </data>
+  <data name="SinCuerpo" xml:space="preserve">
+    <value>(sense cos)</value>
+  </data>
   <data name="Asunto" xml:space="preserve">
     <value>Assumpte</value>
   </data>

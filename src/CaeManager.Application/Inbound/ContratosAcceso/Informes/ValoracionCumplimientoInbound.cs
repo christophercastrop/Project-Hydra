@@ -7,6 +7,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
@@ -35,7 +36,8 @@ internal sealed record RequisitoDeSujetoInbound(
 /// <summary>Un contrato de acceso visible que cuenta en el Centro, con el valor de todos sus requisitos obligatorios.</summary>
 internal sealed record ContratoValoradoInbound(ContratoAcceso Contrato, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
 
-internal sealed record ParticipacionValoradaInbound(Guid EmpresaContratistaId, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
+internal sealed record ParticipacionValoradaInbound(
+    Guid ContratoAccesoId, Guid EmpresaContratistaId, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
 
 /// <summary>
 /// Recorrido por Centro que comparten el informe de cumplimiento (IN-53a), el selector de reclamación (IN-52a) y las
@@ -49,15 +51,20 @@ internal sealed record ParticipacionValoradaInbound(Guid EmpresaContratistaId, I
 internal static class ValoracionCumplimientoInbound
 {
     /// <summary>
-    /// Centros candidatos visibles por Asignación de Cartera. Basta un vínculo en las participaciones del contrato activo y
-    /// vigente. La vigencia de la participación se comprueba al cargar los contratos que cuentan en cada Centro.
+    /// Centros candidatos visibles por Asignación de Cartera. La reclamación incluye también los Centros sin vínculos
+    /// para poder avisar de las participaciones vigentes sin vincular antes de descartar sus contratos.
     /// </summary>
     public static Task<List<Guid>> CentrosDelInformeAsync(
-        IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, DateOnly hoy, CancellationToken cancellationToken) =>
-        CentrosVisiblesAsync(contratosContext.ContratosAcceso.Where(c => c.Participaciones.Any(p => p.TenantContratistaId != null)),
-            alcanceDatos, hoy, cancellationToken);
+        IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, DateOnly hoy, CancellationToken cancellationToken,
+        bool incluirSinVinculo = false)
+    {
+        var contratos = contratosContext.ContratosAcceso;
+        if (!incluirSinVinculo)
+            contratos = contratos.Where(c => c.Participaciones.Any(p => p.TenantContratistaId != null));
+        return CentrosVisiblesAsync(contratos, alcanceDatos, hoy, cancellationToken);
+    }
 
-    // La reclamación y las caducidades siguen valorando el contrato completo con su vínculo de compatibilidad.
+    // Las caducidades siguen valorando el contrato completo con su vínculo de compatibilidad.
     public static Task<List<Guid>> CentrosDelUniversoAsync(
         IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, DateOnly hoy, CancellationToken cancellationToken) =>
         CentrosVisiblesAsync(contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null),
@@ -86,31 +93,22 @@ internal static class ValoracionCumplimientoInbound
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
     {
-        var datos = await CargarCentroAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
+        var centros = await CargarCentrosAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, [centroId], hoy,
             soloTrabajadoresConfirmados, cancellationToken);
-        if (datos is null)
-            return [];
-
-        return datos.Contratos.Select(contrato => new ContratoValoradoInbound(
-            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id], hoy))).ToList();
+        return centros.Count == 0 ? [] : ValorarContratos(centros.Single(), hoy);
     }
 
+    public static List<ContratoValoradoInbound> ValorarContratos(DatosCentro datos, DateOnly hoy) =>
+        datos.Contratos.Select(contrato => new ContratoValoradoInbound(
+            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id], hoy))).ToList();
+
     /// <summary>
-    /// El informe cuenta una vez por participación vigente, incluso si al Tenant TEC le faltan todas las evidencias de Empresa.
+    /// El informe y la reclamación cuentan una vez por participación vigente, incluso sin evidencias de Empresa.
     /// Como en la aptitud, solo acreditan las evidencias propias de ese Tenant TEC dentro del contrato.
     /// </summary>
-    public static async Task<List<ParticipacionValoradaInbound>> ValorarPorParticipacionAsync(
-        IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
-        IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
-        Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
+    public static List<ParticipacionValoradaInbound> ValorarPorParticipacion(DatosCentro datos, DateOnly hoy)
     {
-        var datos = await CargarCentroAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
-            soloTrabajadoresConfirmados, cancellationToken);
-        if (datos is null)
-            return [];
-
         var resultado = new List<ParticipacionValoradaInbound>();
         foreach (var contrato in datos.Contratos)
         {
@@ -122,55 +120,98 @@ internal static class ValoracionCumplimientoInbound
                     continue;
 
                 resultado.Add(new ParticipacionValoradaInbound(
-                    participacion.EmpresaContratistaId, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy)));
+                    contrato.Id, participacion.EmpresaContratistaId, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy)));
             }
         }
 
         return resultado;
     }
 
-    private sealed record DatosCentro(
-        IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, EvidenciaInbound> Evidencias,
+    internal sealed record DatosCentro(
+        Guid CentroId, IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, EvidenciaInbound> Evidencias,
         ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias);
 
-    private static async Task<DatosCentro?> CargarCentroAsync(
+    public static async Task<List<DatosCentro>> CargarCentrosAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
-        Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
+        List<Guid> centroIds, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken,
+        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null)
     {
-        var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
-        var contratos = new List<ContratoAcceso>();
-        foreach (var contrato in candidatos)
-        {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-                contratos.Add(contrato);
-        }
+        if (centroIds.Count == 0)
+            return [];
 
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(
+            contratosContext.ContratosAcceso.AsNoTracking().Where(c => centroIds.Contains(c.CentroId)), alcanceDatos, cancellationToken);
+        var sinVinculo = 0;
+        var conVinculoAmbiguo = 0;
+        var contratos = await ValoradorRequisitoInbound.ContratosDelLoteQueCuentanAsync(
+            visibles, hoy, cancellationToken, informarSinValorar is null && registroVinculos is null ? null : RevisarVinculos);
+        informarSinValorar?.Invoke(sinVinculo + conVinculoAmbiguo);
+        if (sinVinculo > 0)
+            registroVinculos?.LogWarning(
+                "Reclamación Inbound con {ParticipacionesSinVinculo} Participaciones sin valorar por vínculo ausente.", sinVinculo);
         if (contratos.Count == 0)
-            return null;
+            return [];
 
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidenciasDelCentro = await evidenciasContext.EvidenciasInbound.AsNoTracking()
+        var delLote = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .ToListAsync(cancellationToken);
-        var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, candidatos, evidenciasDelCentro, null,
-            contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
-            cancellationToken);
+        if (registroVinculos is not null)
+        {
+            // Una procedencia desconocida es distinta de la de una Participación histórica, que simplemente ya no cuenta.
+            var origenes = contratos.SelectMany(c => c.Participaciones.Select(p => (c.Id, p.TenantContratistaId))).ToHashSet();
+            foreach (var contratoId in delLote.Where(e => !origenes.Contains((e.ContratoAccesoId, e.TenantOrigenId)))
+                .Select(e => e.ContratoAccesoId).Distinct())
+                registroVinculos.LogWarning("Reclamación Inbound con evidencias sin vínculo de procedencia en el contrato {ContratoId}.", contratoId);
+        }
+
+        // Los «No apto» se reparten por Centro antes de filtrar las asignaciones. También cuentan los de
+        // contratos visibles que no generan filas, pero solo en Centros con algún contrato que sí cuenta.
+        var porCentro = contratos.ToLookup(c => c.CentroId);
+        var conContratos = porCentro.Select(g => g.Key).ToList();
+        var otros = await visibles.Where(c => conContratos.Contains(c.CentroId) && !contratoIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.CentroId })
+            .ToDictionaryAsync(c => c.Id, c => c.CentroId, cancellationToken);
+        var centroPorContrato = contratos.ToDictionary(c => c.Id, c => c.CentroId);
+        var noAptos = (await ValoradorRequisitoInbound.NoAptosAceptadosAsync(
+            evidenciasContext, otros.Keys.ToList(), delLote, null, cancellationToken))
+            .ToLookup(e => centroPorContrato.TryGetValue(e.ContratoAccesoId, out var centro) ? centro : otros[e.ContratoAccesoId]);
+
         var evidencias = soloTrabajadoresConfirmados
-            ? await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
-                contratosContext, evidenciasDelCentro, centroId, null, cancellationToken)
-            : evidenciasDelCentro;
+            ? await ValoradorRequisitoInbound.FiltrarConfirmadosDelLoteAsync(
+                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken)
+            : delLote;
+        var porContrato = evidencias.ToLookup(e => e.ContratoAccesoId);
 
         // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
         // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por
         // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale del valorador
         // Apto y marcado (DECISION_LOG 2026-11-26, «Como cumplido»).
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, ignorarInicioDelContrato: false,
+            contratosContext, plantillasContext, tiposContext, null, contratos, hoy, ignorarInicioDelContrato: false,
             cancellationToken);
 
-        return new DatosCentro(contratos, evidencias.ToLookup(e => e.ContratoAccesoId), noAptosDelCentro, exigencias);
+        return centroIds.Where(porCentro.Contains)
+            .Select(id => new DatosCentro(id, porCentro[id].ToList(), porContrato,
+                noAptos[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias))
+            .ToList();
+
+        // Se comprueba antes de descartar los contratos sin ninguna Participación vinculada.
+        void RevisarVinculos(ContratoAcceso contrato)
+        {
+            foreach (var grupo in contrato.Participaciones.Where(p => p.VigenteEn(hoy)).GroupBy(p => p.TenantContratistaId))
+            {
+                var cantidad = grupo.Count();
+                if (grupo.Key is null)
+                    sinVinculo += cantidad;
+                else if (cantidad > 1)
+                {
+                    conVinculoAmbiguo += cantidad;
+                    registroVinculos?.LogWarning("Reclamación Inbound sin atribución por vínculo ambiguo en el contrato {ContratoId}.", contrato.Id);
+                }
+            }
+        }
     }
 
     private static List<RequisitoDeSujetoInbound> ValorarSujetos(

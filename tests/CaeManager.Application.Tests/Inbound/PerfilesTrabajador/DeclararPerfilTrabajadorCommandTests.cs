@@ -640,6 +640,9 @@ public class DeclararPerfilTrabajadorCommandTests
         // Anota en vez de lanzar: el handler se traga las excepciones de la señal, así que lanzar no se vería.
         public List<Guid> DocumentosSenalados { get; } = [];
 
+        public Task RecuperarSenalAsync(Guid eventoId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Solo el despachador recupera señales.");
+
         public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {
             DocumentosSenalados.Add(documentoId);
