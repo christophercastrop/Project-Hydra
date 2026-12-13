@@ -681,6 +681,7 @@ public class DecisionesTenantTecHandlersTests
 
         var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
         aviso.TenantTceId.Should().Be(_tenantTce);
+        aviso.TienePendientes.Should().BeFalse();
         aviso.Contratos.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_activo.ContratoAccesoId);
 
         (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, confirmar), default)).EsExitoso.Should().BeTrue();
@@ -694,6 +695,7 @@ public class DecisionesTenantTecHandlersTests
         var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
         aviso.TenantTceId.Should().Be(_tenantTce);
         aviso.Nombre.Should().Be("Cliente S.A.");
+        aviso.TienePendientes.Should().BeTrue();
         aviso.Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo(
             [_activo.ContratoAccesoId, _pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId]);
 
@@ -711,6 +713,53 @@ public class DecisionesTenantTecHandlersTests
 
         _decisor.Llamadas.Should().BeEmpty("el rechazo de un contrato es final y el del par no: el aviso no rechaza contratos");
         (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty("un par decidido no vuelve a avisar");
+    }
+
+    [Theory]
+    [InlineData("Activo")]
+    [InlineData("PendienteDeConfirmar")]
+    public async Task El_ultimo_dia_avisa_hasta_la_medianoche_de_Madrid_aunque_en_UTC_siga_siendo_el_mismo_dia(string estado)
+    {
+        var fin = new DateOnly(2026, 7, 31);
+        var medianoche = new DateTimeOffset(2026, 7, 31, 22, 0, 0, TimeSpan.Zero);
+        _lector.Contratos.Clear();
+        _lector.Contratos.Add(Contrato(_tenantTce, estado) with { FechaFin = fin });
+
+        var antes = Avisos(reloj: new RelojFijo(medianoche.AddMinutes(-1)));
+        (await antes.Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle();
+
+        var despues = Avisos(reloj: new RelojFijo(medianoche));
+        SinAvisos(await despues.Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+    }
+
+    [Fact]
+    public async Task Los_pendientes_vencidos_o_con_cierre_real_no_abren_el_dialogo_del_par_con_un_activo()
+    {
+        var ayer = new DateOnly(2026, 7, 31);
+        _lector.Contratos.Clear();
+        _lector.Contratos.AddRange([
+            _activo, _pendiente with { FechaFin = ayer }, _otroPendiente with { FechaCierreReal = ayer },
+        ]);
+
+        var consulta = Avisos(reloj: new RelojFijo(new DateTimeOffset(2026, 8, 1, 12, 0, 0, TimeSpan.Zero)));
+        var aviso = (await consulta.Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
+        aviso.Contratos.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_activo.ContratoAccesoId);
+        aviso.TienePendientes.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_revocacion_sin_decision_solo_silencia_su_par_hasta_restablecer_la_lectura()
+    {
+        _lector.Contratos.Add(Contrato(_otroTce, "Activo"));
+        var revocacion = RevocacionLecturaTenantTce.Revocar(_otroTce, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
+        _repositorio.Revocaciones.Add(revocacion);
+
+        var antes = await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default);
+        antes.Valor.Should().ContainSingle().Which.TenantTceId.Should().Be(_tenantTce);
+
+        revocacion.Restablecer(Guid.NewGuid(), DateTime.UtcNow);
+        var despues = await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default);
+        despues.Valor.Select(a => a.TenantTceId).Should().BeEquivalentTo([_tenantTce, _otroTce]);
     }
 
     [Fact]
@@ -1066,17 +1115,24 @@ public class DecisionesTenantTecHandlersTests
 
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+
     private ObtenerAvisosContratoNuevoQueryHandler Avisos(
-        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null,
+        TimeProvider? reloj = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, new ConfirmacionesFalsas(_repositorio));
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, new ConfirmacionesFalsas(_repositorio), reloj ?? TimeProvider.System);
 
     /// <summary>Las confirmaciones del repositorio falso como lectura: lo que decide el Command lo ve la Query.</summary>
     private sealed class ConfirmacionesFalsas(RepositorioFalso repositorio) : IConsentimientoLecturaQueryContext
     {
         public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => Vacio<EmpresaAutorizanteTec>();
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Vacio<ConsentimientoLecturaDocumental>();
-        public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Vacio<RevocacionLecturaTenantTce>();
+        public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce =>
+            new TestAsyncQueryable<RevocacionLecturaTenantTce>(repositorio.Revocaciones.AsQueryable());
         public IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce =>
             new TestAsyncQueryable<ConfirmacionTenantTce>(repositorio.Confirmaciones.AsQueryable());
         public IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Vacio<AsignacionTrabajadorContratoAcceso>();
@@ -1159,6 +1215,7 @@ public class DecisionesTenantTecHandlersTests
     private sealed class RepositorioFalso : IDecisionesTenantTecRepository
     {
         public List<ConfirmacionTenantTce> Confirmaciones { get; } = [];
+        public List<RevocacionLecturaTenantTce> Revocaciones { get; } = [];
         public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
 
         public Task<ConfirmacionTenantTce?> ObtenerConfirmacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>

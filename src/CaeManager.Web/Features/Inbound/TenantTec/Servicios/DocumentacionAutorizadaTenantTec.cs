@@ -154,7 +154,8 @@ public sealed record AvisoContratoTec(
     string? Entran,
     IReadOnlyList<CentroAvisoTec> Centros,
     int? DocumentosAportados,
-    int? DocumentosPedidos);
+    int? DocumentosPedidos,
+    bool TienePendientes);
 
 /// <summary>Los avisos de cada Tenant TCE con el que el par está sin decidir y la confirmación de ese par.</summary>
 /// <remarks>

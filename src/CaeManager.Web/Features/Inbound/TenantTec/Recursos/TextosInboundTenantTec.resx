@@ -49,19 +49,19 @@
     <value>El {0}, por {1}</value>
   </data>
   <data name="AvNotaB" xml:space="preserve">
-    <value>Confirma a la organización titular del Centro si trabajas para ella.</value>
+    <value>Confirma al Cliente si trabajas para él.</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
     <value> Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos. Puedes hacerlo aquí o en </value>
-  </data>
-  <data name="AvOrganizacionPendiente" xml:space="preserve">
-    <value>Organización pendiente de confirmar</value>
   </data>
   <data name="AvPendiente" xml:space="preserve">
     <value>Pendiente de confirmar</value>
   </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisitos</value>
+  </data>
+  <data name="AvSoloActivos" xml:space="preserve">
+    <value>Puedes confirmar al Cliente {0} en</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
     <value>Sube tu </value>
