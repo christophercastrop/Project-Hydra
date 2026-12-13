@@ -972,7 +972,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public ObtenerAvisosContratoNuevoQueryHandler Avisos() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
-                new LectorContratosVinculadosTecEnBase(C), C);
+                new LectorContratosVinculadosTecEnBase(C), C, TimeProvider.System);
 
         /// <param name="trasBloquear">Si tiene valor, se ejecuta dentro de la transacción del Command, justo después de comprobar
         /// si el contrato admite asignaciones (y por tanto después de todos los FOR SHARE).</param>
