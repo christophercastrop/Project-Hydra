@@ -58,7 +58,7 @@ public sealed record ConsentimientoVigenteDto(Guid ConsentimientoId, DateTime Ot
 /// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
 /// <param name="EnVigor">Si el contrato en vigor cuenta hoy para la lectura por una Participación vigente vinculada al Tenant TEC
 /// (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
-/// Un contrato vinculado que ya no da lectura sigue en la lista, con false.</param>
+/// Una Participación Activa futura permite listar el contrato con false antes del inicio.</param>
 public sealed record ContratoQuienLeeDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, string Estado, DateOnly FechaInicio, DateOnly? FechaFin, bool EnVigor);
 
@@ -131,8 +131,8 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        // El vínculo histórico y la vigencia para la lectura se consultan por separado. La base aplica el mismo
-        // criterio de contrato y Participación que en la lectura efectiva del Tenant TCE.
+        // La lista incluye Participaciones futuras. La segunda consulta exige que tanto la Participación como
+        // el contrato estén en vigor para la lectura efectiva del Tenant TCE.
         var contratos = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
         var conParticipacionVigente = await contratosVinculados.ContratosConParticipacionVigenteAsync(cancellationToken);
         bool CuentaHoy(ContratoVinculadoTecDto c) => conParticipacionVigente.Contains(c.ContratoAccesoId);

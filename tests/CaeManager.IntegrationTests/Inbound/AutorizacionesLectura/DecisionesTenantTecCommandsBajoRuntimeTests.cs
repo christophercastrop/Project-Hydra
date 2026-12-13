@@ -232,12 +232,48 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(DecisionContratoTec.Aceptar, "Activo")]
+    [InlineData(DecisionContratoTec.Rechazar, "Rechazado")]
+    public async Task El_Tenant_TEC_ve_y_decide_el_contrato_Pendiente_con_Participacion_futura(DecisionContratoTec decision, string estado)
+    {
+        Guid futuro;
+        var inicio = _hoy.AddDays(10);
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var propia = await contexto.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync();
+            var contratista = await contexto.Empresas.Where(e => e.Cif == "B10380194").Select(e => e.Id).SingleAsync();
+            var contrato = ContratoAcceso.Crear(propia, _centro, contratista, inicio, null, null, pendienteDeConfirmar: true);
+            contrato.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(contrato);
+            await contexto.SaveChangesAsync();
+            futuro = contrato.Id;
+        }
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var lista = await new LectorContratosVinculadosTecEnBase(contexto).ContratosVinculadosAsync();
+            var pendiente = lista.Should().ContainSingle(c => c.ContratoAccesoId == futuro).Subject;
+            pendiente.Estado.Should().Be("PendienteDeConfirmar");
+            pendiente.FechaInicio.Should().Be(inicio);
+        }
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(futuro, decision), default))).EsExitoso.Should().BeTrue();
+        (await EstadoAsync(futuro)).Should().Be(estado);
+        if (decision == DecisionContratoTec.Aceptar)
+        {
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+                new AsignarTrabajadorContratoAccesoCommand(futuro, _centro, _ana), default))).EsExitoso.Should().BeTrue();
+            (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1);
+        }
+    }
+
     /// <summary>
     /// Hallazgo 1 de Codex en la PR #483 (CONTRATO de la coordinadora, 2026-12-10): el vínculo histórico del contrato no basta
     /// para asignar. <c>app_inbound_tec_participacion_asignable(p_contrato)</c> exige una Participación Activa del Tenant TEC y un contrato
-    /// no terminal, sin mirar fechas. Con el mismo criterio en el singular y en el lote: se rechaza con la Participación
-    /// retirada, con la Participación anulada y con el contrato finalizado; se permite con el contrato Pendiente de confirmar
-    /// y con uno aceptado que aún no ha empezado.
+    /// no terminal, sin mirar fechas. Antes de esa comprobación, ambos comandos buscan el contrato en la lista del
+    /// Tenant TEC. Una Participación Anulada o con retirada efectiva ya no permite encontrarlo.
     /// </summary>
     [Fact]
     public async Task Solo_se_asigna_con_Participacion_Activa_del_Tenant_TEC_y_contrato_no_terminal_aunque_no_haya_empezado()
@@ -275,14 +311,20 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             (retirada, anulada, finalizado, futuro) = (conRetirada.Id, conAnulada.Id, conCierre.Id, aunNoEmpieza.Id);
         }
 
-        foreach (var (contrato, motivo) in new[] { (retirada, "Participación retirada"), (anulada, "Participación anulada"), (finalizado, "contrato finalizado") })
+        var noEncontrado = DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo;
+        foreach (var (contrato, motivo, error) in new[]
+                 {
+                     (retirada, "Participación retirada", noEncontrado),
+                     (anulada, "Participación anulada", noEncontrado),
+                     (finalizado, "contrato finalizado", DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo),
+                 })
         {
             (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
                 new AsignarTrabajadorContratoAccesoCommand(contrato, _centro, _ana), default)))
-                .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, $"singular, {motivo}");
+                .Error.Codigo.Should().Be(error, $"singular, {motivo}");
             (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
                 new AsignarTrabajadoresContratoAccesoCommand(contrato, _centro, [_ana]), default)))
-                .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, $"lote, {motivo}");
+                .Error.Codigo.Should().Be(error, $"lote, {motivo}");
         }
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(0);
 

@@ -738,10 +738,9 @@ public class ConsentimientoLecturaHandlersTests
         contrato.EnVigor.Should().Be(enVigor);
     }
 
-    // Hallazgo 11 de la auditoría: retirada la Participación vinculada, la base deja de dar lectura por el contrato aunque
-    // siga Activo y vinculado. La pantalla tampoco dice «Lee» ni cuenta sus Trabajadores, pero conserva el contrato.
+    // La retirada puede confirmarse entre la lista de contratos y la consulta de vigencia para la lectura.
     [Fact]
-    public async Task Un_contrato_en_vigor_sin_Participacion_vigente_no_da_lectura_ni_cuenta_Trabajadores_y_sigue_en_la_lista()
+    public async Task Una_retirada_entre_consultas_corta_la_lectura_y_al_recargar_desaparece_el_contrato()
     {
         var hoy = DiaDeNegocio.Hoy();
         _lector.Contratos.Clear();
@@ -757,11 +756,16 @@ public class ConsentimientoLecturaHandlersTests
         var tce = panorama!.TenantsTce.Single();
         tce.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
         tce.TrabajadoresAsignados.Should().Be(0);
-        var contrato = tce.Contratos.Should().ContainSingle("el vínculo histórico se conserva").Subject;
+        var contrato = tce.Contratos.Should().ContainSingle("la primera consulta precede a la retirada").Subject;
         contrato.EnVigor.Should().BeFalse();
         contrato.Estado.Should().Be("Activo");
 
+        _lector.Contratos.Clear();
+        var recarga = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+        recarga!.TenantsTce.Should().BeEmpty("las asignaciones y la confirmación no restituyen un contrato oculto");
+
         // Control: con la Participación vigente, el mismo contrato da lectura y cuenta su Trabajador.
+        _lector.Contratos.Add(sinParticipacion);
         _lector.ContratosSinLecturaActual.Clear();
         var conParticipacion = (await Quien(Admin(), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerQuienLeeQuery(), CancellationToken.None))!.TenantsTce.Single();

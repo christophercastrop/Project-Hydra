@@ -568,6 +568,33 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             .Should().BeEquivalentTo(new[] { _tipos["equivalencia retirada"] }, "una equivalencia retirada no cubre");
     }
 
+    [Theory]
+    [InlineData("equivalente activo")]
+    [InlineData("equivalencia activa")]
+    public async Task Archivar_el_tipo_equivalente_o_el_propio_conserva_el_requisito_y_excluye_las_equivalencias_afectadas(string clave)
+    {
+        const string requisito = "equivalencia activa";
+        async Task<Leida> LeerRequisitoAsync() =>
+            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec))
+                .Single(f => f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos[requisito]);
+
+        (await LeerRequisitoAsync()).TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo", "Tipo equivalente activo 2");
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var tipoId = _tipos[clave];
+            var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == tipoId);
+            tipo.Archivar(null);
+            await contexto.SaveChangesAsync();
+        }
+
+        var leido = await LeerRequisitoAsync();
+        leido.TipoDocumentoId.Should().Be(_tipos[requisito]);
+        if (clave == requisito)
+            leido.TiposEquivalentesNombres.Should().BeEmpty("el tipo propio archivado descarta ambas equivalencias");
+        else
+            leido.TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo 2");
+    }
+
     [Fact]
     public async Task El_contrato_de_otro_Tenant_TEC_no_sale_y_su_lectura_tambien_coincide_con_la_resolucion()
     {
@@ -866,6 +893,9 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         await using var transaccion = await conexion.BeginTransactionAsync();
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
             local: true, transaccion: transaccion);
+
+        await using (var identidad = new NpgsqlCommand("SELECT session_user::text || '/' || current_user::text;", conexion, transaccion))
+            ((string)(await identidad.ExecuteScalarAsync())!).Should().Be("cae_app_runtime/cae_app_runtime");
 
         await using var comando = new NpgsqlCommand(
             """
