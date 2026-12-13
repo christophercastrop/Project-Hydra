@@ -202,7 +202,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task La_cartera_se_exige_para_ambos_contratos_y_otro_Tenant_propietario_no_ve_el_lote()
+    public async Task Registrar_y_deshacer_el_lote_exige_cartera_sobre_ambos_contratos()
     {
         var comando = await PrepararLoteAsync();
         await using var contexto = AbrirContexto();
@@ -213,6 +213,15 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await DeshacerLote(contexto, Alcance()).Handle(deshacer, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
         (await contexto.VeredictosInbound.AsNoTracking().ToListAsync()).Should().HaveCount(2)
             .And.OnlyContain(v => v.Estado == EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public async Task Con_ambas_carteras_se_deshacen_los_dos_veredictos_y_otro_Tenant_propietario_no_ve_el_lote()
+    {
+        var comando = await PrepararLoteAsync();
+        await using var contexto = AbrirContexto();
+        var alta = (await RegistroPrevio(contexto).Handle(comando, CancellationToken.None)).Should().BeOfType<ResultadoLoteInbound>().Subject;
+        var deshacer = new DeshacerVeredictoInboundCommand(alta.Valor) { ComprobanteLote = alta.ComprobanteDeshacer };
         (await DeshacerLote(contexto).Handle(deshacer, CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await contexto.VeredictosInbound.AsNoTracking().ToListAsync()).Should().HaveCount(2)
             .And.OnlyContain(v => v.Estado == EstadoVeredictoInbound.Deshecho);
