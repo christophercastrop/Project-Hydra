@@ -40,7 +40,13 @@
     <value>Centros de {0}</value>
   </data>
   <data name="AsignarAyuda" xml:space="preserve">
-    <value>Solo abrirá la portería de los Centros que marques. Al desmarcar uno, deja de verlo.</value>
+    <value>Desmarca un Centro para retirar la asignación de portería al guardar.</value>
+  </data>
+  <data name="AsignarCentroDeBaja" xml:space="preserve">
+    <value>De baja. Si lo desmarcas, no podrás volver a marcarlo.</value>
+  </data>
+  <data name="AsignarAvisoSalidas" xml:space="preserve">
+    <value>Todavía hay personas dentro. Si retiras la asignación, esta persona ya no podrá registrar sus salidas.</value>
   </data>
   <data name="AsignarCargando" xml:space="preserve">
     <value>Cargando Centros…</value>

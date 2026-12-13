@@ -307,7 +307,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         // El rótulo es el del Cliente empresarial del Centro, no el de su Empresa (el doble les da valores distintos).
         cut.Markup.Should().NotContain(EmpresaZaragoza).And.NotContain(EmpresaHuesca).And.NotContain(EmpresaCalatayud);
         cut.Find("p.texto-ayuda-campo").TextContent.Trim()
-            .Should().Be("Solo abrirá la portería de los Centros que marques. Al desmarcar uno, deja de verlo.");
+            .Should().Be("Desmarca un Centro para retirar la asignación de portería al guardar.");
         Cancelar(cut).TextContent.Trim().Should().Be("Cancelar");
         Guardar(cut).TextContent.Trim().Should().Be("Guardar");
         AlertaDelFormulario(cut).Should().BeNull("una carga correcta no enseña ningún error");
@@ -395,6 +395,44 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         aviso.Mensaje.Should().Be($"Centros de {Persona} actualizados.");
         aviso.Tono.Should().Be(TonoToast.Exito);
         AlertaDelFormulario(cut).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Solo_queda_un_Centro_de_baja_avisa_antes_de_retirar_y_no_permite_volver_a_marcarlo()
+    {
+        _mediador.Centros = [];
+        _mediador.Asignados = [new(CentroHuescaId, Huesca) { SoloSalida = true, HayEntradasAbiertas = true }];
+        var cut = await AbrirAsync();
+
+        EstaMarcada(cut, Huesca).Should().BeTrue();
+        cut.Find("label.campo-checkbox").TextContent.Should().Contain("De baja").And.Contain("Todavía hay personas dentro");
+        Guardar(cut).HasAttribute("disabled").Should().BeTrue();
+        await AlternarAsync(cut, Huesca, false);
+        Casilla(cut, Huesca).HasAttribute("disabled").Should().BeTrue();
+        EstaMarcada(cut, Huesca).Should().BeFalse();
+        Guardar(cut).HasAttribute("disabled").Should().BeFalse();
+        await PulsarAsync(Guardar(cut));
+
+        var orden = Enviadas<AsignarCentrosControlAccesoCommand>().Should().ContainSingle().Which;
+        orden.CentroIdsDePartida.Should().Equal(CentroHuescaId);
+        orden.CentroIdsDeBajaDePartida.Should().Equal(CentroHuescaId);
+        orden.CentroIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_baja_posterior_al_selector_aparece_una_sola_vez_y_se_conserva_al_marcar_otro_Centro()
+    {
+        _mediador.Asignados = [new(CentroHuescaId, Huesca) { SoloSalida = true }];
+        var cut = await AbrirAsync();
+
+        EstaMarcada(cut, Huesca).Should().BeTrue();
+        cut.Find(".lista-seleccion-multiple").TextContent.Should().Contain("De baja").And.NotContain("Todavía hay personas dentro");
+        await AlternarAsync(cut, Zaragoza, true);
+        await PulsarAsync(Guardar(cut));
+
+        var orden = Enviadas<AsignarCentrosControlAccesoCommand>().Should().ContainSingle().Which;
+        orden.CentroIdsDeBajaDePartida.Should().Equal(CentroHuescaId);
+        orden.CentroIds.Should().BeEquivalentTo([CentroHuescaId, CentroZaragozaId]);
     }
 
     [Fact]

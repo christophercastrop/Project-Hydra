@@ -23,11 +23,15 @@ namespace CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosCo
 /// <c>ObtenerCentrosDeControlAccesoDeUsuarioQuery</c>). Si difiere de la selección actual, el guardado se rechaza con
 /// <see cref="ControlAccesoErrores.CambioConcurrente"/>. Bajo el candado transaccional de la cuenta en el Tenant propietario
 /// (<see cref="IUsuarioControlAccesoCentroRepository.BloquearDeUsuarioAsync"/>) se revalidan la capacidad y la cuenta objetivo,
-/// se coteja la selección y se escribe.
+/// se cotejan la selección y las bajas visibles y se escribe. Un Centro de baja solo se puede conservar o retirar.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record AsignarCentrosControlAccesoCommand(Guid UsuarioId, IReadOnlyList<Guid> CentroIds, IReadOnlyList<Guid> CentroIdsDePartida)
-    : ICommand, IComandoInbound;
+    : ICommand, IComandoInbound
+{
+    /// <summary>Permite detectar que el Centro causó baja después de abrir la pantalla, antes de retirar sin aviso.</summary>
+    public IReadOnlyList<Guid> CentroIdsDeBajaDePartida { get; init; } = [];
+}
 
 public class AsignarCentrosControlAccesoCommandValidator : AbstractValidator<AsignarCentrosControlAccesoCommand>
 {
@@ -38,6 +42,8 @@ public class AsignarCentrosControlAccesoCommandValidator : AbstractValidator<Asi
         RuleForEach(c => c.CentroIds).NotEmpty();
         RuleFor(c => c.CentroIdsDePartida).NotNull();
         RuleForEach(c => c.CentroIdsDePartida).NotEmpty();
+        RuleFor(c => c.CentroIdsDeBajaDePartida).NotNull();
+        RuleForEach(c => c.CentroIdsDeBajaDePartida).NotEmpty();
     }
 }
 
@@ -103,18 +109,23 @@ public class AsignarCentrosControlAccesoCommandHandler(
             .Where(id => alcance is null || alcance.Contains(id))
             .ToList();
 
-        // El contexto aplica los mismos filtros de Tenant y borrado lógico que la lectura de la selección de partida.
-        List<Guid> existentesEnAlcance = idsEnAlcance.Count == 0
+        // El mismo cerrojo compartido de las entradas ordena el cotejo y las altas con la baja del Centro.
+        if (idsEnAlcance.Count > 0)
+            await repositorio.BloquearVigenciaDeCentrosAsync(idsEnAlcance);
+        List<Guid> vigentes = idsEnAlcance.Count == 0
             ? []
             : await centros.Centros
-                .Where(c => idsEnAlcance.Contains(c.Id))
+                .Where(c => idsEnAlcance.Contains(c.Id) && !c.EstaEliminado)
                 .Select(c => c.Id)
                 .ToListAsync(cancellationToken);
-        var seleccionActual = existentesEnAlcance.Where(yaAsignados.Contains).ToHashSet();
-        if (!seleccionActual.SetEquals(request.CentroIdsDePartida))
+        var pendientes = idsEnAlcance.Where(yaAsignados.Contains).Except(vigentes).ToArray();
+        var bajas = await repositorio.CentrosDeBajaAsignadosAsync(pendientes, cancellationToken);
+        var seleccionActual = vigentes.Where(yaAsignados.Contains).Union(bajas.Keys).ToHashSet();
+        if (!seleccionActual.SetEquals(request.CentroIdsDePartida)
+            || !bajas.Keys.ToHashSet().SetEquals(request.CentroIdsDeBajaDePartida))
             return Result.Fallo(ControlAccesoErrores.CambioConcurrente);
 
-        if (!centroIds.IsSubsetOf(existentesEnAlcance))
+        if (!centroIds.IsSubsetOf(vigentes.Concat(bajas.Keys)))
             return Result.Fallo(ControlAccesoErrores.CentroNoEncontrado);
 
         var aRetirar = actuales

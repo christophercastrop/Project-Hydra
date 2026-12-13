@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Domain.Auditoria;
@@ -154,6 +155,16 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             centros.Should().NotContainKey(_asignado.CentroId);
         else
             centros.Should().ContainKey(_asignado.CentroId);
+
+        // En gestión se puede retirar en los dos casos. Solo la entrada aún abierta exige aviso.
+        await using var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae);
+        var actor = new CurrentUserServiceFalso(_gestor, Roles.GestorCae, _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        var consulta = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+            new UsuarioControlAccesoCentroRepository(contexto), contexto, new AlcanceDatosServiceFalso(), new AutorizacionInbound(actor));
+        var asignado = (await consulta.Handle(new(_portero), default)).Should().ContainSingle().Which;
+        asignado.CentroId.Should().Be(_asignado.CentroId);
+        asignado.SoloSalida.Should().BeTrue();
+        asignado.HayEntradasAbiertas.Should().Be(!conSalidaCorregida);
     }
 
     [Fact]
