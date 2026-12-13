@@ -9043,8 +9043,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "UsuarioId");
-
                     b.HasIndex("TenantId", "AvisoId", "UsuarioId", "Canal")
                         .IsUnique()
                         .HasDatabaseName("UX_EntregasAvisoInbound_Destinatario");
@@ -16352,14 +16350,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_EntregasAvisoInbound_Aviso");
-
-                    b.HasOne("CaeManager.Infrastructure.Identity.ApplicationUser", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "UsuarioId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("FK_EntregasAvisoInbound_Usuario");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound", b =>
