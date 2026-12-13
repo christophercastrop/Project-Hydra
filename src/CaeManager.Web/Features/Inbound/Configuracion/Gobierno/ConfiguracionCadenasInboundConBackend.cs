@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.Configuracion.Recursos;
@@ -40,14 +41,16 @@ public sealed class ConfiguracionCadenasInboundConBackend(
         var resultado = await mediador.Send(new CambiarInterruptorCadenaInboundCommand(cadena, modo, versionEsperada), cancellationToken);
         if (resultado.EsExitoso) return ResultadoCambioCadena.Guardado;
         if (resultado.Error.Equals(ConfiguracionInboundErrores.Conflicto)) return ResultadoCambioCadena.Conflicto;
-        if (resultado.Error.Equals(AutorizacionInboundErrores.SinCapacidad) || resultado.Error.Equals(ConfiguracionInboundErrores.SinLineaInbound))
-            return ResultadoCambioCadena.SinPermiso;
+        if (resultado.Error.Equals(AutorizacionInboundErrores.SinCapacidad)) return ResultadoCambioCadena.SinPermiso;
+        if (resultado.Error.Equals(ErroresPuertaLineaInbound.SinLineaInbound) || resultado.Error.Equals(ConfiguracionInboundErrores.SinLineaInbound))
+            return ResultadoCambioCadena.SinLineaInbound;
         return resultado.Error.Codigo switch
         {
             "Contexto.SeleccionObsoleta" => ResultadoCambioCadena.SeleccionObsoleta,
             "Tenant.Suspendido" or "Comercial.Suspendido" => ResultadoCambioCadena.OrganizacionSuspendida,
             "Comercial.SoloLectura" => ResultadoCambioCadena.SoloLecturaComercial,
-            var codigo when codigo.StartsWith("Autorizacion.", StringComparison.Ordinal) => ResultadoCambioCadena.SinPermiso,
+            "Autorizacion.SoloLectura" => ResultadoCambioCadena.RolSoloLectura,
+            "Autorizacion.SesionPrivilegiadaSoloLectura" => ResultadoCambioCadena.SesionPrivilegiadaSoloLectura,
             _ => ResultadoCambioCadena.Rechazado,
         };
     }

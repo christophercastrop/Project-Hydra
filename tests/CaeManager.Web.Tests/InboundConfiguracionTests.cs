@@ -355,36 +355,50 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void La_denegacion_al_guardar_retira_las_acciones_y_conserva_la_lectura(bool sinLineaInbound)
+    [InlineData(false, "revise tu acceso")]
+    [InlineData(true, "Valida no está vigente")]
+    public void La_denegacion_al_guardar_retira_las_acciones_y_conserva_la_lectura(bool sinLineaInbound, string aviso)
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
         _cambiar = _ => Result.Fallo(sinLineaInbound ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
 
         ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
 
-        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain("Ya no puedes cambiar");
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain(aviso);
         cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select").Should().BeEmpty();
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().BeEmpty();
         _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().ContainSingle();
+        VolverARecientes(cut);
     }
 
     [Theory]
     [InlineData("Tenant.Suspendido", "solicitar la reactivación")]
     [InlineData("Comercial.Suspendido", "solicitar la reactivación")]
     [InlineData("Comercial.SoloLectura", "pago pendiente")]
-    [InlineData("Autorizacion.SoloLectura", "revise tu acceso")]
-    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", "revise tu acceso")]
-    public void El_rechazo_previo_al_guardado_explica_como_salir_sin_exponer_el_error(string codigo, string aviso)
+    [InlineData("Autorizacion.SoloLectura", "Tu rol solo permite consultar", true)]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", "Esta sesión privilegiada es de solo lectura", true)]
+    [InlineData("Autorizacion.ComandoInboundSinLineaInbound", "Valida no está vigente", true)]
+    public void El_rechazo_previo_al_guardado_explica_como_salir_sin_exponer_el_error(string codigo, string aviso, bool ofreceRecientes = false)
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
         _cambiar = _ => Result.Fallo(Error.Crear(codigo, "Detalle interno"));
 
         ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
 
-        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain(aviso).And.NotContain("Detalle interno");
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain(aviso)
+            .And.NotContain("Administrador").And.NotContain("Detalle interno");
         cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select").Should().BeEmpty();
+        if (ofreceRecientes) VolverARecientes(cut);
+    }
+
+    private void VolverARecientes(IRenderedComponent<GobiernoDeInbound> cut)
+    {
+        var recientes = cut.Find("[data-pieza=historial-cadenas] button");
+        recientes.TextContent.Trim().Should().Be("Volver a los cambios más recientes");
+        recientes.Click();
+        _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().HaveCount(2)
+            .And.OnlyContain(q => q.AntesDeVersion == null);
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
     }
 
     [Fact]
@@ -402,11 +416,13 @@ public class InboundConfiguracionTests : BunitContext
         _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().ContainSingle();
     }
 
-    [Fact]
-    public void Un_cambio_rechazado_muestra_el_aviso_localizado_y_recarga_sin_reintentar()
+    [Theory]
+    [InlineData("ConfiguracionInbound.Invalida")]
+    [InlineData("Autorizacion.Desconocida")]
+    public void Un_cambio_rechazado_muestra_el_aviso_localizado_y_recarga_sin_reintentar(string codigo)
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
-        _cambiar = _ => Result.Fallo(ConfiguracionInboundErrores.Invalida("Detalle interno"));
+        _cambiar = _ => Result.Fallo(Error.Crear(codigo, "Detalle interno"));
 
         ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
 

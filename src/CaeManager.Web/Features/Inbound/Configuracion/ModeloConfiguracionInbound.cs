@@ -98,6 +98,9 @@ public enum ResultadoCambioCadena
     SeleccionObsoleta,
     OrganizacionSuspendida,
     SoloLecturaComercial,
+    RolSoloLectura,
+    SesionPrivilegiadaSoloLectura,
+    SinLineaInbound,
 }
 
 public interface IConfiguracionCadenasInbound

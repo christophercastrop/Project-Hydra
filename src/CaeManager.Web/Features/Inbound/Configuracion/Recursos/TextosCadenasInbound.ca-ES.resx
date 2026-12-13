@@ -45,6 +45,15 @@
   <data name="Conflicto" xml:space="preserve">
     <value>Una altra persona ha canviat la configuració. No s’ha desat la teva selecció «{0}». Es mostra el mode actual.</value>
   </data>
+  <data name="RolSoloLectura" xml:space="preserve">
+    <value>El teu rol només permet consultar les automatitzacions.</value>
+  </data>
+  <data name="SesionPrivilegiadaSoloLectura" xml:space="preserve">
+    <value>Aquesta sessió privilegiada és només de lectura.</value>
+  </data>
+  <data name="SinLineaInbound" xml:space="preserve">
+    <value>La contractació de Valida no està vigent per a aquesta organització.</value>
+  </data>
   <data name="SinPermiso" xml:space="preserve">
     <value>Ja no pots canviar les automatitzacions d’aquesta organització. Demana a l’Administrador de l’organització que revisi el teu accés.</value>
   </data>
