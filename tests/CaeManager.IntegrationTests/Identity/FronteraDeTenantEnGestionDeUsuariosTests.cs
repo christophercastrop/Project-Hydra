@@ -790,7 +790,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
             object respuesta = request switch
             {
                 ObtenerCuentaUsuarioQuery q => await new ObtenerCuentaUsuarioQueryHandler(cuentas, actor).Handle(q, cancellationToken),
-                EditarUsuarioCommand c => await new EditarUsuarioCommandHandler(cuentas, actor, tenantActual, new TransaccionDirecta(), new AsignacionAutomaticaInerte(), new OtroAdministradorSiempre()).Handle(c, cancellationToken),
+                EditarUsuarioCommand c => await new EditarUsuarioCommandHandler(cuentas, actor, tenantActual, new TransaccionDirecta(), new AsignacionAutomaticaInerte(), new OtroAdministradorSiempre(), new SinBloqueoCartera()).Handle(c, cancellationToken),
                 CambiarActivacionUsuarioCommand c => await new CambiarActivacionUsuarioCommandHandler(
                     cuentas, actor, tenantActual, new TransaccionDirecta(), new SinBloqueoCartera(), catalogo, directorio, directorio,
                     new OtroAdministradorSiempre(), new AvisoSinGestorCaeAnotado(), CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia, CaeManager.IntegrationTests.ResponsabilidadInboundSinCarteras.Instancia).Handle(c, cancellationToken),

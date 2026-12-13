@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
@@ -55,7 +56,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton<ICurrentUserService>(_mediador);
         Services.AddScoped<ResolutorContratosAcceso>();
-        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
+        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
         Services.AddSingleton<AntiforgeryStateProvider>(new Antifalsificacion());
 
         _mediador.Contrato = new ContratoAccesoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), _primera.EmpresaContratistaId,
@@ -518,7 +519,10 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         _mediador.NombresPorParticipacion[retirada.Id] = "Andamios";
         var cut = await AbrirAsync([_primera, retirada]);
         await PulsarAsync(cut, "Abrir consulta del historial", Historial);
-        cut.Find(Historial).TextContent.Should().Contain("contrato completo").And.Contain("no se recalcula").And.Contain("Andamios · Retirada");
+        cut.Find(Historial).TextContent.Should().Contain("contrato completo").And.Contain("no se recalcula")
+            .And.Contain("puede no coincidir con el informe actual")
+            .And.Contain("solo cuenta a los Trabajadores confirmados con asignación vigente")
+            .And.Contain("Andamios · Retirada");
         var ayer = _hoy.AddDays(-1);
         await cut.FindAll($"{Historial} select")[0].ChangeAsync(new ChangeEventArgs { Value = retirada.Id.ToString() });
         await FechaAsync(cut, ayer);
@@ -609,6 +613,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
+                ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
                 PuedeConsultarHistorialContratoQuery => PermiteHistorial,
                 ObtenerCumplimientoInboundAFechaQuery => LeerHistorial(),
                 ObtenerRequisitosNoAplicaContratoQuery when TiposNulos => null,

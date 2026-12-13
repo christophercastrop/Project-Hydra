@@ -9,13 +9,13 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignaci
 /// <c>AccesosLecturaInbound</c> del Tenant TEC (DN-c; traza confirmada antes de entregar datos): la implementación lanza
 /// <see cref="InvalidOperationException"/> si se la llama dentro de una transacción.
 /// <para>
-/// No comprueba la capacidad, el lado de gestión ni la cartera: eso lo hace el único consumidor,
+/// No comprueba la capacidad, el lado de gestión ni el ámbito efectivo: eso lo hace el único consumidor,
 /// <see cref="ObtenerAsignacionesContratoAccesoQueryHandler"/>, antes de llamar.
 /// </para>
 /// </summary>
 public interface ILectorAsignacionesContratoTce
 {
-    /// <param name="contratoAccesoId">El contrato cuya cartera ya comprobó quien llama.</param>
+    /// <param name="contratoAccesoId">El contrato cuya visibilidad ya comprobó quien llama.</param>
     Task<IReadOnlyList<AsignacionContratoTceLeida>> AsignacionesDelContratoAsync(
         Guid contratoAccesoId, CancellationToken cancellationToken = default);
 }

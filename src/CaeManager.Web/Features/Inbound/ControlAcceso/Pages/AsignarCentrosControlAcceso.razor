@@ -2,7 +2,7 @@
 @* AF-01 · Asignación de Centros a una persona con el rol «Control de acceso». Se abre desde la gestión de usuarios del Tenant TCE
    por URL (el Núcleo no referencia tipos de Inbound). Solo entra quien gestiona cuentas (RolesQueGestionanCuentas: la query de la
    cuenta lo exige); qué Centros son asignables lo decide AsignarCentrosControlAccesoCommand (pide GestionarInbound y solo toca los
-   Centros de su alcance). El Gestor CAE puede llamar al comando, pero no tiene pantalla de cuentas desde la que abrir esta. Un Centro del mismo Tenant que no se marca no se abre en portería. *@
+   Centros de su ámbito efectivo). El Gestor CAE puede llamar al comando, pero no tiene pantalla de cuentas desde la que abrir esta. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae}")]
@@ -37,10 +37,18 @@
                 <label class="campo-checkbox">
                     <input type="checkbox"
                            checked="@_marcados.Contains(centro.Id)"
-                           disabled="@_guardando"
+                           disabled="@(_guardando || (_deBaja.ContainsKey(centro.Id) && !_marcados.Contains(centro.Id)))"
                            @onchange="e => Alternar(centro.Id, e.Value is bool marcado && marcado)" />
                     @centro.Nombre
-                    @if (centro.ClienteRazonSocial.Length > 0)
+                    @if (_deBaja.TryGetValue(centro.Id, out var hayEntradasAbiertas))
+                    {
+                        <small class="texto-ayuda-campo">@Textos["AsignarCentroDeBaja"]</small>
+                        @if (hayEntradasAbiertas)
+                        {
+                            <strong>@Textos["AsignarAvisoSalidas"]</strong>
+                        }
+                    }
+                    else if (centro.ClienteRazonSocial.Length > 0)
                     {
                         <small class="texto-ayuda-campo"> (@centro.ClienteRazonSocial)</small>
                     }
@@ -64,6 +72,7 @@
     private CancellationTokenSource? _ciclo;
     private Guid? _cuenta;
     private IReadOnlyList<CentroSelectorDto> _asignables = [];
+    private readonly Dictionary<Guid, bool> _deBaja = [];
     private readonly HashSet<Guid> _seleccionDePartida = [];
     private readonly HashSet<Guid> _marcados = [];
     private string _nombre = string.Empty;
@@ -95,6 +104,7 @@
     private void LimpiarSeleccion()
     {
         _asignables = [];
+        _deBaja.Clear();
         _seleccionDePartida.Clear();
         _marcados.Clear();
     }
@@ -134,12 +144,18 @@
             if (token.IsCancellationRequested) return;
             var asignados = await Mediator.Send(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(usuarioId), token);
             if (token.IsCancellationRequested) return;
-            _asignables = centros;
             foreach (var a in asignados)
             {
                 _seleccionDePartida.Add(a.CentroId);
                 _marcados.Add(a.CentroId);
+                if (a.SoloSalida)
+                    _deBaja.Add(a.CentroId, a.HayEntradasAbiertas);
             }
+            // La baja puede haberse confirmado entre la lectura del selector y la de las asignaciones.
+            _asignables = centros.Where(c => !_deBaja.ContainsKey(c.Id))
+                .Concat(asignados.Where(a => a.SoloSalida)
+                    .Select(a => new CentroSelectorDto(a.CentroId, a.Nombre, string.Empty, string.Empty)))
+                .ToList();
         }
         catch (OperationCanceledException)
         {
@@ -158,6 +174,7 @@
     private void Alternar(Guid centroId, bool marcado)
     {
         if (_cargando || _guardando || _asignables.Count == 0) return;
+        if (marcado && _deBaja.ContainsKey(centroId)) return;
         _error = null;
         if (marcado)
             _marcados.Add(centroId);
@@ -191,7 +208,10 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList(), _seleccionDePartida.ToList()), token);
+                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList(), _seleccionDePartida.ToList())
+                {
+                    CentroIdsDeBajaDePartida = _deBaja.Keys.ToList()
+                }, token);
             if (token.IsCancellationRequested) return;
             if (resultado.EsFallido)
             {
