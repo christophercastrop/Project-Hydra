@@ -149,7 +149,7 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
     /// Dos ampliaciones de la misma reserva se serializan: la segunda ve la reserva ya crecida y no toma nada, así que el
     /// incremento no se descuenta dos veces ni siquiera un instante (Codex, #534 ronda 1).
     /// </summary>
-    internal bool TryAmpliarA(long bytes)
+    public bool TryAmpliarA(long bytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         lock (_ampliando)

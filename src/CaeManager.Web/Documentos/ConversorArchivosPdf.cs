@@ -72,7 +72,7 @@ public static class ConversorArchivosPdf
         return presupuesto.TryReservar(coste, out var reserva) ? reserva : throw new PresupuestoMemoriaAgotadoException();
     }
 
-    /// <summary>Prepara cada entrada cuando el proceso aparte ha terminado de importar la anterior.</summary>
+    /// <summary>Word conserva su cola y su plazo por archivo. Las imágenes se decodifican de una en una.</summary>
     public static async Task<byte[]> UnificarAsync(
         IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos,
         IConversorWordPdfService conversorWord, ICombinadorPdfSubida combinador,
@@ -80,17 +80,51 @@ public static class ConversorArchivosPdf
         Action<int?>? alCambiarOrigen = null,
         bool exigirPaginas = false, CancellationToken cancellationToken = default)
     {
-        async Task<byte[]> ObtenerPdfAsync(int indice, CancellationToken plazo)
+        if (archivos.Count is < 1 or > LimitesUnionPdf.MaximoFicheros)
+            throw new InvalidDataException("La cantidad de archivos no es válida.");
+
+        var convertidos = new byte[archivos.Count][];
+        var reservaInicial = reservaLectura?.Bytes ?? 0;
+        long bytesEntrada = 0;
+
+        Task<byte[]> ObtenerPdfAsync(int indice, CancellationToken plazo)
         {
+            plazo.ThrowIfCancellationRequested();
             var (contenido, nombreArchivo) = archivos[indice];
-            return EsImagen(nombreArchivo) ? ConvertirImagenAPdf(contenido)
-                : EsWord(nombreArchivo) ? await conversorWord.ConvertirAPdfAsync(contenido, plazo)
-                : contenido;
+            return Task.FromResult(convertidos[indice] ?? (EsImagen(nombreArchivo) ? ConvertirImagenAPdf(contenido) : contenido));
         }
 
         try
         {
-            return await combinador.CombinarAsync(archivos.Count, ObtenerPdfAsync, exigirPaginas, alCambiarOrigen, cancellationToken);
+            // LibreOffice puede seguir cerrándose tras cancelar. No hay turno, hijo ni plazo de PDF todavía.
+            for (var i = 0; i < archivos.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var (contenido, nombreArchivo) = archivos[i];
+                if (EsWord(nombreArchivo))
+                {
+                    try
+                    {
+                        contenido = await conversorWord.ConvertirAPdfAsync(contenido, cancellationToken);
+                    }
+                    catch
+                    {
+                        alCambiarOrigen?.Invoke(i);
+                        throw;
+                    }
+
+                    // Los originales siguen vivos. Reservar cada PDF antes de retenerlo y convertir el siguiente.
+                    if (reservaLectura is not null && !reservaLectura.TryAmpliarA(reservaLectura.Bytes + contenido.Length))
+                        throw new PresupuestoMemoriaAgotadoException();
+                    convertidos[i] = contenido;
+                }
+
+                bytesEntrada += contenido.Length;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return await combinador.CombinarAsync(archivos.Count, bytesEntrada, ObtenerPdfAsync, exigirPaginas,
+                alCambiarOrigen, cancellationToken);
         }
         catch (EntradaPdfRetenidaException)
         {
@@ -98,6 +132,10 @@ public static class ConversorArchivosPdf
             reservaLectura?.RetenerHastaReinicio();
             decodificacion?.RetenerHastaReinicio();
             throw new PresupuestoMemoriaAgotadoException();
+        }
+        finally
+        {
+            reservaLectura?.ReducirA(reservaInicial);
         }
     }
 

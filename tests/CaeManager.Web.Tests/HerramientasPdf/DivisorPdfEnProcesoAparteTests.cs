@@ -361,7 +361,7 @@ public sealed class DivisorPdfEnProcesoAparteTests
         await abrir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
         await inspeccionar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
         var subir = () => proveedor.GetRequiredService<ICombinadorPdfSubida>().CombinarAsync(
-            1, (_, _) => Task.FromResult(Original), true, null, CancellationToken.None);
+            1, Original.Length, (_, _) => Task.FromResult(Original), true, null, CancellationToken.None);
         await subir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
         lanzador.Llamadas.Should().Be(0, "las tres operaciones ven el limitador registrado, ya degradado");
     }

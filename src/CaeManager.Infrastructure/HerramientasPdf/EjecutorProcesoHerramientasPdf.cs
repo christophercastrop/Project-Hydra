@@ -83,20 +83,31 @@ internal sealed class EjecutorProcesoHerramientasPdf
         return inicio;
     }
 
+    // Estimación para PDF de escáner: flujos importados, salida y una copia de margen para lectura
+    // y objetos transitorios. Se suman 96 MiB para el motor y las páginas, redondeando a bloques de
+    // 32 MiB. Así caben cuatro lotes pequeños o dos de 50 MiB. El techo sigue protegiendo ante
+    // expansiones imprevisibles. Un lote grande puede consumirlo entero, aunque haya turnos libres.
+    private long MemoriaSubida(long bytesEntrada)
+    {
+        const long bloque = 32L * 1024 * 1024;
+        ArgumentOutOfRangeException.ThrowIfNegative(bytesEntrada);
+        var estimacion = 3 * bloque + 3 * Math.Min(bytesEntrada, ProtocoloProcesoHerramientasPdf.MaximoBytesPdfSubida);
+        return Math.Min(_opciones.MemoriaMaximaBytes, (estimacion + bloque - 1) / bloque * bloque);
+    }
+
     public async Task<SalidaProcesoAislado> EjecutarAsync(Func<Stream, CancellationToken, Task> escribirPeticion,
         TimeSpan tiempoMaximo, int maximoBytesSalida, CancellationToken cancellationToken,
-        TaskCompletionSource<byte>[]? confirmacionesSubida = null)
+        TaskCompletionSource<byte>[]? confirmacionesSubida = null, long bytesEntrada = 0)
     {
         // Antes del turno: un fallo al preparar el arranque no tiene hijo y no debe degradar la instancia.
         var subida = confirmacionesSubida is not null;
-        var inicio = Inicio(subida
-            ? _opciones with { MemoriaMaximaBytes = _opciones.MemoriaMaximaBytes / _opciones.TurnosSubida }
-            : _opciones);
+        var memoria = subida ? MemoriaSubida(bytesEntrada) : _opciones.MemoriaMaximaBytes;
+        var inicio = Inicio(_opciones with { MemoriaMaximaBytes = memoria });
 
         // Sin turno a tiempo, o con el limitador degradado, es el mismo transitorio que un presupuesto de memoria lleno: la
         // pantalla pide reintentar más tarde, y no se lanza nada.
         var turno = (subida
-            ? _limitador.IntentarSubida(_opciones.TurnosSubida, cancellationToken)
+            ? _limitador.IntentarSubida(_opciones.TurnosSubida, memoria, _opciones.MemoriaMaximaBytes, cancellationToken)
             : await _limitador.EntrarAsync(_opciones.EsperaMaximaTurno, cancellationToken))
             ?? throw new PresupuestoMemoriaAgotadoException();
 

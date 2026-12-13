@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.HerramientasPdf;
+using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Web.Documentos;
 using FluentAssertions;
 using PdfSharp.Pdf;
@@ -124,26 +125,160 @@ public class ConversorArchivosPdfTests
     }
 
     [Fact]
-    public async Task Si_la_escritura_del_hijo_sigue_pendiente_se_conservan_ambas_reservas_y_se_pide_reintentar()
+    public async Task El_conversor_entrega_el_PDF_sin_abrirlo_ni_validarlo_en_el_proceso_web()
+    {
+        var ilegible = "%PDF-1.4\nsin estructura"u8.ToArray();
+        var resultado = await ConversorArchivosPdf.UnificarAsync([(ilegible, "uno.pdf")],
+            new ConversorWordFalso(), new Eco());
+
+        Assert.Same(ilegible, resultado);
+    }
+
+    private sealed class Eco : ICombinadorPdfSubida
+    {
+        public Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+            bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken) =>
+            obtenerPdf(0, cancellationToken);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_sustituto_y_el_hijo_notifican_una_sola_vez_el_origen_final(bool real)
+    {
+        ICombinadorPdfSubida combinador = real ? CombinadorPdfDePrueba.Real() : new CombinadorPdfDePrueba();
+        var avisos = new List<int?>();
+        var pdf = CrearPdfConPaginas(1);
+        await ConversorArchivosPdf.UnificarAsync([(pdf, "a.pdf"), (pdf, "b.pdf")],
+            new ConversorWordFalso(), combinador, alCambiarOrigen: avisos.Add);
+        avisos.Should().ContainSingle().Which.Should().BeNull();
+
+        avisos.Clear();
+        Func<Task> fallo = () => ConversorArchivosPdf.UnificarAsync([(pdf, "a.pdf"), (CrearPdfConPaginas(2000), "b.pdf")],
+            new ConversorWordFalso(), combinador, alCambiarOrigen: avisos.Add);
+        await fallo.Should().ThrowAsync<InvalidDataException>();
+        avisos.Should().ContainSingle().Which.Should().Be(1);
+    }
+
+    private sealed class Word(Func<byte[], CancellationToken, Task<byte[]>> convertir) : IConversorWordPdfService
+    {
+        public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) =>
+            convertir(contenidoDocx, cancellationToken);
+    }
+
+    [Fact]
+    public async Task Cancelar_mientras_Word_se_cierra_no_ocupa_turno_ni_retiene_los_resultados_anteriores()
+    {
+        var presupuesto = new PresupuestoMemoriaDocumentos(
+            Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var turnos = new LimitadorProcesosAislados(1);
+        var combinador = CombinadorPdfDePrueba.Real(turnos);
+        using var cancelar = new CancellationTokenSource();
+        var cerrando = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var terminar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pdf = CrearPdfConPaginas(1);
+        var conversorWord = new Word(async (bytes, token) =>
+        {
+            if (bytes[0] == 1)
+                return pdf;
+            cerrando.SetResult();
+            await terminar.Task;
+            token.ThrowIfCancellationRequested();
+            return pdf;
+        });
+
+        using (var lectura = await presupuesto.ReservarAsync(100))
+        using (var imagen = await presupuesto.ReservarAsync(200))
+        {
+            var tarea = ConversorArchivosPdf.UnificarAsync([([1], "uno.docx"), ([2], "dos.docx")],
+                conversorWord, combinador, lectura, imagen, cancellationToken: cancelar.Token);
+            try
+            {
+                await cerrando.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                cancelar.Cancel();
+                turnos.Libres.Should().Be(1);
+                presupuesto.Reservado.Should().Be(300 + pdf.Length);
+            }
+            finally
+            {
+                terminar.TrySetResult();
+            }
+            Func<Task> fin = () => tarea;
+            await fin.Should().ThrowAsync<OperationCanceledException>();
+            presupuesto.Reservado.Should().Be(300);
+        }
+
+        turnos.Degradado.Should().BeFalse();
+        presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_el_turno_PDF_ocupado_Word_conserva_su_token_su_aviso_y_su_indice()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        using var ocupado = await turnos.EntrarAsync(TimeSpan.Zero, CancellationToken.None);
+        using var cancelar = new CancellationTokenSource();
+        var avisos = new List<int?>();
+        var conversor = new Word((_, token) =>
+        {
+            token.Should().Be(cancelar.Token);
+            throw new ConversionWordPdfOcupadaException();
+        });
+        Func<Task> convertir = () => ConversorArchivosPdf.UnificarAsync([([1], "uno.pdf"), ([2], "dos.docx")],
+            conversor, CombinadorPdfDePrueba.Real(turnos), alCambiarOrigen: avisos.Add, cancellationToken: cancelar.Token);
+
+        await convertir.Should().ThrowAsync<ConversionWordPdfOcupadaException>();
+        avisos.Should().ContainSingle().Which.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sin_margen_para_el_segundo_Word_no_se_pide_turno_y_se_devuelve_la_ampliacion()
+    {
+        var presupuesto = new PresupuestoMemoriaDocumentos(
+            Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        using var lectura = await presupuesto.ReservarAsync(presupuesto.Maximo - 10);
+        var llamadas = 0;
+        var conversor = new Word((_, _) =>
+        {
+            llamadas++;
+            return Task.FromResult(new byte[10]);
+        });
+        Func<Task> convertir = () => ConversorArchivosPdf.UnificarAsync([([1], "uno.docx"), ([2], "dos.docx")],
+            conversor, new Eco(), lectura);
+
+        await convertir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        llamadas.Should().Be(2);
+        presupuesto.Reservado.Should().Be(presupuesto.Maximo - 10);
+    }
+
+    [Fact]
+    public async Task Si_la_escritura_del_hijo_sigue_pendiente_se_retienen_tambien_los_bytes_de_Word()
     {
         var presupuesto = new PresupuestoMemoriaDocumentos(
             Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
         using (var lectura = await presupuesto.ReservarAsync(100))
         using (var imagen = await presupuesto.ReservarAsync(200))
         {
-            Func<Task> convertir = () => ConversorArchivosPdf.UnificarAsync([(CrearPdfConPaginas(1), "uno.pdf")],
-                new ConversorWordFalso(), new EntradaPendiente(), lectura, imagen);
+            var pendiente = new EntradaPendiente();
+            Func<Task> convertir = () => ConversorArchivosPdf.UnificarAsync([([1], "uno.docx"), ([2, 3], "dos.pdf")],
+                new Word((_, _) => Task.FromResult(new byte[50])), pendiente, lectura, imagen);
             await convertir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+            pendiente.Peso.Should().Be(52, "cuentan el PDF de Word y el segundo archivo, no el tamaño del docx");
         }
 
-        presupuesto.Reservado.Should().Be(300);
+        presupuesto.Reservado.Should().Be(350);
     }
 
     private sealed class EntradaPendiente : ICombinadorPdfSubida
     {
-        public Task<byte[]> CombinarAsync(int cantidad, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
-            bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken) =>
+        public long Peso { get; private set; }
+
+        public Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+            bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
+        {
+            Peso = bytesEntrada;
             throw new EntradaPdfRetenidaException();
+        }
     }
 
     private sealed class ConversorWordFalso : IConversorWordPdfService

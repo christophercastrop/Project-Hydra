@@ -13,7 +13,7 @@ public sealed class CombinadorPdfSubida(
 {
     private readonly EjecutorProcesoHerramientasPdf _ejecutor = new(opciones, limitador, lanzador, registro);
 
-    public async Task<byte[]> CombinarAsync(int cantidad, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+    public async Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
         bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
     {
         if (cantidad is < 1 or > LimitesUnionPdf.MaximoFicheros)
@@ -44,7 +44,7 @@ public sealed class CombinadorPdfSubida(
                 }
                 catch (Exception ex)
                 {
-                    // Conservar el motivo de Word o de imagen. Al cerrar la entrada, el hijo descarta el lote.
+                    // Conservar el motivo del fallo de la imagen. Al cerrar la entrada, el hijo descarta el lote.
                     falloConversion = ExceptionDispatchInfo.Capture(ex);
                     return;
                 }
@@ -60,7 +60,7 @@ public sealed class CombinadorPdfSubida(
         }
 
         var salida = await _ejecutor.EjecutarAsync(EscribirAsync, opciones.TiempoMaximoUnir,
-            MaximoBytesPdfSubida + cantidad + sizeof(int), cancellationToken, confirmaciones);
+            MaximoBytesPdfSubida + cantidad + sizeof(int), cancellationToken, confirmaciones, bytesEntrada);
         cancellationToken.ThrowIfCancellationRequested();
         alCambiarOrigen?.Invoke(origen);
         if (salida.Desenlace != DesenlaceProcesoAislado.TiempoAgotado)

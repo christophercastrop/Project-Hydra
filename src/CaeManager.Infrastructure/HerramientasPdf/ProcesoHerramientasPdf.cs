@@ -8,10 +8,11 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// <summary>
 /// El lado del proceso aparte: <c>dotnet CaeManager.Web.dll --proceso-herramientas-pdf</c>. Program.cs entra aquí antes de
 /// construir la aplicación (sin configuración, sin base de datos, sin registro), lee una petición de la entrada estándar,
-/// abre los PDF con <see cref="PdfSharpUnidorPdf"/> (Unir) o <see cref="PdfSharpDivisorPdf"/> (Dividir) y escribe la
+/// abre los PDF con <see cref="PdfSharpUnidorPdf"/> (Unir y combinar subidas) o <see cref="PdfSharpDivisorPdf"/> (Dividir) y escribe la
 /// respuesta en la salida estándar (<see cref="ProtocoloProcesoHerramientasPdf"/>). Corre con el entorno vacío y el límite
 /// de memoria que le pone <see cref="EjecutorProcesoHerramientasPdf"/>, que además lo mata si pasa de su tiempo. Es el único
-/// sitio desde el que se llama a esos dos motores (un test de arquitectura lo fija): el proceso web no abre PDF ajenos.
+/// sitio desde el que se llama a esos dos motores. Tras combinar, la miniatura de la subida múltiple y la detección
+/// de campos de esa pantalla y del alta individual aún pueden abrir y descomprimir el PDF en el proceso web.
 /// </summary>
 public static class ProcesoHerramientasPdf
 {
@@ -93,6 +94,7 @@ public static class ProcesoHerramientasPdf
         try
         {
             using var combinado = new PdfDocument();
+            long total = 0;
             Span<byte> longitud = stackalloc byte[4];
             for (var i = 0; i < cantidad; i++)
             {
@@ -101,6 +103,7 @@ public static class ProcesoHerramientasPdf
                 if (bytes is < 0 or > MaximoBytesPdfSubida)
                     return CodigoPeticionInvalida;
 
+                total += bytes;
                 var pdf = new byte[bytes];
                 entrada.ReadExactly(pdf);
                 var estado = PdfSharpUnidorPdf.IncorporarSubida(combinado, pdf, exigirPaginas);
@@ -113,7 +116,12 @@ public static class ProcesoHerramientasPdf
             if (entrada.ReadByte() != -1)
                 return CodigoPeticionInvalida;
 
-            using var resultado = new FlujoMemoriaAcotado(MaximoBytesPdfSubida);
+            // Los flujos importados siguen vivos al guardar. Dimensionar la salida desde el principio
+            // evita que coexistan el búfer viejo y el nuevo al duplicar. Margen para la estructura del PDF.
+            using var resultado = new FlujoMemoriaAcotado(MaximoBytesPdfSubida)
+            {
+                Capacity = (int)Math.Min(MaximoBytesPdfSubida, total + 1024 * 1024),
+            };
             combinado.Save(resultado, closeStream: false);
             if (resultado.CotaSuperada)
                 return CodigoPeticionInvalida;

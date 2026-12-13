@@ -75,7 +75,7 @@ public sealed class ProcesoAisladoRealTests
         var segunda = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var continuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         async Task<byte[]> SubirAsync(TaskCompletionSource lista) =>
-            await subidas.CombinarAsync(1, async (_, plazo) =>
+            await subidas.CombinarAsync(1, pdf.Length, async (_, plazo) =>
             {
                 lista.TrySetResult();
                 await continuar.Task.WaitAsync(plazo);
@@ -88,7 +88,7 @@ public sealed class ProcesoAisladoRealTests
         try
         {
             await segunda.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Func<Task> tercera = () => subidas.CombinarAsync(1, (_, _) => Task.FromResult(pdf), true, null, CancellationToken.None);
+            Func<Task> tercera = () => subidas.CombinarAsync(1, pdf.Length, (_, _) => Task.FromResult(pdf), true, null, CancellationToken.None);
             await tercera.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
             _arrancados.Should().HaveCount(2);
             turnos.Libres.Should().Be(0);
@@ -103,6 +103,35 @@ public sealed class ProcesoAisladoRealTests
         turnos.Libres.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(20, 2)]
+    [InlineData(5, 4)]
+    public async Task Combina_escaneos_incompresibles_cerca_del_limite_de_la_subida(int cantidad, int concurrencia)
+    {
+        // Una imagen en escala de grises a página completa. Se reutiliza el original en el test,
+        // pero el hijo lee e importa un documento independiente por cada entrada de la tubería.
+        var pixeles = new byte[3200 * 3250];
+        new Random(743).NextBytes(pixeles);
+        const string dibujo = "q 595 0 0 842 0 0 cm /Foto Do Q";
+        var pdf = UnionSobrePdfRealTests.PdfACano(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Foto 4 0 R >> >> /Contents 5 0 R >>",
+            $"<< /Type /XObject /Subtype /Image /Width 3200 /Height 3250 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length {pixeles.Length} >>\nstream\n{Encoding.Latin1.GetString(pixeles)}\nendstream",
+            $"<< /Length {dibujo.Length} >>\nstream\n{dibujo}\nendstream");
+        pdf.Length.Should().BeInRange(10_400_000, LimitesArchivoSubido.TamanoMaximoBytes);
+
+        var turnos = new LimitadorProcesosAislados(1);
+        var subidas = Subidas(Opciones() with { TurnosSubida = concurrencia }, turnos);
+        var resultado = await subidas.CombinarAsync(cantidad, cantidad * pdf.Length, (_, _) => Task.FromResult(pdf),
+            true, null, CancellationToken.None);
+
+        resultado.Length.Should().BeGreaterThanOrEqualTo(cantidad * pixeles.Length);
+        _ultima!.CodigoSalida.Should().Be(ProcesoHerramientasPdf.CodigoRespuestaEscrita);
+        YaNoExiste(_ultima.IdProceso).Should().BeTrue();
+        turnos.Libres.Should().Be(1);
+    }
+
     [Fact]
     public async Task La_subida_conserva_el_indice_al_agotar_el_monton_y_el_siguiente_PDF_se_procesa()
     {
@@ -111,7 +140,7 @@ public sealed class ProcesoAisladoRealTests
         var normal = UnionSobrePdfRealTests.Pdf("Primero");
         var bomba = PdfQueAgotaLaMemoria();
         int? origen = null;
-        Func<Task> intento = () => subidas.CombinarAsync(2, (i, _) => Task.FromResult(i == 0 ? normal : bomba),
+        Func<Task> intento = () => subidas.CombinarAsync(2, normal.Length + bomba.Length, (i, _) => Task.FromResult(i == 0 ? normal : bomba),
             true, i => origen = i, CancellationToken.None);
 
         await intento.Should().ThrowAsync<InvalidDataException>();
@@ -119,7 +148,7 @@ public sealed class ProcesoAisladoRealTests
         _ultima!.CodigoSalida.Should().Be(ProcesoHerramientasPdf.CodigoSinMemoria);
         YaNoExiste(_ultima.IdProceso).Should().BeTrue();
         turnos.Libres.Should().Be(1);
-        (await subidas.CombinarAsync(1, (_, _) => Task.FromResult(normal), true, null, CancellationToken.None))
+        (await subidas.CombinarAsync(1, normal.Length, (_, _) => Task.FromResult(normal), true, null, CancellationToken.None))
             .Should().NotBeEmpty();
     }
 
@@ -129,7 +158,7 @@ public sealed class ProcesoAisladoRealTests
         var turnos = new LimitadorProcesosAislados(1);
         var subidas = Subidas(Opciones(segundos: 0.2), turnos);
         var bomba = PdfQueAgotaLaMemoria();
-        Func<Task> subir = () => subidas.CombinarAsync(1, (_, _) => Task.FromResult(bomba), true, null, CancellationToken.None);
+        Func<Task> subir = () => subidas.CombinarAsync(1, bomba.Length, (_, _) => Task.FromResult(bomba), true, null, CancellationToken.None);
 
         await subir.Should().ThrowAsync<InvalidDataException>();
         _ultima!.Desenlace.Should().Be(DesenlaceProcesoAislado.TiempoAgotado);
@@ -144,7 +173,7 @@ public sealed class ProcesoAisladoRealTests
         var subidas = Subidas(Opciones(), turnos);
         using var cancelar = new CancellationTokenSource();
         var esperando = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tarea = subidas.CombinarAsync(1, async (_, plazo) =>
+        var tarea = subidas.CombinarAsync(1, 1, async (_, plazo) =>
         {
             esperando.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, plazo);
@@ -162,9 +191,10 @@ public sealed class ProcesoAisladoRealTests
     }
 
     [Theory]
-    [InlineData(2, "0x10000000")]
-    [InlineData(4, "0x8000000")]
-    public async Task Una_subida_sin_muerte_confirmada_retiene_su_fraccion_y_bloquea_tambien_Unir(int cantidad, string limite)
+    [InlineData(2, 1, "0x8000000")]
+    [InlineData(4, 50, "0x10000000")]
+    [InlineData(4, 200, "0x20000000")]
+    public async Task Una_subida_sin_muerte_confirmada_retiene_su_fraccion_y_bloquea_tambien_Unir(int cantidad, int mib, string limite)
     {
         var opciones = Opciones() with { TurnosSubida = cantidad };
         var turnos = new LimitadorProcesosAislados(1);
@@ -173,7 +203,7 @@ public sealed class ProcesoAisladoRealTests
         var unidor = new UnidorPdfEnProcesoAparte(opciones, turnos, lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance);
         var pdf = UnionSobrePdfRealTests.Pdf("Documento");
 
-        Func<Task> subir = () => subidas.CombinarAsync(1, (_, _) => Task.FromResult(pdf), true, null, CancellationToken.None);
+        Func<Task> subir = () => subidas.CombinarAsync(1, mib * 1024L * 1024, (_, _) => Task.FromResult(pdf), true, null, CancellationToken.None);
         await subir.Should().ThrowAsync<EntradaPdfRetenidaException>();
         turnos.Libres.Should().Be(0);
         turnos.Degradado.Should().BeTrue();

@@ -2,7 +2,7 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 
 /// <summary>
 /// Unir y Dividir toman el único turno en exclusiva. Varias subidas pueden compartirlo con un límite de
-/// montón por hijo proporcional a su fracción. La admisión y la degradación del grupo se serializan sin
+/// montón por hijo según el peso del lote. La admisión y la degradación del grupo se serializan sin
 /// mantener el cerrojo durante el arranque. Un hijo sin muerte confirmada conserva su fracción hasta el
 /// reinicio e impide nuevas admisiones, incluidas las exclusivas.
 /// </summary>
@@ -12,26 +12,30 @@ public sealed class LimitadorProcesosAislados(int capacidad)
     private volatile bool _degradado;
     private readonly object _cerrojo = new();
     private int _subidas;
+    private long _bytesEnUso;
 
     // La primera subida toma el único hueco en exclusiva frente a Unir y Dividir. La última lo devuelve.
     // Una retención degrada el grupo entero y deja el hueco ocupado, incluso si terminan las demás.
-    internal TurnoProcesoAislado? IntentarSubida(int turnos, CancellationToken cancellationToken)
+    internal TurnoProcesoAislado? IntentarSubida(int turnos, long bytes, long maximo, CancellationToken cancellationToken)
     {
         lock (_cerrojo)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_degradado || _subidas >= turnos || (_subidas == 0 && !_huecos.Wait(0)))
+            if (_degradado || _subidas >= turnos || bytes > maximo - _bytesEnUso ||
+                (_subidas == 0 && !_huecos.Wait(0)))
                 return null;
 
             _subidas++;
-            return new TurnoProcesoAislado(this, subida: true);
+            _bytesEnUso += bytes;
+            return new TurnoProcesoAislado(this, bytes);
         }
     }
 
-    internal void SoltarSubida()
+    internal void SoltarSubida(long bytes)
     {
         lock (_cerrojo)
         {
+            _bytesEnUso -= bytes;
             if (--_subidas == 0)
                 _huecos.Release();
         }
@@ -81,12 +85,12 @@ public sealed class TurnoProcesoAislado : IDisposable
     private readonly LimitadorProcesosAislados _limitador;
     private int _cerrado;
 
-    private readonly bool _subida;
+    private readonly long? _bytesSubida;
 
-    internal TurnoProcesoAislado(LimitadorProcesosAislados limitador, bool subida = false)
+    internal TurnoProcesoAislado(LimitadorProcesosAislados limitador, long? bytesSubida = null)
     {
         _limitador = limitador;
-        _subida = subida;
+        _bytesSubida = bytesSubida;
     }
 
     /// <summary>
@@ -103,8 +107,8 @@ public sealed class TurnoProcesoAislado : IDisposable
     {
         if (Interlocked.Exchange(ref _cerrado, 1) != 0)
             return;
-        if (_subida)
-            _limitador.SoltarSubida();
+        if (_bytesSubida is long bytes)
+            _limitador.SoltarSubida(bytes);
         else
             _limitador.Soltar();
     }

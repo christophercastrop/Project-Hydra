@@ -9,24 +9,37 @@ namespace CaeManager.Web.Tests;
 // se prueban con el proceso real, y las pantallas usan el mismo motor con entradas de prueba.
 internal sealed class CombinadorPdfDePrueba : ICombinadorPdfSubida
 {
-    internal static ICombinadorPdfSubida Real() => new CombinadorPdfSubida(
+    internal static ICombinadorPdfSubida Real(LimitadorProcesosAislados? turnos = null) => new CombinadorPdfSubida(
         new OpcionesProcesoHerramientasPdf { RutaEnsamblado = Path.Combine(AppContext.BaseDirectory, "CaeManager.Web.dll") },
-        new LimitadorProcesosAislados(1), new LanzadorProcesoAislado(NullLogger<LanzadorProcesoAislado>.Instance),
+        turnos ?? new LimitadorProcesosAislados(1), new LanzadorProcesoAislado(NullLogger<LanzadorProcesoAislado>.Instance),
         NullLogger<CombinadorPdfSubida>.Instance);
 
-    public async Task<byte[]> CombinarAsync(int cantidad, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+    public async Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
         bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
     {
         using var documento = new PdfDocument();
-        for (var i = 0; i < cantidad; i++)
+        int? origen = null;
+        try
         {
-            alCambiarOrigen?.Invoke(i);
-            var pdf = await obtenerPdf(i, cancellationToken);
-            if (PdfSharpUnidorPdf.IncorporarSubida(documento, pdf, exigirPaginas) != ProtocoloProcesoHerramientasPdf.Incorporado)
-                throw new InvalidDataException();
+            for (var i = 0; i < cantidad; i++)
+            {
+                origen = i;
+                var pdf = await obtenerPdf(i, cancellationToken);
+                if (PdfSharpUnidorPdf.IncorporarSubida(documento, pdf, exigirPaginas) != ProtocoloProcesoHerramientasPdf.Incorporado)
+                    throw new InvalidDataException();
+            }
+            origen = null;
+        }
+        catch (PdfSharp.Pdf.IO.PdfReaderException ex)
+        {
+            throw new InvalidDataException("No se pudo procesar el PDF.", ex);
+        }
+        finally
+        {
+            if (!cancellationToken.IsCancellationRequested)
+                alCambiarOrigen?.Invoke(origen);
         }
 
-        alCambiarOrigen?.Invoke(null);
         using var salida = new MemoryStream();
         documento.Save(salida);
         return salida.ToArray();
