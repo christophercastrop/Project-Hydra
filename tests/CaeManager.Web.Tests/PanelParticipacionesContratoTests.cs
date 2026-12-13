@@ -437,9 +437,14 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     {
         var cut = await AbrirAsync([_primera, _segunda], notas: "Inicial");
         await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        var editor = cut.FindComponent<EditarFinYNotasContratoDrawer>();
+        var campoFin = editor.FindComponent<CampoFecha>().Instance;
+        var campoNotas = editor.FindComponent<CampoTexto>().Instance;
         var fin = _segunda.FechaAlta.AddDays(-1);
         await FechaAsync(cut, fin);
         await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Enviada" });
+        editor.FindComponent<CampoFecha>().Instance.Should().BeSameAs(campoFin);
+        editor.FindComponent<CampoTexto>().Instance.Should().BeSameAs(campoNotas);
 
         var respuesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Espera = (typeof(ActualizarContratoAccesoCommand), respuesta);
@@ -452,6 +457,8 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
                 var envio = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which;
                 envio.FechaFin.Should().Be(fin);
                 envio.Notas.Should().Be(CambioNotasContrato.Fijar("Enviada"));
+                editor.FindComponent<CampoFecha>().Instance.Should().NotBeSameAs(campoFin);
+                editor.FindComponent<CampoTexto>().Instance.Should().NotBeSameAs(campoNotas);
                 cut.Find("input[data-campo-fecha][disabled]").GetAttribute("value").Should().Be(MascaraFecha.Formatear(fin));
                 cut.Find($"{CampoNotas}[disabled]").GetAttribute("value").Should().Be("Enviada");
             });
@@ -611,14 +618,20 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         envios[1].Notas.Should().Be(editarNotas ? CambioNotasContrato.Fijar("Borrador") : CambioNotasContrato.Conservar);
     }
 
-    [Fact]
-    public async Task Una_version_nueva_con_las_mismas_notas_conserva_la_pulsacion_pendiente()
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo)]
+    [InlineData(EstadoContratoAcceso.Suspendido)]
+    public async Task Una_version_nueva_con_las_mismas_notas_conserva_la_pulsacion_pendiente(EstadoContratoAcceso estado)
     {
         var cut = await AbrirAsync([_primera], notas: "Inicial");
         await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        var editor = cut.FindComponent<EditarFinYNotasContratoDrawer>();
+        var campoNotas = editor.FindComponent<CampoTexto>().Instance;
         var pulsacion = cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Inicial!" });
-        _mediador.Contrato = _mediador.Contrato with { Version = Guid.NewGuid() };
-        cut.FindComponent<EditarFinYNotasContratoDrawer>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+        _mediador.Contrato = _mediador.Contrato with { Version = Guid.NewGuid(), Estado = estado };
+        editor.Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+        editor.FindComponents<CampoFecha>().Should().HaveCount(estado == EstadoContratoAcceso.Activo ? 1 : 0);
+        editor.FindComponent<CampoTexto>().Instance.Should().BeSameAs(campoNotas);
         await cut.Find(CampoNotas).BlurAsync(new FocusEventArgs());
         await pulsacion;
 

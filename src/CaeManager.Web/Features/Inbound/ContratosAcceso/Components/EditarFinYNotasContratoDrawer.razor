@@ -24,7 +24,7 @@
     @if (PuedeCambiarFin)
     {
         <div>
-            <CampoFecha @key="claves.De(_guardando)" Etiqueta="@Textos["FinContratado"]" Valor="_fin" ValorChanged="v => _fin = v"
+            <CampoFecha @key="claves.De((nameof(_fin), _guardando))" Etiqueta="@Textos["FinContratado"]" Valor="_fin" ValorChanged="v => _fin = v"
                         NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
                         Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
             <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
@@ -36,7 +36,7 @@
     }
     @if (PuedeCambiarNotas)
     {
-        <CampoTexto @key="claves.De(_guardando)" Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
+        <CampoTexto @key="claves.De((nameof(_notas), _guardando))" Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
                     maxlength="@ContratoAcceso.LongitudMaximaNotas" data-campo="notas-contrato" />
         @if (_hayConflicto && CambianNotas)
         {
