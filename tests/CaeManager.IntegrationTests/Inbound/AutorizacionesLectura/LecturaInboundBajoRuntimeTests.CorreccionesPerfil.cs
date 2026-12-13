@@ -13,6 +13,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
@@ -185,6 +186,49 @@ public partial class LecturaInboundBajoRuntimeTests
         (await ErrorCorreccionAsync(() => Modificar(propietario))).ConstraintName.Should().Be("TR_CorreccionesPerfilTrabajador_Inmutable");
         (await tce.CorreccionesPerfilTrabajador.Where(c => c.ContratoAccesoId == _vigente.Id)
             .OrderBy(c => c.Revision).Select(c => c.Revision).ToListAsync()).Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public async Task Dos_correcciones_concurrentes_de_la_misma_revision_compiten_por_el_indice_unico()
+    {
+        await PrepararCatalogoCorreccionAsync();
+        await using var primera = Contexto(_lector.Id, _usuarioLector);
+        await using var segunda = Contexto(_lector.Id, _usuarioLector);
+        await using var transaccionPrimera = await primera.Database.BeginTransactionAsync();
+        await InsertarCorreccionAsync(primera, _hoy);
+
+        await using var transaccionSegunda = await segunda.Database.BeginTransactionAsync();
+        var pid = ((NpgsqlConnection)segunda.Database.GetDbConnection()).ProcessID;
+        var competidora = InsertarCorreccionAsync(segunda, _hoy);
+
+        // Si la primera confirma antes de que la segunda llegue al índice, la rechaza el disparador de vigencia.
+        var bloqueada = false;
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!bloqueada && !competidora.IsCompleted && !plazo.IsCancellationRequested)
+        {
+            bloqueada = await primera.Database.SqlQuery<bool>(
+                $"""SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS "Value" """).SingleAsync();
+        }
+        await transaccionPrimera.CommitAsync();
+
+        var error = await ErrorCorreccionAsync(() => competidora);
+        error.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+        error.ConstraintName.Should().Be("UX_CorreccionesPerfilTrabajador_Revision");
+        bloqueada.Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_CHECK_de_referencia_segun_tipo_de_plantilla_coincide_con_la_migracion()
+    {
+        const string nombre = "CK_PlantillasRequisitos_UnaReferenciaSegunTipo";
+        using var contexto = Contexto(_lector.Id);
+        var modelo = contexto.GetService<IDesignTimeModel>().Model;
+        var check = modelo.FindEntityType(typeof(PlantillaRequisitos))!.GetCheckConstraints()
+            .Should().ContainSingle(c => c.ModelName == nombre).Subject;
+        var migracion = new AnadeCorreccionesPerfilTrabajador().UpOperations.OfType<AddCheckConstraintOperation>()
+            .Should().ContainSingle(c => c.Table == "PlantillasRequisitos" && c.Name == nombre).Subject;
+
+        check.Sql.Should().Be(migracion.Sql);
     }
 
     [Fact]

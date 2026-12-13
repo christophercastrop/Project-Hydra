@@ -25,7 +25,7 @@ public class PlantillaRequisitosConfiguration : IEntityTypeConfiguration<Plantil
             t.HasCheckConstraint(
                 "CK_PlantillasRequisitos_UnaReferenciaSegunTipo",
                 $"(\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorPuesto)}') = (\"{nameof(PlantillaRequisitos.PuestoId)}\" IS NOT NULL) " +
-                $"(\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorActividad)}') = (\"{nameof(PlantillaRequisitos.ActividadId)}\" IS NOT NULL) " +
+                $"AND (\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorActividad)}') = (\"{nameof(PlantillaRequisitos.ActividadId)}\" IS NOT NULL) " +
                 $"AND (\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorRiesgo)}') = (\"{nameof(PlantillaRequisitos.RiesgoId)}\" IS NOT NULL) " +
                 $"AND (\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.DeCentro)}') = (\"{nameof(PlantillaRequisitos.CentroId)}\" IS NOT NULL) " +
                 $"AND (\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.ExigenciasClienteEmpresarial)}') = (\"{nameof(PlantillaRequisitos.ClienteEmpresarialId)}\" IS NOT NULL)");
