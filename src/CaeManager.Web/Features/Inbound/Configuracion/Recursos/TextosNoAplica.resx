@@ -187,7 +187,7 @@
     <value>{0} · emitido el {1}</value>
   </data>
   <data name="OtraPlantilla" xml:space="preserve">
-    <value>Otra plantilla puede seguir exigiendo el documento.</value>
+    <value>Otra plantilla sigue exigiendo el documento.</value>
   </data>
   <data name="Permanente" xml:space="preserve">
     <value>Permanente</value>

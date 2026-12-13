@@ -206,20 +206,22 @@ public class PanelRequerimientosContratoTests : BunitContext
     private static readonly NivelContratoDto NivelHoy = new([new VigenciaNivel(ModoVigenciaRequisito.LaPoneElDocumento, null)], 0, true, null, null);
     private const string SigueExigiendo = "La inclusión contractual N3 sigue exigiendo el documento.";
     private const string SegunContratacion = "La inclusión contractual N3 puede exigir el documento según el tipo de contratación.";
+    private const string OtraPlantilla = "Otra plantilla sigue exigiendo el documento.";
 
-    private void ContratoConInclusion(RequisitoNoAplicaContratoDto fila, TiposContratacion? tipos, bool vigente = true)
+    private static InclusionContratoDto Inclusion(RequisitoNoAplicaContratoDto fila, TiposContratacion? tipos, bool vigente = true)
     {
         var atributos = tipos is { } mascara
             ? new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null,
                 true, mascara, false, null, AmbitoDocumentoRequisito.GeneralTec)
             : null;
         var ajuste = new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), vigente ? Hoy : Hoy.AddDays(1), null, "Exigencia local", null, atributos);
-        _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, [fila])
-        {
-            Inclusiones = [new InclusionContratoDto(fila.TipoDocumentoId, fila.TipoDocumentoNombre, fila.Entidad, ajuste)
-                { NivelHoy = vigente ? NivelHoy : null }],
-        };
+        return new InclusionContratoDto(fila.TipoDocumentoId, fila.TipoDocumentoNombre, fila.Entidad, ajuste)
+        { NivelHoy = vigente ? NivelHoy : null };
     }
+
+    private void ContratoConInclusion(RequisitoNoAplicaContratoDto fila, TiposContratacion? tipos, bool vigente = true) =>
+        _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, [fila])
+        { Inclusiones = [Inclusion(fila, tipos, vigente)] };
 
     private async Task<(string Pie, string Confirmacion)> GuardarYLeerAsync(IRenderedComponent<PanelRequerimientosContrato> cut)
     {
@@ -292,24 +294,99 @@ public class PanelRequerimientosContratoTests : BunitContext
     {
         var sujeto = Guid.NewGuid();
         var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador,
-            noAplica: NoAplica(_acta.DocumentoId, sujeto)) with { NivelHoy = NivelHoy };
+            noAplica: NoAplica(_acta.DocumentoId, sujeto)) with
+        { NivelHoy = NivelHoy };
         var otra = Requisito("Formación", entidad: EntidadRequisito.Trabajador,
             noAplica: NoAplica(_acta.DocumentoId, mismoSujeto ? sujeto : Guid.NewGuid())) with
         {
-            Capa = TipoPlantillaRequisitos.PorActividad, TipoDocumentoId = fila.TipoDocumentoId, NivelHoy = vigente ? NivelHoy : null,
+            Capa = TipoPlantillaRequisitos.PorActividad,
+            TipoDocumentoId = fila.TipoDocumentoId,
+            NivelHoy = vigente ? NivelHoy : null,
         };
         Contrato(requisitos: [fila, otra]);
         var cut = Panel();
         Boton(cut, "editar").Click();
 
         var (pie, confirmacion) = await GuardarYLeerAsync(cut);
-        const string aviso = "Otra plantilla puede seguir exigiendo el documento.";
         foreach (var texto in new[] { pie, confirmacion })
         {
             texto.Should().Contain("un Trabajador concreto").And.NotContain("N3");
-            if (avisa) texto.Should().Contain(aviso);
-            else texto.Should().NotContain(aviso);
+            if (avisa) texto.Should().EndWith(OtraPlantilla);
+            else texto.Should().NotContain("Otra plantilla");
         }
+    }
+
+    [Theory]
+    [InlineData(-1, null, false)]
+    [InlineData(-1, 0, false)]
+    [InlineData(0, 1, false)]
+    [InlineData(-2, -1, true)]
+    [InlineData(1, 2, true)]
+    public async Task El_No_aplica_de_todo_el_contrato_en_otra_plantilla_cubre_al_Trabajador_solo_mientras_esta_vigente(
+        int desde, int? hasta, bool avisa)
+    {
+        var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador,
+            noAplica: NoAplica(_acta.DocumentoId, Guid.NewGuid())) with
+        { NivelHoy = NivelHoy };
+        var deContrato = NoAplica(_acta.DocumentoId, hasta: hasta is int fin ? Hoy.AddDays(fin) : null)
+            with
+        { VigenteDesde = Hoy.AddDays(desde) };
+        // Conservamos NivelHoy para que el filtro de nivel no oculte un fallo de cobertura por sujeto.
+        var otra = fila with { RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), NoAplica = [deContrato] };
+        Contrato(requisitos: [fila, otra]);
+        var cut = Panel();
+        Boton(cut, "editar").Click();
+
+        var (pie, confirmacion) = await GuardarYLeerAsync(cut);
+        foreach (var texto in new[] { pie, confirmacion })
+        {
+            texto.Should().Contain("un Trabajador concreto");
+            if (avisa) texto.Should().EndWith(OtraPlantilla);
+            else texto.Should().NotContain("Otra plantilla");
+        }
+    }
+
+    [Theory]
+    [InlineData(TiposContratacion.Autonomo, TiposContratacion.Todos)]
+    [InlineData(TiposContratacion.Todos, TiposContratacion.Autonomo)]
+    public async Task La_inclusion_para_Todos_prevalece_en_cualquier_orden(TiposContratacion primera, TiposContratacion segunda)
+    {
+        var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = NivelHoy };
+        _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, [fila])
+        { Inclusiones = [Inclusion(fila, primera), Inclusion(fila, segunda)] };
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+
+        var (pie, confirmacion) = await GuardarYLeerAsync(cut);
+        foreach (var texto in new[] { pie, confirmacion })
+            texto.Should().EndWith(SigueExigiendo).And.NotContain(SegunContratacion);
+    }
+
+    [Theory]
+    [InlineData("es-ES", OtraPlantilla)]
+    [InlineData("ca-ES", "Una altra plantilla continua exigint el document.")]
+    public async Task Otra_plantilla_que_exige_el_documento_prevalece_sobre_una_inclusion_parcial(string idioma, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = NivelHoy };
+            var otra = fila with { RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), Capa = TipoPlantillaRequisitos.PorActividad };
+            _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, [fila, otra])
+            { Inclusiones = [Inclusion(fila, TiposContratacion.Autonomo)] };
+            var cut = Panel();
+            Boton(cut, "marcar").Click();
+
+            var (pie, confirmacion) = await GuardarYLeerAsync(cut);
+            foreach (var texto in new[] { pie, confirmacion })
+            {
+                texto.Should().EndWith(aviso).And.NotContain("N3");
+                if (idioma == "ca-ES")
+                    texto.Should().Contain("dins de la plantilla N2 (Centre)").And.NotContain("contracte d'accés a la plantilla");
+            }
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Theory]

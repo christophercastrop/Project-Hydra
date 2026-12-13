@@ -696,15 +696,26 @@ else
 
         // El «No aplica» solo quita el nivel de plantilla, incluso para todo el contrato.
         // NivelHoy se calcula sin el tipo de contratación del Trabajador.
-        var inclusion = _datos.Inclusiones.FirstOrDefault(i =>
-            i.TipoDocumentoId == r.TipoDocumentoId && i.Entidad == r.Entidad && i.NivelHoy is not null);
-        if (inclusion is not null)
-            return r.Entidad != EntidadRequisito.Trabajador || inclusion.Ajuste.Atributos?.TiposContratacion == TiposContratacion.Todos
-                ? Textos["SigueExigiendoInclusion"].Value : Textos["InclusionSegunContratacion"].Value;
+        var inclusionParcial = false;
+        foreach (var inclusion in _datos.Inclusiones)
+        {
+            if (inclusion.TipoDocumentoId != r.TipoDocumentoId || inclusion.Entidad != r.Entidad || inclusion.NivelHoy is null)
+                continue;
+            if (r.Entidad != EntidadRequisito.Trabajador || inclusion.Ajuste.Atributos?.TiposContratacion == TiposContratacion.Todos)
+                return Textos["SigueExigiendoInclusion"].Value;
+            inclusionParcial = true;
+        }
 
-        return _datos.Requisitos.Any(otro => otro.RequisitoId != r.RequisitoId && otro.TipoDocumentoId == r.TipoDocumentoId
-            && otro.Entidad == r.Entidad && otro.NivelHoy is not null && !otro.NoAplica.Any(n => n.SujetoId == sujetoId))
-            ? Textos["OtraPlantilla"].Value : null;
+        var hoy = _datos.Hoy;
+        bool CubiertoPorExcepcion(RequisitoNoAplicaContratoDto otro) =>
+            otro.AdmiteNoAplica && otro.NoAplica.Any(n => (n.SujetoId is null || n.SujetoId == sujetoId)
+                && n.VigenteDesde <= hoy && (n.VigenteHasta is null || hoy <= n.VigenteHasta));
+
+        if (_datos.Requisitos.Any(otro => otro.RequisitoId != r.RequisitoId && otro.TipoDocumentoId == r.TipoDocumentoId
+            && otro.Entidad == r.Entidad && otro.NivelHoy is not null && !CubiertoPorExcepcion(otro)))
+            return Textos["OtraPlantilla"].Value;
+
+        return inclusionParcial ? Textos["InclusionSegunContratacion"].Value : null;
     }
 
     private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)
