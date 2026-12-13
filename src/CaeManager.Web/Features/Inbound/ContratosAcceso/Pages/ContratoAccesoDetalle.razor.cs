@@ -80,6 +80,7 @@ public partial class ContratoAccesoDetalle
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
+    private Guid? _participacionHistorial;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
@@ -201,6 +202,7 @@ public partial class ContratoAccesoDetalle
         if (_idCargado != Id)
         {
             _idCargado = Id;
+            _participacionHistorial = null;
             _resultadoAsignaciones = null;
             await CargarAsync();
         }

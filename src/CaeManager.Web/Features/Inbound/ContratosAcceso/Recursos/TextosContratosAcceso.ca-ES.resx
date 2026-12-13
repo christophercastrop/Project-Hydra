@@ -1225,7 +1225,13 @@
     <value>Amagar l’informe de compliment</value>
   </data>
   <data name="InformePoblacion" xml:space="preserve">
-    <value>Es compten els requisits de cada Empresa contractista i els dels Treballadors amb evidències i una assignació confirmada i vigent al contracte. Els dies tancats no es recalculen i poden no coincidir amb aquest informe.</value>
+    <value>Els totals només inclouen les dades que pots consultar. Es compten els requisits obligatoris de cada Empresa contractista i dels Treballadors amb evidències i una assignació confirmada i vigent al contracte.</value>
+  </data>
+  <data name="InformeRecuento" xml:space="preserve">
+    <value>El recompte es fa per contracte. Si una Empresa contractista té dos contractes al mateix Centre, els seus requisits compten en tots dos.</value>
+  </data>
+  <data name="InformeActualizacion" xml:space="preserve">
+    <value>Per veure els canvis, tanca l’informe i torna’l a obrir. Els dies tancats no es recalculen i poden no coincidir amb aquest informe.</value>
   </data>
   <data name="InformeError" xml:space="preserve">
     <value>No s’ha pogut llegir l’informe de compliment.</value>
@@ -1240,7 +1246,7 @@
     <value>Cal una línia de Valida vigent per comprovar les assignacions de Treballadors.</value>
   </data>
   <data name="InformeVacio" xml:space="preserve">
-    <value>No hi ha Centres amb contractes d’accés per comptar avui.</value>
+    <value>No hi ha dades per mostrar a l’informe d’avui.</value>
   </data>
   <data name="InformeEmpresa" xml:space="preserve">
     <value>Empresa contractista</value>
@@ -1264,7 +1270,7 @@
     <value>Total del Centre</value>
   </data>
   <data name="InformeTotalGeneral" xml:space="preserve">
-    <value>Total general</value>
+    <value>Total de l’informe</value>
   </data>
   <data name="HistorialTitulo" xml:space="preserve">
     <value>Historial de compliment del contracte</value>
@@ -1280,6 +1286,9 @@
   </data>
   <data name="HistorialActiva" xml:space="preserve">
     <value>{0}. {1} · Activa des del {2}</value>
+  </data>
+  <data name="HistorialFutura" xml:space="preserve">
+    <value>{0}. {1} · Futura, alta prevista per al {2}</value>
   </data>
   <data name="HistorialRetirada" xml:space="preserve">
     <value>{0}. {1} · Retirada, alta el {2}</value>

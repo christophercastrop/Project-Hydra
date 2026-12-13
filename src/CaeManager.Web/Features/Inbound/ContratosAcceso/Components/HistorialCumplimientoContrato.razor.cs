@@ -17,10 +17,13 @@ public partial class HistorialCumplimientoContrato
     [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
     [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
     [Parameter] public IReadOnlyList<AsignacionContratoAccesoDto>? Asignaciones { get; set; }
+    [Parameter] public Guid? ParticipacionInicial { get; set; }
+    [Parameter] public EventCallback<Guid> AlElegirParticipacion { get; set; }
 
     private const string Otro = "otro";
     private readonly List<(Guid Id, string Nombre)> _opciones = [];
     private IReadOnlyList<RequisitoNoAplicaContratoDto>? _tipos;
+    private bool _accesoSolicitado;
     private bool _permitido;
     private bool _errorAcceso;
     private bool _cargando;
@@ -43,17 +46,32 @@ public partial class HistorialCumplimientoContrato
         (_tipos ?? []).Where(r => r.Entidad == (_sujeto.Length == 0 ? EntidadRequisito.Empresa : EntidadRequisito.Trabajador))
             .DistinctBy(r => r.TipoDocumentoId).OrderBy(r => r.TipoDocumentoNombre);
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized() => _participacion = ParticipacionInicial?.ToString() ?? string.Empty;
+
+    protected override async Task OnParametersSetAsync()
     {
+        _opciones.Clear();
+        var hoy = DiaDeNegocio.Hoy();
         foreach (var (fila, indice) in Contrato.Participaciones.Select((p, i) => (p, i)))
         {
             if (fila.Estado is not (EstadoParticipacionContrato.Activa or EstadoParticipacionContrato.Retirada)) continue;
             var nombre = NombresPorParticipacion?.GetValueOrDefault(fila.Id) ?? Textos["EmpresaNoDisponible"].Value;
-            var estado = fila.Estado == EstadoParticipacionContrato.Retirada ? "HistorialRetirada" : "HistorialActiva";
+            var estado = fila.Estado switch
+            {
+                EstadoParticipacionContrato.Retirada => "HistorialRetirada",
+                _ when fila.FechaAlta > hoy => "HistorialFutura",
+                _ => "HistorialActiva",
+            };
             _opciones.Add((fila.Id, Textos[estado, indice + 1, nombre, ContratoAccesoUi.Fecha(fila.FechaAlta)].Value));
         }
-        if (_opciones.Count == 0) return;
-        _participacion = _opciones[0].Id.ToString();
+        if (Identificador(_participacion) is not { } id || !_opciones.Any(p => p.Id == id))
+        {
+            _participacion = _opciones.Count == 0 ? string.Empty : _opciones[0].Id.ToString();
+            Limpiar();
+        }
+
+        if (_opciones.Count == 0 || _accesoSolicitado) return;
+        _accesoSolicitado = true;
         try
         {
             _permitido = await Mediator.Send(new PuedeConsultarHistorialContratoQuery(Contrato.Id));
@@ -81,6 +99,14 @@ public partial class HistorialCumplimientoContrato
         {
             _cargando = false;
         }
+    }
+
+    private async Task CambiarParticipacionAsync(string valor)
+    {
+        _participacion = valor;
+        Limpiar();
+        if (Identificador(valor) is { } id && _opciones.Any(p => p.Id == id))
+            await AlElegirParticipacion.InvokeAsync(id);
     }
 
     private void CambiarSujeto(string valor)

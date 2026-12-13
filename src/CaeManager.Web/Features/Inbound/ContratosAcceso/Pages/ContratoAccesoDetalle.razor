@@ -204,7 +204,8 @@
                                               Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
                                               PuedeEscribir="_puedeEscribir" AlActualizar="ActualizarParticipacionesAsync" />
                 <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
-                                               Asignaciones="_asignaciones" />
+                                               Asignaciones="_asignaciones" ParticipacionInicial="_participacionHistorial"
+                                               AlElegirParticipacion="id => _participacionHistorial = id" />
             }
             else
             {

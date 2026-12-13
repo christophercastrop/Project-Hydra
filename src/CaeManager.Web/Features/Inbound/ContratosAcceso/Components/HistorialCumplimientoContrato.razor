@@ -6,7 +6,7 @@
 {
     <p role="alert">@Textos["HistorialErrorAcceso"]</p>
 }
-else if (_permitido)
+else if (_permitido && _opciones.Count > 0)
 {
     <section aria-labelledby="historial-titulo" data-pieza="historial-cumplimiento">
         <h2 id="historial-titulo">@Textos["HistorialTitulo"]</h2>
@@ -26,7 +26,7 @@ else if (_permitido)
         else
         {
             <div class="historial-campos">
-                <CampoSelect Etiqueta="@Textos["HistorialParticipacion"]" @bind-Valor="_participacion" @bind-Valor:after="Limpiar" Deshabilitado="_consultando">
+                <CampoSelect Etiqueta="@Textos["HistorialParticipacion"]" Valor="@_participacion" ValorChanged="CambiarParticipacionAsync" Deshabilitado="_consultando">
                     @foreach (var opcion in _opciones)
                     {
                         <option value="@opcion.Id">@opcion.Nombre</option>

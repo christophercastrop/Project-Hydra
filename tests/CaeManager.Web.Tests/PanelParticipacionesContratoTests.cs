@@ -262,11 +262,14 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     [Fact]
     public async Task Una_Participacion_futura_no_cubre_la_retirada_de_la_que_ya_empezo_y_se_anula_por_su_Id()
     {
+        _mediador.PermiteHistorial = true;
         var futura = _segunda with { FechaAlta = _hoy.AddDays(2) };
         _mediador.NombresPorParticipacion[futura.Id] = "Andamios del Ebro";
         var cut = await AbrirAsync([_primera, futura]);
         var contrato = _mediador.Contrato;
         cut.Find(Panel).TextContent.Should().Contain("Futura").And.NotContain("Retirar Participación");
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        cut.FindAll($"{Historial} select")[0].TextContent.Should().Contain("Andamios del Ebro · Futura");
         await PulsarAsync(cut, "Anular Participación");
         cut.Find(".modal-contenido").TextContent.Should().Contain("Andamios del Ebro · Alta prevista");
         _mediador.Contrato = contrato with { Version = Guid.NewGuid(), Participaciones = [_primera, futura with { Estado = EstadoParticipacionContrato.Anulada }] };
@@ -385,6 +388,105 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_falla_la_comprobacion_del_historial_se_avisa_sin_abrir_la_consulta()
+    {
+        _mediador.Espera = (typeof(PuedeConsultarHistorialContratoQuery), new TaskCompletionSource());
+        _mediador.Espera.Value.Fin.SetException(new InvalidOperationException("detalle interno"));
+        var cut = await AbrirAsync([_primera]);
+
+        cut.FindComponent<HistorialCumplimientoContrato>().Find("[role=alert]").TextContent.Should()
+            .Be("No se ha podido comprobar la disponibilidad del historial.");
+        cut.FindAll(Historial).Should().BeEmpty();
+        _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().BeEmpty();
+        _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_lectura_de_tipos_falla_o_devuelve_nulo_se_puede_reintentar(bool falla)
+    {
+        _mediador.PermiteHistorial = true;
+        var cut = await AbrirAsync([_primera]);
+        if (falla)
+        {
+            _mediador.Espera = (typeof(ObtenerRequisitosNoAplicaContratoQuery), new TaskCompletionSource());
+            _mediador.Espera.Value.Fin.SetException(new InvalidOperationException("detalle interno"));
+        }
+        else
+            _mediador.TiposNulos = true;
+
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        cut.Find($"{Historial} [role=alert]").TextContent.Should()
+            .Be("No se han podido leer los tipos de documento. Vuelve a abrir la consulta.");
+        cut.FindAll($"{Historial} select").Should().BeEmpty();
+        _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().BeEmpty();
+
+        _mediador.Espera = null;
+        _mediador.TiposNulos = false;
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        cut.FindAll($"{Historial} [role=alert]").Should().BeEmpty();
+        cut.FindAll($"{Historial} select")[2].TextContent.Should().Contain("Certificado");
+    }
+
+    [Fact]
+    public async Task La_respuesta_tardia_de_una_Participacion_anulada_no_se_atribuye_a_la_que_queda()
+    {
+        _mediador.PermiteHistorial = true;
+        var futura = _segunda with { FechaAlta = _hoy.AddDays(2) };
+        var cut = await AbrirAsync([_primera, futura]);
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        await cut.FindAll($"{Historial} select")[0].ChangeAsync(new ChangeEventArgs { Value = futura.Id.ToString() });
+        await cut.FindAll($"{Historial} select")[2].ChangeAsync(new ChangeEventArgs { Value = _mediador.Tipo.ToString() });
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ObtenerCumplimientoInboundAFechaQuery), lectura);
+        var consulta = PulsarAsync(cut, "Consultar cumplimiento", Historial);
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>()
+            .Should().ContainSingle().Which.ParticipacionId.Should().Be(futura.Id));
+
+        var releido = _mediador.Contrato with
+        {
+            Version = Guid.NewGuid(),
+            Participaciones = [_primera, futura with { Estado = EstadoParticipacionContrato.Anulada }]
+        };
+        cut.FindComponent<HistorialCumplimientoContrato>().Render(p => p.Add(c => c.Contrato, releido));
+        lectura.SetResult();
+        await consulta;
+
+        cut.FindAll($"{Historial} [role=status]").Should().BeEmpty();
+        cut.FindAll($"{Historial} select")[0].QuerySelectorAll("option").Should().ContainSingle()
+            .Which.GetAttribute("value").Should().Be(_primera.Id.ToString());
+        await PulsarAsync(cut, "Consultar cumplimiento", Historial);
+        _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Last().ParticipacionId.Should().Be(_primera.Id);
+        cut.Find($"{Historial} [role=status]").TextContent.Should().Contain("No hay datos disponibles");
+    }
+
+    [Fact]
+    public async Task Al_releer_la_ficha_se_conserva_la_Participacion_elegida_si_sigue_en_el_historial()
+    {
+        _mediador.PermiteHistorial = true;
+        var cut = await AbrirAsync([_primera, _segunda]);
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        await cut.FindAll($"{Historial} select")[0].ChangeAsync(new ChangeEventArgs { Value = _segunda.Id.ToString() });
+        await PulsarAsync(cut, "Retirar Participación", $"{Panel} tbody tr:first-child");
+        var retirada = _primera with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = _hoy };
+        _mediador.Contrato = _mediador.Contrato with { Version = Guid.NewGuid(), Participaciones = [retirada, _segunda] };
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ObtenerContratoAccesoPorIdQuery), lectura);
+        var recarga = PulsarAsync(cut, "Retirar Participación", ".modal-pie");
+        cut.WaitForAssertion(() => cut.FindComponents<HistorialCumplimientoContrato>().Should().BeEmpty());
+        lectura.SetResult();
+        await recarga;
+
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        cut.FindAll($"{Historial} select")[0].TextContent.Should().Contain("Montajes · Retirada");
+        await cut.FindAll($"{Historial} select")[2].ChangeAsync(new ChangeEventArgs { Value = _mediador.Tipo.ToString() });
+        await PulsarAsync(cut, "Consultar cumplimiento", Historial);
+        _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().ContainSingle()
+            .Which.ParticipacionId.Should().Be(_segunda.Id);
+    }
+
+    [Fact]
     public async Task Un_dia_cerrado_admite_la_Participacion_retirada_y_el_Trabajador_opcional_sin_inventar_datos_de_salud()
     {
         _mediador.PermiteHistorial = true;
@@ -462,6 +564,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     private sealed class Mediador : IMediator, ICurrentUserService
     {
         public bool PermiteHistorial { get; set; }
+        public bool TiposNulos { get; set; }
         public IReadOnlyList<AsignacionContratoAccesoDto> Asignaciones { get; set; } = [];
         public Guid Tipo { get; } = Guid.NewGuid();
         public Func<CumplimientoInboundAFechaDto?> LeerHistorial { get; set; } = () => null;
@@ -483,6 +586,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
                 PuedeConsultarHistorialContratoQuery => PermiteHistorial,
                 ObtenerCumplimientoInboundAFechaQuery => LeerHistorial(),
+                ObtenerRequisitosNoAplicaContratoQuery when TiposNulos => null,
                 ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId, false, DiaDeNegocio.Hoy(),
                     [.. new[] { EntidadRequisito.Empresa, EntidadRequisito.Trabajador }.Select(entidad =>
                         new RequisitoNoAplicaContratoDto(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Tipo,

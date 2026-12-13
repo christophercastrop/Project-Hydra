@@ -26,7 +26,10 @@ public partial class ContratosAccesoPantallasTests
         mediador.Enviadas.OfType<ObtenerInformeCumplimientoInboundQuery>().Should().BeEmpty();
         await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
 
-        cut.Find(Informe).TextContent.Should().Contain("confirmada y vigente").And.Contain("no se recalculan");
+        cut.Find(Informe).TextContent.Should().Contain("confirmada y vigente").And.Contain("no se recalculan")
+            .And.Contain("requisitos obligatorios").And.Contain("por contrato")
+            .And.Contain("dos contratos en el mismo Centro").And.Contain("cuentan en ambos")
+            .And.Contain("cierra el informe y vuelve a abrirlo");
         cut.FindAll($"{Informe} tbody").Should().HaveCount(2);
         var filas = cut.FindAll($"{Informe} tbody:first-of-type tr");
         filas[0].TextContent.Should().Contain("Nave");
@@ -35,6 +38,7 @@ public partial class ContratosAccesoPantallasTests
         filas[2].TextContent.Should().Contain("Empresa no disponible");
         filas[2].QuerySelectorAll("td").Select(c => c.TextContent).Should().Equal("5", "6", "7", "8", "12", "14");
         filas[3].QuerySelectorAll("td").Select(c => c.TextContent).Should().Equal("6", "8", "10", "12", "16", "20");
+        cut.Find($"{Informe} tfoot th").TextContent.Should().Be("Total del informe");
         cut.FindAll($"{Informe} tfoot td").Select(c => c.TextContent).Should().Equal("7", "10", "13", "16", "20", "26");
     }
 
@@ -48,12 +52,26 @@ public partial class ContratosAccesoPantallasTests
         cut.Find(Informe).TextContent.Should().Contain("No se ha podido leer").And.NotContain("detalle interno");
         mediador.LeerInforme = () => null;
         await cut.FindAll($"{Informe} button").Single(b => b.TextContent.Contains("Volver a cargar")).ClickAsync(new MouseEventArgs());
-        cut.Find(Informe).TextContent.Should().Contain("no disponible").And.Contain("Valida vigente").And.NotContain("No hay Centros");
+        cut.Find(Informe).TextContent.Should().Contain("no disponible").And.Contain("Valida vigente").And.NotContain("No hay datos que mostrar");
         cut.FindAll($"{Informe} table").Should().BeEmpty();
 
         mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;
         await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
         await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
-        cut.Find(Informe).TextContent.Should().Contain("No hay Centros").And.NotContain("no disponible");
+        cut.Find(Informe).TextContent.Should().Contain("No hay datos que mostrar").And.NotContain("no disponible");
+    }
+
+    [Fact]
+    public async Task El_informe_vacio_sin_ValidarInbound_no_niega_que_haya_contratos_ni_revela_el_motivo()
+    {
+        var mediador = Preparar(Contrato());
+        mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;
+        var cut = Cargada(Render<ContratosAccesoLista>());
+        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+
+        cut.Find(Informe).TextContent.Should().Contain("Los totales solo incluyen los datos que puedes consultar")
+            .And.Contain("No hay datos que mostrar en el informe de hoy.")
+            .And.NotContain("No hay Centros").And.NotContain("ValidarInbound").And.NotContain("Valida vigente");
+        cut.FindAll($"{Informe} table").Should().BeEmpty();
     }
 }

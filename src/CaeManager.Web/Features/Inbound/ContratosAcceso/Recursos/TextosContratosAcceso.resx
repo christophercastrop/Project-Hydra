@@ -1225,7 +1225,13 @@
     <value>Ocultar informe de cumplimiento</value>
   </data>
   <data name="InformePoblacion" xml:space="preserve">
-    <value>Se cuentan los requisitos de cada Empresa contratista y los de los Trabajadores con evidencias y una asignación confirmada y vigente en el contrato. Los días cerrados no se recalculan y pueden no coincidir con este informe.</value>
+    <value>Los totales solo incluyen los datos que puedes consultar. Se cuentan los requisitos obligatorios de cada Empresa contratista y de los Trabajadores con evidencias y una asignación confirmada y vigente en el contrato.</value>
+  </data>
+  <data name="InformeRecuento" xml:space="preserve">
+    <value>El recuento se hace por contrato. Si una Empresa contratista tiene dos contratos en el mismo Centro, sus requisitos cuentan en ambos.</value>
+  </data>
+  <data name="InformeActualizacion" xml:space="preserve">
+    <value>Para ver los cambios, cierra el informe y vuelve a abrirlo. Los días cerrados no se recalculan y pueden no coincidir con este informe.</value>
   </data>
   <data name="InformeError" xml:space="preserve">
     <value>No se ha podido leer el informe de cumplimiento.</value>
@@ -1240,7 +1246,7 @@
     <value>Se necesita una línea de Valida vigente para comprobar las asignaciones de Trabajadores.</value>
   </data>
   <data name="InformeVacio" xml:space="preserve">
-    <value>No hay Centros con contratos de acceso que contar hoy.</value>
+    <value>No hay datos que mostrar en el informe de hoy.</value>
   </data>
   <data name="InformeEmpresa" xml:space="preserve">
     <value>Empresa contratista</value>
@@ -1264,7 +1270,7 @@
     <value>Total del Centro</value>
   </data>
   <data name="InformeTotalGeneral" xml:space="preserve">
-    <value>Total general</value>
+    <value>Total del informe</value>
   </data>
   <data name="HistorialTitulo" xml:space="preserve">
     <value>Historial de cumplimiento del contrato</value>
@@ -1280,6 +1286,9 @@
   </data>
   <data name="HistorialActiva" xml:space="preserve">
     <value>{0}. {1} · Activa desde el {2}</value>
+  </data>
+  <data name="HistorialFutura" xml:space="preserve">
+    <value>{0}. {1} · Futura, alta prevista el {2}</value>
   </data>
   <data name="HistorialRetirada" xml:space="preserve">
     <value>{0}. {1} · Retirada, alta el {2}</value>
