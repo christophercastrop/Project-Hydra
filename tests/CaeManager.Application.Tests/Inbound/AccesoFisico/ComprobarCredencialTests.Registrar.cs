@@ -166,7 +166,7 @@ public partial class ComprobarCredencialTests
         var cerrojo = $"cerrojo:{_credencial.TenantId}:{_centro}:{_tenantContratista}:{_trabajador}";
         _registros.Traza.Should().ContainSingle(t => t == cerrojo);
         _registros.Traza.Should().ContainInOrder($"lee:{_credencial.Id}", "abre", cerrojo,
-            $"usuario:{_credencial.TenantId}:{_portero}", "clave", $"vigencia:{_centro}",
+            $"usuario:{_credencial.TenantId}:{_portero}", $"vigencia:{_centro}", "clave",
             $"credencial:{_credencial.TenantId}:{_credencial.Id}", "ultimo", "hora", $"lee:{_credencial.Id}",
             "evalua", "guarda", "confirma");
         _registros.Traza.Count(t => t == "hora").Should().Be(1);
@@ -276,14 +276,20 @@ public partial class ComprobarCredencialTests
         _registros.Filas.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task La_baja_durante_la_espera_se_detecta_antes_de_evaluar_la_entrada()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_baja_durante_la_espera_se_detecta_antes_de_evaluar_la_entrada(bool esperandoLaVigencia)
     {
         EnRegla();
-        _registros.AlTomarElCerrojo = () => _asignaciones.CentroEliminado = _centro;
+        Action baja = () => _asignaciones.CentroEliminado = _centro;
+        if (esperandoLaVigencia)
+            _registros.AlTomarLaVigencia = baja;
+        else
+            _registros.AlTomarElCerrojo = baja;
 
         (await Entrar(Token())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
-        _registros.Traza.Should().Contain("deshace").And.NotContain("hora").And.NotContain("guarda");
+        _registros.Traza.Should().Contain("deshace").And.NotContain("hora").And.NotContain("evalua").And.NotContain("guarda");
         _registros.Filas.Should().BeEmpty();
     }
 
@@ -756,6 +762,9 @@ public partial class ComprobarCredencialTests
         /// <summary>Lo que cambia otra sesión mientras este registro esperaba al cerrojo.</summary>
         public Action? AlTomarElCerrojo { get; set; }
 
+        /// <summary>Lo que confirma otra sesión mientras la entrada esperaba a la vigencia del Centro.</summary>
+        public Action? AlTomarLaVigencia { get; set; }
+
         public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
         {
             Traza.Add("abre");
@@ -787,6 +796,7 @@ public partial class ComprobarCredencialTests
         public Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default)
         {
             Traza.Add($"vigencia:{centroId}");
+            AlTomarLaVigencia?.Invoke();
             return Task.CompletedTask;
         }
 

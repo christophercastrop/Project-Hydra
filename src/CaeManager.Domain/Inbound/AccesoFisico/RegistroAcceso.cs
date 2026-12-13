@@ -123,7 +123,8 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
 
     /// <summary>
     /// Registro bajo el cerrojo del Trabajador en el Centro. El reloj del servidor puede retroceder o repetir un instante.
-    /// La hora efectiva ordena los movimientos incluso si hay dos entradas seguidas.
+    /// La hora efectiva ordena los movimientos incluso si hay dos entradas seguidas. Si la última fila quedó con una hora
+    /// futura, los movimientos siguientes van detrás de ella hasta que el reloj la alcance; RegistradoEnUtc guarda la hora real.
     /// </summary>
     public static RegistroAcceso RegistrarEnPorteria(
         RegistroAcceso? ultimo, TipoRegistroAcceso tipo, MedioRegistroAcceso medio, LugarRegistroAcceso? lugarEntrada,
