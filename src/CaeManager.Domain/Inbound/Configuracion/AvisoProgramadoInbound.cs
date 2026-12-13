@@ -110,6 +110,8 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
         ExigirUtc(ahoraUtc);
         if (Estado != EstadoEntregaAvisoInbound.Pendiente)
             throw new InvalidOperationException("El aviso no está pendiente.");
+        if (_entregas.Count == 0)
+            throw new InvalidOperationException("Un aviso sin entregas solo se puede descartar por falta de destinatarios.");
         Estado = EstadoEntregaAvisoInbound.EnCurso;
         ReservadoEnUtc = ahoraUtc;
         return ++Intentos;

@@ -118,7 +118,14 @@ public class EntregasAvisoInboundTests
     {
         var (regla, conEntregas) = Preparar();
         Assert.Throws<InvalidOperationException>(conEntregas.DescartarSinDestinatarios);
+        conEntregas.Reservar(Ahora);
+        Assert.Throws<InvalidOperationException>(conEntregas.DescartarSinDestinatarios);
+
         var aviso = AvisoProgramadoInbound.Programar(conEntregas.GrupoDestinoId, regla, Guid.NewGuid(), Dia);
+        Assert.Throws<InvalidOperationException>(() => aviso.Reservar(Ahora));
+        aviso.Estado.Should().Be(EstadoEntregaAvisoInbound.Pendiente);
+        aviso.Intentos.Should().Be(0);
+        aviso.ReservadoEnUtc.Should().BeNull();
         aviso.DescartarSinDestinatarios();
         aviso.Estado.Should().Be(EstadoEntregaAvisoInbound.Descartado);
         aviso.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.SinDestinatarios);
@@ -127,8 +134,5 @@ public class EntregasAvisoInboundTests
         aviso.EntregadoEnUtc.Should().BeNull();
         Assert.Throws<InvalidOperationException>(aviso.DescartarSinDestinatarios);
         Assert.Throws<InvalidOperationException>(() => aviso.Reservar(Ahora));
-        var reservado = AvisoProgramadoInbound.Programar(conEntregas.GrupoDestinoId, regla, Guid.NewGuid(), Dia);
-        reservado.Reservar(Ahora);
-        Assert.Throws<InvalidOperationException>(reservado.DescartarSinDestinatarios);
     }
 }
