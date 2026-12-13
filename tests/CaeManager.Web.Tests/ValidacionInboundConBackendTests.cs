@@ -86,6 +86,23 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Con_la_cola_habilitada_Incompleto_sigue_sin_escribir_durante_el_relevo()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var id = Fila(DocA);
+        await servicio.ObtenerColaAsync();
+        var documento = _mediador.Cola.First();
+
+        var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(id, "Falta una página", "Falta la segunda."));
+        var rechazo = await servicio.RechazarAsync(new SolicitudRechazar(id, "Incompleto", "Falta la segunda.",
+            documento.FechaEmision, documento.FechaVencimiento));
+
+        resultado.Should().Be(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
+        rechazo.Mensaje.Should().Be("Elige un motivo de la lista.");
+        _mediador.Comandos.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_la_opcion_apagada_no_se_lee_nada_y_Validar_y_Rechazar_no_estan_disponibles()
     {
         _opciones.Habilitado = false;

@@ -3,6 +3,8 @@ using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
@@ -39,19 +41,26 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
     private async Task<Result> BloquearYEjecutarAsync(
         Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
-        await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
-              WHERE "ContratoAccesoId" = {contratoAccesoId} AND "TrabajadorId" = {trabajadorId} AND "RetiradaEnUtc" IS NULL
-              ORDER BY "Id" FOR SHARE
-             """, cancellationToken);
-
-        // Solo tras la espera se puede abrir la instantánea de X-2 en otra conexión. La escritura
-        // conserva ambos bloqueos en READ COMMITTED hasta el COMMIT, también en cada reintento.
-        dbContext.TransaccionConAsignacionBloqueada = dbContext.Database.CurrentTransaction!.TransactionId;
+        // Reservar por EF dentro de cada intento, antes de que una retirada o un rechazo pueda ocupar
+        // la última conexión esperando nuestros bloqueos. X-2 aún no abre su transacción de lectura.
+        // Cada subida de un Trabajador necesita dos conexiones. Si las primeras ocupan todo el conjunto,
+        // las subidas esperan aquí sin bloquear asignaciones. El intento que agota el plazo falla sin escribir
+        // y libera su primera conexión. EF puede reintentarlo hasta 6 veces ante una TimeoutException o una
+        // NpgsqlException transitoria, como la que lanza el pool al agotarse el plazo.
+        await using var lectura = dbContext.CrearLecturaDeSubida();
+        var conexion = lectura.GetService<IRelationalConnection>();
+        await conexion.OpenAsync(cancellationToken);
         try
         {
+            await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
+            await dbContext.Database.ExecuteSqlAsync(
+                $"""
+                 SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
+                  WHERE "ContratoAccesoId" = {contratoAccesoId} AND "TrabajadorId" = {trabajadorId} AND "RetiradaEnUtc" IS NULL
+                  ORDER BY "Id" FOR SHARE
+                 """, cancellationToken);
+
+            dbContext.AsignacionBloqueada = (dbContext.Database.CurrentTransaction!.TransactionId, lectura);
             var resultado = await operacion(cancellationToken);
             if (resultado.EsExitoso)
                 await dbContext.Database.ExecuteSqlAsync($"SELECT 1", cancellationToken);
@@ -59,7 +68,8 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
         }
         finally
         {
-            dbContext.TransaccionConAsignacionBloqueada = null;
+            dbContext.AsignacionBloqueada = null;
+            await conexion.CloseAsync();
         }
     }
 }

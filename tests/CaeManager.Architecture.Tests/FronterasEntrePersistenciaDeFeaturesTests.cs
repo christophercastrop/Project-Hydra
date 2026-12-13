@@ -1036,6 +1036,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // contrato que Marcar y Editar aceptan (RespaldoNoAplica.Candidatos) y el nombre de su tipo. Todo del Tenant TCE.
         ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
         ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
+        // Lee el catálogo de tipos de documento del Tenant TCE para ofrecer los elegibles en un contrato de acceso visible.
+        ("ContratosAcceso.ObtenerTiposDocumentoParaIncluirQueryHandler", "ITiposDocumentoQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),

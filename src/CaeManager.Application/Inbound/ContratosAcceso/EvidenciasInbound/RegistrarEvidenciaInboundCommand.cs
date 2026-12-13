@@ -63,7 +63,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
         RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
-            RuleFor(c => c.Rechazo!.Causa).IsInEnum();
+            // B-22b podrá admitirlo solo al materializar el veredicto previo comprobado, nunca en el registro directo.
+            RuleFor(c => c.Rechazo!.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
+                .WithMessage("La causa del rechazo no es válida.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(EvidenciaInbound.LongitudMaximaMotivoRechazo);
         });
@@ -128,7 +130,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (request.FechasVistas is null)
+        if (request.FechasVistas is null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto)
             new RegistrarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
