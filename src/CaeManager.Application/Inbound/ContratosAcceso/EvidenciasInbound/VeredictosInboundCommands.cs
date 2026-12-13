@@ -95,7 +95,7 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
         RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
-            RuleFor(c => c.Rechazo!.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
+            RuleFor(c => c.Rechazo!.Causa).IsInEnum()
                 .WithMessage("La causa del rechazo no es válida.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(VeredictoInbound.LongitudMaximaMotivoRechazo);
@@ -426,8 +426,6 @@ public class MaterializarVeredictosInboundCommandHandler(
         var limite = reloj.GetUtcNow().UtcDateTime;
         var candidatos = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
-                // Durante el relevo, dejar Incompleto pendiente para que lo materialice B-22b.
-                && v.CausaRechazo != CausaRechazoEvidenciaInbound.Incompleto
                 && legibles.Any(c => c.Id == v.ContratoAccesoId))
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 

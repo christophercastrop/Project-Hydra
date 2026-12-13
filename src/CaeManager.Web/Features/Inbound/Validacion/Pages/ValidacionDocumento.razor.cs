@@ -35,14 +35,7 @@ public partial class ValidacionDocumento
         ("Otro", "Otro"),
     ];
 
-    private static readonly (string Valor, string Etiqueta)[] Faltas =
-    [
-        ("Falta una página", "FaltaPagina"),
-        ("Falta la firma o el sello", "FaltaFirma"),
-        ("Falta un anexo", "FaltaAnexo"),
-        ("Falta la otra cara", "FaltaCara"),
-        ("Otro", "Otro"),
-    ];
+    private static (string Valor, string Etiqueta)[] Faltas => SolicitudMarcarIncompleto.Faltas;
 
     private static readonly (string Clave, string Etiqueta)[] FiltrosEntidad =
     [
@@ -385,7 +378,7 @@ public partial class ValidacionDocumento
 
     private async Task IncompletoPulsado()
     {
-        if (!PuedeActuar || _enviando) return;
+        if (!PuedeActuar || _doc is not { SoloConclusionAptitud: false }) return;
         if (_modo != ModoVeredicto.Incompleto)
         {
             _modo = ModoVeredicto.Incompleto;
@@ -399,7 +392,16 @@ public partial class ValidacionDocumento
             return;
         }
 
-        await Registrar(() => Servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim())), null);
+        if (_emisionNoValida || _vencimientoNoValido)
+        {
+            Toast.Mostrar(TextoFechaMala!);
+            return;
+        }
+
+        var solicitud = new SolicitudMarcarIncompleto(_doc.Id, _falta, _explicacion.Trim(), _emision, _vencimiento);
+        var etiqueta = SolicitudMarcarIncompleto.EtiquetaDe(_falta);
+        await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
+            etiqueta is null ? null : $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
 
     private void CancelarModo()

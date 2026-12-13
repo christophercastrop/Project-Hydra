@@ -246,6 +246,12 @@
   <data name="QueCorregir" xml:space="preserve">
     <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
   </data>
+  <data name="IncompletoSoloConclusion" xml:space="preserve">
+    <value>Marcar incompleto requiere un veredicto previo. En estos certificados solo se registra la conclusión de aptitud.</value>
+  </data>
+  <data name="EligeFalta" xml:space="preserve">
+    <value>Elige qué falta en la lista.</value>
+  </data>
   <data name="QueFalta" xml:space="preserve">
     <value>Qué falta</value>
   </data>

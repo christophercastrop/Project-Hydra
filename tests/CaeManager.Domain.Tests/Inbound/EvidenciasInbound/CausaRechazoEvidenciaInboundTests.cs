@@ -40,7 +40,7 @@ public class CausaRechazoEvidenciaInboundTests
     [Theory]
     [InlineData((CausaRechazoEvidenciaInbound)99)]
     [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
-    public void Ni_una_causa_desconocida_ni_Incompleto_se_escriben_en_la_evidencia(CausaRechazoEvidenciaInbound causa)
+    public void El_rechazo_posterior_no_admite_causas_desconocidas_ni_Incompleto(CausaRechazoEvidenciaInbound causa)
     {
         var evidencia = Aceptada();
 
@@ -49,6 +49,30 @@ public class CausaRechazoEvidenciaInboundTests
         accion.Should().Throw<ArgumentException>().WithParameterName("causa");
         evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.CausaRechazo.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Incompleto_no_se_materializa_con_un_veredicto_deshecho_o_de_otro_documento(bool deshecho)
+    {
+        var ahora = DateTime.UtcNow;
+        var emision = new DateOnly(2026, 3, 1);
+        var autor = Guid.NewGuid();
+        var origen = new EvidenciaInbound.Procedencia(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var objeto = new VeredictoInbound.Objeto(origen.ContratoAccesoId, origen.TenantOrigenId,
+            deshecho ? origen.DocumentoOrigenId : Guid.NewGuid(), new string('a', 64), Guid.NewGuid(), emision, null);
+        var veredicto = VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual,
+            CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.", autor, ahora);
+        if (deshecho)
+            veredicto.Deshacer(autor, ahora);
+
+        var registrar = () => EvidenciaInbound.Registrar(origen, objeto.TipoDocumentoId,
+            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), emision, null, false, null,
+            new EvidenciaInbound.ArchivoCopiado("copia.pdf", objeto.HuellaOriginalSha256!), autor, ahora.AddSeconds(11), veredicto);
+
+        registrar.Should().Throw<InvalidOperationException>();
+        veredicto.EvidenciaId.Should().BeNull();
     }
 
     private static EvidenciaInbound Aceptada()

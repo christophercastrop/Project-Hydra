@@ -63,8 +63,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
         RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
-            // B-22b podrá admitirlo solo al materializar el veredicto previo comprobado, nunca en el registro directo.
-            RuleFor(c => c.Rechazo!.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
+            // El handler comprueba el veredicto previo y exige que coincidan la causa y el motivo.
+            RuleFor(c => c.Rechazo!.Causa).IsInEnum()
+                .Must((comando, causa) => causa != CausaRechazoEvidenciaInbound.Incompleto || comando.VeredictoId is not null)
                 .WithMessage("La causa del rechazo no es válida.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(EvidenciaInbound.LongitudMaximaMotivoRechazo);
@@ -324,9 +325,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora);
-                    AplicarRechazo(evidencia, request.Rechazo, autor, ahora);
-                    veredicto?.Materializar(evidencia.Id, ahora);
+                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, veredicto);
+                    if (veredicto is null && request.Rechazo is { } rechazo)
+                        evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, autor, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito(evidencia.Id);
@@ -381,13 +382,6 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 "No se pudo eliminar la copia {Copia} de una evidencia Inbound que no llegó a guardarse: queda huérfana en el almacenamiento del Tenant.",
                 copia);
         }
-    }
-
-    // Antes de Agregar y del único guardado: la evidencia rechazada nunca llega a la base como Aceptada.
-    private static void AplicarRechazo(EvidenciaInbound evidencia, RechazoInicialEvidenciaInbound? rechazo, Guid usuarioId, DateTime ahora)
-    {
-        if (rechazo is not null)
-            evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, usuarioId, ahora);
     }
 }
 

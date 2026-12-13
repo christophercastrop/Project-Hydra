@@ -17,17 +17,17 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 
 /// <summary>
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
-/// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar y Rechazar, uno a uno, de
+/// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar, Rechazar y Marcar incompleto, uno a uno, de
 /// <see cref="RegistrarVeredictoInboundCommand"/> (Rechazar, con su causa y su motivo). Los certificados de solo conclusión
 /// se transcriben con <see cref="RegistrarEvidenciaInboundCommand"/>, sin copia ni plazo de Deshacer. La autoridad la
-/// decide Application en cada llamada; este servicio solo traduce. La cola, el documento, Validar y Rechazar
+/// decide Application en cada llamada; este servicio solo traduce. La cola, el documento y los veredictos
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo
 /// responde «no disponible» y no se lee nada.
 /// La descarga del original (demo P6) es un enlace a <see cref="ArchivoValidacionInboundEndpoints"/>, que vuelve a decidir la
 /// autoridad en cada petición. Para los demás documentos se registra el veredicto previo de B-22 (<see cref="RegistrarVeredictoInboundCommand"/>),
 /// que se deshace en 10 s (<see cref="DeshacerVeredictoInboundCommand"/>) y se aplica al leer la cola
-/// (<see cref="MaterializarVeredictosInboundCommand"/>). Lo demás sigue «no disponible»: Marcar incompleto, el lote (B-27), la lectura con IA y su propuesta (B-24, B-26) y las páginas del visor.
+/// (<see cref="MaterializarVeredictosInboundCommand"/>). Siguen sin estar disponibles el lote (B-27), la lectura con IA y su propuesta (B-24, B-26) y las páginas del visor.
 ///
 /// <para>
 /// Una fila de la cola es un par (contrato de acceso, Documento original): el mismo original puede estar pendiente en dos
@@ -119,31 +119,52 @@ public sealed class ServicioValidacionInboundConBackend(
             solicitud.Conclusion, rechazo: null, VeredictoValidacion.Validado, cancellationToken);
     }
 
-    public async Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default)
+    public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>
+        RegistrarRechazoAsync(solicitud.Id, solicitud.Motivo, solicitud.Explicacion, solicitud.Emision, solicitud.Vencimiento,
+            solicitud.Conclusion, incompleto: false, cancellationToken);
+
+    public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
+        RegistrarRechazoAsync(solicitud.Id, solicitud.Falta, solicitud.Explicacion, solicitud.Emision, solicitud.Vencimiento,
+            conclusion: null, incompleto: true, cancellationToken);
+
+    private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarRechazoAsync(
+        Guid id, string opcion, string explicacion, DateOnly? emision, DateOnly? vencimiento,
+        ConclusionAptitud? conclusion, bool incompleto, CancellationToken cancellationToken)
     {
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
-        if (!_filas.TryGetValue(solicitud.Id, out var fila))
+        if (!_filas.TryGetValue(id, out var fila))
             return NoEncontrado();
-        if (!Causas.TryGetValue(solicitud.Motivo, out var causa))
+
+        var prefijo = string.Empty;
+        CausaRechazoEvidenciaInbound causa;
+        if (incompleto)
+        {
+            if (fila.SoloConclusionAptitud)
+                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["IncompletoSoloConclusion"]);
+            var etiqueta = SolicitudMarcarIncompleto.EtiquetaDe(opcion);
+            if (etiqueta is null)
+                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["EligeFalta"]);
+            causa = CausaRechazoEvidenciaInbound.Incompleto;
+            prefijo = $"{textos[etiqueta]}. ";
+        }
+        else if (!Causas.TryGetValue(opcion, out causa))
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["EligeMotivo"]);
-        if (string.IsNullOrWhiteSpace(solicitud.Explicacion))
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ExplicaCorreccion"]);
-        if (solicitud.Explicacion.Trim().Length > LongitudMaximaExplicacion)
+
+        if (string.IsNullOrWhiteSpace(explicacion))
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos[incompleto ? "ExplicaFalta" : "ExplicaCorreccion"]);
+        var motivo = prefijo + explicacion.Trim();
+        if (motivo.Length > LongitudMaximaExplicacion)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
-                textos["ExplicacionLarga", LongitudMaximaExplicacion]);
-        if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
+                textos["ExplicacionLarga", LongitudMaximaExplicacion - prefijo.Length]);
+        if (emision is null || emision != fila.FechaEmision || vencimiento != fila.FechaVencimiento)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["FechasNoDisponibles"]);
 
         return await RegistrarAsync(
-            fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento), solicitud.Conclusion,
-            new RechazoInicialEvidenciaInbound(causa, solicitud.Explicacion.Trim()), VeredictoValidacion.Rechazado,
+            fila, id, new FechasDocumentoVistas(emision.Value, vencimiento), conclusion,
+            new RechazoInicialEvidenciaInbound(causa, motivo), incompleto ? VeredictoValidacion.Incompleto : VeredictoValidacion.Rechazado,
             cancellationToken);
     }
-
-    // shortcut: escritura de Incompleto cerrada, activar el veredicto previo en B-22b cuando todas las instancias lean la causa.
-    public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
 
     public async Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default)
     {

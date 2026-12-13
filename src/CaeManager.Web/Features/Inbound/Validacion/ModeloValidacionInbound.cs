@@ -164,7 +164,19 @@ public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Venc
 public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
     ConclusionAptitud? Conclusion = null);
 
-public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion);
+public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento)
+{
+    internal static readonly (string Valor, string Etiqueta)[] Faltas =
+    [
+        ("Falta una página", "FaltaPagina"),
+        ("Falta la firma o el sello", "FaltaFirma"),
+        ("Falta un anexo", "FaltaAnexo"),
+        ("Falta la otra cara", "FaltaCara"),
+        ("Otro", "Otro"),
+    ];
+
+    internal static string? EtiquetaDe(string falta) => Faltas.FirstOrDefault(f => f.Valor == falta).Etiqueta;
+}
 
 /// <summary>
 /// Un veredicto registrado, que se aplica al terminar el plazo de Deshacer (B-22); el aviso a la Empresa contratista es de

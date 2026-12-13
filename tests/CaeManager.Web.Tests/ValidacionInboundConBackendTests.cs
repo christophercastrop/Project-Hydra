@@ -22,7 +22,7 @@ namespace CaeManager.Web.Tests;
 /// Las pantallas de validación del Tenant TCE sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b):
 /// <see cref="ServicioValidacionInboundConBackend"/> con un mediador falso. Fija lo que cambia de comportamiento al
 /// cablearlas: la cola pinta los pendientes reales, los certificados de solo conclusión se transcriben directamente y
-/// para los demás documentos Validar y Rechazar mandan <see cref="RegistrarVeredictoInboundCommand"/>
+/// para los demás documentos Validar, Rechazar y Marcar incompleto mandan <see cref="RegistrarVeredictoInboundCommand"/>
 /// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, el veredicto previo ofrece Deshacer durante 10 s y el
 /// documento resuelto deja la cola. Datos ficticios.
 /// </summary>
@@ -87,24 +87,59 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public async Task Con_la_cola_habilitada_Incompleto_sigue_sin_escribir_durante_el_relevo()
+    public async Task Incompleto_exige_una_opcion_y_una_explicacion_que_quepan_juntas_y_no_se_cuela_por_Rechazar()
     {
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var id = Fila(DocA);
         await servicio.ObtenerColaAsync();
         var documento = _mediador.Cola.First();
 
-        var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(id, "Falta una página", "Falta la segunda."));
+        var solicitud = new SolicitudMarcarIncompleto(id, "Falta una página", "La segunda.", documento.FechaEmision, documento.FechaVencimiento);
+        var opcion = await servicio.MarcarIncompletoAsync(solicitud with { Falta = "No existe" });
+        var vacia = await servicio.MarcarIncompletoAsync(solicitud with { Explicacion = "  " });
+        var maximo = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion - "Falta una página. ".Length;
+        var larga = await servicio.MarcarIncompletoAsync(solicitud with { Explicacion = new string('a', maximo + 1) });
         var rechazo = await servicio.RechazarAsync(new SolicitudRechazar(id, "Incompleto", "Falta la segunda.",
             documento.FechaEmision, documento.FechaVencimiento));
 
-        resultado.Should().Be(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
+        opcion.Mensaje.Should().Be("Elige qué falta en la lista.");
+        vacia.Mensaje.Should().Be("Explica qué tiene que completar la Empresa contratista.");
+        larga.Mensaje.Should().Be($"La explicación no puede superar {maximo} caracteres.");
         rechazo.Mensaje.Should().Be("Elige un motivo de la lista.");
         _mediador.Comandos.Should().BeEmpty();
+
+        var justo = await servicio.MarcarIncompletoAsync(solicitud with { Explicacion = new string('a', maximo) });
+        justo.Valor!.Veredicto.Should().Be(VeredictoValidacion.Incompleto);
+        justo.Valor.Deshacible.Should().BeTrue();
     }
 
     [Fact]
-    public async Task Con_la_opcion_apagada_no_se_lee_nada_y_Validar_y_Rechazar_no_estan_disponibles()
+    public async Task Incompleto_guarda_la_opcion_en_catalan_y_Deshacer_devuelve_el_documento_a_la_cola()
+    {
+        var culturaPrevia = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+            await servicio.ObtenerColaAsync();
+            var fila = _mediador.Cola[0];
+            var alta = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(
+                Fila(DocA), "Falta un anexo", "El segon.", fila.FechaEmision, fila.FechaVencimiento));
+
+            _mediador.Comandos.Should().ContainSingle().Which.Rechazo!.Motivo.Should().Be("Falta un annex. El segon.");
+            (await servicio.ObtenerColaAsync()).Valor!.Documentos.Should().ContainSingle();
+            var deshecho = await servicio.DeshacerAsync(alta.Valor!.VeredictoId);
+            deshecho.Valor!.Veredicto.Should().Be(VeredictoValidacion.Incompleto);
+            (await servicio.ObtenerColaAsync()).Valor!.Documentos.Should().HaveCount(2);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = culturaPrevia;
+        }
+    }
+
+    [Fact]
+    public async Task Con_la_opcion_apagada_no_se_lee_nada_ni_se_registran_veredictos()
     {
         _opciones.Habilitado = false;
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
@@ -114,11 +149,13 @@ public class ValidacionInboundConBackendTests : BunitContext
         var documento = await servicio.ObtenerDocumentoAsync(id);
         var validar = await servicio.ValidarAsync(new SolicitudValidar(id, null, null, ConfirmadoConErrores: true, []));
         var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Otro", "Falta la firma.", null, null));
+        var incompleto = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(id, "Otro", "Falta la firma.", null, null));
 
         cola.Should().Be(RespuestaValidacion<ColaValidacion>.NoDisponible);
         documento.Should().Be(RespuestaValidacion<DocumentoAValidar>.NoDisponible);
         validar.Should().Be(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
         rechazar.Should().Be(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
+        incompleto.Should().Be(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
         _mediador.Consultas.Should().Be(0, "apagada, la lectura Inbound no deja trazas en los Tenants de las Empresas contratistas");
         _mediador.Comandos.Should().BeEmpty();
         Render<DocumentosPorValidar>().Markup.Should().Contain("La cola de validación no está disponible");
@@ -265,6 +302,24 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task El_certificado_de_solo_conclusion_no_admite_Incompleto_ni_con_conclusion_elegida()
+    {
+        var fila = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Cola[0] = fila;
+        var cut = Detalle(DocA);
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Marcar incompleto").HasAttribute("disabled").Should().BeTrue();
+        cut.Markup.Should().Contain("Marcar incompleto requiere un veredicto previo.");
+
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(
+            Fila(DocA), "Falta un anexo", "El segundo.", fila.FechaEmision, fila.FechaVencimiento));
+        resultado.Mensaje.Should().StartWith("Marcar incompleto requiere un veredicto previo.");
+        _mediador.Comandos.Should().BeEmpty();
+        _mediador.Transcripciones.Should().BeEmpty();
+    }
+
+    [Fact]
     public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida()
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
@@ -321,14 +376,32 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public void Rechazar_con_el_vencimiento_editado_en_la_ficha_no_registra_el_veredicto()
+    public void Marcar_incompleto_envia_que_falta_con_la_explicacion_y_las_fechas_vistas_y_ofrece_Deshacer()
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Marcar incompleto");
+        cut.Find("select").Change("Falta un anexo");
+        cut.Find("textarea").Input("  El segundo.  ");
+        Pulsar(cut, "Marcar incompleto");
+
+        var comando = _mediador.Comandos.Should().ContainSingle().Subject;
+        comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo."));
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
+        comando.Lote.Should().BeNull();
+        cut.Markup.Should().Contain("Marcado como incompleto").And.Contain("Falta un anexo").And.Contain("Deshacer (");
+    }
+
+    [Theory]
+    [InlineData("Rechazar")]
+    [InlineData("Marcar incompleto")]
+    public void El_rechazo_con_el_vencimiento_editado_en_la_ficha_no_registra_el_veredicto(string accion)
     {
         var cut = Detalle(DocA);
         cut.FindAll("section.vd-bloque input.campo-fecha-input").Last().Input("01/06/2027");
 
-        Pulsar(cut, "Rechazar");
+        Pulsar(cut, accion);
         cut.Find("textarea").Input("Falta la firma.");
-        Pulsar(cut, "Rechazar");
+        Pulsar(cut, accion);
 
         _mediador.Comandos.Should().BeEmpty("el rechazo debe exigir las fechas mostradas en la ficha");
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
@@ -420,8 +493,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Un_conflicto_de_fechas_se_dice_y_la_fila_se_relee_con_las_del_original()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_conflicto_de_fechas_se_dice_y_la_fila_se_relee_con_las_del_original(bool incompleto)
     {
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         await servicio.ObtenerColaAsync();
@@ -430,8 +505,11 @@ public class ValidacionInboundConBackendTests : BunitContext
         var corregido = Pendiente(DocA, "Ana Pérez") with { FechaVencimiento = vencimientoCorregido };
         _mediador.Cola[_mediador.Cola.FindIndex(p => p.DocumentoOrigenId == DocA)] = corregido;
 
-        var veredicto = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
-            new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: []));
+        var veredicto = incompleto
+            ? await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(Fila(DocA), "Falta un anexo", "El segundo.",
+                new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)))
+            : await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
+                new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: []));
 
         veredicto.Valor.Should().BeNull("el veredicto no se registró");
         var documento = await servicio.ObtenerDocumentoAsync(Fila(DocA));

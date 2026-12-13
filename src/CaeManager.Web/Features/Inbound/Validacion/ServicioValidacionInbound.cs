@@ -6,8 +6,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 
 /// <summary>
 /// Puerto de las pantallas «Documentos por validar» y «Validación» (Tenant TCE). En la demo mínima
-/// (<see cref="ServicioValidacionInboundConBackend"/>) tienen backend la cola, Validar y Rechazar uno a uno. Siguen sin él
-/// Marcar incompleto (B-22), el veredicto del sistema (B-24), la propuesta de
+/// (<see cref="ServicioValidacionInboundConBackend"/>) tienen backend la cola, Validar, Rechazar y Marcar incompleto
+/// uno a uno. Siguen sin él el veredicto del sistema (B-24), la propuesta de
 /// la IA (B-26) y el lote (B-27). Antes de conectar el lote, hay que adaptar la barra y el diálogo de confirmación
 /// para que exijan revisar el original completo en lugar de una muestra.
 /// </summary>

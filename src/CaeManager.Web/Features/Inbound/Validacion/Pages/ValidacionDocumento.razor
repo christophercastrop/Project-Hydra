@@ -359,7 +359,7 @@
                     <div class="vd-botones">
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar || FechaMala || _enviando)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
                         <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeActuar || FaltaConclusion)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
-                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeActuar || _enviando)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeActuar || doc.SoloConclusionAptitud)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {
                             <Boton Variante="VarianteBoton.Fantasma" OnClick="CancelarModo">@TextosValidacion["Cancelar"]</Boton>
@@ -369,7 +369,14 @@
                     <div class="vd-frontera" role="note" aria-label="@TextosValidacion["RechazadoOIncompleto"]">
                         <strong>@TextosValidacion["RechazadoOIncompleto"]</strong>
                         <p><b>@TextosValidacion["Rechazar"]</b>@TextosValidacion["CuandoRechazar"]</p>
-                        <p><b>@TextosValidacion["MarcarIncompleto"]</b>@TextosValidacion["CuandoMarcarIncompleto"]</p>
+                        @if (doc.SoloConclusionAptitud)
+                        {
+                            <p>@TextosValidacion["IncompletoSoloConclusion"]</p>
+                        }
+                        else
+                        {
+                            <p><b>@TextosValidacion["MarcarIncompleto"]</b>@TextosValidacion["CuandoMarcarIncompleto"]</p>
+                        }
                     </div>
 
                     <label class="vd-destino">
