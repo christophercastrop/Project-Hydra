@@ -119,6 +119,64 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData(true, AccionRequerimientoTec.Subir)]
+    [InlineData(false, AccionRequerimientoTec.Ninguna)]
+    public async Task Incompleto_conserva_el_motivo_y_el_historial_y_respeta_si_admite_subida(
+        bool admiteSubida, AccionRequerimientoTec accion)
+    {
+        const string motivo = "Falta la segunda página.";
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            veredicto: RechazadoPor(motivo) with { EsIncompleto = true }) with { AdmiteSubida = admiteSubida };
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Incompleto);
+        r.Motivo.Should().Be(motivo);
+        r.AdmiteSubida.Should().Be(admiteSubida);
+        r.Accion.Should().Be(accion);
+        r.Historial.Should().ContainSingle().Which.Should().Be(new VersionDocumentoTec(
+            DocumentoOrigenId, FechaVeredicto, EstadoRequerimientoTec.Incompleto,
+            SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: motivo, Emision: null));
+    }
+
+    [Fact]
+    public void El_detalle_de_un_documento_incompleto_indica_que_falta_sin_rotularlo_como_rechazo_ordinario()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            veredicto: RechazadoPor("Falta la segunda página.") with { EsIncompleto = true });
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>();
+        cut.WaitForAssertion(() => cut.Find("tbody tr").TextContent.Should().Contain("Incompleto"));
+        cut.Find("tbody .req-nombre").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] .det-motivo").TextContent.Should().Be("Motivo: Falta la segunda página."));
+    }
+
+    [Fact]
+    public void La_fila_y_la_nueva_subida_distinguen_Incompleto_del_rechazo_ordinario()
+    {
+        const string motivo = "Falta la segunda página.";
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara",
+            conDocumento: true, veredicto: RechazadoPor(motivo) with { EsIncompleto = true });
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("tbody tr").TextContent.Should().Contain("Incompleto").And.Contain(motivo);
+            var formulario = cut.Find("[role=dialog]");
+            formulario.QuerySelectorAll(".det-historial li").Should().ContainSingle().Which.TextContent.Should().Contain("Incompleto");
+            formulario.QuerySelector(".det-motivo")!.TextContent.Should().Contain("Marcado como incompleto").And.Contain(motivo);
+        });
+    }
+
+    [Theory]
     [InlineData("El escaneo no se lee en la segunda página.")]
     [InlineData(null)]
     public async Task Con_el_documento_Rechazado_es_Rechazado_con_su_motivo_si_lo_hay_y_la_accion_Subir(string? motivo)
