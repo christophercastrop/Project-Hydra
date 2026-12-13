@@ -6,7 +6,7 @@
 
 @* Maqueta «Asignaciones de Trabajadores · retirar» (tablero 4): un diálogo para la asignación Confirmada y otro para la Pendiente
    de confirmar, y el estado «Retirando…» que bloquea el cierre y el segundo envío. Pide solo la asignación: ni motivo ni fecha.
-   La maqueta enseña además cuándo se asignó o confirmó; ese dato no llega de la Query de la página, así que no se pinta. *@
+   Solo en «Quién lee» se muestra la fecha de asignación para distinguir los contratos que ya no se ven. *@
 <Modal Visible="@(Visible && Asignacion is not null)" VisibleChanged="VisibleChanged" Sobretitulo="@Sobretitulo" Titulo="@Titulo"
        Bloqueante="EnProgreso">
     <ChildContent>
@@ -21,7 +21,7 @@
                 <div class="ra-cuerpo" id="ra-cuerpo-@Version">
                     @if (!string.IsNullOrEmpty(Aviso))
                     {
-                        @* La asignación cambió mientras el diálogo estaba abierto: no se ha enviado nada y hace falta confirmar otra vez. *@
+                        @* No se ha enviado nada y hace falta confirmar otra vez. *@
                         <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-cambio>
                             <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" /><span>@Aviso</span>
                         </div>
@@ -50,6 +50,10 @@
                         @if (Detalle is not null)
                         {
                             <dt>@Textos["RaDatoContrato"]</dt><dd>@Detalle.Centro</dd>
+                        }
+                        else
+                        {
+                            <dt>@Textos["RaFechaAsignacion"]</dt><dd>@asignacion.FechaAsignacion</dd>
                         }
                         @if (Detalle is null || asignacion.Confirmada)
                         {
@@ -82,7 +86,7 @@
     /// <summary>Mientras el Command trabaja: el cuerpo pasa a «Retirando la asignación…», los dos botones se bloquean y no hay cierre.</summary>
     [Parameter] public bool EnProgreso { get; set; }
 
-    /// <summary>Si la asignación cambió mientras el diálogo estaba abierto: lo dice y la retirada exige confirmar otra vez.</summary>
+    /// <summary>Aviso si la asignación cambió o no se pudo comprobar antes de enviar la retirada.</summary>
     [Parameter] public string? Aviso { get; set; }
 
     [Parameter, EditorRequired] public int Version { get; set; }

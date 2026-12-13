@@ -67,6 +67,7 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             ? await mediator.Send(new ObtenerAsignacionesSinContratoVisibleTecQuery(), ct)
             : Array.Empty<AsignacionSinContratoVisibleTecDto>();
         var porTenantTce = asignaciones.ToLookup(a => a.TenantTceId);
+        var fechasAsignacion = FechasVisibles(asignaciones.Select(a => (DateTime?)a.AsignadaEnUtc), mostrarHora: true);
 
         // En el bloque de retirada solo identificamos al Tenant TCE por datos propios, incluso si hay otro contrato visible.
         var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null || porTenantTce.Contains(t.TenantTceId)).ToList();
@@ -97,7 +98,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             {
                 RotuloSinContratoVisible = sinNombre.GetValueOrDefault(t.TenantTceId, string.Empty),
                 AsignacionesSinContratoVisible = porTenantTce[t.TenantTceId]
-                    .Select(a => new AsignacionTec(a.AsignacionId, a.Trabajador, null, string.Empty, false, a.Confirmada))
+                    .Select(a => new AsignacionTec(a.AsignacionId, a.Trabajador, null, string.Empty, false, a.Confirmada,
+                        FechaAsignacion: fechasAsignacion[a.AsignadaEnUtc]))
                     .ToList(),
             })
             .ToList();
@@ -110,12 +112,12 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
-    private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas)
+    private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas, bool mostrarHora = false)
     {
         var visibles = new Dictionary<DateTime, string>();
         foreach (var dia in fechas.OfType<DateTime>().GroupBy(utc => DateOnly.FromDateTime(APeninsular(utc))))
         {
-            if (dia.Count() == 1)
+            if (!mostrarHora && dia.Count() == 1)
             {
                 visibles[dia.Single()] = PresentacionTenantTec.Fecha(dia.Key);
                 continue;

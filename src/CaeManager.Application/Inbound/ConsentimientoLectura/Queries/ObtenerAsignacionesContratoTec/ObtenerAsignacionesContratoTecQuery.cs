@@ -55,7 +55,7 @@ public sealed record AsignacionesContratoTecDto(
 public record ObtenerAsignacionesContratoTecQuery(Guid ContratoAccesoId) : IRequest<AsignacionesContratoTecDto?>;
 
 public sealed record AsignacionSinContratoVisibleTecDto(
-    Guid TenantTceId, Guid AsignacionId, string Trabajador, bool Confirmada);
+    Guid TenantTceId, Guid AsignacionId, string Trabajador, bool Confirmada, DateTime AsignadaEnUtc);
 
 /// <summary>Asignaciones propias que el Tenant TEC puede retirar aunque ya no pueda abrir la ficha del contrato.</summary>
 [AreaDelEncargo("AutorizacionesLectura")]
@@ -105,7 +105,7 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
                         && !visibles.Contains(a.ContratoAccesoId)
                         && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                             || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
-            .Select(a => new { a.TenantTceId, a.Id, a.TrabajadorId, a.Estado })
+            .Select(a => new { a.TenantTceId, a.Id, a.TrabajadorId, a.Estado, a.AsignadaEnUtc })
             .ToListAsync(cancellationToken);
         if (asignaciones.Count == 0)
             return [];
@@ -117,7 +117,7 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
             .ToListAsync(cancellationToken);
         return asignaciones.Join(trabajadores, a => a.TrabajadorId, t => t.Id,
                 (a, t) => new AsignacionSinContratoVisibleTecDto(a.TenantTceId, a.Id,
-                    $"{t.Nombre} {t.Apellidos}".Trim(), a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
+                    $"{t.Nombre} {t.Apellidos}".Trim(), a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada, a.AsignadaEnUtc))
             .OrderBy(a => a.Trabajador).ThenBy(a => a.AsignacionId).ToList();
     }
 

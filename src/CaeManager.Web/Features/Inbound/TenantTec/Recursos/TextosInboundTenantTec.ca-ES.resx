@@ -397,7 +397,13 @@
     <value>Assignacions de contractes que ja no veus</value>
   </data>
   <data name="QlAvisoAsignaciones" xml:space="preserve">
-    <value>Ja no veus aquests contractes. Si la teva Empresa torna a participar-hi i la lectura està autoritzada, les assignacions confirmades podrien tornar a donar accés als documents de cada Treballador.</value>
+    <value>Ja no veus aquests contractes. Si un contracte torna a estar disponible i la lectura està autoritzada, les assignacions confirmades podrien tornar a donar accés als documents de cada Treballador.</value>
+  </data>
+  <data name="RaFechaAsignacion" xml:space="preserve">
+    <value>Data d&apos;assignació (hora de Madrid)</value>
+  </data>
+  <data name="RaRetirarConFecha" xml:space="preserve">
+    <value>Retirar assignació de {0} del {1} (hora de Madrid)</value>
   </data>
   <data name="QlLecturaRevocada" xml:space="preserve">
     <value>Lectura revocada</value>
@@ -406,7 +412,7 @@
     <value>L&apos;assignació ja no està disponible en aquesta llista. No s&apos;ha enviat la retirada.</value>
   </data>
   <data name="RaSinContratoVisible" xml:space="preserve">
-    <value>Si retires aquesta assignació, no donarà accés als documents encara que la teva Empresa torni a participar-hi. Les altres assignacions no canvien.</value>
+    <value>Si retires aquesta assignació, no donarà accés als documents encara que el contracte torni a estar disponible i la lectura estigui autoritzada. Les altres assignacions no canvien.</value>
   </data>
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Client sense nom disponible</value>

@@ -25,7 +25,8 @@ public sealed record AsignacionTec(
     bool EsNie,
     bool Confirmada,
     bool Rechazada = false,
-    DateOnly? RechazadaEl = null);
+    DateOnly? RechazadaEl = null,
+    string? FechaAsignacion = null);
 
 /// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores».</summary>
 public sealed record TrabajadorAsignableTec(Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado);

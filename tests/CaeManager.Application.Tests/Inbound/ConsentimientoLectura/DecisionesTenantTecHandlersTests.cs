@@ -970,11 +970,30 @@ public class DecisionesTenantTecHandlersTests
 
         (await SinContratoVisibleAsync()).Should().BeEmpty();
         _lector.Contratos.Remove(_activo);
-        (await SinContratoVisibleAsync()).Select(a => (a.TenantTceId, a.AsignacionId, a.Confirmada))
-            .Should().BeEquivalentTo([(_tenantTce, confirmada.Id, true), (_tenantTce, pendiente.Id, false)]);
+        (await SinContratoVisibleAsync()).Select(a => (a.TenantTceId, a.AsignacionId, a.Confirmada, a.AsignadaEnUtc))
+            .Should().BeEquivalentTo([(_tenantTce, confirmada.Id, true, confirmada.AsignadaEnUtc),
+                (_tenantTce, pendiente.Id, false, pendiente.AsignadaEnUtc)]);
 
         (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(confirmada.Id), default)).EsExitoso.Should().BeTrue();
         (await SinContratoVisibleAsync()).Should().ContainSingle().Which.AsignacionId.Should().Be(pendiente.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_contrato_visible_no_se_lista_al_Trabajador_eliminado_o_anonimizado(bool eliminar)
+    {
+        _lector.Contratos.Remove(_activo);
+        var trabajador = NuevoTrabajador(_tenantPropio);
+        var asignacion = Asignada(trabajador.Id, _tenantPropio);
+        (await SinContratoVisibleAsync()).Should().ContainSingle().Which.AsignacionId.Should().Be(asignacion.Id);
+
+        if (eliminar)
+            trabajador.MarcarComoEliminado(Guid.NewGuid());
+        else
+            trabajador.Anonimizar(DateTime.UtcNow);
+
+        (await SinContratoVisibleAsync()).Should().BeEmpty();
     }
 
     [Fact]
