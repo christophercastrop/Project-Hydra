@@ -404,8 +404,8 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.ConsentimientosLecturaDocumental => ConsentimientosLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.RevocacionesLecturaTenantTce => RevocacionesLecturaTenantTce;
-    // B-21a (X-3): señales sin datos del Tenant TEC al Tenant TCE, que solo inserta app_inbound_senalar. Sin lector
-    // todavía: el procesador de señales es B-12b.
+    // X-3: app_inbound_senalar entrega el aviso inmediato al Tenant TCE y app_inbound_recuperar_senal recupera
+    // los avisos de Documentos desde el Tenant TEC. El consumo en el Tenant TCE es independiente (B-12b).
     public DbSet<CaeManager.Domain.Inbound.Senales.SenalInbound> SenalesInbound => Set<CaeManager.Domain.Inbound.Senales.SenalInbound>();
     // B-21b (IN-D7 y D-4): índice de documentos por validar del Tenant TCE, solo metadatos. Sin escritor ni lector todavía:
     // lo escribe el procesador de señales (B-12b) y lo leen el selector de reclamación y la cola de Documentación pendiente.

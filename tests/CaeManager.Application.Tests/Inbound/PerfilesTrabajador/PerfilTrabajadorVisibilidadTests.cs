@@ -78,6 +78,9 @@ public class PerfilTrabajadorVisibilidadTests
     {
         public List<Guid> Enviadas { get; } = [];
 
+        public Task RecuperarSenalAsync(Guid eventoId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Solo el despachador recupera señales.");
+
         public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(documentoId);

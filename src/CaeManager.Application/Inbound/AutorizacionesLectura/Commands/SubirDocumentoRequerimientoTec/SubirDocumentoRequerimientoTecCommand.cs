@@ -1,4 +1,5 @@
 using System.Data.Common;
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
@@ -69,7 +70,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// <para>
 /// <b>Señal (B-12).</b> Solo si la creación o la renovación tienen éxito, y después del COMMIT, se emite la señal sin datos
 /// <c>DocumentoSubido</c> con el id resultante (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que pueden leer
-/// ese Documento por X-1, que calcula la función, y nunca al Tenant TEC. Si la señal falla, la subida no se deshace.
+/// ese Documento por X-1, que calcula la función, y nunca al Tenant TEC. El evento guardado con el Documento permite
+/// recuperar el aviso aunque el proceso se interrumpa antes de emitirlo.
 /// </para>
 ///
 /// <para>
@@ -159,6 +161,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     IDocumentosQueryContext documentosContext,
     IBloqueoAsignacionTrabajadorContrato bloqueoAsignacion,
     IMediator mediator,
+    IBandejaSalidaEventos eventos,
     ISenalizadorInbound senalizador,
     ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
     : IRequestHandler<SubirDocumentoRequerimientoTecCommand, Result<Guid>>
@@ -294,18 +297,24 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (await documentosContext.Documentos.AnyAsync(d => d.ArchivoUrl == request.ArchivoUrl, cancellationToken))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.ArchivoYaUtilizado);
 
+        // El comando interior puede rechazar la escritura o repetirla con el contexto limpio. Registrar en cada
+        // intento justo antes de guardar evita dejar un evento huérfano o perderlo al reintentar.
+        void Registrar(Guid id) => eventos.Registrar(new DocumentoSubidoPorTec(id));
+
         return vigente is { } anterior
             ? await mediator.Send(
-                Renovacion(anterior.Id, anterior.Version, request) with { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken)
+                Renovacion(anterior.Id, anterior.Version, request) with
+                { DocumentoIdReservado = reservado, DifierePublicacion = true, RegistrarAlta = Registrar }, cancellationToken)
             : await mediator.Send(
-                Alta(tipo.Valor, request) with { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken);
+                Alta(tipo.Valor, request) with
+                { DocumentoIdReservado = reservado, DifierePublicacion = true, RegistrarAlta = Registrar }, cancellationToken);
     }
 
     /// <summary>
     /// B-12: con el Documento ya creado o renovado, avisa a los Tenants TCE que lo leen por X-1 (la función decide cuáles). La
     /// señal pendiente es idempotente (el mismo id de Documento no deja otra señal mientras la anterior siga sin procesar).
     /// Ante un fallo transitorio (<see cref="EsTransitorio"/>) se reintenta una sola vez, de inmediato y solo el aviso, sin
-    /// repetir la subida; cualquier otro fallo no se reintenta. Si falla definitivamente, se registra el diagnóstico sin datos
+    /// repetir la subida. Los demás fallos quedan para el despachador. Al agotar la vía inmediata se registra el diagnóstico sin datos
     /// personales junto al id del Documento. Ambos intentos prescinden del token de la petición porque la subida ya está
     /// confirmada aunque el usuario cierre la pestaña (mismo criterio que <c>DescartarHuerfanoAsync</c>). El tope son dos
     /// intentos sin espera entre ellos; cada uno tiene el <c>CommandTimeout</c> de 30 s y, si la estrategia de reintentos de EF
@@ -326,7 +335,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                 if (intento < maximoIntentos && EsTransitorio(ex))
                     continue;
 
-                // shortcut: una señal que no se pudo emitir se pierde, reemitir las que falten con la reconciliación B-12b.
+                // El despachador recupera la señal desde el evento confirmado con el Documento.
                 logger.LogWarning(
                     "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha. {Diagnostico}",
                     documentoId, DiagnosticoExcepcion.Describir(ex));

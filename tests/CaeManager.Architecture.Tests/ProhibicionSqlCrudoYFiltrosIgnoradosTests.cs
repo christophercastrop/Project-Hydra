@@ -273,6 +273,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
             """dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({tipo}, {objetoId})", cancellationToken);""")] = 1,
 
+        // #184, RecuperaSenalesInbound: solo el id del evento parametrizado. El contexto firmado de Sistema fija el
+        // Tenant TEC, el evento pendiente fija el Documento y X-1 decide a qué Tenants TCE se puede avisar ahora.
+        [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
+            """dbContext.Database.ExecuteSqlAsync($"SELECT public.app_inbound_recuperar_senal({eventoId})", cancellationToken);""")] = 1,
+
         // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos(), vigente desde LecturaVeredictosTecPorAsignacion.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant
         // TEC del contexto firmado, exige el gate D10 con la participación vigente y, para un Trabajador, la asignación
