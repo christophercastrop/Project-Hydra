@@ -129,6 +129,8 @@ public class AbrirAprovisionamientoTests : BunitContext
         Bloqueado().Should().BeTrue();
         await EscribirAsync(cut, "motivo", "   ");
         Bloqueado().Should().BeTrue();
+        await EscribirAsync(cut, "motivo", "\t\u00A0");
+        Bloqueado().Should().BeTrue();
         await EscribirAsync(cut, "motivo", "Activar Valida");
         Bloqueado().Should().BeFalse();
         foreach (var horas in new[] { "0", "1.5", "5", "" })
