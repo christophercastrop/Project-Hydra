@@ -207,6 +207,7 @@ public partial class ContratosAccesoBajoRuntimeTests
                 permiso,
                 cartera,
                 new BloqueoEmpresaContratistaDelAtajoEnBase(pantalla),
+                ambito.ServiceProvider.GetRequiredService<PuedeConsultarInvitacionesAltaTec>(),
                 new InvitacionAltaTecRepository(pantalla),
                 pantalla,
                 new TransaccionDeComando(pantalla),

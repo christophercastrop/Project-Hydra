@@ -137,7 +137,10 @@
                     @if (_avisoInvitacion is not null)
                     {
                         <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
-                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeAbrirDialogo)" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
+                        @if (!_envioSinEstado)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeAbrirDialogo)" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
+                        }
                     }
                     @if (PuedeInvitar)
                     {
@@ -249,7 +252,10 @@
 {
     var claves = new ClavesDeHermanos();
     var visita = _visita;
-    Task SiSigueEnFicha(Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
+    Task SiSigueEnFicha(Func<Task> accion)
+    {
+        return visita == _visita ? accion() : Task.CompletedTask;
+    }
 
     <DialogoRenovarContrato @key="claves.De((nameof(DialogoRenovarContrato), f.Contrato.Id))"
                             Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
@@ -43,13 +44,41 @@ public partial class ContratosAccesoPantallasTests
         PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData(true, Roles.GestorCae)]
-    [InlineData(false, Roles.Consulta)]
-    public void La_sesion_privilegiada_y_el_rol_de_consulta_omiten_la_consulta_de_invitacion(bool privilegiada, string rol)
+    [Fact]
+    public void Si_la_consulta_no_esta_disponible_la_ficha_no_muestra_estado_ni_accion_de_invitacion()
     {
-        this.ConRolDeEscritura(rol);
-        var mediador = Preparar(ConInvitacion(new(null, null, false, true, Habilitada: true)), sesionPrivilegiada: privilegiada);
+        var mediador = ConInvitacion(null);
+        var cut = DetalleSinVincular(mediador);
+
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle();
+        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Montajes Moncayo");
+        cut.FindAll(Invitacion).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Tras_un_envio_fallido_sin_estado_disponible_solo_se_muestra_el_aviso_neutro()
+    {
+        var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
+        mediador.InvitarAsync = _ => Task.FromResult(Result.Fallo(Error.Crear("CotejoCif.LimiteSuperado", "interno")));
+        var cut = DetalleSinVincular(mediador);
+        await AbrirInvitacionAsync(cut);
+        mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(null);
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().HaveCount(2);
+        cut.Find($"{Invitacion} [role=alert]").TextContent.Should().Be("El envío de invitaciones no está disponible para este contrato.");
+        cut.FindAll($"{Invitacion} [role=status]").Should().BeEmpty();
+        cut.FindAll($"{Invitacion} button").Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_rol_de_consulta_omite_la_consulta_de_invitacion()
+    {
+        this.ConRolDeEscritura(Roles.Consulta);
+        var mediador = Preparar(ConInvitacion(new(null, null, false, true, Habilitada: true)));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Montajes Moncayo");
@@ -250,21 +279,31 @@ public partial class ContratosAccesoPantallasTests
     {
         var anterior = SinVincular();
         var otro = anterior with { Id = Guid.NewGuid(), Version = Guid.NewGuid() };
-        var lectura = Task.FromResult<ContratoAccesoDto?>(anterior);
+        var recargaIniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ContratoAccesoDto?>? recarga = null;
         var mediador = new MediadorDePrueba
         {
-            LeerContratoAsync = id => id == ContratoId ? lectura : Task.FromResult<ContratoAccesoDto?>(otro),
+            LeerContratoAsync = id =>
+            {
+                if (id != ContratoId) return Task.FromResult<ContratoAccesoDto?>(otro);
+                if (recarga is null) return Task.FromResult<ContratoAccesoDto?>(anterior);
+                recargaIniciada.TrySetResult();
+                return recarga.Task;
+            },
             LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(null, null, false, true, Habilitada: true)),
             RespuestaVinculo = Result.Fallo(Error.Crear("X.Interno", "Error de vinculación")),
         };
         var cut = DetalleSinVincular(mediador);
         await AbrirVincularAsync(cut);
-        var recarga = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lectura = recarga.Task;
+        cut.WaitForAssertion(() => PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse());
+        recarga = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var vinculo = PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
         try
         {
-            cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
+            // El mediador registra la consulta tras Task.Yield y no hay otro render hasta que se libera la recarga.
+            await recargaIniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle();
+            mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, ContratoId);
             cut.Render(p => p.Add(c => c.Id, otro.Id));
             cut.WaitForAssertion(() => cut.Find($"{Invitacion} button"));
             cut.FindAll("[role=dialog]").Should().BeEmpty();
@@ -303,7 +342,9 @@ public partial class ContratosAccesoPantallasTests
 
         mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Select(c => c.VersionInvitacionParaReintento)
             .Should().Equal((Guid?)null, version);
-        cut.FindAll(Invitacion).Should().BeEmpty();
+        cut.Find($"{Invitacion} [role=alert]").TextContent.Should().Contain("no está disponible");
+        cut.FindAll($"{Invitacion} [role=status]").Should().BeEmpty();
+        cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
 
     [Fact]
