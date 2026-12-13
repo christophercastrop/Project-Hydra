@@ -22,7 +22,11 @@ public static class PlantillaRequisitosUi
 
     public static IReadOnlyList<ModoVigenciaRequisito> ModosVigencia { get; } = Enum.GetValues<ModoVigenciaRequisito>();
 
-    public static IReadOnlyList<TipoPlantillaRequisitos> Niveles { get; } = Enum.GetValues<TipoPlantillaRequisitos>();
+    public static IReadOnlyList<TipoPlantillaRequisitos> Niveles { get; } =
+    [
+        TipoPlantillaRequisitos.PorActividad, TipoPlantillaRequisitos.PorRiesgo,
+        TipoPlantillaRequisitos.DeCentro, TipoPlantillaRequisitos.ExigenciasClienteEmpresarial,
+    ];
 
     public static string ClaveNivel(TipoPlantillaRequisitos tipo) => tipo switch
     {

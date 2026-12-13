@@ -37,7 +37,7 @@ public class ObtenerEquivalenciasDocumentalesQueryHandler(
         var visible = await (
             from p in PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro)
             join r in contexto.RequisitosPlantilla on p.Id equals r.PlantillaId
-            where r.Id == request.RequisitoId
+            where r.Id == request.RequisitoId && p.Tipo != TipoPlantillaRequisitos.PorPuesto
             let tipoRequisitoArchivado = archivados.Contains(r.TipoDocumentoId)
             select new
             {

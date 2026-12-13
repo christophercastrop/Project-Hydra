@@ -437,6 +437,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Cruza_cada_requisito_con_cada_Trabajador_asignado_y_su_documento_vigente_propio()
     {
         _requisitos.Add(Requisito("Formación en altura"));
+        _requisitos.Add(Requisito("Formación individual", capa: "PorPuesto"));
         var otro = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         _trabajadores.ListaTrabajadores.Add(otro);
         Asignar(trabajadores: [_asignado, otro]);
