@@ -138,6 +138,56 @@ internal static class ValoracionCumplimientoInbound
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
     {
+        var datos = await CargarCentroAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+        if (datos is null)
+            return [];
+
+        return datos.Contratos.Select(contrato => new ContratoValoradoInbound(
+            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id], hoy))).ToList();
+    }
+
+    /// <summary>
+    /// El informe cuenta una vez por participación vigente, incluso si al Tenant TEC le faltan todas las evidencias de Empresa.
+    /// Como en la aptitud, solo acreditan las evidencias propias de ese Tenant TEC dentro del contrato.
+    /// </summary>
+    public static async Task<List<ParticipacionValoradaInbound>> ValorarPorParticipacionAsync(
+        IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
+        IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
+        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    {
+        var datos = await CargarCentroAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+        if (datos is null)
+            return [];
+
+        var resultado = new List<ParticipacionValoradaInbound>();
+        foreach (var contrato in datos.Contratos)
+        {
+            var porTenantTec = datos.Evidencias[contrato.Id].ToLookup(e => e.TenantOrigenId);
+            foreach (var participacion in contrato.Participaciones)
+            {
+                if (participacion.TenantContratistaId is not { } tenantTecId
+                    || contrato.ParticipacionVigenteDe(tenantTecId, hoy)?.Id != participacion.Id)
+                    continue;
+
+                resultado.Add(new ParticipacionValoradaInbound(
+                    participacion.EmpresaContratistaId, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy)));
+            }
+        }
+
+        return resultado;
+    }
+
+    private sealed record DatosCentro(
+        IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, EvidenciaInbound> Evidencias,
+        ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias);
+
+    private static async Task<DatosCentro?> CargarCentroAsync(
+        IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
+        IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
+        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    {
         var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
         var contratos = new List<ContratoAcceso>();
         foreach (var contrato in candidatos)

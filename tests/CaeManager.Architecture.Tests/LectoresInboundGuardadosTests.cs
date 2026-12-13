@@ -255,6 +255,62 @@ public class LectoresInboundGuardadosTests
     };
 
     /// <summary>
+    /// A-5, ronda 2 del revisor-puente: la excepción de la operación que VincularAsync pasa a ExecuteInTransactionAsync no
+    /// cubre otra lambda del mismo método ni la misma forma en otro método guardado. Cada mutante da rojo solo por la regla de
+    /// la lambda, también cuando la lambda toca la base por una consulta IQueryable ya construida.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MutacionesDeLaExcepcionDelVinculo))]
+    public void Control_la_excepcion_del_vinculo_no_cubre_otra_lambda_ni_otro_metodo(string original, string mutado, string metodo)
+    {
+        var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
+        fuente.Should().Contain(original, "control: la mutación parte del fuente real");
+
+        Analizar(fuente.Replace(original, mutado, StringComparison.Ordinal), nameof(VinculoContratoPorCifEnBase)).Fallos
+            .Should().NotBeEmpty().And.OnlyContain(f => f.EndsWith(
+                $"{nameof(VinculoContratoPorCifEnBase)}.{metodo} toca la base dentro de una lambda o una función local",
+                StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Control_un_auxiliar_que_solo_recibe_IQueryable_no_puede_devolver_una_consulta_diferida()
+    {
+        const string original = "    private async Task AuditarAsync";
+        const string auxiliar =
+            "    private static Func<Task<string>> Diferir(IQueryable<string> consulta) => () => consulta.SingleAsync();\n\n";
+        var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
+        fuente.Should().Contain(original);
+
+        var fallos = Analizar(fuente.Replace(original, auxiliar + original, StringComparison.Ordinal),
+            nameof(VinculoContratoPorCifEnBase)).Fallos;
+        fallos.Should().Contain(f => f.EndsWith("VinculoContratoPorCifEnBase.Diferir toca la base dentro de una lambda o una función local",
+            StringComparison.Ordinal)).And.NotContain(f => f.Contains("no compila", StringComparison.Ordinal));
+    }
+
+    public static TheoryData<string, string, string> MutacionesDeLaExcepcionDelVinculo() => new()
+    {
+        {
+            "                .TagWith(\"Vínculo por CIF bajo bloqueo del contrato\");\n",
+            "                .TagWith(\"Vínculo por CIF bajo bloqueo del contrato\");\n" +
+            "            Func<Task<string>> diferida = () => consulta.SingleAsync();\n",
+            nameof(VinculoContratoPorCifEnBase.VincularAsync)
+        },
+        {
+            "    private async Task AuditarAsync",
+            "    public async Task<string> OtraAsync(Guid contratoAccesoId)\n    {\n" +
+            "        if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)\n" +
+            "            throw new InvalidOperationException(\"Sin transacción del llamante.\");\n" +
+            "        var consulta = dbContext.Database\n" +
+            "            .SqlQuery<string>($\"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {contratoAccesoId}) AS \\\"Value\\\"\");\n" +
+            "        return await dbContext.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(\n" +
+            "            async ct => await consulta.SingleAsync(ct), verifySucceeded: _ => Task.FromResult(false), cancellationToken: default);\n" +
+            "    }\n\n" +
+            "    private async Task AuditarAsync",
+            "OtraAsync"
+        },
+    };
+
+    /// <summary>
     /// La excepción sin guarda descansa en que la función no deje traza: la última migración que la define (en su Up y en su
     /// Down) no puede escribir en <c>AccesosLecturaInbound</c>. Si una migración nueva le añade la traza, esto da rojo y el
     /// método tiene que pasar a la guarda.
@@ -489,11 +545,16 @@ public class LectoresInboundGuardadosTests
                 if (!tocaLaBase.Value)
                     continue;
 
-                // Una lambda o función local que toque la base podría ejecutarse después, fuera de la guarda (devuelta o
-                // guardada); el SQL va en el cuerpo del método.
+                // Una lambda o función local que toque la base (también por una consulta IQueryable ya construida) podría
+                // ejecutarse después, fuera de la guarda (devuelta o guardada); el SQL va en el cuerpo del método. Única
+                // excepción, A-5 (2026-12-12): la operación que VincularAsync pasa a ExecuteInTransactionAsync de la
+                // estrategia de ejecución, que se ejecuta en el acto, después de la guarda, en la transacción propia que
+                // revalida la Asignación de Cartera con el contrato bloqueado.
                 if (metodo.DescendantNodes().Where(n => n is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
-                    .Any(f => f.DescendantNodes().OfType<ExpressionSyntax>().Any(e => EsDeLaBase(modelo.GetTypeInfo(e).Type)
-                                                                                     && modelo.GetSymbolInfo(e).Symbol is not ITypeSymbol)))
+                    .Where(f => !(clave == VincularBajoTransaccionPropia && EsOperacionDeTransaccionPropia(f)))
+                    .Any(f => f.DescendantNodes().OfType<ExpressionSyntax>().Any(e =>
+                        (EsDeLaBase(modelo.GetTypeInfo(e).Type) || EsConsulta(modelo.GetTypeInfo(e).Type))
+                        && modelo.GetSymbolInfo(e).Symbol is not ITypeSymbol)))
                     fallos.Add($"{configuracion}: {clave} toca la base dentro de una lambda o una función local");
 
                 if (clave == AuditarVinculo)
@@ -634,7 +695,7 @@ public class LectoresInboundGuardadosTests
                 sinResolver = expresion.ToString();
                 return null;
             }
-            toca |= EsDeLaBase(tipo);
+            toca |= EsDeLaBase(tipo) || EsConsulta(tipo);
         }
 
         return toca;
@@ -656,6 +717,27 @@ public class LectoresInboundGuardadosTests
     }
 
     private static readonly string[] InterfacesDeLaBase = ["System.Data.IDbConnection", "System.Data.IDbCommand"];
+
+    private const string VincularBajoTransaccionPropia = nameof(VinculoContratoPorCifEnBase) + "." + nameof(VinculoContratoPorCifEnBase.VincularAsync);
+
+    // Una consulta de LINQ a la base ya construida (IQueryable): ejecutarla en una lambda es tocar la base.
+    private static bool EsConsulta(ITypeSymbol? tipo) =>
+        tipo is not null && tipo.AllInterfaces.Append(tipo).Any(i =>
+            i.Name == "IQueryable" && i.ContainingNamespace?.ToDisplayString() == "System.Linq");
+
+    // La lambda es el primer argumento de CreateExecutionStrategy().ExecuteInTransactionAsync(...), que la ejecuta en el acto.
+    private static bool EsOperacionDeTransaccionPropia(SyntaxNode funcion) =>
+        funcion is AnonymousFunctionExpressionSyntax
+        && funcion.Parent is ArgumentSyntax { NameColon: null } argumento
+        && argumento.Parent is ArgumentListSyntax lista && lista.Arguments.IndexOf(argumento) == 0
+        && lista.Parent is InvocationExpressionSyntax
+        {
+            Expression: MemberAccessExpressionSyntax
+            {
+                Name.Identifier.ValueText: "ExecuteInTransactionAsync",
+                Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "CreateExecutionStrategy" } },
+            },
+        };
 
     private static readonly Regex FuncionSql = new(@"\bapp_\w+", RegexOptions.Compiled);
 

@@ -132,6 +132,7 @@ public class RegistrarEntradaCommandHandler(
     ICurrentUserService currentUser,
     IAutorizacionInbound autorizacionInbound,
     IRegistroAccesoRepository registros,
+    ITransaccionDeComando transaccion,
     TimeProvider reloj)
     : IRequestHandler<RegistrarEntradaCommand, Result<RegistroAccesoDto>>
 {
@@ -139,7 +140,7 @@ public class RegistrarEntradaCommandHandler(
         new RegistradorAcceso(
                 new ComprobadorCredencialEnCentro(firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext,
                     plantillasContext, tiposContext, alcanceDatos, currentUser, autorizacionInbound),
-                registros, currentUser, reloj)
+                registros, transaccion, currentUser, reloj)
             .RegistrarAsync(request, TipoRegistroAcceso.Entrada, cancellationToken);
 }
 
@@ -155,6 +156,7 @@ public class RegistrarSalidaCommandHandler(
     ICurrentUserService currentUser,
     IAutorizacionInbound autorizacionInbound,
     IRegistroAccesoRepository registros,
+    ITransaccionDeComando transaccion,
     TimeProvider reloj)
     : IRequestHandler<RegistrarSalidaCommand, Result<RegistroAccesoDto>>
 {
@@ -162,78 +164,42 @@ public class RegistrarSalidaCommandHandler(
         new RegistradorAcceso(
                 new ComprobadorCredencialEnCentro(firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext,
                     plantillasContext, tiposContext, alcanceDatos, currentUser, autorizacionInbound),
-                registros, currentUser, reloj)
+                registros, transaccion, currentUser, reloj)
             .RegistrarAsync(request, TipoRegistroAcceso.Salida, cancellationToken);
 }
 
 /// <summary>
-/// El flujo común. Orden: autorización y Centro (antes de mirar nada), reintento con la misma clave (lo ya registrado, sin volver
-/// a evaluar), credencial y veredicto, la regla del tipo y el guardado. Si dos registros con la misma clave llegan a la vez, el
-/// índice único deja pasar uno y el otro devuelve la fila ganadora.
+/// Tras autorizar y resolver los reintentos, la credencial identifica al Trabajador cuyo registro se serializa.
+/// Dentro de la transacción se vuelven a decidir la autorización, la clave y la aptitud. Dos salidas no pueden
+/// cerrar la misma entrada. Las entradas se ordenan, sin prohibir una segunda entrada.
 /// </summary>
 internal sealed class RegistradorAcceso(
-    ComprobadorCredencialEnCentro comprobador, IRegistroAccesoRepository registros, ICurrentUserService currentUser, TimeProvider reloj)
+    ComprobadorCredencialEnCentro comprobador, IRegistroAccesoRepository registros, ITransaccionDeComando transaccion,
+    ICurrentUserService currentUser, TimeProvider reloj)
 {
     internal async Task<Result<RegistroAccesoDto>> RegistrarAsync(
         ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, CancellationToken cancellationToken)
     {
         if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken,
-                registrarSalida: tipo == TipoRegistroAcceso.Salida) is not { } completa
+                registrarSalida: tipo == TipoRegistroAcceso.Salida) is null
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
 
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
             return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
 
-        // Solo la salida admite la credencial que no vale para entrar, y solo sobre la entrada abierta de esa credencial (abajo).
-        var comprobacion = tipo == TipoRegistroAcceso.Salida
-            ? comprobador.ComprobarParaSalidaAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken)
-            : comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken);
-        if (await comprobacion is not { } comprobada)
+        if (await comprobador.CredencialDelTenantAsync(solicitud.Token, cancellationToken) is not { } delToken)
             return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
 
-        var credencial = comprobada.Credencial;
-        var sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, credencial.SujetoNombre);
-        var veredicto = Veredicto(comprobada.Resultado);
-        // En línea, la hora del evento es la del servidor; la del dispositivo llega con la sincronización sin conexión (AF-12).
-        var ahora = reloj.GetUtcNow().UtcDateTime;
-
-        RegistroAcceso registro;
-        if (tipo == TipoRegistroAcceso.Entrada)
-        {
-            // Sin participación vigente no hay aptitud (parte 2c1); que falte aquí con aptitud es imposible y falla cerrado.
-            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud
-                || comprobada.ParticipacionContratoAccesoId is not { } participacionId)
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
-
-            // El contrato de acceso y la participación que dan el estado: los que amparan la entrada (IN-44, parte 2c2).
-            var lugar = new RegistroAcceso.LugarRegistroAcceso(
-                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId, participacionId);
-            registro = RegistroAcceso.Registrar(
-                TipoRegistroAcceso.Entrada, solicitud.Medio, lugar, sujeto, veredicto, ahora, ahora, usuarioId, null,
-                solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
-        }
-        else
-        {
-            var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
-                solicitud.CentroId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, cancellationToken);
-            // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
-            // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
-            if (comprobada.SoloSalida && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
-            if (!RegistroAcceso.EsEntradaAbierta(ultimo))
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
-
-            registro = RegistroAcceso.RegistrarSalida(
-                ultimo, solicitud.Medio, sujeto, veredicto, ahora, ahora, usuarioId, null, solicitud.ClaveIdempotencia,
-                solicitud.FechaDatosInstantaneaUtc);
-        }
-
-        registros.Agregar(registro);
+        Result<RegistroAccesoDto>? resultado = null;
         try
         {
-            if (await registros.GuardarAsync(cancellationToken))
-                return Result.Exito(Dto(registro, yaRegistrado: false));
+            // La transacción deshace todo lo que no termine en éxito; con reintentos, cada intento vuelve a leerlo todo dentro.
+            await transaccion.EjecutarAsync(async ct =>
+            {
+                resultado = await RegistrarBajoCerrojoAsync(solicitud, tipo, usuarioId, delToken, ct);
+                return resultado ?? Result.Fallo(RegistroAccesoErrores.ClaveYaUsada);
+            }, cancellationToken);
         }
         catch (EntradaEnCentroDeBajaException) when (tipo == TipoRegistroAcceso.Entrada)
         {
@@ -249,10 +215,97 @@ internal sealed class RegistradorAcceso(
             return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
         }
 
-        // Otro registro con la misma clave se escribió antes (23505): su fila es el resultado.
+        if (resultado is not null)
+            return resultado;
+
+        // Otro registro con la misma clave, de otro Trabajador o de otro Centro (otro cerrojo), se escribió antes (23505). La
+        // transacción que lo intentó ya se deshizo: su fila se lee fuera de ella.
         var ganador = await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken)
             ?? throw new InvalidOperationException("El índice único rechazó la clave, pero su fila no se encuentra en el Tenant.");
         return Repetido(ganador, solicitud, tipo, usuarioId);
+    }
+
+    /// <summary><c>null</c> si el índice único rechazó la clave: quien llama lee la fila ganadora fuera de la transacción.</summary>
+    private async Task<Result<RegistroAccesoDto>?> RegistrarBajoCerrojoAsync(
+        ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId, CredencialAcceso delToken,
+        CancellationToken cancellationToken)
+    {
+        await registros.BloquearDelTrabajadorEnCentroAsync(
+            delToken.TenantId, solicitud.CentroId, delToken.TenantOrigenId, delToken.TrabajadorOrigenId, cancellationToken);
+
+        // Primero el Trabajador. Mientras se espera puede ganar la retirada de la asignación. Después se comparte
+        // el candado de AsignarCentrosControlAcceso hasta confirmar.
+        await comprobador.BloquearAsignacionesAsync(delToken.TenantId, usuarioId, cancellationToken);
+
+        // La baja espera a la vigencia y la regeneración bloquea el Centro antes de actualizar la credencial.
+        // Tomar la vigencia antes que la credencial evita el ciclo entre las tres operaciones, y antes de autorizar
+        // hace que una baja confirmada durante la espera responda como tal. La salida admite el Centro de baja.
+        if (tipo == TipoRegistroAcceso.Entrada)
+            await registros.BloquearVigenciaDelCentroAsync(solicitud.CentroId, cancellationToken);
+
+        // La primera autorización solo permite llegar al cerrojo. La proyección y la identidad válidas son las
+        // de esta segunda lectura. TransaccionDeComando invalida la cartera al comenzar cada intento propio.
+        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken,
+                registrarSalida: tipo == TipoRegistroAcceso.Salida) is not { } completa
+            || await currentUser.ObtenerUsuarioActualIdAsync() != usuarioId)
+            return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+
+        // Un reintento con la misma clave que esperaba al cerrojo encuentra ya la fila del primero.
+        if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
+            return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
+
+        if (!await registros.BloquearCredencialAsync(delToken.TenantId, delToken.Id, cancellationToken))
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
+
+        // Ambos movimientos se ordenan bajo el mismo cerrojo. La vigencia siempre usa la hora real del servidor.
+        var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
+            solicitud.CentroId, delToken.TenantOrigenId, delToken.TrabajadorOrigenId, cancellationToken);
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var hoy = DiaDeNegocio.De(ahora);
+
+        // Solo la salida admite la credencial que no vale para entrar, y solo sobre la entrada abierta de esa credencial (abajo).
+        var comprobacion = tipo == TipoRegistroAcceso.Salida
+            ? comprobador.ComprobarParaSalidaAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken)
+            : comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken);
+        // El mismo token da la misma credencial; si su sujeto no fuera el serializado, falla cerrado.
+        if (await comprobacion is not { } comprobada
+            || comprobada.Credencial.TenantId != delToken.TenantId
+            || comprobada.Credencial.Id != delToken.Id
+            || comprobada.Credencial.TenantOrigenId != delToken.TenantOrigenId
+            || comprobada.Credencial.TrabajadorOrigenId != delToken.TrabajadorOrigenId)
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
+
+        var credencial = comprobada.Credencial;
+        var sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, credencial.SujetoNombre);
+        var veredicto = Veredicto(comprobada.Resultado);
+
+        RegistroAcceso.LugarRegistroAcceso? lugarEntrada = null;
+        if (tipo == TipoRegistroAcceso.Entrada)
+        {
+            // Sin participación vigente no hay aptitud (parte 2c1); que falte aquí con aptitud es imposible y falla cerrado.
+            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud
+                || comprobada.ParticipacionContratoAccesoId is not { } participacionId)
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
+
+            // El contrato de acceso y la participación que dan el estado: los que amparan la entrada (IN-44, parte 2c2).
+            lugarEntrada = new RegistroAcceso.LugarRegistroAcceso(
+                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId, participacionId);
+        }
+        else
+        {
+            // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
+            // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
+            if (comprobada.SoloSalida && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
+            if (!RegistroAcceso.EsEntradaAbierta(ultimo))
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        }
+
+        var registro = RegistroAcceso.RegistrarEnPorteria(ultimo, tipo, solicitud.Medio, lugarEntrada, sujeto,
+            veredicto, ahora, usuarioId, solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
+        registros.Agregar(registro);
+        // false: el índice único rechazó la clave (23505). La fila ganadora se lee fuera, después de deshacer esta transacción.
+        return await registros.GuardarAsync(cancellationToken) ? Result.Exito(Dto(registro, yaRegistrado: false)) : null;
     }
 
     /// <summary>
