@@ -3,6 +3,7 @@ using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
+using CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 using CaeManager.Application.Tenants.Queries.ObtenerTenantObjetivoSesion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
@@ -14,16 +15,22 @@ namespace CaeManager.Architecture.Tests;
 
 public class PeticionesDePantallasInboundTests
 {
-    private static readonly Dictionary<Type, (string Fichero, string Motivo)> Excepciones = new()
+    private static readonly Dictionary<(Type Tipo, string Fichero), string> Excepciones = new()
     {
-        [typeof(ObtenerTiposDocumentoQuery)] = ("Plantillas/Servicios/ResolutorPlantillasRequisitos.cs",
-            "El catálogo y su variante para altas no dependen de la cartera de Centros."),
-        [typeof(ObtenerCuentaUsuarioQuery)] = ("ControlAcceso/Pages/AsignarCentrosControlAcceso.razor",
-            "La consulta comprueba la autoridad sobre la cuenta y su pertenencia al Tenant activo."),
-        [typeof(ObtenerIdentidadPlataformaQuery)] = ("Plataforma/Pages/AltaTenantTce.razor.cs",
-            "La identidad del Actor de Plataforma TALVEG decide si hay Sesión Privilegiada."),
-        [typeof(ObtenerTenantObjetivoSesionQuery)] = ("Plataforma/Pages/AltaTenantTce.razor.cs",
-            "Solo se pide en Aprovisionamiento sin Usuario simulado.")
+        [(typeof(ObtenerTiposDocumentoQuery), "Plantillas/Servicios/ResolutorPlantillasRequisitos.cs")] =
+            "El catálogo y su variante para altas no dependen de la cartera de Centros.",
+        [(typeof(ObtenerCuentaUsuarioQuery), "ControlAcceso/Pages/AsignarCentrosControlAcceso.razor")] =
+            "La consulta comprueba la autoridad sobre la cuenta y su pertenencia al Tenant activo.",
+        [(typeof(ObtenerIdentidadPlataformaQuery), "Plataforma/Pages/AltaTenantTce.razor.cs")] =
+            "La identidad del Actor de Plataforma TALVEG decide si hay Sesión Privilegiada.",
+        [(typeof(ObtenerTenantObjetivoSesionQuery), "Plataforma/Pages/AltaTenantTce.razor.cs")] =
+            "Solo se pide en Aprovisionamiento sin Usuario simulado.",
+        [(typeof(ObtenerIdentidadPlataformaQuery), "Plataforma/Pages/AcreditarTenantTec.razor.cs")] =
+            "La identidad del Actor de Plataforma TALVEG decide si hay Sesión Privilegiada.",
+        [(typeof(ObtenerTenantObjetivoSesionQuery), "Plataforma/Pages/AcreditarTenantTec.razor.cs")] =
+            "Solo se pide en Aprovisionamiento sin Usuario simulado.",
+        [(typeof(MarcarTenantComoParticipanteTecCommand), "Plataforma/Pages/AcreditarTenantTec.razor.cs")] =
+            "El comando acredita el CIF del Tenant propietario y comprueba la autoridad de Aprovisionamiento."
     };
 
     private const string Carpeta = "src/CaeManager.Web/Features/Inbound/";
@@ -48,7 +55,7 @@ public class PeticionesDePantallasInboundTests
     // peticiones enviadas desde fuera de Features/Inbound.
     private static IEnumerable<Type> Prohibidas(string fichero, AnalisisDeFichero analisis) =>
         analisis.Palabras.Keys.SelectMany(nombre => Externas[nombre])
-            .Where(tipo => !Excepciones.TryGetValue(tipo, out var permiso) || fichero != Carpeta + permiso.Fichero);
+            .Where(tipo => !Excepciones.Keys.Any(e => e.Tipo == tipo && fichero == Carpeta + e.Fichero));
 
     private static IEnumerable<string> Ficheros() => FuentesDeSrc.Analisis.Keys
         .Where(f => f.StartsWith(Carpeta, StringComparison.Ordinal) && Path.GetExtension(f) is ".cs" or ".razor");
@@ -60,7 +67,7 @@ public class PeticionesDePantallasInboundTests
         ficheros.Should().NotBeEmpty();
         ficheros.Should().Contain(f => f.EndsWith(".cs", StringComparison.Ordinal));
         ficheros.Should().Contain(f => f.EndsWith(".razor", StringComparison.Ordinal));
-        Excepciones.Values.Should().OnlyContain(e => !string.IsNullOrWhiteSpace(e.Motivo));
+        Excepciones.Values.Should().OnlyContain(motivo => !string.IsNullOrWhiteSpace(motivo));
 
         ficheros.SelectMany(f => Prohibidas(f, FuentesDeSrc.Analisis[f]).Select(t => $"{f} → {t.FullName}"))
             .Should().BeEmpty("fuera de una petición Inbound el papel Inbound pierde el ámbito de datos");

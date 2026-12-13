@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerAjusteSegundoFactorPorPlataforma;
@@ -118,6 +119,26 @@ public class PlataformaGen2Tests : BunitContext
     private static readonly IdentidadPlataformaDto IdentidadNormal = new(
         Guid.Parse("11111111-1111-1111-1111-111111111111"), null,
         TipoViaAcceso.Normal, null, null);
+
+    [Theory]
+    [InlineData(CapacidadPrivilegio.Aprovisionamiento, false, 1)]
+    [InlineData(CapacidadPrivilegio.Aprovisionamiento, true, 0)]
+    [InlineData(CapacidadPrivilegio.SoporteLectura, false, 0)]
+    public void La_acreditacion_solo_se_ofrece_junto_al_alta_de_Valida_en_aprovisionamiento_sin_impersonacion(
+        CapacidadPrivilegio capacidad, bool impersonacion, int enlaces)
+    {
+        ComponentFactories.AddStub<CaeManager.Web.Features.EncargoDeAdministracion.EncargoAdministracionPanel>();
+        var (cut, _) = Renderizar(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => new IdentidadPlataformaDto(Guid.NewGuid(),
+                impersonacion ? Guid.NewGuid() : null, TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid(), capacidad),
+            _ => throw new NotSupportedException()
+        });
+
+        cut.FindAll("a[href='/plataforma/inbound/alta-tenant-tce']").Should().HaveCount(enlaces);
+        cut.FindAll("a[href='/plataforma/inbound/acreditar-tenant-tec']").Should().HaveCount(enlaces);
+    }
 
     [Theory]
     [InlineData(true)]

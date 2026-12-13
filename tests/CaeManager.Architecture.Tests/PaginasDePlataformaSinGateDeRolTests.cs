@@ -54,6 +54,8 @@ public class PaginasDePlataformaSinGateDeRolTests
         // Tarjeta 31 (2026-11-16): alta del Tenant TCE. Su autoridad es la Sesión Privilegiada de Aprovisionamiento que
         // exigen ContratarLineaInbound, CorregirLineaInbound y DarDeBajaLineaInbound (AutoridadSobreLaLineaInbound), no un rol.
         "src/CaeManager.Web/Features/Inbound/Plataforma/Pages/AltaTenantTce.razor",
+        // Acreditación del CIF del Tenant TEC (2026-12-13): misma Sesión Privilegiada, exigida por MarcarTenantComoParticipanteTecCommand.
+        "src/CaeManager.Web/Features/Inbound/Plataforma/Pages/AcreditarTenantTec.razor",
     ];
 
     /// <summary>

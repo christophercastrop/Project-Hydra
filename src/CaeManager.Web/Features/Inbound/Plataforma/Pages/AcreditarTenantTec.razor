@@ -1,0 +1,84 @@
+@page "/plataforma/inbound/acreditar-tenant-tec"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize]
+@using CaeManager.Web.Features.Inbound.Plataforma.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosAcreditarTenantTec> Textos
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["TituloPagina"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["TituloPagina"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina acreditar-tec">
+    <CabeceraPagina Titulo="@Textos["TituloPagina"]" Kicker="@Textos["Kicker"]">
+        <Descripcion>@Textos["Subtitulo"]</Descripcion>
+    </CabeceraPagina>
+
+    @if (_estado == Estado.Cargando)
+    {
+        <EstadoCargando Filas="3" />
+    }
+    else if (_estado == Estado.ErrorCarga)
+    {
+        <Tarjeta>
+            <AvisoFormulario Mensaje="@Textos["ErrorCarga"]" />
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton>
+        </Tarjeta>
+    }
+    else if (_estado == Estado.Impersonacion)
+    {
+        <div role="status" data-estado="impersonacion">
+            <Tarjeta Titulo="@Textos["ImpersonacionTitulo"]">@Textos["ImpersonacionTexto"]</Tarjeta>
+        </div>
+    }
+    else if (_estado == Estado.TenantNoResuelto)
+    {
+        <div role="status" data-estado="tenant-no-resuelto">
+            <Tarjeta Titulo="@Textos["TenantNoResueltoTitulo"]">@Textos["TenantNoResueltoTexto"]</Tarjeta>
+        </div>
+    }
+    else if (_estado == Estado.SinSesion)
+    {
+        <div role="status" data-estado="sin-sesion">
+            <Tarjeta Titulo="@Textos["SinSesionTitulo"]">
+                <p>@Textos["SinSesionTexto"]</p>
+                <a href="/delegaciones">@Textos["SinSesionEnlace"]</a>
+            </Tarjeta>
+        </div>
+    }
+    else if (_estado == Estado.Acreditada)
+    {
+        <div role="status" data-estado="acreditada">
+            <Tarjeta Titulo="@Textos["HechoTitulo"]">
+                <p>@Textos["HechoTexto", _nombreTenant]</p>
+                <a href="/configuracion/plataforma">@Textos["VolverPlataforma"]</a>
+            </Tarjeta>
+        </div>
+    }
+    else if (_estado == Estado.Disponible)
+    {
+        <Tarjeta>
+            <div class="acreditar-tec-cuerpo">
+                <div class="campo">
+                    <span>@Textos["Organizacion"]</span>
+                    <strong data-campo="tenant">@_nombreTenant</strong>
+                </div>
+                <CampoTexto Etiqueta="@Textos["Cif"]" Valor="@_cif" ValorChanged="CambiarCif"
+                            MensajeError="@_errorCif" Deshabilitado="_enviando" autocomplete="off" required />
+                <div class="acreditar-tec-aviso" role="note">
+                    <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" />
+                    <div><strong>@Textos["AvisoCambio"]</strong> @Textos["AvisoAcredita"]</div>
+                </div>
+                <label class="acreditar-tec-confirmacion">
+                    <input type="checkbox" checked="@_confirmado" disabled="@_enviando" @onchange="CambiarConfirmacion" />
+                    <span>@Textos["Confirmacion", _nombreTenant]</span>
+                </label>
+                <AvisoFormulario Mensaje="@_error" />
+                <Boton Variante="VarianteBoton.Primario" OnClick="AcreditarAsync" Cargando="_enviando"
+                       Deshabilitado="@(!_confirmado)">@Textos["Acreditar"]</Boton>
+            </div>
+        </Tarjeta>
+    }
+</div>
+</LimiteDeErrores>

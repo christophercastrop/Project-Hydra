@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Acreditar a una empresa contratista participante</value>
+  </data>
+  <data name="Kicker" xml:space="preserve">
+    <value>Plataforma · Organizaciones</value>
+  </data>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>Verifica que el CIF o NIF pertenece a la organización activa antes de registrarlo en Valida.</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No pudimos comprobar la Sesión Privilegiada. No se ha ejecutado ninguna acción.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar la comprobación</value>
+  </data>
+  <data name="ImpersonacionTitulo" xml:space="preserve">
+    <value>No disponible durante una impersonación</value>
+  </data>
+  <data name="ImpersonacionTexto" xml:space="preserve">
+    <value>Sal de la impersonación antes de acreditar a la organización.</value>
+  </data>
+  <data name="SinSesionTitulo" xml:space="preserve">
+    <value>Hace falta una Sesión Privilegiada de Aprovisionamiento</value>
+  </data>
+  <data name="SinSesionTexto" xml:space="preserve">
+    <value>Abre la sesión sobre la organización que vas a acreditar.</value>
+  </data>
+  <data name="SinSesionEnlace" xml:space="preserve">
+    <value>Ir a Organizaciones externas</value>
+  </data>
+  <data name="TenantNoResueltoTitulo" xml:space="preserve">
+    <value>No encontramos la organización activa de la Sesión Privilegiada</value>
+  </data>
+  <data name="TenantNoResueltoTexto" xml:space="preserve">
+    <value>Cierra la sesión y vuelve a abrirla sobre la organización correcta.</value>
+  </data>
+  <data name="Organizacion" xml:space="preserve">
+    <value>Organización activa</value>
+  </data>
+  <data name="Cif" xml:space="preserve">
+    <value>CIF o NIF de la organización</value>
+  </data>
+  <data name="AvisoCambio" xml:space="preserve">
+    <value>Una vez registrado, no podrás cambiar el CIF o NIF desde aquí.</value>
+  </data>
+  <data name="AvisoAcredita" xml:space="preserve">
+    <value>Tras la acreditación, la organización no podrá usar Acredita mientras no tenga una línea de Acredita vigente.</value>
+  </data>
+  <data name="Confirmacion" xml:space="preserve">
+    <value>He verificado que el CIF o NIF indicado pertenece a {0}.</value>
+  </data>
+  <data name="Acreditar" xml:space="preserve">
+    <value>Acreditar empresa contratista</value>
+  </data>
+  <data name="HechoTitulo" xml:space="preserve">
+    <value>Organización acreditada</value>
+  </data>
+  <data name="HechoTexto" xml:space="preserve">
+    <value>{0} ya consta como empresa contratista participante en Valida.</value>
+  </data>
+  <data name="VolverPlataforma" xml:space="preserve">
+    <value>Volver a Administración global</value>
+  </data>
+  <data name="ErrorNoAutorizado" xml:space="preserve">
+    <value>Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede marcarla como empresa contratista participante.</value>
+  </data>
+  <data name="ErrorCifNoValido" xml:space="preserve">
+    <value>Indica un CIF o NIF válido de la organización.</value>
+  </data>
+  <data name="ErrorCifYaDeclarado" xml:space="preserve">
+    <value>Ese CIF ya consta como el de una organización. No se ha guardado nada.</value>
+  </data>
+  <data name="ErrorCifYaDeclaradoEnLaOrganizacion" xml:space="preserve">
+    <value>Esta organización ya tiene un CIF declarado y no se puede cambiar desde aquí. No se ha guardado nada.</value>
+  </data>
+  <data name="ErrorInesperado" xml:space="preserve">
+    <value>No sabemos si se completó la acreditación. Comprueba el resultado antes de volver a intentarlo.</value>
+  </data>
+</root>

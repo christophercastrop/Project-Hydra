@@ -100,4 +100,7 @@
   <data name="EnlaceAltaLineaInbound" xml:space="preserve">
     <value>Activar Valida en aquesta organització →</value>
   </data>
+  <data name="EnlaceAcreditarTenantTec" xml:space="preserve">
+    <value>Acreditar l’empresa contractista participant →</value>
+  </data>
 </root>
