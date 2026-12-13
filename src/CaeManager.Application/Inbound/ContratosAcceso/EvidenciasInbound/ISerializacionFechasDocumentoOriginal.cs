@@ -13,6 +13,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// </summary>
 public interface ISerializacionFechasDocumentoOriginal
 {
+    /// <summary>Repite la autorización y el bloqueo para otro contrato del lote dentro de la misma transacción.</summary>
+    Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
+        Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, CancellationToken dentro);
+
     Task<TResult> EjecutarAsync<TResult>(
         Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
         Func<CancellationToken, Task<TResult?>> comprobarCartera,

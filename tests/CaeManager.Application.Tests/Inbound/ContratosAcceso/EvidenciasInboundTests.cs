@@ -1298,6 +1298,14 @@ public partial class EvidenciasInboundTests
 
     private sealed class SerializacionFechasFalsa(LectorFalso lector) : ISerializacionFechasDocumentoOriginal
     {
+        public Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
+            Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, CancellationToken dentro)
+        {
+            var fila = lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            return Task.FromResult<FechasDocumentoOriginalBloqueado?>(fila is null ? null :
+                new(fila.FechaEmision, fila.FechaVencimiento, !fila.SoloConclusionAptitud && referenciaArchivoAutorizado == lector.Referencia));
+        }
+
         public Action? AntesDeBloquear { get; set; }
         public Exception? FalloAntesDeConfirmar { get; set; }
         public Exception? FalloConConfirmacionPosible { get; set; }
