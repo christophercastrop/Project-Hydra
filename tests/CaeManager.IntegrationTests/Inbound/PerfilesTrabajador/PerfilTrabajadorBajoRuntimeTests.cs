@@ -355,7 +355,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     public async Task Dos_declaraciones_del_mismo_Trabajador_se_serializan_y_la_segunda_relee_la_ultima_version()
     {
         // Revisión Codex de la #383, media 3. Sin el cerrojo, la segunda no esperaría a la primera (aún no ha escrito nada): leería
-        // la versión de hoy y decidiría con ese estado. Con él, espera y relee la de mañana que confirmó la primera.
+        // la versión de hoy y decidiría con ese estado. Con él, espera y relee la versión futura que confirmó la primera.
         await GuardarPerfilAsync();
         Guid version;
         await using (var leer = Contexto(_tec.Id, _usuarioTec))
@@ -373,7 +373,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
             "la segunda declaración tiene que esperar al cerrojo de la primera antes de leer la última versión");
 
         var ultima = (await repositorio.ObtenerUltimaAsync(_trabajador, CancellationToken.None))!;
-        repositorio.Agregar(ultima.Cambiar("soldador", ["soldadura"], ["polvo"], Convenio, hoy!.Value)!);
+        // El disparador consulta el reloj real después de la espera por el cerrojo.
+        repositorio.Agregar(PerfilTrabajador.Declarar(ultima.TrabajadorId, "soldador", ["soldadura"], ["polvo"], Convenio, hoy!.Value.AddDays(2)));
         await primera.SaveChangesAsync();
         await transaccion.CommitAsync();
 
@@ -424,6 +425,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     {
         // Revisión Codex de la #383: las tres solicitudes llevan Version vacía, así que ningún token protege a la tercera.
         var deHoy = await GuardarPerfilAsync();
+        // Ambas escrituras deben sustituir la misma versión aunque el disparador ya vea el día siguiente.
+        await GuardarVersionAsync(DiaDeNegocio.Hoy().AddDays(2), "soldador");
         PerfilTrabajador? tercera = null;
         var fallo = new PerderRespuestaDelCommit("gruista", async () =>
         {
@@ -438,7 +441,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
 
         fallo.VersionConfirmada.Should().NotBeNull("control: la segunda confirmó y perdió la respuesta");
         tercera.Should().NotBeNull("control: la tercera confirmó antes del reintento");
-        tercera!.Id.Should().Be(fallo.VersionConfirmada!.Value.Id, "control: sustituyó en el sitio la versión de mañana de la segunda");
+        tercera!.Id.Should().Be(fallo.VersionConfirmada!.Value.Id, "control: sustituyó en el sitio la versión futura que confirmó la segunda");
         tercera.Version.Should().NotBe(fallo.VersionConfirmada.Value.Version);
         resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
         var versiones = await tec.PerfilesTrabajador.AsNoTracking().OrderBy(p => p.VigenteDesde).ToListAsync();
@@ -542,14 +545,14 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     {
         // Revisión Codex de la #383, media 4: el handler responde conflicto o no encontrado a partir de este motivo.
         await GuardarPerfilAsync();
+        var deHoy = DiaDeNegocio.Hoy();
+        var futura = await GuardarVersionAsync(deHoy.AddDays(2), "electricista");
         await using (var cambio = Contexto(_tec.Id, _usuarioTec))
         {
-            var vigente = await cambio.PerfilesTrabajador.AsNoTracking().SingleAsync();
-            (await Handler(cambio).Handle(Solicitud() with { CodigoPuesto = "soldador", Version = vigente.Version }, CancellationToken.None))
+            (await Handler(cambio).Handle(Solicitud() with { CodigoPuesto = "soldador", Version = futura.Version }, CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
 
-        var deHoy = DiaDeNegocio.Hoy();
         await using (var tec = Contexto(_tec.Id, _usuarioTec))
         {
             var empezada = await tec.PerfilesTrabajador.SingleAsync(p => p.VigenteDesde <= deHoy);
@@ -563,8 +566,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
 
         await using (var tec = Contexto(_tec.Id, _usuarioTec))
         {
-            var manana = await tec.PerfilesTrabajador.SingleAsync(p => p.VigenteDesde > deHoy);
-            tec.Entry(manana).Property(p => p.CodigoPuesto).CurrentValue = "gruista";
+            var pendiente = await tec.PerfilesTrabajador.SingleAsync(p => p.VigenteDesde > deHoy);
+            tec.Entry(pendiente).Property(p => p.CodigoPuesto).CurrentValue = "gruista";
             (await FluentActions.Awaiting(() => tec.SaveChangesAsync()).Should().ThrowAsync<PerfilTrabajadorRechazadoPorLaBaseException>())
                 .Which.Motivo.Should().Be(MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado, "la sustitución");
         }

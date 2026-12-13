@@ -123,6 +123,7 @@ public class ColasDeTrabajoLeenElEstadoMaterializadoTests(EstadoMaterializadoPil
     [Fact]
     public async Task Sin_Tenant_completo_o_sin_fila_fiable_Alertas_calcula_como_siempre()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var nombre = CatalogoPilotoOutbound.NombreTenantC;
         var tenantId = await fixture.Arnes.TenantIdAsync(nombre);
 

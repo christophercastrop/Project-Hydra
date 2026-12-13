@@ -35,6 +35,7 @@ public partial class DetectorEstadoMaterializadoTests(EstadoMaterializadoPilotoF
     [Fact]
     public async Task Tras_cada_accion_del_guion_el_estado_es_el_del_relleno_o_la_accion_esta_en_la_cola()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasAsignacionesAsync();
         var hoy = DiaDeNegocio.Hoy();
         var (centro, trabajadores) = await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
@@ -123,6 +124,7 @@ public partial class DetectorEstadoMaterializadoTests(EstadoMaterializadoPilotoF
     [Fact]
     public async Task Dos_acciones_concurrentes_sobre_el_mismo_Trabajador_y_Centro_acaban_como_el_relleno()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasAsignacionesAsync();
         var hoy = DiaDeNegocio.Hoy();
         var (centro, trabajador, documento) = await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
@@ -410,6 +412,8 @@ public partial class DetectorEstadoMaterializadoTests(EstadoMaterializadoPilotoF
     private Task<Paso> CompararConRellenoAsync(Guid tenant, string nombre) =>
         fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
         {
+            // También se llama al limpiar otras pruebas que dejan las tablas listas para la siguiente.
+            using var relojDelPiloto = fixture.FijarReloj();
             var encolados = await db.Set<RecalculoPendiente>().CountAsync();
             var trasAccion = await EstadoMaterializadoCoincideConRecalculoCompletoTests.FotoAsync(db);
             await sp.GetRequiredService<IRecalculoEstadoMaterializado>().RellenarTenantAsync(CancellationToken.None);

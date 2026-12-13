@@ -116,9 +116,11 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
 
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
         (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(ajuste.VigenteHasta);
-        var reducido = await AcabarAsync(contexto, Hoy);
+        // El fin sigue siendo anterior al original (+5) y no queda en el pasado para el disparador.
+        var finReducido = Hoy.AddDays(2);
+        var reducido = await AcabarAsync(contexto, finReducido);
         reducido.EsExitoso.Should().BeTrue(reducido.Error.Mensaje);
-        (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(Hoy);
+        (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(finReducido);
 
         Task<Result> AcabarAsync(CaeManagerDbContext c, DateOnly? fin) =>
             new AcabarAjusteRequisitoContratoCommandHandler(new AjusteRequisitoContratoRepository(c),

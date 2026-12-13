@@ -22,8 +22,22 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
     internal IReadOnlyList<Guid> Tenants { get; private set; } = [];
     internal Dictionary<Guid, ResultadoRecalculoEstado> Relleno { get; } = [];
 
+    // xUnit comparte el fixture, pero el AsyncLocal de InitializeAsync no pasa al flujo de cada prueba.
+    private readonly DateOnly _dia = DiaDeNegocio.Hoy();
+
+    internal IDisposable FijarReloj() => FijarDia(_dia);
+
+    internal static IDisposable FijarDia(DateOnly dia) =>
+        DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(dia.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Utc)));
+
+    private sealed class RelojEn(DateTime utc) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(utc, TimeSpan.Zero);
+    }
+
     public async Task InitializeAsync()
     {
+        using var reloj = FijarReloj();
         Arnes = await ArnesPilotoOutbound.CrearAsync();
         await Arnes.SembrarAsync(ArnesPilotoOutbound.Configurar(ArnesPilotoOutbound.FechaDemostracion()));
         await Arnes.BackfillAsync();
@@ -66,6 +80,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task El_estado_materializado_coincide_con_el_recalculo_completo()
     {
+        using var reloj = fixture.FijarReloj();
         var diferencias = new List<string>();
         foreach (var tenant in fixture.Tenants)
             diferencias.AddRange(await fixture.Arnes.EnTenantAsync(tenant, (db, sp) => CompararAsync(db, sp)));
@@ -76,6 +91,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task Un_recalculo_acotado_y_un_relleno_repetido_dejan_las_tablas_igual()
     {
+        using var reloj = fixture.FijarReloj();
         foreach (var tenant in fixture.Tenants)
         {
             await fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
@@ -117,6 +133,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task ProximoCambioEl_nunca_llega_tarde()
     {
+        using var reloj = fixture.FijarReloj();
         var hoy = DiaDeNegocio.Hoy();
         var tardias = new List<string>();
         foreach (var tenant in fixture.Tenants)
@@ -135,7 +152,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
                 {
                     var dia = hoy.AddDays(dias);
                     CalculoEstadoMaterializado deEseDia;
-                    using (DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(dia.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Utc))))
+                    using (EstadoMaterializadoPilotoFixture.FijarDia(dia))
                         deEseDia = await recalculo.CalcularAsync(raices, CancellationToken.None);
 
                     var entidades = deEseDia.Entidades.ToDictionary(e => (e.Ambito, e.EntidadId));
@@ -170,6 +187,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task Tras_cada_cambio_el_recalculo_de_sus_raices_deja_lo_mismo_que_el_relleno()
     {
+        using var reloj = fixture.FijarReloj();
         var hoy = DiaDeNegocio.Hoy();
         var activasPorTenant = new Dictionary<Guid, int>();
         foreach (var t in fixture.Tenants)
@@ -370,6 +388,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task El_recalculo_de_un_titular_no_toca_los_pares_de_los_demas_titulares()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var hoy = DiaDeNegocio.Hoy();
         string? probado = null;
         foreach (var tenant in fixture.Tenants)
@@ -429,6 +448,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task Los_pares_por_titular_son_exactamente_el_subconjunto_de_los_completos()
     {
+        using var reloj = fixture.FijarReloj();
         var comparados = (Trabajador: 0, Empresa: 0);
         foreach (var tenant in fixture.Tenants)
         {
@@ -598,9 +618,4 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
 
     private static Task<long> VersionAsync(CaeManagerDbContext db) =>
         db.Set<VersionEstadoTenant>().AsNoTracking().Select(v => v.Version).SingleAsync();
-
-    private sealed class RelojEn(DateTime utc) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(utc, TimeSpan.Zero);
-    }
 }

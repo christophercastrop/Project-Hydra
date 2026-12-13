@@ -25,7 +25,7 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 ///
 /// <para>
 /// Fixture propia (otra base sembrada): estos tests mueven el reloj y estropean filas a propósito. Cada test parte de un
-/// relleno con el reloj real, la marca a NULL y la cola vacía.
+/// relleno inicial, la marca a NULL y la cola vacía.
 /// </para>
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
@@ -101,6 +101,7 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task El_cotejo_encuentra_lo_que_el_detector_no_vio_lo_corrige_y_avisa_sin_datos_personales()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -163,6 +164,7 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task Un_documento_cambiado_sin_pasar_por_el_detector_lo_corrige_el_cotejo_por_sus_raices()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -202,6 +204,7 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task Las_filas_de_otra_version_de_la_regla_con_los_mismos_valores_se_reescriben_sin_aviso()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -235,6 +238,7 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task Con_la_cola_pendiente_el_cambio_de_dia_se_aplaza_sin_marca_y_el_siguiente_ciclo_lo_completa()
     {
+        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -307,7 +311,7 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
         return servicio.ProcesarAsync(CancellationToken.None);
     }
 
-    /// <summary>Relleno con el reloj real, marca a NULL y cola vacía.</summary>
+    /// <summary>Relleno con el reloj del flujo, marca a NULL y cola vacía.</summary>
     private Task ReiniciarAsync(Guid tenant) =>
         fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
         {

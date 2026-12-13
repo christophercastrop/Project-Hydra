@@ -142,15 +142,20 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             _cerrado.Finalizar(_hoy.AddDays(-1));
             _eliminado = Contrato(_hoy.AddDays(-10));
             _eliminado.MarcarComoEliminado(_usuarioLector);
-            _futuro = Contrato(_hoy.AddDays(1));
+            // Las lecturas de documentos abren su propia transacción. El contrato debe seguir siendo futuro mañana.
+            _futuro = Contrato(_hoy.AddDays(2));
             var cierreHoy = Contrato(_hoy.AddDays(-10));
             cierreHoy.Finalizar(_hoy);
+            var cierreManana = Contrato(_hoy.AddDays(-10));
+            cierreManana.Finalizar(_hoy.AddDays(1));
             // B-05: en fechas, los dos darían acceso; el estado lo quita (X-1 para el pendiente, B-18 para el suspendido).
             var suspendido = Contrato(_hoy.AddDays(-10));
             suspendido.Suspender();
             var pendiente = Contrato(_hoy.AddDays(-10), pendiente: true);
+            // Se conservan los bordes exactos de inicio, fin y cierre incluso si la lectura empieza al día siguiente.
             _bordes.AddRange([
                 _vigente, _cerrado, _eliminado, _futuro, cierreHoy, suspendido, pendiente,
+                cierreManana, Contrato(_hoy.AddDays(1)), Contrato(_hoy.AddDays(-10), _hoy.AddDays(1)),
                 Contrato(_hoy), Contrato(_hoy.AddDays(-10), _hoy), Contrato(_hoy.AddDays(-10), _hoy.AddDays(-1))]);
             _sinEmpresa = Contrato(_hoy.AddDays(-10));
             _autHastaHoy = Contrato(_hoy.AddDays(-10));
@@ -547,18 +552,24 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await runtime.AccesosLecturaInbound.CountAsync()).Should().Be(2, "control positivo: el Tenant propietario lo lee bajo runtime");
     }
 
+    // Las funciones de lectura calculan el día con el now() de su transacción.
+    private static Task<DateOnly> DiaDeLecturaAsync(CaeManagerDbContext lectura) =>
+        lectura.Database.SqlQueryRaw<DateOnly>("SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"").SingleAsync();
+
     [Fact]
     public async Task La_vigencia_del_contrato_en_SQL_coincide_con_VigenteEn_en_los_bordes()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(contexto);
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
-        _bordes.Select(c => c.VigenteEn(_hoy)).Should().Contain(true).And.Contain(false, "control: hay bordes de los dos lados");
+        _bordes.Select(c => c.VigenteEn(hoy)).Should().Contain(true).And.Contain(false, "control: hay bordes de los dos lados");
         foreach (var contrato in _bordes)
         {
             var vigenteEnSql = await lector.AutorizacionDelContratoAsync(contrato.Id) is not null;
-            vigenteEnSql.Should().Be(contrato.VigenteEn(_hoy),
-                $"inicio {contrato.FechaInicio}, fin {contrato.FechaFin}, cierre {contrato.FechaCierreReal}, eliminado {contrato.EstaEliminado}, estado {contrato.Estado}, hoy {_hoy}");
+            vigenteEnSql.Should().Be(contrato.VigenteEn(hoy),
+                $"inicio {contrato.FechaInicio}, fin {contrato.FechaFin}, cierre {contrato.FechaCierreReal}, eliminado {contrato.EstaEliminado}, estado {contrato.Estado}, hoy {hoy}");
         }
     }
 
