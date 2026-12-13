@@ -13,6 +13,14 @@ public class ReglaNoAplicaRequisitoTests
     private static readonly DateOnly Hoy = new(2026, 11, 26);
 
     [Theory]
+    [InlineData(EntidadRequisito.Trabajador, true, true)]
+    [InlineData(EntidadRequisito.Trabajador, false, false)]
+    [InlineData(EntidadRequisito.Empresa, false, false)]
+    [InlineData(EntidadRequisito.VehiculoOMaquina, true, false)]
+    public void Solo_exige_asignacion_al_marcar_para_un_Trabajador_concreto(EntidadRequisito entidad, bool individual, bool exige) =>
+        ReglaNoAplicaRequisito.ExigeAsignacionAlMarcar(entidad, individual ? Guid.NewGuid() : null).Should().Be(exige);
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

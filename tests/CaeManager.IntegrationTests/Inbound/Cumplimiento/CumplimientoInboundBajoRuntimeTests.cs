@@ -570,7 +570,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var ayer = fecha.AddDays(-1);
         if (ampliar)
         {
-            contrato.Actualizar(ayer, null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+            contrato.Actualizar(ayer, CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             await escritor.SaveChangesAsync();
             (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
         }
@@ -585,7 +585,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             if (ampliar)
                 contrato.Renovar(fecha.AddDays(10), Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             else
-                contrato.Actualizar(ayer, null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+                contrato.Actualizar(ayer, CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             await escritor.SaveChangesAsync();
             (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(0);
             reloj.FijarInstante(medianoche.AddMinutes(1));
@@ -622,7 +622,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
-            contrato.Actualizar(fecha.AddDays(-1), null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+            contrato.Actualizar(fecha.AddDays(-1), CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             await db.SaveChangesAsync();
             (await pendientes.CountAsync()).Should().Be(1);
             await tx.RollbackAsync();
@@ -631,7 +631,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await pendientes.AnyAsync()).Should().BeFalse();
         var actual = await db.ContratosAcceso.AsTracking().Include(c => c.Participaciones).SingleAsync();
         actual.FechaFin.Should().BeNull();
-        actual.Actualizar(fecha.AddDays(-1), null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        actual.Actualizar(fecha.AddDays(-1), CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync();
         var primero = await pendientes.SingleAsync();
         primero.Tipo.Should().Be(RecalcularCumplimientoInbound.TipoVigencia);

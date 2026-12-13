@@ -140,7 +140,7 @@ public sealed class AnadeVigenciasCumplimientoInboundTests : IAsyncLifetime
         db.VigenciasCumplimientoInbound.Add(primera);
         if (!primeraTardia)
         {
-            contrato.Actualizar(_hoy.AddDays(5), null, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(_hoy));
+            contrato.Actualizar(_hoy.AddDays(5), CambioNotasContrato.Conservar, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(_hoy));
             db.VigenciasCumplimientoInbound.Add(VigenciaCumplimientoInbound.Observar(contrato, _hoy, primera, null)!);
         }
         await db.SaveChangesAsync();

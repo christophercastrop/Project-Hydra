@@ -724,7 +724,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_lector.Id))
         {
             var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id);
-            contrato.Actualizar(ultimoDiaVigente, contrato.Notas, _usuarioLector, DateTime.UtcNow);
+            contrato.Actualizar(ultimoDiaVigente, CambioNotasContrato.Conservar, _usuarioLector, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
         }
 

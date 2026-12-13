@@ -118,7 +118,8 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    en una evidencia de salud puede describir datos de salud) y el mismo motivo literal en el veredicto previo a la
 ///    copia; los códigos de puesto, convenio, actividades y
 ///    riesgos del perfil del Trabajador de Inbound; el contacto de la Empresa contratista del contrato de acceso (nombre y
-///    correo, B-06), que el Tenant TCE escribe en el alta; y, con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
+///    correo, B-06), que el Tenant TCE escribe en el alta, y las notas del contrato, sujetas a la política de «Nota interna»;
+///    y, con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
 ///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero.
 /// 16. El CIF o NIF del Tenant propietario (<see cref="CaeManager.Domain.Tenants.CifPropietarioTenant"/>, DN-1): su tabla
 ///    no la lee ningún rol de la aplicación y <c>RegistrosAuditoria</c> sí. Ver el comentario de esa entrada.
