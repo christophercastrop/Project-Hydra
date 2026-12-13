@@ -251,6 +251,16 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Rechaza_el_lote_si_solo_cambia_SubidoPorQuienLee_entre_la_preparacion_y_el_segundo_listado()
+    {
+        var comando = await ProponerAsync(OtroCentro().Id);
+        _serializacionFechas.AntesDeListar = MarcarSubidoPorQuienLee;
+
+        (await RegistroLote().Handle(comando, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.LoteNoAdmitido);
+        _veredictos.Lista.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Repite_D12_para_el_segundo_contrato_con_el_original_bloqueado()
     {
         var otro = OtroCentro().Id;

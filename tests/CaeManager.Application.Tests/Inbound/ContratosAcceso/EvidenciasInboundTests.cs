@@ -1310,6 +1310,7 @@ public partial class EvidenciasInboundTests
                 new(fila.FechaEmision, fila.FechaVencimiento, !fila.SoloConclusionAptitud && referenciaArchivoAutorizado == lector.Referencia));
         }
 
+        public Action? AntesDeListar { get; set; }
         public Action? AntesDeBloquear { get; set; }
         public Exception? FalloAntesDeConfirmar { get; set; }
         public Exception? FalloConConfirmacionPosible { get; set; }
@@ -1322,6 +1323,7 @@ public partial class EvidenciasInboundTests
         {
             if (await comprobarCartera(cancellationToken) is { } negativa)
                 return negativa;
+            AntesDeListar?.Invoke();
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
             var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             AntesDeBloquear?.Invoke();
