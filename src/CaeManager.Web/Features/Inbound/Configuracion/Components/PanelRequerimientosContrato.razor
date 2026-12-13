@@ -16,6 +16,7 @@
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using CaeManager.Web.Features.Inbound.Plantillas
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
+@using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
@@ -193,60 +194,65 @@ else
     private string? _error;
     private bool _cargando = true;
     private Formulario? _form;
-    private DateOnly? _finCargado;
-    private Task _lectura = Task.CompletedTask;
+    private readonly SerieDeLecturas _serie = new();
+    private int _generacion;
+    private int _visita;
+    private DateOnly? _finSolicitado;
     private Guid? _cargadoDe;
 
     private bool Cerrado => SoloLectura || _datos is { ContratoCerrado: true };
 
     private string? TituloSiCerrado => Cerrado ? Textos["TituloCerrado"].Value : null;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync()
     {
         if (_cargadoDe == ContratoId)
         {
-            if (_finCargado == FechaFin) return;
-            // El fin limita los ajustes. Tras la lectura en curso, releer solo el último fin sin cerrar el borrador.
-            var contratoId = ContratoId;
-            await _lectura;
-            if (contratoId == ContratoId && _finCargado != FechaFin)
-                await CargarAsync(conEsqueleto: false);
-            return;
+            // El fin limita los ajustes. Se relee sin cerrar el borrador.
+            return _finSolicitado == FechaFin ? Task.CompletedTask : CargarAsync(conEsqueleto: false);
         }
 
+        _visita++;
         _cargadoDe = ContratoId;
-        _form = null;
-        await CargarAsync(conEsqueleto: true);
+        return CargarAsync(conEsqueleto: true);
     }
 
-    private Task CargarAsync(bool conEsqueleto)
+    private async Task CargarAsync(bool conEsqueleto)
     {
-        _finCargado = FechaFin;
-        _lectura = LeerAsync(conEsqueleto);
-        return _lectura;
-    }
-
-    private async Task LeerAsync(bool conEsqueleto)
-    {
-        _cargando = conEsqueleto;
+        var generacion = ++_generacion;
+        var contratoId = ContratoId;
+        _finSolicitado = FechaFin;
         _error = null;
-        // Una lectura completa (primera o «Reintentar») parte sin fila abierta: lo que hubiera se leyó con otra Version.
-        if (conEsqueleto) _form = null;
+        if (conEsqueleto)
+        {
+            _cargando = true;
+            _form = null;
+        }
         try
         {
-            _datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(ContratoId));
+            // El DbContext del circuito admite una sola lectura. Solo la última publica el par completo, incluso en A → B → A.
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (generacion != _generacion) return;
+            var datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(contratoId));
+            if (generacion != _generacion) return;
             // Nula si quien lee no puede marcar en este contrato (sin la capacidad de gestionar, desde el portal, fuera de cartera o
             // con el contrato cerrado): entonces no se ofrece ni marcar ni editar. El servidor vuelve a decidirlo en cada Command.
-            var respaldos = await Mediator.Send(new ObtenerRespaldosNoAplicaContratoQuery(ContratoId));
+            var respaldos = await Mediator.Send(new ObtenerRespaldosNoAplicaContratoQuery(contratoId));
+            if (generacion != _generacion) return;
+            _datos = datos;
             _puedeGestionar = respaldos is not null;
             _respaldos = respaldos ?? [];
         }
         catch (Exception)
         {
+            if (generacion != _generacion) return;
             _datos = null;
             _error = Textos["ErrorCargaDescripcion"];
         }
-        _cargando = false;
+        finally
+        {
+            if (generacion == _generacion) _cargando = false;
+        }
     }
 
     private static NoAplicaVigenteDto? TodoElContrato(RequisitoNoAplicaContratoDto r) => r.NoAplica.FirstOrDefault(e => e.SujetoId is null);
@@ -433,6 +439,8 @@ else
     {
         if (_form is not { } f || Falta(f) is not null || f.Respaldo is not { } respaldo) return;
 
+        // Cambiar el fin conserva la visita. Salir del contrato y volver al mismo abre otra.
+        var visita = _visita;
         f.Guardando = true;
         f.Error = null;
         var hasta = f.ConVigencia ? f.Hasta : null;
@@ -452,6 +460,7 @@ else
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
 
+            if (visita != _visita) return;
             if (codigo is not null)
             {
                 await TrasUnFalloAsync(f, codigo);
@@ -460,6 +469,7 @@ else
 
             if (ReferenceEquals(_form, f)) _form = null;
             await CargarAsync(conEsqueleto: false);
+            if (visita != _visita) return;
             ToastService.Mostrar(f.Excepcion is null ? Textos["Guardado", f.Nombre] : Textos["GuardadoEdicion", f.Nombre], TonoToast.Exito);
         }
         catch (Exception)
@@ -482,11 +492,11 @@ else
     {
         f.Error = TextoError(codigo);
         await CargarAsync(conEsqueleto: false);
+        if (!ReferenceEquals(_form, f)) return;
 
         // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
         // una denegación no se convierte en un formulario de edición.
         if (codigo == NoAplicaRequisitoErrores.Duplicado.Codigo && f.Excepcion is null && _puedeGestionar && !Cerrado
-            && ReferenceEquals(_form, f)
             && _datos?.Requisitos.FirstOrDefault(r => r.RequisitoId == f.RequisitoId) is { } requisito
             && TodoElContrato(requisito) is { } yaRegistrado)
         {

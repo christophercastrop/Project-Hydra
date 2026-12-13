@@ -190,6 +190,130 @@ public class PanelRequerimientosContratoTests : BunitContext
             .Should().Be("La póliza del grupo ya cubre este Centro");
     }
 
+    [Fact]
+    public async Task La_respuesta_lenta_de_A_no_sustituye_los_respaldos_de_B_que_responde_de_inmediato()
+    {
+        Contrato(requisitos: Requisito("Requisito de A"));
+        var respaldosA = _mediador.RetenerSiguiente<IReadOnlyList<RespaldoNoAplicaDto>?>();
+        var cut = Panel();
+        var otro = Guid.NewGuid();
+        _mediador.Lectura = new(otro, false, Hoy, [Requisito("Requisito de B")]);
+        cut.Render(p => p.Add(c => c.ContratoId, otro));
+        var renders = cut.RenderCount;
+
+        respaldosA.SetResult(null);
+
+        // Esperar al render de la respuesta retenida evita comprobar B antes de que A haya vuelto.
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.RenderCount.Should().BeGreaterThan(renders);
+            cut.Find("table").TextContent.Should().Contain("Requisito de B").And.NotContain("Requisito de A");
+            cut.FindAll("[data-accion=marcar]").Should().ContainSingle();
+        });
+        await Boton(cut, "marcar").ClickAsync(new MouseEventArgs());
+        cut.Find("[data-pieza=respaldo] select").TextContent.Should().Contain(_acta.TipoDocumentoNombre);
+    }
+
+    [Fact]
+    public async Task Cambiar_de_contrato_entre_consultas_descarta_A_sin_pedir_respaldos_de_B_ni_quitar_su_esqueleto()
+    {
+        var requisitosA = _mediador.RetenerSiguiente<RequisitosNoAplicaContratoDto?>();
+        var cut = Panel();
+        var otro = Guid.NewGuid();
+        var requisitosB = _mediador.RetenerSiguiente<RequisitosNoAplicaContratoDto?>();
+        cut.Render(p => p.Add(c => c.ContratoId, otro));
+        var renders = cut.RenderCount;
+
+        requisitosA.SetResult(new(ContratoId, false, Hoy, [Requisito("Requisito de A")]));
+        await cut.WaitForStateAsync(() => cut.RenderCount > renders);
+        cut.Markup.Should().Contain("esqueleto-lista").And.NotContain("Requisito de A");
+
+        requisitosB.SetResult(new(otro, false, Hoy, [Requisito("Requisito de B")]));
+        await cut.WaitForAssertionAsync(() => cut.Find("table").TextContent.Should().Contain("Requisito de B"));
+        _mediador.Enviados.OfType<ObtenerRespaldosNoAplicaContratoQuery>().Should().ContainSingle()
+            .Which.ContratoAccesoId.Should().Be(otro);
+    }
+
+    [Fact]
+    public async Task El_error_tardio_de_A_no_tapa_B()
+    {
+        var requisitosA = _mediador.RetenerSiguiente<RequisitosNoAplicaContratoDto?>();
+        var cut = Panel();
+        var otro = Guid.NewGuid();
+        _mediador.Lectura = new(otro, false, Hoy, [Requisito("Requisito de B")]);
+        cut.Render(p => p.Add(c => c.ContratoId, otro));
+        var renders = cut.RenderCount;
+
+        requisitosA.SetException(new InvalidOperationException("fallo de A"));
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.RenderCount.Should().BeGreaterThan(renders);
+            cut.Find("table").TextContent.Should().Contain("Requisito de B");
+            cut.Markup.Should().NotContain("Reintentar");
+        });
+    }
+
+    [Fact]
+    public async Task Dos_cambios_de_fin_se_leen_en_serie_sin_publicar_el_intermedio_ni_perder_el_borrador()
+    {
+        var requisito = Requisito("Póliza inicial");
+        Contrato(requisitos: requisito);
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+
+        Contrato(requisitos: requisito with { TipoDocumentoNombre = "Póliza intermedia" });
+        var primera = _mediador.RetenerSiguiente<IReadOnlyList<RespaldoNoAplicaDto>?>();
+        cut.Render(p => p.Add(c => c.FechaFin, Hoy.AddDays(1)));
+        var segunda = _mediador.RetenerSiguiente<RequisitosNoAplicaContratoDto?>();
+        cut.Render(p => p.Add(c => c.FechaFin, Hoy.AddDays(2)));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2);
+        cut.Find("table").TextContent.Should().NotContain("Póliza intermedia", "todavía faltan sus respaldos");
+        var renders = cut.RenderCount;
+
+        primera.SetResult([_acta]);
+        await cut.WaitForStateAsync(() => cut.RenderCount > renders);
+        cut.Find("table").TextContent.Should().Contain("Póliza inicial").And.NotContain("Póliza intermedia");
+
+        segunda.SetResult(new(ContratoId, false, Hoy, [requisito with { TipoDocumentoNombre = "Póliza final" }]));
+        await cut.WaitForAssertionAsync(() => cut.Find("table").TextContent.Should().Contain("Póliza final"));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(3);
+        await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle().Which.Motivo
+            .Should().Be("La póliza del grupo ya cubre este Centro");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Salir_durante_el_guardado_o_su_relectura_no_relee_B_ni_anuncia_el_guardado_de_A(
+        bool duranteElComando, bool duplicado)
+    {
+        Contrato(requisitos: Requisito("Requisito de A"));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+        var comando = duranteElComando ? _mediador.RetenerSiguiente<Result<Guid>>() : null;
+        var relectura = duranteElComando ? null : _mediador.RetenerSiguiente<RequisitosNoAplicaContratoDto?>();
+        var guardado = Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>()
+            .Should().ContainSingle().Which.ContratoAccesoId.Should().Be(ContratoId));
+        guardado.IsCompleted.Should().BeFalse();
+        var otro = Guid.NewGuid();
+        _mediador.Lectura = new(otro, false, Hoy, [Requisito("Requisito de B")]);
+        cut.Render(p => p.Add(c => c.ContratoId, otro));
+
+        comando?.SetResult(duplicado ? Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado) : Result.Exito(Guid.NewGuid()));
+        relectura?.SetResult(null);
+        await guardado;
+
+        await cut.WaitForAssertionAsync(() => cut.Find("table").TextContent.Should().Contain("Requisito de B"));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle(q => q.ContratoAccesoId == otro);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
+    }
+
     // ── Marcar ───────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -677,9 +801,23 @@ public class PanelRequerimientosContratoTests : BunitContext
         public Result RespuestaEditar { get; set; } = Result.Exito();
         public Result<Guid>? RespuestaMarcar { get; set; }
 
+        private Task? _retenida;
+
+        public TaskCompletionSource<T> RetenerSiguiente<T>()
+        {
+            var respuesta = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _retenida = respuesta.Task;
+            return respuesta;
+        }
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
+            if (_retenida is Task<TResponse> retenida)
+            {
+                _retenida = null;
+                return retenida;
+            }
             object? respuesta = request switch
             {
                 ObtenerRequisitosNoAplicaContratoQuery when ErrorAlLeer is not null => throw ErrorAlLeer,
