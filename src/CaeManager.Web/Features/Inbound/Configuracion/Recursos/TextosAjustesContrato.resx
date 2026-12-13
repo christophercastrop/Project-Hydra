@@ -40,7 +40,7 @@
     <value>{0} · {1} días de tolerancia · {2}</value>
   </data>
   <data name="ExcluidoPorPais" xml:space="preserve">
-    <value>No se exige por el país de la empresa contratista</value>
+    <value>En este nivel no se exige por el país de la empresa contratista</value>
   </data>
   <data name="EsteNivel" xml:space="preserve">
     <value>En este nivel · {0}</value>
@@ -136,13 +136,16 @@
     <value>El último día debe ser hoy o posterior, dentro del contrato y desde el inicio del ajuste.</value>
   </data>
   <data name="MismoFin" xml:space="preserve">
-    <value>El ajuste ya tiene ese fin.</value>
+    <value>Elige una fecha de fin distinta de la actual.</value>
   </data>
   <data name="InicioInvalido" xml:space="preserve">
     <value>Elige una fecha a partir del {0} dentro del contrato.</value>
   </data>
   <data name="DiasInvalidos" xml:space="preserve">
     <value>Revisa los días de tolerancia permitidos para este documento.</value>
+  </data>
+  <data name="TipoSinTolerancia" xml:space="preserve">
+    <value>Este tipo de documento no admite tolerancia. Deja los días en blanco o indica 0.</value>
   </data>
   <data name="SinValores" xml:space="preserve">
     <value>Indica qué condición de la plantilla quieres ajustar.</value>
@@ -152,6 +155,18 @@
   </data>
   <data name="Solapado" xml:space="preserve">
     <value>Ya hay un ajuste en esas fechas. Elige otro periodo.</value>
+  </data>
+  <data name="AjusteInvalido" xml:space="preserve">
+    <value>Revisa las fechas del ajuste, la vigencia del documento y los días de tolerancia.</value>
+  </data>
+  <data name="AnulacionInvalida" xml:space="preserve">
+    <value>Revisa el motivo de la anulación. Solo puedes anular un ajuste que aún no ha empezado.</value>
+  </data>
+  <data name="DiaCambiado" xml:space="preserve">
+    <value>Ha cambiado el día y no se ha guardado el ajuste. Vuelve a abrirlo para revisar las fechas.</value>
+  </data>
+  <data name="ContratoCerrado" xml:space="preserve">
+    <value>El contrato se ha cerrado y ya no admite este cambio.</value>
   </data>
   <data name="Conflicto" xml:space="preserve">
     <value>Otra persona ha cambiado el ajuste. Vuelve a abrirlo para revisar los datos actuales.</value>

@@ -77,6 +77,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         var tipos = await tiposContext.TiposDocumento.AsNoTracking()
             .Where(t => tipoIds.Contains(t.Id)).ToListAsync(cancellationToken);
         var nombres = tipos.ToDictionary(t => t.Id, t => t.Nombre);
+        var archivados = tipos.Where(t => t.Archivado).Select(t => t.Id).ToHashSet();
         var conTolerancia = tipos.Where(ReglaToleranciaRequisito.AdmiteTolerancia).Select(t => t.Id).ToHashSet();
         string Nombre(Guid tipoId) => nombres.GetValueOrDefault(tipoId) ?? "Requisito sin nombre";
         var modificaciones = ajustes.Where(a => a.RequisitoId != null)
@@ -147,6 +148,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 var ajuste = new AjusteContratoDto(a.Id, a.Version, a.VigenteDesde, a.VigenteHasta, a.Motivo, null, atributos);
                 return new InclusionContratoDto(tipoId, Nombre(tipoId), a.Entidad!.Value, ajuste)
                 {
+                    TipoArchivado = archivados.Contains(tipoId),
+                    AdmiteTolerancia = conTolerancia.Contains(tipoId),
                     NivelHoy = a.EstaVigente(hoy) ? incluidos.GetValueOrDefault(tipoId) : null,
                 };
             }).ToList();
