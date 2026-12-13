@@ -142,6 +142,24 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Dos_contratos_del_mismo_Centro_van_en_tandas_distintas_sin_excluir_a_los_demas_Centros()
+    {
+        var otroA = OtroCentro(centroId: _centro.Id);
+        var contratosA = new[] { _contrato.Id, otroA.Id }.Order().ToArray();
+        var b = OtroCentro().Id;
+        var c = OtroCentro().Id;
+        _contratos.ListaContratos.Sort((x, y) => y.Id.CompareTo(x.Id));
+
+        var cola = await ColaLoteAsync();
+
+        cola.Should().HaveCount(4);
+        var primeraTanda = new[] { contratosA[0], b, c }.Order().ToArray();
+        foreach (var id in primeraTanda)
+            cola.Single(f => f.ContratoAccesoId == id).GrupoElegible!.Contratos.Should().Equal(primeraTanda);
+        cola.Single(f => f.ContratoAccesoId == contratosA[1]).GrupoElegible!.Contratos.Should().Equal(contratosA[1]);
+    }
+
+    [Fact]
     public async Task Exige_revision_del_original_abierto_aceptacion_y_D12()
     {
         var comando = await ProponerAsync(OtroCentro().Id);
@@ -182,6 +200,28 @@ public partial class EvidenciasInboundTests
         }
         else
             resultado.Error.Should().Be(VeredictoInboundErrores.LoteNoAdmitido);
+        _veredictos.Lista.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Relee_la_autorizacion_del_segundo_contrato_tras_el_primer_bloqueo()
+    {
+        var segundo = OtroCentro().Id;
+        var comando = await ProponerAsync(segundo);
+        _serializacionFechas.AntesDeBloquear = () => _lector.ContratosSinAutorizacion.Add(segundo);
+
+        (await RegistroLote().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+        _veredictos.Lista.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_bloqueo_del_primer_contrato_no_acredita_la_asignacion_al_segundo()
+    {
+        var segundo = OtroCentro().Id;
+        var comando = await ProponerAsync(segundo);
+        _serializacionFechas.AntesDeBloquear = () => _serializacionFechas.ContratosSinAsignacion.Add(segundo);
+
+        (await RegistroLote().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         _veredictos.Lista.Should().BeEmpty();
     }
 

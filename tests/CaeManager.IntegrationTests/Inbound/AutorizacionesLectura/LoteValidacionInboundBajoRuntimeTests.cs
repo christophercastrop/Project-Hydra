@@ -165,6 +165,26 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Retirar_a_la_Trabajadora_solo_del_segundo_contrato_durante_el_bloqueo_anula_el_lote()
+    {
+        var comando = await PrepararLoteAsync();
+        var segundo = comando.Lote!.Grupo.Contratos[1];
+        await using var contexto = AbrirContexto();
+        var resultado = await CambiarMientrasEsperaElBloqueoAsync(
+            () => RegistroPrevio(contexto).Handle(comando, CancellationToken.None),
+            async propietario =>
+            {
+                var asignacion = await propietario.AsignacionesTrabajadorContratoAcceso
+                    .SingleAsync(a => a.TrabajadorId == _ana && a.ContratoAccesoId == segundo);
+                asignacion.Retirar(_usuarioContratista, DateTime.UtcNow);
+                await propietario.SaveChangesAsync();
+            });
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+        (await contexto.VeredictosInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Perder_solo_el_segundo_contrato_mientras_se_espera_el_original_impide_el_lote()
     {
         var comando = await PrepararLoteAsync();

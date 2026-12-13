@@ -70,8 +70,10 @@ public partial class RegistrarVeredictoInboundCommandHandler
 
                     var fechas = id == apertura.ContratoId ? bloqueado
                         : await serializacionFechas.BloquearAsync(id, apertura.DocumentoId, comun.Archivo.ArchivoUrl, dentro);
+                    if (fechas is null)
+                        return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
                     var documento = preparados[id].Documento;
-                    if (fechas is not { ArchivoCoincide: true } || !fechas.CoincidenCon(documento)
+                    if (!fechas.ArchivoCoincide || !fechas.CoincidenCon(documento)
                         || !request.FechasVistas.CoincidenCon(fechas.FechaEmision, fechas.FechaVencimiento))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 

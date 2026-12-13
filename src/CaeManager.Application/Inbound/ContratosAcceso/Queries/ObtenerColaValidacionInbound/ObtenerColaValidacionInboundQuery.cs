@@ -202,7 +202,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
             cola[c.Fila].FechaVencimiento
         }))
         {
-            foreach (var lote in grupo.OrderBy(c => c.Elemento.ContratoAccesoId).Chunk(AcreditacionLoteInbound.Maximo))
+            // Q1: el primer contrato de cada Centro va en la primera tanda, el segundo en la siguiente, etc.
+            var tandas = grupo.OrderBy(c => c.Elemento.ContratoAccesoId)
+                .GroupBy(c => c.Elemento.CentroId)
+                .SelectMany(centro => centro.Select((candidato, tanda) => (candidato, tanda)))
+                .GroupBy(c => c.tanda, c => c.candidato);
+            foreach (var lote in tandas.SelectMany(tanda => tanda.Chunk(AcreditacionLoteInbound.Maximo)))
             {
                 if (!ReglaLoteValidacionInbound.EsLoteValido(lote.Select(c => c.Elemento).ToArray()))
                     continue;
