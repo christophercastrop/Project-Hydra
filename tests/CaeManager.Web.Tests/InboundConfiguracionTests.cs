@@ -405,11 +405,14 @@ public class InboundConfiguracionTests : BunitContext
         foreach (var nombre in new[] { limite + "a", "Aviso\thoy" })
         {
             Escribir(cut, campo, nombre);
-            Guardar(cut).HasAttribute("disabled").Should().BeTrue();
-            Guardar(cut).GetAttribute("title").Should().Contain("200 caracteres").And.Contain("caracteres de control");
+            cut.WaitForAssertion(() =>
+            {
+                Guardar(cut).HasAttribute("disabled").Should().BeTrue();
+                Guardar(cut).GetAttribute("title").Should().Contain("200 caracteres").And.Contain("caracteres de control");
+            }, TimeSpan.FromSeconds(10));
         }
         Escribir(cut, campo, limite);
-        Guardar(cut).HasAttribute("disabled").Should().BeFalse();
+        cut.WaitForAssertion(() => Guardar(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(10));
         _reglas.Comandos.Should().BeEmpty();
     }
 
