@@ -1290,7 +1290,7 @@ public class PanelRequerimientosContratoTests : BunitContext
 
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
         cut.Find("[data-pieza=error-no-aplica]").TextContent.Should().Be(aviso);
-        cut.Find("textarea").TextContent.Should().Contain("La póliza del grupo ya cubre este Centro");
+        cut.FindComponent<CampoTextarea>().Instance.Valor.Should().Contain("La póliza del grupo ya cubre este Centro");
         await cut.InvokeAsync(() => registrar.InvokeAsync());
         _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty();
     }
