@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasCont
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 
@@ -22,6 +23,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private enum Accion { Anadir, Retirar, Anular }
 
         [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
+        [Parameter] public SerieDeLecturas? Serie { get; set; }
         [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
         [Parameter] public bool PuedeEscribir { get; set; }
         [Parameter] public bool DialogoCabeceraAbierto { get; set; }
@@ -133,6 +135,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             _aviso = null;
             try
             {
+                using var turno = await SerieDeLecturas.TomarSiHayAsync(Serie, CancellationToken.None);
+                if (!ReferenceEquals(leido, _leido) || DialogoCabeceraAbierto) return;
                 var empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
                 // Durante la consulta se pudo releer la ficha, desmontar el panel o abrir un diálogo de cabecera.
                 if (!ReferenceEquals(leido, _leido) || DialogoCabeceraAbierto) return;
