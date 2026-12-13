@@ -241,14 +241,22 @@ src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/RecalcularCumpli
 src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: BandejaSalida = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: EventoBandejaSalidaLeido = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: ISuscriptorEventoBandejaSalida = 1
-src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalida = 7
+# #184. El productor, el evento, el registro de DI y el suscriptor usan la bandeja de salida transaccional del Tenant TEC.
+src/CaeManager.Application/Inbound/AutorizacionesLectura/Commands/SubirDocumentoRequerimientoTec/SubirDocumentoRequerimientoTecCommand.cs :: BandejaSalida = 1
+src/CaeManager.Application/Inbound/AutorizacionesLectura/Commands/SubirDocumentoRequerimientoTec/SubirDocumentoRequerimientoTecCommand.cs :: IBandejaSalidaEventos = 1
+src/CaeManager.Application/Inbound/Senales/DocumentoSubidoPorTec.cs :: BandejaSalida = 1
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalida = 8
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ClavesDeBandejaSalida = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: DespachadorBandejaSalida = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: DespachadorBandejaSalidaHostedService = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: IBandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: IClavesDeBandejaSalida = 1
-src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ISuscriptorEventoBandejaSalida = 1
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ISuscriptorEventoBandejaSalida = 2
+src/CaeManager.Infrastructure/Inbound/Senales/SuscriptorSenalesInbound.cs :: BandejaSalida = 1
+src/CaeManager.Infrastructure/Inbound/Senales/SuscriptorSenalesInbound.cs :: EventoBandejaSalidaLeido = 1
+src/CaeManager.Infrastructure/Inbound/Senales/SuscriptorSenalesInbound.cs :: ISuscriptorEventoBandejaSalida = 1
+# IN-20a. El publicador de cumplimiento también usa la bandeja de salida transaccional.
 src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound.cs :: BandejaSalida = 1
 src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound.cs :: IBandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound.cs :: IClavesDeBandejaSalida = 1
