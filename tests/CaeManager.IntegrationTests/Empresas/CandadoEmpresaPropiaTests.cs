@@ -6,14 +6,17 @@ using CaeManager.Application.Importacion;
 using CaeManager.Application.Importacion.Commands.EjecutarImportacion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Empresas;
@@ -39,6 +42,33 @@ public class CandadoEmpresaPropiaTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+
+    [Fact]
+    public async Task Dos_reparaciones_concurrentes_del_Tenant_TCE_terminan_y_solo_una_escribe()
+    {
+        var tce = new Tenant(InboundDemoSeeder.NombreTenantTce);
+        tce.MarcarDatosDemoCompletados();
+        await using var testigo = CrearContexto(tce.Id);
+        testigo.Tenants.Add(tce);
+        await testigo.SaveChangesAsync();
+
+        Task<bool> RepararAsync(CaeManagerDbContext db) => SiembraEmpresaPropia.RepararTceInboundAsync(
+            db, tce.Id, InboundDemoSeeder.NombreTenantTce, "Logística Delta Sur S.A.", "Logística Delta Sur, S.A.",
+            DatosPruebaSeeder.GenerarCifValido(8_300_100), NullLogger.Instance, CancellationToken.None);
+
+        await using var circuitoUno = CrearContexto(tce.Id);
+        await using var circuitoDos = CrearContexto(tce.Id);
+        await using var transaccionTestigo = await TomarCandadoAsync(testigo, tce.Id);
+        var primera = RepararAsync(circuitoUno);
+        var segunda = RepararAsync(circuitoDos);
+        var ambasEsperan = await EsperanElCandadoAsync(tce.Id, 2, primera, segunda);
+        await transaccionTestigo.CommitAsync();
+
+        var resultados = await Task.WhenAll(primera, segunda);
+        ambasEsperan.Should().BeTrue("ambas pasadas deben haber visto que faltaba la Empresa propia");
+        resultados.Count(creada => creada).Should().Be(1);
+        (await PropiasActivasAsync(tce.Id)).Should().Be(1);
+    }
 
     [Fact]
     public async Task Dos_altas_concurrentes_en_el_mismo_Tenant_dejan_una_sola_Empresa_propia()
