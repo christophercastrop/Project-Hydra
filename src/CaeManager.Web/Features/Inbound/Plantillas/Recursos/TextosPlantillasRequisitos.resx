@@ -415,7 +415,13 @@
     <value>No hay otros tipos de documento disponibles.</value>
   </data>
   <data name="DocumentalesAyuda" xml:space="preserve">
-    <value>Cada tipo de documento añadido también cubre el requisito. Añadir o retirar una equivalencia tiene efecto inmediato, aunque canceles la edición del requisito.</value>
+    <value>Un documento de otro tipo puede acreditar el requisito. Añadir o retirar una equivalencia tiene efecto inmediato, aunque canceles la edición del requisito.</value>
+  </data>
+  <data name="EquivalenciaTipoArchivado" xml:space="preserve">
+    <value>Tipo archivado</value>
+  </data>
+  <data name="EquivalenciaSinEfectoAyuda" xml:space="preserve">
+    <value>Esta equivalencia no acredita el requisito. Para quitar también el bloqueo por un «No apto» vigente del tipo equivalente, hay que retirarla.</value>
   </data>
   <data name="TipoEquivalente" xml:space="preserve">
     <value>Tipo de documento equivalente</value>

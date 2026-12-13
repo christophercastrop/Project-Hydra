@@ -350,6 +350,43 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     private const string RetirarEquivalencia = "button[aria-label='Retirar equivalencia de Formación en altura']";
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)] // El tipo se archivó después de cargar las referencias del panel.
+    public async Task La_fila_avisa_solo_si_la_consulta_indica_que_ya_no_acredita_y_permite_retirarla(
+        bool propioArchivado, bool equivalenteArchivado, bool sinEfecto)
+    {
+        var mediador = Preparar();
+        if (propioArchivado) mediador.Archivados.Add(TipoPropioId);
+        if (equivalenteArchivado) mediador.Archivados.Add(TipoLibreId);
+        var fila = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLibreId, Guid.NewGuid(), sinEfecto);
+        mediador.Documentales = new([fila, new(Guid.NewGuid(), TipoLegalId, Guid.NewGuid(), propioArchivado)], true, true);
+
+        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+        cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
+        var filas = cut.FindAll($"{Documentales} .cfg-nuevo-fila");
+        filas.Should().HaveCount(2);
+        filas[0].TextContent.Should().Contain("Formación en altura");
+        if (sinEfecto)
+        {
+            filas[0].QuerySelector(".badge-neutro")!.TextContent.Trim().Should().Be("Tipo archivado");
+            filas[0].TextContent.Should().Contain("no acredita el requisito")
+                .And.Contain("bloqueo por un «No apto» vigente del tipo equivalente").And.Contain("hay que retirarla");
+        }
+        else
+        {
+            filas[0].QuerySelector(".badge").Should().BeNull();
+            filas[0].TextContent.Should().NotContain("no acredita");
+        }
+        filas[1].QuerySelectorAll(".badge-neutro").Length.Should().Be(propioArchivado ? 1 : 0);
+
+        await cut.Find(RetirarEquivalencia).ClickAsync(new());
+        mediador.Enviadas.OfType<RetirarEquivalenciaDocumentalCommand>().Should()
+            .Equal(new RetirarEquivalenciaDocumentalCommand(fila.Id, fila.Version));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task El_alta_envia_los_identificadores_y_relee_tambien_si_ya_existe(bool duplicada)
