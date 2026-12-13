@@ -95,6 +95,9 @@ public enum ResultadoCambioCadena
     Conflicto,
     SinPermiso,
     Rechazado,
+    SeleccionObsoleta,
+    OrganizacionSuspendida,
+    SoloLecturaComercial,
 }
 
 public interface IConfiguracionCadenasInbound

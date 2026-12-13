@@ -42,7 +42,14 @@ public sealed class ConfiguracionCadenasInboundConBackend(
         if (resultado.Error.Equals(ConfiguracionInboundErrores.Conflicto)) return ResultadoCambioCadena.Conflicto;
         if (resultado.Error.Equals(AutorizacionInboundErrores.SinCapacidad) || resultado.Error.Equals(ConfiguracionInboundErrores.SinLineaInbound))
             return ResultadoCambioCadena.SinPermiso;
-        return ResultadoCambioCadena.Rechazado;
+        return resultado.Error.Codigo switch
+        {
+            "Contexto.SeleccionObsoleta" => ResultadoCambioCadena.SeleccionObsoleta,
+            "Tenant.Suspendido" or "Comercial.Suspendido" => ResultadoCambioCadena.OrganizacionSuspendida,
+            "Comercial.SoloLectura" => ResultadoCambioCadena.SoloLecturaComercial,
+            var codigo when codigo.StartsWith("Autorizacion.", StringComparison.Ordinal) => ResultadoCambioCadena.SinPermiso,
+            _ => ResultadoCambioCadena.Rechazado,
+        };
     }
 
     private string Rotulo(string clave)

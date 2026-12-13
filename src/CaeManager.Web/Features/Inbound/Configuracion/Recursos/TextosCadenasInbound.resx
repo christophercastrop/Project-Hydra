@@ -15,11 +15,17 @@
   <data name="Automatizaciones" xml:space="preserve">
     <value>Automatizaciones</value>
   </data>
+  <data name="BloqueosYRevocaciones" xml:space="preserve">
+    <value>Apagar una automatización no quita los bloqueos de acceso ni las revocaciones.</value>
+  </data>
   <data name="Acciones" xml:space="preserve">
     <value>Acciones</value>
   </data>
   <data name="CambiarModo" xml:space="preserve">
     <value>Cambiar modo</value>
+  </data>
+  <data name="CambiarModoCadena" xml:space="preserve">
+    <value>Cambiar modo de «{0}»</value>
   </data>
   <data name="NuevoModo" xml:space="preserve">
     <value>Nuevo modo</value>
@@ -40,7 +46,16 @@
     <value>Otra persona cambió la configuración. No se guardó tu selección «{0}». Se muestra el modo actual.</value>
   </data>
   <data name="SinPermiso" xml:space="preserve">
-    <value>Ya no puedes cambiar las automatizaciones de esta organización.</value>
+    <value>Ya no puedes cambiar las automatizaciones de esta organización. Pide al Administrador de la organización que revise tu acceso.</value>
+  </data>
+  <data name="SeleccionObsoleta" xml:space="preserve">
+    <value>La selección de esta pestaña ya no está vigente. Vuelve a cargar la página y comprueba la organización activa.</value>
+  </data>
+  <data name="OrganizacionSuspendida" xml:space="preserve">
+    <value>La organización está suspendida. Contacta con el soporte de TALVEG para solicitar la reactivación.</value>
+  </data>
+  <data name="SoloLecturaComercial" xml:space="preserve">
+    <value>La cuenta está en modo de solo lectura por un pago pendiente. Contacta con el soporte de TALVEG para regularizarlo.</value>
   </data>
   <data name="SinRespuesta" xml:space="preserve">
     <value>No se recibió la respuesta. Revisa el modo actual y el historial antes de volver a guardar.</value>

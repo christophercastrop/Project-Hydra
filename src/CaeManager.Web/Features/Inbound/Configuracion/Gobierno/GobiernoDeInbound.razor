@@ -48,6 +48,7 @@
                 @Textos["VersionActual", datos.Version]
                 @(datos.EsPorOmision ? Textos["PorOmision"] : Textos["Guardada"])
             </div>
+            <p class="gb-mut">@Textos["BloqueosYRevocaciones"]</p>
             <div class="gb-desplazable">
                 <table class="tabla-datos" aria-labelledby="gb-t-cadenas">
                     <thead><tr>
@@ -91,6 +92,7 @@
                                     else
                                     {
                                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_editando is not null || _cargandoCadenas || _guardandoCadena || _errorCadenas)"
+                                               aria-label="@Textos["CambiarModoCadena", cadena.Situacion].Value"
                                                OnClick="() => EditarModo(datos, cadena)">@Textos["CambiarModo"]</Boton>
                                     }
                                 </td>
@@ -137,7 +139,7 @@
             {
                 <AvisoFormulario Mensaje="@Textos["ErrorHistorial"].Value" />
             }
-            @if (MostrarRecientes || datos.AntesDeVersion is not null)
+            @if (!_seleccionObsoleta && (MostrarRecientes || datos.AntesDeVersion is not null))
             {
                 <div class="gb-barra">
                     @if (MostrarRecientes)
@@ -317,6 +319,7 @@
     private CadenaInbound? _editando;
     private ModoCadena _modo;
     private bool _guardandoCadena;
+    private bool _seleccionObsoleta;
     private (CadenaInbound Cadena, string Mensaje)? _avisoCadena;
     private bool MostrarRecientes => _antesDeVersion is not null || _errorCadenas || _cargandoCadenas;
     private bool _cargando = true;
@@ -390,10 +393,12 @@
         try
         {
             var resultado = await EnviarCambioAsync(cadena.Id, datos.Version);
-            if (resultado == ResultadoCambioCadena.SinPermiso)
+            if (resultado is ResultadoCambioCadena.SinPermiso or ResultadoCambioCadena.SeleccionObsoleta
+                or ResultadoCambioCadena.OrganizacionSuspendida or ResultadoCambioCadena.SoloLecturaComercial)
             {
+                _seleccionObsoleta = resultado == ResultadoCambioCadena.SeleccionObsoleta;
                 _cadenas = datos with { PuedeCambiarModo = false };
-                _avisoCadena = (cadena.Id, Textos["SinPermiso"]);
+                _avisoCadena = (cadena.Id, Textos[resultado.Value.ToString()]);
                 return;
             }
 
@@ -429,7 +434,7 @@
 
     private Task CargarCadenasAsync(int? antesDeVersion)
     {
-        if (_editando is not null || _guardandoCadena) return Task.CompletedTask;
+        if (_seleccionObsoleta || _editando is not null || _guardandoCadena) return Task.CompletedTask;
         _avisoCadena = null;
         return ConsultarCadenasAsync(antesDeVersion);
     }
