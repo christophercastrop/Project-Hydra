@@ -313,6 +313,28 @@ public class ObtenerRequerimientosTecQueryTests
         filas.Single(f => f.SujetoId == otro.Id).Veredicto.Should().BeNull("el Tenant TCE no ha visto ese documento");
     }
 
+    [Theory]
+    [InlineData(EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Incompleto, true)]
+    [InlineData(EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Otro, false)]
+    [InlineData(EstadoVeredictoTec.Rechazada, null, false)]
+    [InlineData(EstadoVeredictoTec.Aceptada, CausaRechazoEvidenciaInbound.Incompleto, false)]
+    public async Task Solo_el_rechazo_con_causa_visible_Incompleto_se_distingue_en_el_requerimiento(
+        EstadoVeredictoTec estado, CausaRechazoEvidenciaInbound? causa, bool esIncompleto)
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        const string motivo = "Incompleto. Falta la segunda página.";
+        _veredictos.Filas.Add(new VeredictoTecDto(requisito.ContratoAccesoId, documento.Id, requisito.TipoDocumentoId,
+            estado, causa, motivo, Rechazada, documento.FechaEmision, documento.FechaVencimiento, TipoTceAdmiteTolerancia: false));
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(estado,
+            estado == EstadoVeredictoTec.Rechazada ? motivo : null, Rechazada, documento.Id, esIncompleto));
+    }
+
     [Fact]
     public async Task Un_rechazo_de_salud_sin_motivo_llega_como_Rechazado_sin_motivo()
     {

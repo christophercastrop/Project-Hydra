@@ -13,6 +13,8 @@ namespace CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentros
 public record CentroDeControlAccesoDto(Guid CentroId, string Nombre)
 {
     public bool SoloSalida { get; init; }
+    /// <summary>Aviso de gestión. Su ausencia no garantiza que el Centro esté vacío.</summary>
+    public bool HayEntradasAbiertas { get; init; }
 }
 
 /// <summary>

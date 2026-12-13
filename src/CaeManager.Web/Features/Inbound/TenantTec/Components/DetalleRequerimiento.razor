@@ -45,7 +45,14 @@
                     }
                     @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
                     {
-                        <p class="det-motivo">@Textos["DetMotivoRechazo", r.Motivo]</p>
+                        @if (r.Estado == EstadoRequerimientoTec.Incompleto)
+                        {
+                            <p class="det-motivo">@Textos["ReqMotivo", r.Motivo]</p>
+                        }
+                        else
+                        {
+                            <p class="det-motivo">@Textos["DetMotivoRechazo", r.Motivo]</p>
+                        }
                     }
                     @if (!string.IsNullOrWhiteSpace(r.Falta))
                     {

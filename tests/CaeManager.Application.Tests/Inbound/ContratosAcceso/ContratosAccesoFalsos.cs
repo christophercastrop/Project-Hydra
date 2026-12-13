@@ -51,6 +51,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 {
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
+    public Action<Guid>? AlLeerAsignaciones { get; set; }
     public List<Guid> TenantsTecConsultados { get; } = [];
 
     private int _profundidadInstantanea;
@@ -68,6 +69,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
     {
         AnotarLectura();
+        AlLeerAsignaciones?.Invoke(tenantTecId);
         TenantsTecConsultados.Add(tenantTecId);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
@@ -121,7 +123,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         EstadoAsignacionTrabajadorContrato estado = EstadoAsignacionTrabajadorContrato.Confirmada, Guid? centroId = null)
     {
         var centro = centroId ?? contrato.CentroId;
-        var existente = AsignacionesIndividuales.SingleOrDefault(a => a.ContratoAccesoId == contrato.Id
+        var existente = AsignacionesIndividuales.SingleOrDefault(a => a.EstaVigente && a.ContratoAccesoId == contrato.Id
             && a.CentroId == centro && a.TenantId == tenantTecId && a.TrabajadorId == trabajadorId);
         if (existente is not null)
             return existente;

@@ -63,7 +63,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         filas.Should().OnlyContain(f => f.TenantId == tce.Id && f.ParticipacionId == contrato.Participaciones.Single().Id);
         var alcance = new AlcanceDatosServiceFalso();
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(contexto, contexto, contexto, contexto,
-            alcance, contrato.CentroId, hoy, CancellationToken.None)).Single().Requisitos;
+            alcance, contrato.CentroId, hoy, soloTrabajadoresConfirmados: false, CancellationToken.None)).Single().Requisitos;
         alVuelo.Should().HaveCount(5);
         foreach (var requisito in alVuelo)
         {
@@ -115,9 +115,13 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var diaDeDespacho = diaDePasada.AddDays(1);
         reloj.FijarInstante(DiaDeNegocio.InicioEnUtc(diaDeDespacho).AddMinutes(-1));
         var evidencia = await contexto.EvidenciasInbound.SingleAsync(e => e.TipoDocumentoId == tipos[0].Id);
-        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Otro, "Falta una página.", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        // Simula la causa ya almacenada por B-22b. Para el cumplimiento sigue siendo una evidencia Rechazada.
+        contexto.Entry(evidencia).Property(e => e.CausaRechazo).CurrentValue = CausaRechazoEvidenciaInbound.Incompleto;
         await new EvidenciaInboundRepository(contexto, reloj).RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
         await contexto.SaveChangesAsync();
+        await contexto.Entry(evidencia).ReloadAsync();
+        (evidencia.Estado, evidencia.CausaRechazo).Should().Be((EstadoEvidenciaInbound.Rechazada, CausaRechazoEvidenciaInbound.Incompleto));
 
         reloj.FijarInstante(DiaDeNegocio.InicioEnUtc(diaDeDespacho));
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
@@ -204,7 +208,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         var alcance = new AlcanceDatosServiceFalso(clienteIds: [contratoA.ClienteEmpresarialId]);
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(contexto, contexto, contexto, contexto, alcance,
-            contratoA.CentroId, hoy, CancellationToken.None)).Single(c => c.Contrato.Id == contratoB.Id)
+            contratoA.CentroId, hoy, soloTrabajadoresConfirmados: false, CancellationToken.None)).Single(c => c.Contrato.Id == contratoB.Id)
             .Requisitos.Single(r => r.TipoDocumentoId == tipo.Id).Valorado.Resultado;
         alVuelo.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         var fila = await FilaBAsync();
@@ -221,7 +225,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await conCarteraParcial.Handle(consulta, CancellationToken.None)).Should().BeNull(
             "la Asignación de Cartera parcial hace visible el contrato, pero no permite leer el No apto materializado a partir de otro contrato");
 
-        noAptoA.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        noAptoA.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         await repositorio.RegistrarCambioDeVeredictoAsync(noAptoA, CancellationToken.None);
         await contexto.SaveChangesAsync();
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);
@@ -266,7 +270,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var repositorio = new EvidenciaInboundRepository(contexto, reloj);
         await repositorio.AgregarAsync(evidencia, CancellationToken.None);
         await contexto.SaveChangesAsync();
-        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", usuario,
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Motivo de prueba", usuario,
             reloj.GetUtcNow().UtcDateTime.AddMinutes(1));
         await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
         await contexto.SaveChangesAsync();
@@ -646,7 +650,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             reloj.FijarInstante(medianoche.AddMinutes(1));
             if (salud)
             {
-                evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+                evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Motivo de prueba", Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
                 await new EvidenciaInboundRepository(escritor, reloj).RegistrarCambioDeVeredictoAsync(evidencia, plazo.Token);
             }
             else
