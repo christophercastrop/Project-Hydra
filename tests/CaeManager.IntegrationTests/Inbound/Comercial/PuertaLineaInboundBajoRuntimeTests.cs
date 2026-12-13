@@ -2,11 +2,15 @@ using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Identity;
@@ -37,13 +41,12 @@ namespace CaeManager.IntegrationTests.Inbound.Comercial;
 /// lectura funciona bajo RLS.
 ///
 /// <para>
-/// El comando es <see cref="CambiarInterruptorCadenaInboundCommand"/> con su handler real, que es barato de sembrar (solo
-/// pide el Administrador en su propio Tenant) y deja una fila observable. El caso positivo demuestra que el instrumento ve
-/// la escritura cuando la puerta abre; por eso la ausencia de filas en los rechazos significa algo.
+/// Se prueban <see cref="CambiarInterruptorCadenaInboundCommand"/> y <see cref="CrearContratoAccesoCommand"/> con sus
+/// handlers reales. El control positivo de cada comando demuestra que la escritura llega a la base cuando la puerta abre.
 /// </para>
 ///
 /// <para>
-/// Mutación que detecta: quitar el registro de <see cref="PuertaLineaInboundBehavior{TRequest,TResponse}"/> en
+/// Mutación que detecta el cambio de interruptor: quitar el registro de <see cref="PuertaLineaInboundBehavior{TRequest,TResponse}"/> en
 /// <c>ApplicationServiceCollectionExtensions.AddApplication</c>. Sin la puerta, el comando llega al handler, cuya
 /// comprobación propia de la línea lo deniega con <c>ConfiguracionInbound.SinLineaInbound</c>: los tres rechazos fallan en la
 /// aserción del código <c>Autorizacion.ComandoInboundSinLineaInbound</c>. La aserción de que no se persiste nada no es la
@@ -116,7 +119,58 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         (await ContarFilasAsync()).Should().Be((0, 0));
     }
 
-    private async Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles)
+    [Theory]
+    [InlineData(null)]
+    [InlineData(EstadoProductoContratado.Finalizado)]
+    [InlineData(EstadoProductoContratado.Vigente)]
+    public async Task El_alta_directa_del_contrato_de_acceso_solo_escribe_con_linea_Inbound_vigente(
+        EstadoProductoContratado? estadoLinea)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
+        var empresaContratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var centro = new Centro(clienteEmpresarial.Id, clienteEmpresarial.Id, "Nave norte");
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.AddRange(clienteEmpresarial, empresaContratista);
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+        }
+
+        if (estadoLinea is not null)
+            await SembrarLineaAsync(_tce.Id, dadaDeBaja: estadoLinea == EstadoProductoContratado.Finalizado);
+
+        var alta = new CrearContratoAccesoCommand(clienteEmpresarial.Id, centro.Id, empresaContratista.Id, hoy, null, null,
+            ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com");
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, estadoLinea is null ? [] : [_tce.Id], alta);
+
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        if (estadoLinea != EstadoProductoContratado.Vigente)
+        {
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
+            (await lectura.ContratosAcceso.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+            (await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+            (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
+                r.EntidadTipo == nameof(ContratoAcceso) || r.EntidadTipo == nameof(ParticipacionContratoAcceso))).Should().BeFalse();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
+        var contrato = await lectura.ContratosAcceso.IgnoreQueryFilters().SingleAsync();
+        (contrato.Id, contrato.TenantId, contrato.CentroId).Should().Be((resultado.Valor, _tce.Id, centro.Id));
+        var participacion = await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().SingleAsync();
+        (participacion.ContratoAccesoId, participacion.EmpresaContratistaId).Should().Be((contrato.Id, empresaContratista.Id));
+        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
+            r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == contrato.Id && r.Accion == "Creado")).Should().BeTrue();
+    }
+
+    private Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles) =>
+        EnviarComoAdministradorAsync(tenantId, beneficiariosVisibles,
+            new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
+
+    private async Task<TRespuesta> EnviarComoAdministradorAsync<TRespuesta>(
+        Guid tenantId, Guid[] beneficiariosVisibles, IRequest<TRespuesta> comando)
     {
         await using var servicios = ComponerAplicacion(tenantId);
         await using var ambito = servicios.CreateAsyncScope();
@@ -138,16 +192,15 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             """SELECT "TenantId" AS "Value" FROM public."ProductosContratados" """).ToListAsync())
             .Should().BeEquivalentTo(beneficiariosVisibles);
 
-        return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(
-            new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
+        return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(comando);
     }
 
     /// <summary>
     /// La composición real de la aplicación, como <c>ComprobarCredencialBajoRuntimeTests</c>: el pipeline de MediatR, el
     /// handler, sus repositorios y el <see cref="CaeManagerDbContext"/> con ámbito salen del contenedor de producción, y el
     /// tráfico va como cae_app_runtime con el contexto firmado del Tenant activo. Del contenedor solo se sustituyen la persona
-    /// de la sesión (Administrador con el papel de Tenant de origen), el Tenant actual, el actor de auditoría y el alcance de
-    /// datos, que este comando no lee.
+    /// de la sesión (Administrador con el papel de Tenant de origen), el Tenant actual, el actor de auditoría y el acceso
+    /// a los datos del Tenant completo.
     /// </summary>
     private ServiceProvider ComponerAplicacion(Guid tenantId)
     {
