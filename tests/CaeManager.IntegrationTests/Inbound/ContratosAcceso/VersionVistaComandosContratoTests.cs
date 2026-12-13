@@ -27,6 +27,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
@@ -211,7 +212,8 @@ public partial class ContratosAccesoBajoRuntimeTests
                 new TransaccionDeComando(pantalla),
                 ambito.ServiceProvider.GetRequiredService<ISender>(),
                 ambito.ServiceProvider.GetRequiredService<ICorreoInvitacionAltaTec>(),
-                TimeProvider.System);
+                TimeProvider.System,
+                ambito.ServiceProvider.GetRequiredService<ILogger<InvitarAlAltaTecCommandHandler>>());
             return await handler.Handle(new(id, version), CancellationToken.None);
         }
     }

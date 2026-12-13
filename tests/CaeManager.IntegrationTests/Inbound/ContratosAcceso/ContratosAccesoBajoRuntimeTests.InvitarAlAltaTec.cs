@@ -63,6 +63,11 @@ public partial class ContratosAccesoBajoRuntimeTests
         db.Should().NotBeSameAs(segundo.ServiceProvider.GetRequiredService<CaeManagerDbContext>());
         (await db.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
 
+        // La conexión de control ve todos los Tenants, incluido el Tenant de plataforma.
+        await using var control = Contexto(_propietario.Id);
+        var idsTenants = control.Tenants.IgnoreQueryFilters().Select(t => t.Id);
+        var idsAntes = await idsTenants.ToListAsync();
+
         var resultados = await Task.WhenAll(
             primero.ServiceProvider.GetRequiredService<ISender>().Send(comando),
             segundo.ServiceProvider.GetRequiredService<ISender>().Send(comando));
@@ -81,8 +86,6 @@ public partial class ContratosAccesoBajoRuntimeTests
         await mediador.Send(comando);
         transporte.Destinatarios.Should().HaveCount(1);
 
-        // La conexión de control ve todos los Tenants, incluidos los que se hubiesen creado por error.
-        await using var control = Contexto(_propietario.Id);
         var fila = await control.InvitacionesAltaTecInbound.IgnoreQueryFilters().SingleAsync();
         fila.ContratoAccesoId.Should().Be(_contratoVigente);
         estado.Version.Should().Be(fila.Version);
@@ -99,7 +102,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             (registro.DatosAntes + registro.DatosDespues).Should().NotContain(CorreoContacto);
         (await control.SolicitudesAlta.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
         (await control.CifsPropietarioTenant.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
-        (await control.Tenants.IgnoreQueryFilters().CountAsync()).Should().Be(2);
+        (await idsTenants.ToListAsync()).Should().BeEquivalentTo(idsAntes);
         (await control.ContratosAcceso.IgnoreQueryFilters().AnyAsync(c => c.TenantContratistaId != null)).Should().BeFalse();
     }
 

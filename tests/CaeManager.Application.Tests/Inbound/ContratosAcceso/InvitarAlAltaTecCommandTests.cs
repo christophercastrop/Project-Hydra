@@ -36,6 +36,7 @@ public class InvitarAlAltaTecCommandTests
     private readonly TransaccionFalsa _transaccion = new();
     private readonly CorreoFalso _correo = new();
     private readonly Consultas _consultas = new();
+    private readonly RegistroDeAvisos<InvitarAlAltaTecCommandHandler> _registro = new();
 
     public InvitarAlAltaTecCommandTests()
     {
@@ -60,7 +61,8 @@ public class InvitarAlAltaTecCommandTests
         _transaccion,
         _consultas,
         _correo,
-        _reloj);
+        _reloj,
+        _registro);
 
     private Task<Result> InvitarAsync(Guid? reintento = null) =>
         Comando().Handle(new(_contrato.Id, _contrato.Version, reintento), CancellationToken.None);
@@ -230,6 +232,42 @@ public class InvitarAlAltaTecCommandTests
         _correo.Destinatarios.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelar_la_peticion_tras_la_reserva_o_la_aceptacion_conserva_el_envio_sin_duplicarlo(bool trasReserva)
+    {
+        using var peticion = new CancellationTokenSource();
+        if (trasReserva)
+            _transaccion.AlConfirmarReserva = peticion.Cancel;
+        else
+            _correo.AlAceptar = peticion.Cancel;
+
+        var resultado = await Comando().Handle(new(_contrato.Id, _contrato.Version), peticion.Token);
+
+        peticion.IsCancellationRequested.Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue();
+        _unidad.TokensDeGuardado.Should().Equal(peticion.Token, peticion.Token, CancellationToken.None);
+        _invitaciones.Fila!.EnviadaEnUtc.Should().Be(_reloj.GetUtcNow().UtcDateTime);
+        var estado = await ConsultarAsync();
+        estado!.Estado.Should().Be(EstadoInvitacionAltaTecInbound.Enviada);
+        estado.PuedeEnviar.Should().BeFalse();
+        (await InvitarAsync()).EsExitoso.Should().BeTrue();
+        _correo.Destinatarios.Should().Equal(Destinatario);
+        _invitaciones.Fila!.Intentos.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_excepcion_del_transporte_solo_deja_su_tipo_en_el_registro()
+    {
+        _correo.AlEnviar = () => throw new InvalidOperationException($"Mensaje privado para {Destinatario}");
+
+        (await InvitarAsync()).Error.Codigo.Should().Be(Incierto);
+
+        _registro.Entradas.Should().ContainSingle().Which.Texto.Should()
+            .Contain(nameof(InvalidOperationException)).And.NotContain("Mensaje privado").And.NotContain(Destinatario);
+    }
+
     [Fact]
     public async Task Una_solicitud_pendiente_sin_intentos_puede_recuperarse_manualmente()
     {
@@ -319,11 +357,16 @@ public class InvitarAlAltaTecCommandTests
         public bool Habilitado { get; set; } = true;
         public List<string> Destinatarios { get; } = [];
         public Func<Result> AlEnviar { get; set; } = () => Result.Exito();
+        public Action? AlAceptar { get; set; }
 
         public Task<Result> EnviarAsync(string destinatario, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Destinatarios.Add(destinatario);
-            return Task.FromResult(AlEnviar());
+            var resultado = AlEnviar();
+            if (resultado.EsExitoso)
+                AlAceptar?.Invoke();
+            return Task.FromResult(resultado);
         }
     }
 
@@ -342,10 +385,12 @@ public class InvitarAlAltaTecCommandTests
     {
         private int _numero;
         public string? Incidencia { get; set; }
+        public Action? AlConfirmarReserva { get; set; }
         public bool Dentro { get; private set; }
 
         public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Dentro = true;
             try
             {
@@ -358,6 +403,8 @@ public class InvitarAlAltaTecCommandTests
                 // La reserva quedó en la base. El segundo intento solo la ve, nunca la ganó.
                 if (_numero == 2 && Incidencia == "delegado repetido")
                     return await operacion(cancellationToken);
+                if (_numero == 2 && resultado.EsExitoso)
+                    AlConfirmarReserva?.Invoke();
                 return resultado;
             }
             finally

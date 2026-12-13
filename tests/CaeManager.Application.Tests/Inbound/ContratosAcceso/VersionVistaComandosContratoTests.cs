@@ -27,6 +27,8 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -203,6 +205,7 @@ public class VersionVistaComandosContratoTests
         servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComandoFalsa());
         servicios.AddSingleton<IInvitacionAltaTecRepository>(new InvitarAlAltaTecCommandTests.InvitacionesFalsas());
         servicios.AddSingleton<ICorreoInvitacionAltaTec>(new InvitarAlAltaTecCommandTests.CorreoFalso());
+        servicios.AddSingleton<ILogger<InvitarAlAltaTecCommandHandler>>(NullLogger<InvitarAlAltaTecCommandHandler>.Instance);
         return servicios.BuildServiceProvider();
     }
 

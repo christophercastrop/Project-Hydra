@@ -10,6 +10,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 
@@ -36,7 +37,8 @@ public sealed class InvitarAlAltaTecCommandHandler(
     ITransaccionDeComando transaccion,
     ISender sender,
     ICorreoInvitacionAltaTec correo,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    ILogger<InvitarAlAltaTecCommandHandler> logger)
     : IRequestHandler<InvitarAlAltaTecCommand, Result>
 {
     private static readonly Error Incierto = Error.Crear(
@@ -108,7 +110,7 @@ public sealed class InvitarAlAltaTecCommandHandler(
         // anterior o la relectura de una fila en ResultadoIncierto no acreditan quién ganó.
         if (reserva is not Result<Guid> { EsExitoso: true } intento)
             return reserva;
-        return await EnviarAsync(request.ContratoAccesoId, destino.Correo, intento.Valor, cancellationToken);
+        return await EnviarAsync(request.ContratoAccesoId, destino.Correo, intento.Valor);
     }
 
     private static Error? Validar(ContratoAcceso contrato, Guid version)
@@ -198,12 +200,12 @@ public sealed class InvitarAlAltaTecCommandHandler(
         _ => Result.Fallo(YaSolicitada)
     };
 
-    private async Task<Result> EnviarAsync(Guid contratoId, string direccion, Guid versionIntento, CancellationToken cancellationToken)
+    private async Task<Result> EnviarAsync(Guid contratoId, string direccion, Guid versionIntento)
     {
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var envio = await correo.EnviarAsync(direccion, cancellationToken);
+            // Confirmada la reserva, cancelar la petición no debe interrumpir el envío ni su cierre.
+            var envio = await correo.EnviarAsync(direccion, CancellationToken.None);
             if (envio.EsFallido && envio.Error.Codigo is not ("Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi"))
                 return Result.Fallo(Incierto);
 
@@ -220,12 +222,12 @@ public sealed class InvitarAlAltaTecCommandHandler(
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito();
                 },
-                cancellationToken);
+                CancellationToken.None);
             return cierre.EsExitoso ? envio : Result.Fallo(Incierto);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Incluye cancelación y pérdida de la confirmación del cierre. No se repite el transporte.
+            logger.LogError("No se pudo confirmar el resultado de la invitación al alta ({TipoExcepcion}).", ex.GetType().Name);
             return Result.Fallo(Incierto);
         }
     }
