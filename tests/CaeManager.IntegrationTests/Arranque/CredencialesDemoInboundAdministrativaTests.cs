@@ -6,6 +6,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -239,7 +240,7 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
         var huellasCopia = new Dictionary<Guid, string>();
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
-            evidencias = await db.EvidenciasInbound.Where(e => e.Estado == EstadoAcreditacion.Aceptada).ToListAsync();
+            evidencias = await db.EvidenciasInbound.Where(e => e.Estado == EstadoEvidenciaInbound.Aceptada).ToListAsync();
             evidencias.Should().HaveCount(6);
             tiposTce = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre);
             foreach (var evidencia in evidencias)
@@ -307,7 +308,7 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
     {
         var tceId = await Arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
         var procedencias = await Arnes.EnTenantAsync(tceId, (db, _) => db.EvidenciasInbound
-            .Where(e => e.Estado == EstadoAcreditacion.Aceptada)
+            .Where(e => e.Estado == EstadoEvidenciaInbound.Aceptada)
             .Select(e => new { e.ContratoAccesoId, e.AutorizacionId })
             .ToListAsync());
 

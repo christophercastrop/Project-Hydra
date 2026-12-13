@@ -399,7 +399,7 @@ public static class CredencialesDemoInboundAdministrativa
                     .Where(e => e.ContratoAccesoId == contratoId)
                     .Select(e => new { e.TipoDocumentoId, e.TrabajadorOrigenId, e.DocumentoOrigenId, e.Estado })
                     .ToListAsync(cancellationToken))
-                .Select(e => (e.TipoDocumentoId, e.TrabajadorOrigenId, e.DocumentoOrigenId, e.Estado == EstadoAcreditacion.Aceptada))
+                .Select(e => (e.TipoDocumentoId, e.TrabajadorOrigenId, e.DocumentoOrigenId, e.Estado == EstadoEvidenciaInbound.Aceptada))
                 .ToList();
             conCredencialEmitida = (await dbContext.CredencialesAcceso
                     .Where(c => c.TenantOrigenId == tecId && c.Estado == EstadoCredencialAcceso.Emitida)
@@ -669,7 +669,7 @@ public static class CredencialesDemoInboundAdministrativa
                     var trabajadorId = trabajadorIds[i];
                     // La de SujetoAcreditable: la evidencia Aceptada más reciente del Trabajador en el contrato Activo.
                     var evidencia = await dbContext.EvidenciasInbound
-                        .Where(e => e.Estado == EstadoAcreditacion.Aceptada && e.TenantOrigenId == tecId
+                        .Where(e => e.Estado == EstadoEvidenciaInbound.Aceptada && e.TenantOrigenId == tecId
                                     && e.TrabajadorOrigenId == trabajadorId && e.ContratoAccesoId == contratoId)
                         .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
                         .Select(e => new { e.SujetoNombre, e.SujetoDocumentoIdentidad })
@@ -750,7 +750,7 @@ public static class CredencialesDemoInboundAdministrativa
             }
 
             var evidencias = await dbContext.EvidenciasInbound
-                .Where(e => e.ContratoAccesoId == contratoId && e.Estado == EstadoAcreditacion.Aceptada)
+                .Where(e => e.ContratoAccesoId == contratoId && e.Estado == EstadoEvidenciaInbound.Aceptada)
                 .Select(e => new { e.TipoDocumentoId, e.TrabajadorOrigenId })
                 .ToListAsync(cancellationToken);
             foreach (var (requerida, tipoId) in tipos)

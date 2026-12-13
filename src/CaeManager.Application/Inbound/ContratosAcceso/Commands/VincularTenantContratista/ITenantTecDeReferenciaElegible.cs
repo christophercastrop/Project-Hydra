@@ -7,8 +7,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// <c>AnadeVinculoContratoPorCifInbound</c>, redefinida por <c>AcotaLecturasYReferenciaInbound</c>. Solo responde sí o no: ni el identificador del Tenant TEC ni el motivo. No busca
 /// por CIF ni cuenta para los límites del cotejo (maqueta de Vincular aprobada, n.º 3).
 /// <para>
-/// No comprueba la capacidad ni la cartera del Gestor CAE: eso lo hace el único consumidor,
-/// <see cref="VincularComoEnContratoCommandHandler"/>, antes de llamar.
+/// Su único consumidor, <see cref="VincularComoEnContratoCommandHandler"/>, comprueba la capacidad y el ámbito efectivo
+/// de quien vincula antes de llamar.
 /// </para>
 /// </summary>
 public interface ITenantTecDeReferenciaElegible
