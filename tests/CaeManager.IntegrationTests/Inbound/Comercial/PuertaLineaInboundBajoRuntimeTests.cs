@@ -128,7 +128,7 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     {
         var hoy = DiaDeNegocio.Hoy();
         var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
-        var empresaContratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var empresaContratista = Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380194");
         var centro = new Centro(clienteEmpresarial.Id, clienteEmpresarial.Id, "Nave norte");
         await using (var contexto = ContextoDeSiembra(_tce.Id))
         {
@@ -163,6 +163,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         (participacion.ContratoAccesoId, participacion.EmpresaContratistaId).Should().Be((contrato.Id, empresaContratista.Id));
         (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
             r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == contrato.Id && r.Accion == "Creado")).Should().BeTrue();
+        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
+            r.EntidadTipo == nameof(ParticipacionContratoAcceso) && r.EntidadId == participacion.Id && r.Accion == "Creado")).Should().BeTrue();
     }
 
     private Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles) =>
