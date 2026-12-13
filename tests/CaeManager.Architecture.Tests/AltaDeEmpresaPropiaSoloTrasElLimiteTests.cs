@@ -53,6 +53,7 @@ public class AltaDeEmpresaPropiaSoloTrasElLimiteTests
 
     private static readonly string[] EscritoresConLimite =
     [
+        "src/CaeManager.Application/Empresas/AltaEmpresaPropiaDeTenant.cs",
         "src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs",
         "src/CaeManager.Application/Importacion/Commands/EjecutarImportacion/EjecutarImportacionCommand.cs",
         "src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/EjecutarImportacionCombinadaCommand.cs",

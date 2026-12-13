@@ -333,6 +333,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Empresas.PaqueteDocumental.IPaqueteDocumentalEmpresaService, CaeManager.Application.Empresas.PaqueteDocumental.PaqueteDocumentalEmpresaService>();
         // D-P11: el límite de una sola Empresa propia por Tenant propietario, el mismo para todos sus escritores.
         services.AddScoped<CaeManager.Application.Empresas.ILimiteEmpresaPropia, CaeManager.Application.Empresas.LimiteEmpresaPropia>();
+        services.AddScoped<CaeManager.Application.Tenants.Commands.CrearTenantPropietario.IAltaEmpresaPropiaDeTenant,
+            CaeManager.Application.Empresas.AltaEmpresaPropiaDeTenant>();
         services.AddScoped<IEvaluadorExpedienteVisitaService, EvaluadorExpedienteVisitaService>();
         // Visita que asigna al Centro y crea Gestiones (decisión de Chris, 2026-11-19): la misma regla para la vista previa y el alta.
         services.AddScoped<Visitas.AltaDeVisita.IPlanAltaVisitaService, Visitas.AltaDeVisita.PlanAltaVisitaService>();
