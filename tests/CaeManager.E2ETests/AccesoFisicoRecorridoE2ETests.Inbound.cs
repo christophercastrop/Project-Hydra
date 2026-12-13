@@ -13,6 +13,46 @@ public partial class AccesoFisicoRecorridoE2ETests
     private const string SeguridadSocial = "Certificado de estar al corriente con la Seguridad Social";
 
     [Fact]
+    public async Task Sin_consentimiento_Ribera_asigna_y_guarda_el_PDF_pero_el_Tenant_TCE_no_recibe_la_asignacion()
+    {
+        const string trabajador = "Rubén Escartín Mur";
+        const string aviso = "Los documentos que subes para este contrato se guardan en tu organización. Ahora mismo no se entregan ni se validan.";
+        await using var contextoRibera = await fixture.Browser.NewContextAsync();
+        var ribera = await EntrarAsync(contextoRibera, "usuario.ribera.inbound@caemanager.local");
+        await AbrirAsync(ribera, "mis-contratos-acceso");
+        var pendiente = ribera.Locator("tr[data-contrato][data-estado=PendienteDeAceptar]");
+        await Expect(pendiente).ToContainTextAsync(CentroZaragoza, new() { Timeout = EsperaMs });
+        var contrato = await pendiente.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el contrato de Ribera.");
+        await ribera.GetByRole(AriaRole.Button, new() { Name = "Confirmar Cliente", Exact = true }).ClickAsync();
+        await ribera.Locator($"tr[data-contrato='{contrato}'][data-estado=Activo] [data-enlace-contrato]").ClickAsync();
+
+        await ribera.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
+        var dialogo = ribera.GetByRole(AriaRole.Dialog);
+        await Expect(dialogo).ToContainTextAsync(aviso);
+        await Expect(dialogo).Not.ToContainTextAsync("confirma o rechaza la asignación.");
+        await dialogo.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {trabajador}" }).CheckAsync();
+        await BotonDelDialogo(ribera, "Asignar 1 Trabajador").ClickAsync();
+        await Expect(ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
+
+        await AbrirAsync(ribera, "requerimientos");
+        var fila = ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })
+            .Filter(new() { Has = ribera.GetByRole(AriaRole.Button, new() { Name = "Formación PRL del puesto", Exact = true }) });
+        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir", Exact = true }).ClickAsync();
+        await Expect(dialogo).ToContainTextAsync(aviso);
+        var hoy = Ayudas.HoyDeNegocio();
+        await SubirPdfAsync(ribera, "formacion.pdf", hoy.AddDays(-1), hoy.AddMonths(6));
+        await Expect(dialogo.Locator(".sub-hecho")).ToContainTextAsync(aviso);
+        await Expect(dialogo).Not.ToContainTextAsync("Pendiente de validar");
+        await BotonDelDialogo(ribera, "Más tarde").ClickAsync();
+        await Expect(fila).ToContainTextAsync("Guardado", new() { Timeout = EsperaMs });
+
+        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
+        await AbrirTrabajadoresAsync(gestora, contrato);
+        await Expect(gestora.Locator("[data-pieza=asignaciones]")).ToContainTextAsync("No hay asignaciones que mostrar", new() { Timeout = EsperaMs });
+    }
+
+    [Fact]
     public async Task Del_alta_del_contrato_al_acceso_con_el_mismo_carne_antes_y_despues_de_renovar_la_documentacion()
     {
         await using var contextoGestora = await fixture.Browser.NewContextAsync();
@@ -217,6 +257,9 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(moncayo, $"mis-contratos-acceso/{contrato}");
         await moncayo.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
         var alta = moncayo.GetByRole(AriaRole.Dialog);
+        await Expect(alta).ToContainTextAsync("confirma o rechaza la asignación.");
+        await Expect(alta).Not.ToContainTextAsync("se aportan solos");
+        await Expect(alta).Not.ToContainTextAsync("se guardan en tu organización");
         await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {Marina}" }).CheckAsync();
         await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {Javier}" }).CheckAsync();
         await BotonDelDialogo(moncayo, "Asignar 2 Trabajadores").ClickAsync();
@@ -254,16 +297,25 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(fila).ToContainTextAsync(estadoPrevio, new() { Timeout = EsperaMs });
         await fila.GetByRole(AriaRole.Button, new() { Name = "Subir", Exact = true }).ClickAsync();
         var subida = moncayo.GetByRole(AriaRole.Dialog);
-        var pdf = Ayudas.GenerarPdfDePruebaEnDisco("altura.pdf");
+        await Expect(subida).ToBeVisibleAsync();
+        await Expect(subida).Not.ToContainTextAsync("se guardan en tu organización");
+        await SubirPdfAsync(moncayo, "altura.pdf", emision, vencimiento);
+        await Expect(subida.Locator(".sub-hecho")).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
+        await Expect(subida).Not.ToContainTextAsync("se guardan en tu organización");
+    }
+
+    private static async Task SubirPdfAsync(IPage pagina, string archivo, DateOnly emision, DateOnly vencimiento)
+    {
+        var subida = pagina.GetByRole(AriaRole.Dialog);
+        var pdf = Ayudas.GenerarPdfDePruebaEnDisco(archivo);
         try
         {
             await subida.Locator("input[type=file]:not([capture])").SetInputFilesAsync(pdf);
             await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd"));
             await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd"));
-            await BotonDelDialogo(moncayo, "Subir").ClickAsync();
+            await BotonDelDialogo(pagina, "Subir").ClickAsync();
             var resultado = subida.Locator(".sub-hecho");
             await Expect(resultado).ToContainTextAsync("Documento subido", new() { Timeout = EsperaMs });
-            await Expect(resultado).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
         }
         finally
         {
