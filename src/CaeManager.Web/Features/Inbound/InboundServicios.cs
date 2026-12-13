@@ -22,7 +22,7 @@ public static class InboundServicios
     {
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
         servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
-        servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
+        servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroConBackend>();
         servicios.AddScoped<ResolutorContratosAcceso>();

@@ -601,6 +601,32 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             .Should().BeEquivalentTo(new[] { _tipos["equivalencia retirada"] }, "una equivalencia retirada no cubre");
     }
 
+    [Theory]
+    [InlineData("equivalente activo")]
+    [InlineData("equivalencia activa")]
+    public async Task El_valorador_del_Tenant_TCE_descarta_solo_las_equivalencias_afectadas_por_el_archivo(string clave)
+    {
+        await using (var escritura = Contexto(_tce.Id))
+        {
+            var tipoId = _tipos[clave];
+            var tipo = await escritura.TiposDocumento.SingleAsync(t => t.Id == tipoId);
+            tipo.Archivar(sustituto: null);
+            await escritura.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_tce.Id);
+        var contrato = await lectura.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _espana);
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            lectura, lectura, lectura, contrato.CentroId, [contrato], _hoy, false, CancellationToken.None);
+        var pedido = exigencias.Pedidos(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, null)
+            .Single(r => r.TipoDocumentoId == _tipos["equivalencia activa"]);
+
+        var esperados = new List<Guid> { pedido.TipoDocumentoId };
+        if (clave == "equivalente activo")
+            esperados.Add(_tipos["equivalente activo 2"]);
+        pedido.Niveles.Single().TiposQueLoCubren.Should().BeEquivalentTo(esperados);
+    }
+
     [Fact]
     public async Task El_contrato_de_otro_Tenant_TEC_no_sale_y_su_lectura_tambien_coincide_con_la_resolucion()
     {
