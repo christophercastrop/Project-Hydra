@@ -11,12 +11,15 @@ using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace CaeManager.Web.Tests;
 
@@ -164,13 +167,24 @@ public partial class InicioGen2Tests
     public void Un_fallo_al_pulsar_se_anuncia_en_el_bloque_y_permite_reintentar()
     {
         var mediador = PrepararInicioInbound();
-        mediador.RespuestaColaInbound = Task.FromException<IReadOnlyList<DocumentoPendienteInboundDto>>(
-            new InvalidOperationException("Fallo de la consulta"));
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
+        var causa = new PostgresException("persona@ejemplo.test", "ERROR", "ERROR", "57014");
+        var error = new InvalidOperationException("Fallo de la consulta", causa);
+        mediador.RespuestaColaInbound = Task.FromException<IReadOnlyList<DocumentoPendienteInboundDto>>(error);
         var cut = Renderizar(mediador);
         var bloque = cut.FindComponent<TrabajoDeHoy>();
 
         bloque.Find("button").Click();
 
+        var diagnostico = DiagnosticoExcepcion.Describir(error);
+        registro.DebeEstarLimpioDeDatosPersonales(error.Message, causa.MessageText);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Error);
+        entrada.Contenido.Should().Contain(diagnostico);
+        var alerta = Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>().Which;
+        alerta.Capturadas.Should().ContainSingle().Which.ToString().Should().Contain(diagnostico)
+            .And.NotContainAny(error.Message, causa.MessageText);
         cut.FindAll("[data-limite-errores]").Should().BeEmpty();
         bloque.Find("[role=status]").TextContent.Should().Be("No se pudo cargar la cola");
         bloque.Find("button").HasAttribute("disabled").Should().BeFalse();
@@ -184,6 +198,22 @@ public partial class InicioGen2Tests
 
         bloque.Find("[role=status]").TextContent.Should().BeEmpty();
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/validacion/{IdFila(documento)}");
+    }
+
+    [Fact]
+    public void Una_cancelacion_interna_con_el_Inicio_abierto_anuncia_el_fallo_y_permite_reintentar()
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.RespuestaColaInbound = Task.FromCanceled<IReadOnlyList<DocumentoPendienteInboundDto>>(
+            new CancellationToken(canceled: true));
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        bloque.Find("button").Click();
+
+        mediador.TokenColaInbound.IsCancellationRequested.Should().BeFalse();
+        bloque.Find("[role=status]").TextContent.Should().Be("No se pudo cargar la cola");
+        bloque.Find("button").HasAttribute("disabled").Should().BeFalse();
+        NavegacionesDeInicio.Should().Be(0);
     }
 
     [Fact]

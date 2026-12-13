@@ -14,6 +14,7 @@
 @inject ColaEnCursoValidacion ColaEnCurso
 @inject NavigationManager Navegacion
 @inject ILogger<TrabajoDeHoy> Registro
+@inject IAlertaOperativa Alerta
 
 @if (_visible)
 {
@@ -73,9 +74,12 @@
             if (!ColaEnCurso.AbrirPrimero(respuesta.Valor!.Documentos, Navegacion))
                 _mensaje = TextosValidacion["ColaVacia"];
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (Exception error) when (!token.IsCancellationRequested)
         {
-            Registro.LogError("No se pudo abrir la cola de validación Inbound desde el Inicio. Tipo de error: {TipoError}", error.GetType().Name);
+            var diagnostico = DiagnosticoExcepcion.Describir(error);
+            Registro.LogError("No se pudo abrir la cola de validación Inbound desde el Inicio. {Diagnostico}", diagnostico);
+            // La excepción original y sus causas pueden contener datos personales.
+            Alerta.CapturarExcepcion(new InvalidOperationException($"Inicio Inbound. {diagnostico}"));
             _mensaje = TextosValidacion["ErrorCargaCola"];
         }
         finally
