@@ -97,6 +97,7 @@ internal static class PlantillasQueAlcanzanContrato
         IReadOnlyCollection<Guid> riesgoIdsValidadosDelContrato) => tipo switch
         {
             TipoPlantillaRequisitos.DeCentro => true,
+            TipoPlantillaRequisitos.PorPuesto => false,
             TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => clienteEmpresarialId == clienteEmpresarialDelContrato,
             TipoPlantillaRequisitos.PorActividad => actividadId is { } actividad && actividadIdsDelContrato.Contains(actividad),
             TipoPlantillaRequisitos.PorRiesgo => riesgoId is { } riesgo && riesgoIdsValidadosDelContrato.Contains(riesgo),

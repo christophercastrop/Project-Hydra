@@ -191,6 +191,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant
             throw new ArgumentException($"El criterio tiene como máximo {AtributosRequisito.LongitudMaximaCriterio} caracteres.", nameof(atributos.Criterio));
 
         var entidad = EntidadDe(tipo);
+        if (plantilla.Tipo == TipoPlantillaRequisitos.PorPuesto && entidad != EntidadRequisito.Trabajador)
+            throw new InvalidOperationException("Una plantilla por puesto solo admite requisitos de Trabajador.");
         // Se valida y conserva SePideA para ambos sujetos. Solo filtra por país a la Empresa contratista.
         // Para el Trabajador decide la modalidad de contratación (decisión del 2026-11-17).
         var sePideA = ReglasCatalogoBase.ValidarEnum(atributos.SePideA, nameof(atributos.SePideA));

@@ -1,3 +1,4 @@
+using System.Reflection;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Tests.Email;
@@ -405,18 +406,18 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         var anterior = cut.FindComponent<InputFile>();
-        var referencia = anterior.Instance.Element!.Value;
+        var entrada = anterior.Instance;
         anterior.UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
 
-        referencia.ShouldBeElementReferenceTo(cut.FindAll(".sub-zona input").Last());
+        cut.FindComponents<InputFile>()[^2].Instance.Should().BeSameAs(entrada);
         cut.Find("button[aria-label='Quitar uno.pdf']").Click();
-        referencia.ShouldBeElementReferenceTo(cut.FindAll(".sub-zona input").Last());
+        cut.FindComponents<InputFile>()[^2].Instance.Should().BeSameAs(entrada);
         cut.Find("button[aria-label='Quitar dos.pdf']").Click();
 
         cut.FindAll(".sub-zona input").Should().HaveCount(2);
-        cut.FindComponents<InputFile>().Select(c => c.Instance.Element).Should().NotContain(referencia);
+        cut.FindComponents<InputFile>().Select(c => c.Instance).Should().NotContain(entrada);
         cut.Find(".sub-archivos li > span").TextContent.Should().Be("tres.pdf");
     }
 
@@ -427,27 +428,37 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         string Anuncio() => cut.Find(".sub-anuncio[aria-live=polite]").TextContent;
-        void ComprobarFoco(int veces, string selector) =>
-            JSInterop.VerifyFocusAsyncInvoke(veces)[^1].Arguments[0].ShouldBeElementReferenceTo(cut.Find(selector));
+        // bUnit pierde el identificador del elemento al repintarlo: se comparan las referencias que guarda el componente.
+        void ComprobarFoco(int veces, ElementReference esperado) =>
+            ((ElementReference)JSInterop.VerifyFocusAsyncInvoke(veces)[^1].Arguments[0]!).Id.Should().Be(esperado.Id);
+        ElementReference Selector() => cut.FindComponents<InputFile>()[0].Instance.Element!.Value;
+        ElementReference Fila(int posicion)
+        {
+            const BindingFlags interno = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var archivos = (System.Collections.IList)typeof(SubirDocumento).GetField("_archivos", interno)!
+                .GetValue(cut.FindComponent<SubirDocumento>().Instance)!;
+            var adjunto = archivos[posicion]!;
+            return (ElementReference)adjunto.GetType().GetProperty("Fila", interno)!.GetValue(adjunto)!;
+        }
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
 
         Anuncio().Should().Contain("Archivos añadidos: 2");
-        ComprobarFoco(1, ".sub-zona input");
+        ComprobarFoco(1, Selector());
         cut.Find(".sub-archivos li").QuerySelectorAll("button").Select(b => b.GetAttribute("aria-label"))
             .Should().Equal("Mover antes uno.pdf", "Mover después uno.pdf", "Quitar uno.pdf");
         cut.Find("button[aria-label='Mover después uno.pdf']").Click();
         Anuncio().Should().Contain("uno.pdf ocupa la posición 2 de 2");
-        ComprobarFoco(2, ".sub-archivos li:first-child");
+        ComprobarFoco(2, Fila(0));
         cut.Find("button[aria-label='Mover antes uno.pdf']").Click();
         Anuncio().Should().Contain("uno.pdf ocupa la posición 1 de 2");
-        ComprobarFoco(3, ".sub-archivos li:last-child");
+        ComprobarFoco(3, Fila(1));
         cut.Find("button[aria-label='Quitar uno.pdf']").Click();
         Anuncio().Should().Contain("Se ha quitado uno.pdf");
-        ComprobarFoco(4, ".sub-archivos li");
+        ComprobarFoco(4, Fila(0));
         cut.Find("button[aria-label='Quitar dos.pdf']").Click();
-        ComprobarFoco(5, ".sub-zona input");
+        ComprobarFoco(5, Selector());
     }
 
     [Fact]
@@ -493,7 +504,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
 
-        JSInterop.VerifyFocusAsyncInvoke(1)[0].Arguments[0].ShouldBeElementReferenceTo(cut.Find(".sub-zona input"));
+        ((ElementReference)JSInterop.VerifyFocusAsyncInvoke(1)[0].Arguments[0]!).Id.Should().Be(cut.FindComponents<InputFile>()[0].Instance.Element!.Value.Id);
         await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
         subida.Envios.Should().Be(1);
@@ -638,6 +649,47 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Salir_y_descartar_por_navegacion_durante_la_subida_cambia_el_panel_sin_anunciar_Guardado_y_recarga_una_vez()
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(subida, lista);
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var origen = navegacion.Uri;
+        var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
+
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+        {
+            subida.Envios.Should().Be(1);
+            cut.FindComponent<SubirDocumento>().FindComponent<BotonConEspera>().Instance.Guardando.Should().BeTrue();
+        });
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos"));
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().ContainSingle());
+        navegacion.Uri.Should().Be(origen);
+        await Boton(cut, "Salir y descartar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => navegacion.Uri.Should().EndWith("/inbound/requerimientos"));
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+
+        // Antes de que el Router cambie el requerimiento, el propio descarte ya debe haber sustituido el panel.
+        var nuevo = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>();
+        nuevo.Instance.Should().NotBeSameAs(panel);
+        var boton = nuevo.FindComponent<BotonConEspera>().Find(".boton-espera");
+        boton.GetAttribute("data-estado").Should().Be("reposo");
+        boton.TextContent.Should().NotContain("Guardado");
+        lista.Lecturas.Should().Be(1);
+
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        await envio;
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(2, "al llegar la ruta de la lista no debe repetirse la recarga");
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
@@ -735,6 +787,8 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
         await cut.InvokeAsync(() => panel.VisibleChanged.InvokeAsync(false));
+        cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.Should().NotBeSameAs(panel,
+            "el panel que vio la subida en curso anunciaría «Guardado» al cerrarse");
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
 

@@ -198,6 +198,7 @@ public static class ResolucionRequisitosPorCapas
 
         var ajustesVigentes = ajustes.Where(a => a.ContratoAccesoId == contratoAccesoId && a.EstaVigente(dia)).ToList();
         var candidatos = capas
+            .Where(c => c.Capa != TipoPlantillaRequisitos.PorPuesto)
             .Where(c => c.Requisito.Activo && c.Requisito.Entidad == entidad)
             .Where(c => SeLePide(entidad, c.Requisito.TiposContratacion, tipoContratacion))
             .Where(c => entidad != EntidadRequisito.Empresa || SePideALaEmpresa(c.Requisito.SePideA, pais))
