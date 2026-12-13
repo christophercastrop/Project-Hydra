@@ -146,6 +146,40 @@ public class AptitudEInformeCumplimientoCoincidenTests
         equivalencia.Activa.Should().BeTrue("la valoración no retira la equivalencia");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_No_apto_vigente_del_equivalente_bloquea_tras_archivar_un_tipo_hasta_retirar_la_equivalencia(
+        bool archivarElQueCubre)
+    {
+        var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        var equivalencia = EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro);
+        _plantillasConsulta.Equivalencias.Add(equivalencia);
+        Dar(aptitud, new DateOnly(2026, 6, 1), ConclusionAptitud.NoApto);
+        Dar(_formacion, new DateOnly(2026, 9, 1));
+        await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "el «No apto» vigente prevalece sobre la formación posterior");
+
+        (archivarElQueCubre ? aptitud : _formacion).Archivar(sustituto: null);
+        await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "archivar un tipo no levanta el bloqueo");
+
+        equivalencia.Retirar();
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "retirada la equivalencia, basta la formación vigente");
+    }
+
+    [Fact]
+    public async Task Un_No_apto_caducado_del_equivalente_archivado_no_quita_la_tolerancia_del_tipo_propio()
+    {
+        var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro));
+        Dar(aptitud, new DateOnly(2025, 6, 1), ConclusionAptitud.NoApto);
+        Dar(_formacion, new DateOnly(2025, 11, 10));
+        aptitud.Archivar(sustituto: null);
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.EnTolerancia, "la formación venció hace siete días y admite quince");
+    }
+
     // ---------------------------------------------------------------- B-15b: resolución completa por capas
 
     [Theory]
@@ -409,14 +443,14 @@ public class AptitudEInformeCumplimientoCoincidenTests
             _contrato.Id, requisito, sujeto, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
             _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
 
-    private void Dar(TipoDocumento tipo, DateOnly emision)
+    private void Dar(TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null)
     {
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"),
-            emision, null, soloConclusionAptitud: false, null,
-            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            emision, null, soloConclusionAptitud: conclusion is not null, conclusion,
+            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime));
     }
 

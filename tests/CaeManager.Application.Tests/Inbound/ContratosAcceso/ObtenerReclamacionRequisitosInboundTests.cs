@@ -533,6 +533,32 @@ public class ObtenerReclamacionRequisitosInboundTests
         pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
     }
 
+    [Theory]
+    [InlineData(ConclusionAptitud.NoApto)]
+    [InlineData(ConclusionAptitud.Apto)]
+    public async Task Se_reclama_el_tipo_propio_sin_revelar_la_conclusion_del_equivalente_archivado(ConclusionAptitud conclusion)
+    {
+        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        var requisito = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, requisito));
+        var pilar = Guid.NewGuid();
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        // El «No apto» bloquea aunque haya formación vigente. El «Apto» por sí solo no la acredita.
+        if (conclusion == ConclusionAptitud.NoApto)
+            Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 9, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 6, 1), conclusion: conclusion);
+        Subido(pilar, aptitud);
+        aptitud.Archivar(sustituto: null);
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TipoDocumentoId.Should().Be(_formacion.Id);
+        pendiente.Causa.Should().BeNull();
+        pendiente.Vencimiento.Should().BeNull();
+    }
+
     [Fact]
     public async Task Lo_subido_de_un_tipo_con_equivalencia_retirada_se_sigue_reclamando()
     {

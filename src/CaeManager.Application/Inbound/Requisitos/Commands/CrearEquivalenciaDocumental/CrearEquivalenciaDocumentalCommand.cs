@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
 
 /// <summary>
-/// Declara que un tipo de documento del Tenant TCE cubre además un requisito de plantilla (IN-07). La aptitud, la simulación
-/// «qué se le pedirá» y la lectura de requerimientos del Tenant TEC ya leen las equivalencias activas. Sobre un requisito de
+/// Declara que un tipo de documento del Tenant TCE cubre además un requisito de plantilla (IN-07). Ambos tipos deben estar
+/// sin archivar para declarar la equivalencia y para que esta acredite mientras siga activa. Sobre un requisito de
 /// nivel N1 (exigencia legal) no se declara: devuelve <see cref="EquivalenciaDocumentalErrores.SobreExigenciaLegal"/> sin
 /// guardar nada, y solo después de comprobar capacidad, cartera y existencia del requisito.
 /// </summary>
@@ -61,6 +61,12 @@ public class CrearEquivalenciaDocumentalCommandHandler(
         var tipo = await tipos.ObtenerPorIdActualizadoAsync(request.TipoDocumentoId, cancellationToken);
         if (tipo is null)
             return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.TipoDocumentoNoEncontrado);
+
+        var tipoPropio = await tipos.ObtenerPorIdActualizadoAsync(requisito.TipoDocumentoId, cancellationToken);
+        if (tipoPropio is null)
+            return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.TipoDocumentoNoEncontrado);
+        if (tipoPropio.Archivado)
+            return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.Invalida(EquivalenciaDocumental.MensajeTipoArchivado));
 
         EquivalenciaDocumental equivalencia;
         try
