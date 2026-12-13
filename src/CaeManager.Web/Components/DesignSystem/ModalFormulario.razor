@@ -36,7 +36,7 @@
 @inject IStringLocalizer<TextosComunes> Comunes
 
 <Modal @ref="_modal" Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" HayCambios="HayCambios"
-       Sobretitulo="@Sobretitulo" Subtitulo="@Subtitulo"
+       Sobretitulo="@Sobretitulo" Subtitulo="@Subtitulo" IdiomaTitulo="@IdiomaTitulo"
        Ancho="Ancho" Bloqueante="Bloqueante"
        CerrarAlHacerClicFuera="@(!Guardando && string.IsNullOrWhiteSpace(MensajeError) && !HayErroresDeCampo)"
        Aviso="@(TieneAviso ? AvisoRender : null)">
@@ -73,7 +73,14 @@
             <BotonConEspera Variante="@(GuardarDestructivo ? VarianteBoton.Destructivo : VarianteBoton.Primario)" Guardando="Guardando" Progreso="ProgresoGuardado" Fallido="@GuardadoFallido"
                             Deshabilitado="TieneMotivoDeshabilitado" title="@MotivoEfectivo" OnClick="GuardarAsync"
                             OnCancelarEspera="OnCancelarGuardado" OnReintentar="OnReintentarGuardado">
-                @TextoGuardar
+                @if (IdiomaTextoGuardar is null)
+                {
+                    @TextoGuardar
+                }
+                else
+                {
+                    <span lang="@IdiomaTextoGuardar">@TextoGuardar</span>
+                }
             </BotonConEspera>
         }
     </Pie>
@@ -93,6 +100,7 @@
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
     [Parameter, EditorRequired] public string Titulo { get; set; } = string.Empty;
+    [Parameter] public string? IdiomaTitulo { get; set; }
     /// <summary>Antetítulo y subtítulo de la cabecera, los mismos que los de <see cref="Modal"/>.</summary>
     [Parameter] public string? Sobretitulo { get; set; }
     [Parameter] public string? Subtitulo { get; set; }
@@ -182,6 +190,7 @@
     /// </summary>
     [Parameter] public bool MostrarGuardar { get; set; } = true;
     [Parameter, EditorRequired] public string TextoGuardar { get; set; } = string.Empty;
+    [Parameter] public string? IdiomaTextoGuardar { get; set; }
     [Parameter, EditorRequired] public string TextoCancelar { get; set; } = string.Empty;
     [Parameter] public EventCallback OnGuardar { get; set; }
 
