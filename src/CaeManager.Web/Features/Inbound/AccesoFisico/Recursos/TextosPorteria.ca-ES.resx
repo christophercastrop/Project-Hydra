@@ -69,6 +69,9 @@
   <data name="ResultadoNoValida" xml:space="preserve">
     <value>Credencial no vàlida</value>
   </data>
+  <data name="ReemitirCarne" xml:space="preserve">
+    <value>El document d’identitat ha canviat. Cal tornar a emetre el carnet abans d’entrar.</value>
+  </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>
   </data>
@@ -99,8 +102,11 @@
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sense document validat</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Sense documentació nova validada</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
-    <value>Rebutjat</value>
+    <value>Rebutjat · sense nova validació</value>
   </data>
   <data name="EstadoVencido" xml:space="preserve">
     <value>Vençut</value>

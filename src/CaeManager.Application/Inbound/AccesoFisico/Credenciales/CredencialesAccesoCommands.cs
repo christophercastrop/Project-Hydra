@@ -308,8 +308,8 @@ internal static class SujetoAcreditable
 
         var contratoIds = acciones.SostenedoresEnLaCartera;
         var evidencia = await evidenciasContext.EvidenciasInbound
-            // Una evidencia no Aceptada ni acredita ni da el nombre y el documento del carné: la portería los compara con el
-            // documento de identidad del visitante, y los de una evidencia rechazada por datos erróneos son los que fallan.
+            // Solo la evidencia Aceptada más reciente da la instantánea. Si conserva el documento anterior,
+            // el cotejo con la ficha sigue impidiendo la descarga y la entrada incluso tras regenerar.
             .Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
             .Where(e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId
                         && contratoIds.Contains(e.ContratoAccesoId))

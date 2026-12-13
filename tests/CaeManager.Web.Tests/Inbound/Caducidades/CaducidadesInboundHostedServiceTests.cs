@@ -1,11 +1,16 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Tenants;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Inbound.Caducidades;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -112,6 +117,117 @@ public class CaducidadesInboundHostedServiceTests
         registro.Errores.Should().Be(2, "cada Tenant falla por su cuenta y el segundo se intenta aunque el primero fallara");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    [InlineData("invalido")]
+    [InlineData("")]
+    public async Task Apagado_no_resuelve_el_contexto_de_linea_ni_el_ejecutor(string? valor)
+    {
+        var configuracion = new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = valor };
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [new Tenant("Tenant TCE de prueba")];
+        var llamadas = 0;
+        using var proveedor = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ =>
+            {
+                llamadas++;
+                throw new InvalidOperationException();
+            })
+            .AddScoped<EjecutorAvisosInternosInbound>(_ =>
+            {
+                llamadas++;
+                throw new InvalidOperationException();
+            }).BuildServiceProvider();
+        var registro = new RegistroDeErrores();
+        using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, new RelojManual(Utc(2026, 12, 5, 10, 0)), registro, configuracion);
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        llamadas.Should().Be(0);
+        registro.Errores.Should().Be(1, "solo falla la resolución del emisor de caducidades, que sigue activo");
+    }
+
+    [Fact]
+    public Task Si_un_Tenant_propietario_agota_el_plazo_el_siguiente_abre_el_proximo_ciclo() =>
+        ComprobarRotacionAsync(interrumpido: 0);
+
+    [Fact]
+    public Task Si_el_primero_termina_y_el_plazo_corta_al_segundo_el_segundo_abre_el_proximo_ciclo() =>
+        ComprobarRotacionAsync(interrumpido: 1);
+
+    private static async Task ComprobarRotacionAsync(int interrumpido)
+    {
+        var reloj = new RelojManual(Utc(2026, 12, 5, 10, 0));
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        var tenants = new[] { new Tenant("Primero"), new Tenant("Segundo") }.OrderBy(t => t.Id).ToArray();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenants[1], tenants[0]];
+        var turnos = new List<Guid>();
+        using var proveedor = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ =>
+            {
+                var id = AmbitoTenantExplicito.TenantIdActual!.Value;
+                turnos.Add(id);
+                if (turnos.Count == interrumpido + 1)
+                {
+                    reloj.VencerPlazo();
+                    throw new OperationCanceledException();
+                }
+                return new SinLineaInbound();
+            }).BuildServiceProvider();
+        using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, reloj, new RegistroDeErrores(),
+            new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" });
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+        turnos.Should().Equal(tenants.Take(interrumpido + 1).Select(t => t.Id));
+        await servicio.ProcesarAsync(CancellationToken.None);
+        turnos.Skip(interrumpido + 1).Should().Equal(tenants[1].Id, tenants[0].Id);
+    }
+
+    [Fact]
+    public async Task El_registro_del_fallo_de_avisos_conserva_el_tipo_sin_la_direccion()
+    {
+        const string correo = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<CaducidadesInboundHostedService>();
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        var tenant = new Tenant("Tenant TCE de prueba");
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenant];
+        using var proveedor = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ => throw new IOException(correo))
+            .BuildServiceProvider();
+        using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, TimeProvider.System, registro,
+            new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" });
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Tipo=IOException"))
+            .Which.Contenido.Should().Contain($"TenantId={tenant.Id}");
+    }
+
+    [Fact]
+    public void Registra_por_Tenant_los_recuentos_incluso_si_solo_hay_exclusiones()
+    {
+        var registro = new RegistroQueCapturaTodo<CaducidadesInboundHostedService>();
+        using var servicio = new CaducidadesInboundHostedService(null!, null!, TimeProvider.System, registro);
+        var tenantId = Guid.NewGuid();
+        servicio.RegistrarResultado(tenantId, new(0, 0, 0, 0)
+        {
+            Exclusiones = new Dictionary<string, int> { ["ParticipacionAmbigua"] = 3 },
+        });
+        servicio.RegistrarResultado(tenantId, new(0, 0, 0, 2)
+        {
+            FallosPorTipo = new Dictionary<string, int> { ["CanalCerrado"] = 2 },
+        });
+
+        registro.Entradas.Should().OnlyContain(e => e.Contenido.Contains($"TenantId={tenantId}"));
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Motivo=ParticipacionAmbigua Cantidad=3"));
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Tipo=CanalCerrado Cantidad=2"));
+    }
+
     private static CaducidadesInboundHostedService Servicio(RelojManual reloj, RegistroDeErrores registro, List<Tenant> tenants)
     {
         var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
@@ -126,6 +242,13 @@ public class CaducidadesInboundHostedServiceTests
     private sealed class RelojManual(DateTimeOffset inicio) : TimeProvider
     {
         private DateTimeOffset _ahora = inicio;
+        public Action VencerPlazo { get; private set; } = null!;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            VencerPlazo = () => callback(state);
+            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
 
         public void Avanzar(TimeSpan intervalo) => _ahora += intervalo;
 
@@ -158,6 +281,12 @@ public class CaducidadesInboundHostedServiceTests
                 : throw new NotSupportedException($"El servicio de caducidades no debería pedir {targetMethod?.Name}.");
     }
 
+    private sealed class SinLineaInbound : ILineaInboundQueryContext
+    {
+        public IQueryable<ProductoContratado> ProductosContratados { get; } =
+            new ConsultaAsincrona<ProductoContratado>(Array.Empty<ProductoContratado>().AsQueryable());
+    }
+
     private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
     {
         public Type ElementType => interna.ElementType;
@@ -186,7 +315,9 @@ public class CaducidadesInboundHostedServiceTests
             public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
 
             public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default) =>
-                throw new NotSupportedException("Estos tests solo enumeran.");
+                typeof(TResult) == typeof(Task<bool>)
+                    ? (TResult)(object)Task.FromResult(interno.Execute<bool>(expression))
+                    : throw new NotSupportedException("Estos tests solo enumeran o consultan la existencia.");
         }
     }
 }

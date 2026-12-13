@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 
@@ -91,14 +92,17 @@ public interface ILectorRequerimientosTec
 /// </param>
 /// <param name="NoAplicaSujetoIds">
 /// Trabajadores no eliminados ni anonimizados del Tenant TEC a los que un «No aplica» vigente quita este nivel
-/// en el contrato, con independencia de su asignación. Vacío
-/// en los requisitos que no son de Trabajador, en los N1 y en los niveles incluidos. Nunca trae el motivo ni quién lo autorizó.
+/// en el contrato. Solo se incluyen si su asignación al contrato y a su Centro está pendiente de confirmar o confirmada
+/// y no se ha retirado. Vacío en los requisitos que no son de Trabajador, en los N1 y en los niveles incluidos.
+/// Nunca trae el motivo ni quién lo autorizó.
 /// </param>
 /// <param name="TiposEquivalentesNombres">
 /// Los nombres, en el catálogo del Tenant TCE, de los tipos de las equivalencias activas del requisito además del suyo,
 /// ordenados. Solo texto («también vale», decisión del 2026-12-03): no cuentan para el estado del requerimiento. Vacío en un
 /// nivel incluido.
 /// </param>
+/// <param name="TratamientoReingreso">Tratamiento efectivo, incluido el corte heredado al conservar. Nulo equivale a conservar.</param>
+/// <param name="ReingresoEnUtc">Instante del corte efectivo o, si no hay corte, de la elección de conservar.</param>
 public sealed record RequisitoTecDto(
     Guid ContratoAccesoId,
     string TenantTceNombre,
@@ -121,7 +125,9 @@ public sealed record RequisitoTecDto(
     string? ModoVigenciaAdicional = null,
     int? VigenciaMesesAdicional = null,
     IReadOnlyList<Guid>? NoAplicaSujetoIds = null,
-    IReadOnlyList<string>? TiposEquivalentesNombres = null)
+    IReadOnlyList<string>? TiposEquivalentesNombres = null,
+    TratamientoRequisitosReingreso? TratamientoReingreso = null,
+    DateTime? ReingresoEnUtc = null)
 {
     /// <summary>
     /// La capa con que la base marca el nivel que añade un ajuste «Incluir» del contrato de acceso: la pantalla lo enseña como

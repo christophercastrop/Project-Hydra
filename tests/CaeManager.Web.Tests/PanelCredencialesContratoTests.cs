@@ -116,7 +116,7 @@ public class PanelCredencialesContratoTests : BunitContext
         FilaDe(cut, Elena).TextContent.Should().Contain("Autorizado en tolerancia").And.Contain("Emitida · serie 2");
 
         var marina = FilaDe(cut, Marina);
-        marina.TextContent.Should().Contain("Sin documentos validados todavía").And.Contain("—");
+        marina.TextContent.Should().Contain("se necesita una evidencia aceptada del trabajador en este contrato").And.Contain("—");
         marina.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue("sin ningún documento validado no se le puede emitir");
 
         cut.Find(".lista-pie").TextContent.Should().Contain("5 de 5 Trabajadores").And.Contain("Datos de las 08:05");
@@ -361,6 +361,7 @@ public class PanelCredencialesContratoTests : BunitContext
         dialogo.TextContent.Should().Contain("Acción secundaria").And.Contain("Regenerar la credencial de Sara Lahoz Pérez")
             .And.Contain("Credencial vigente · serie 1").And.Contain("La serie 1 deja de valer al instante.")
             .And.Contain("Montajes Moncayo S.L. tendrá que descargar el nuevo.").And.Contain("Pasa a la serie 2")
+            .And.Contain("evidencia aceptada más reciente").And.Contain("documento corregido")
             .And.NotContain("perdido", "decisión n.º 13: un carné perdido se revoca, no se regenera");
 
         await PulsarAsync(cut, "Regenerar credencial");
@@ -511,6 +512,17 @@ public class PanelCredencialesContratoTests : BunitContext
     }
 
     [Fact]
+    public void La_revocacion_no_oculta_que_falta_una_evidencia_aceptada_para_volver_a_emitir()
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+            [Fila(Jorge, "Jorge Ibáñez Royo", null, Revocada(2), validado: false)]);
+
+        var fila = FilaDe(Panel(), Jorge);
+        fila.TextContent.Should().Contain("pérdida o extravío").And.Contain("una evidencia aceptada del trabajador");
+        fila.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
     public void Emitir_depende_de_la_consulta_y_no_del_documento_validado_en_este_contrato()
     {
         _mediador.Lectura = new CredencialesContratoDto(true, Leido,
@@ -521,6 +533,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
         var cut = Panel();
 
+        FilaDe(cut, Ivan).TextContent.Should().Contain("la asignación del trabajador esté confirmada");
         FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
         FilaDe(cut, Marina).QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse(
             "la fila sigue la decisión de la consulta, no el documento validado");

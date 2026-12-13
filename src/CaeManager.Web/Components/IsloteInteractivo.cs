@@ -16,4 +16,8 @@ namespace CaeManager.Web.Components;
 /// cabecera, el límite pinta un aviso compacto en línea con enlace de reintento.
 /// </para>
 /// </summary>
-public abstract class IsloteInteractivo : RaizInteractiva;
+public abstract class IsloteInteractivo : RaizInteractiva
+{
+    // El islote puede volver a cargar sus datos sin descartar la raíz ni detener su reloj.
+    internal bool CargaNoDisponible { get; private protected set; }
+}

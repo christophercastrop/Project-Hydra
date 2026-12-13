@@ -41,7 +41,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// Carné del Trabajador del Tenant TEC (AF-04): <c>app_inbound_tec_credenciales()</c> bajo <c>cae_app_runtime</c> con el
 /// contexto firmado. El Tenant TEC lee las credenciales de acceso que el Tenant TCE emitió a sus Trabajadores (origen el
 /// Tenant TEC del contexto), una por Trabajador y Tenant TCE, con los Centros sin baja de los contratos de acceso que pasan el gate
-/// D10 y en los que ese Trabajador tiene evidencia y una asignación individual confirmada y vigente. Sin identidad de persona del Tenant TCE ni motivo de
+/// D10 y en los que ese Trabajador tiene evidencia Aceptada y una asignación individual confirmada y vigente. Sin identidad de persona del Tenant TCE ni motivo de
 /// revocación (P-4); un carné no disponible sale sin serie ni fecha, así que no hay con qué firmar.
 /// </summary>
 public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
@@ -402,6 +402,52 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_evidencia_rechazada_no_acredita_en_el_segundo_Centro_aunque_la_credencial_sea_compartida()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var evidencia = await contexto.EvidenciasInbound.SingleAsync(e => e.ContratoAccesoId == _contratoConFin
+            && e.TrabajadorOrigenId == _conCarne);
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _gestorTce, Despues);
+        await contexto.SaveChangesAsync();
+
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne)
+            .Should().ContainSingle().Which.CentroId.Should().Be(_centroSinFin);
+    }
+
+    [Theory]
+    [InlineData("00000020C", "0.000.020-c")]
+    [InlineData("X1234567L", "x-1234567-l")]
+    [InlineData("AB123456", "ab-123456")]
+    public async Task Corregir_el_nombre_conserva_el_carne_y_cambiar_el_documento_exige_reemitir_en_ambos_Centros(
+        string documento, string enCredencial)
+    {
+        async Task<List<Fila>> CompartidaAsync() =>
+            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne).ToList();
+
+        await using var contexto = Contexto(_tec.Id);
+        var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == _conCarne);
+        trabajador.Actualizar("María", "Pérez", null, null, null, null);
+        await contexto.SaveChangesAsync();
+        (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => f.Disponible && f.Serie == 1);
+        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().ContainSingle();
+
+        trabajador.CorregirDocumentoIdentidad(documento);
+        await contexto.SaveChangesAsync();
+        (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => !f.Disponible && f.Serie == null && f.VigenteHasta == null);
+        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().BeEmpty();
+        (await LeerAsignaciones(_tce.Id, _centroSinFin)).Should().BeEmpty();
+        (await LeerAsignaciones(_tce.Id)).Should().HaveCount(2, "la regeneración sigue viendo los dos contratos");
+
+        await using var destino = Contexto(_tce.Id);
+        var credencial = await destino.CredencialesAcceso.SingleAsync(c => c.Id == _credencialConCarne);
+        credencial.Regenerar("María Pérez", enCredencial, _gestorTce, Despues);
+        await destino.SaveChangesAsync();
+        (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => f.Disponible && f.Serie == 2);
+        (await LeerAsignaciones(_tce.Id, _centroSinFin)).Should().ContainSingle();
+        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Con_contratos_vigentes_la_baja_solo_retira_del_carne_el_Centro_afectado()
     {
         var antes = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
@@ -698,7 +744,21 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
+        var identidad = new ContrastaIdentidadCredencialAcceso();
+        var vigente = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
+        var cotejo = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
+        var volver = Assert.IsType<SqlOperation>(identidad.DownOperations.Last());
+        volver.Sql.Should().Be(up.Sql, "el Down de identidad recupera la última definición del carné");
+        foreach (var operacion in identidad.DownOperations.OfType<SqlOperation>())
+        {
+            await using var comando = new NpgsqlCommand(operacion.Sql, conexion);
+            await comando.ExecuteNonQueryAsync();
+        }
+        var sinCotejo = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
+        sinCotejo.PropietarioYPermisos.Should().Be(cotejo.PropietarioYPermisos);
+        sinCotejo.Definicion.Should().NotBe(cotejo.Definicion);
         var aplicada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
+        aplicada.PropietarioYPermisos.Should().Be(vigente.PropietarioYPermisos);
         aplicada.Definicion.Should().Contain(filtro);
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotContain(f => f.CentroId == _centroSinFin);
 
@@ -714,6 +774,13 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         await using (var comando = new NpgsqlCommand(up.Sql, conexion))
             await comando.ExecuteNonQueryAsync();
         (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(aplicada);
+        foreach (var operacion in identidad.UpOperations.OfType<SqlOperation>())
+        {
+            await using var comando = new NpgsqlCommand(operacion.Sql, conexion);
+            await comando.ExecuteNonQueryAsync();
+        }
+        (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(vigente);
+        (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(cotejo);
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which.CentroId.Should().Be(_centroConFin);
     }
 
@@ -764,6 +831,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         }
 
         // La plantilla ya incluye la baja de Centros. Partimos de la definición que dejó la alineación del cierre real.
+        await EjecutarAsync(new ContrastaIdentidadCredencialAcceso().DownOperations.OfType<SqlOperation>());
         await EjecutarAsync(new ExcluyeCentrosDeBajaDelCarneTec().DownOperations.OfType<SqlOperation>());
         var qrAlineado = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var tceAlineada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
@@ -929,7 +997,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador, DateTime momento) =>
-        CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tenantOrigen, trabajador, "Trabajador ficticio de Montajes Moncayo", "00000000T"),
+        CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tenantOrigen, trabajador, "Trabajador ficticio de Montajes Moncayo",
+                trabajador == _reemitido ? Dni(2) : Dni(0)),
             _gestorTce, momento, serieAnterior: null);
 
     // Cada evidencia con su propio Documento de origen (sin FK: es un identificador del Tenant TEC) y su propia autorización.

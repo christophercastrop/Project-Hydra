@@ -73,6 +73,40 @@ public class ObtenerReclamacionRequisitosInboundTests
         _plantillas.Plantillas.Add(_plantilla);
     }
 
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task Al_reincorporar_solo_conservar_admite_la_cola_y_la_validacion_anteriores(
+        TratamientoRequisitosReingreso tratamiento)
+    {
+        var corte = Ahora.UtcDateTime.AddHours(-1);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar", _formacion, Dia.AddMonths(-1));
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id, corte.AddDays(-2)));
+        var otroTec = Guid.NewGuid();
+        var otra = AnadirParticipacion(otroTec, Dia.AddDays(-2));
+        Dar(null, otra.RazonSocial, _seguro, Dia, venc: Dia.AddDays(90), tenantTecId: otroTec);
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, tratamiento, _usuario, corte);
+
+        var reclamacion = await Consultar();
+        if (tratamiento == TratamientoRequisitosReingreso.Conservar)
+            reclamacion.EmpresasContratistas.Should().BeEmpty();
+        else
+        {
+            var causa = tratamiento == TratamientoRequisitosReingreso.Rechazar
+                ? CausaNoAptitudInbound.Rechazado : CausaNoAptitudInbound.PendienteDeSubir;
+            var empresa = reclamacion.EmpresasContratistas.Should().ContainSingle().Which;
+            empresa.EmpresaContratistaId.Should().Be(_montajes.Id);
+            empresa.Pendientes.Should().HaveCount(2).And.OnlyContain(p => p.Causa == causa);
+        }
+
+        Subido(null, _seguro);
+        Subido(pilar, _formacion);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Solo_se_reclama_en_el_contrato_con_asignacion_confirmada_y_vigente()
     {

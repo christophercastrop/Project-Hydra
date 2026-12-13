@@ -121,6 +121,77 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
+    private async Task<int> PendientesAsync()
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        return await new ContadorAsignacionesPendientesTceEnBase().ContarAsync(
+            contexto.ContratosAcceso.Select(c => c.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task El_total_sin_datos_individuales_baja_con_cada_decision_y_retirada_hasta_cero()
+    {
+        (await PendientesAsync()).Should().Be(3);
+        (await DecidirAsync(_ana, confirmar: true)).Should().Be("Confirmada");
+        (await PendientesAsync()).Should().Be(2);
+        (await DecidirAsync(_luis, confirmar: false)).Should().Be("Rechazada");
+        (await PendientesAsync()).Should().Be(1);
+
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _eva)).Retirar(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await PendientesAsync()).Should().Be(0);
+        (await TrazasAsync()).Should().BeEmpty("el contador no entrega datos individuales");
+    }
+
+    [Theory]
+    [InlineData("Línea finalizada")]
+    [InlineData("Contrato finalizado")]
+    [InlineData("Participación retirada")]
+    public async Task El_recuento_exige_vigencia_para_leer_y_decidir(string cambio)
+    {
+        (await PendientesAsync()).Should().Be(3);
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            switch (cambio)
+            {
+                case "Línea finalizada":
+                    var linea = await contexto.ProductosContratados.SingleAsync(p => p.Linea == LineaProductoContratado.Inbound);
+                    linea.Finalizar(DateTime.UtcNow.AddSeconds(-1), DateTime.UtcNow);
+                    break;
+                case "Contrato finalizado":
+                    contrato.Finalizar(_hoy.AddDays(2), _hoy);
+                    break;
+                case "Participación retirada":
+                    var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380202");
+                    contexto.Empresas.Add(otra);
+                    await contexto.SaveChangesAsync();
+                    contrato.AnadirParticipacion(otra.Id, _hoy);
+                    await contexto.SaveChangesAsync();
+                    contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy, _gestorTce, DateTime.UtcNow);
+                    break;
+            }
+            await contexto.SaveChangesAsync();
+        }
+
+        (await PendientesAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_contexto_firmado_excluye_el_contrato_ajeno_y_no_duplica_el_propio()
+    {
+        await using var contexto = Contexto(_otroTce.Id, _adminOtroTce);
+        var total = await contexto.Database.SqlQuery<int>(
+            $"SELECT public.app_inbound_tce_asignaciones_pendientes(ARRAY[{_contrato}, {_deOtroTce}, {_deOtroTce}]) AS \"Value\"")
+            .SingleAsync();
+
+        total.Should().Be(1);
+    }
+
     [Fact]
     public async Task Se_distinguen_por_confirmar_Confirmada_y_Rechazada_con_el_DNI_solo_de_la_Confirmada()
     {
@@ -184,6 +255,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
+        (await PendientesAsync()).Should().Be(0);
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().BeEmpty("C2: el Tenant TEC revocó la lectura de este Tenant TCE");
         (await LeerAsync(_otroTce.Id, _adminOtroTce, _deOtroTce)).Should().HaveCount(1, "la revocación es solo del par");
 
@@ -237,6 +309,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
+        (await PendientesAsync()).Should().Be(1);
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Select(a => a.AsignacionId).Should().Equal(_ana);
 
         await using (var contexto = Contexto(_tec.Id))
@@ -329,6 +402,14 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         (await anterior.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000",
             "con la instantánea de la transacción no vería una revocación del par ya confirmada");
 
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+            var contar = () => new ContadorAsignacionesPendientesTceEnBase().ContarAsync(
+                contexto.ContratosAcceso.Select(c => c.Id), CancellationToken.None);
+            (await contar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000");
+        }
+
         // La v2 también: pg_xact_status no depende de la instantánea y un testigo confirmado antes pasaría, así que sin la
         // guarda el gate vería una instantánea anterior a una revocación ya confirmada.
         var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
@@ -369,6 +450,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             (await contexto.RevocacionesLecturaTenantTce.CountAsync()).Should().Be(0, "C2: el par no tiene revocación");
         }
 
+        (await PendientesAsync()).Should().Be(0);
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().BeEmpty("C3: sin confirmación vigente del Tenant TCE, nada");
         (await TrazasAsync()).Should().HaveCount(trazasPrevias, "una lectura que C3 niega no deja traza");
         (await LeerAsync(_otroTce.Id, _adminOtroTce, _deOtroTce)).Should().HaveCount(1, "la confirmación de OTRO_TCE sigue vigente");
@@ -395,6 +477,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             (aOtroCentro, aOtroTce) = (otroCentro.Id, otroTce.Id);
         }
 
+        (await PendientesAsync()).Should().Be(3);
         var leidas = (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Select(a => a.AsignacionId).ToList();
         leidas.Should().BeEquivalentTo([_ana, _luis, _eva], "control positivo: las de la siembra siguen saliendo");
         leidas.Should().NotContain(aOtroCentro, "la asignación no es del Centro que el contrato tiene hoy");
@@ -573,6 +656,12 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         var deLaV2 = await Assert.ThrowsAsync<PostgresException>(() => leerV2.ExecuteNonQueryAsync());
         deLaV2.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         deLaV2.MessageText.Should().Contain("Sin contexto firmado");
+
+        await using var contar = new NpgsqlCommand("SELECT public.app_inbound_tce_asignaciones_pendientes(ARRAY[@contrato])", conexion);
+        contar.Parameters.AddWithValue("contrato", _contrato);
+        var delRecuento = await Assert.ThrowsAsync<PostgresException>(() => contar.ExecuteScalarAsync());
+        delRecuento.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        delRecuento.MessageText.Should().Contain("Sin contexto firmado");
         (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false));
     }
 

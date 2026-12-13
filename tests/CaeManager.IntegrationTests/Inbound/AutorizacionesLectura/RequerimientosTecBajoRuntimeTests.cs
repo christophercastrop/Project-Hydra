@@ -4,10 +4,13 @@ using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -179,6 +182,69 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, 3)]
+    public async Task El_Tenant_TEC_lee_la_eleccion_de_su_Participacion_y_solo_los_veredictos_aplicables(
+        TratamientoRequisitosReingreso tratamiento, int reincorporaciones)
+    {
+        var ultima = _hoy.ToDateTime(new TimeOnly(8, 0), DateTimeKind.Utc);
+        var corte = reincorporaciones == 1 ? ultima : ultima.AddDays(-2);
+        var posterior = Guid.NewGuid();
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _activo);
+            var segunda = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380228");
+            contexto.Empresas.Add(segunda);
+            contrato.AnadirParticipacion(segunda.Id, _hoy.AddDays(-6));
+            await contexto.SaveChangesAsync();
+            async Task VolverAsync(TratamientoRequisitosReingreso eleccion, DateTime instante)
+            {
+                var alta = DateOnly.FromDateTime(instante);
+                contrato.RetirarParticipacion(contrato.EmpresaContratistaId, alta.AddDays(-1), _usuarioTce, instante.AddDays(-1));
+                await contexto.SaveChangesAsync();
+                contrato.AnadirParticipacion(contrato.EmpresaContratistaId, alta, eleccion, _usuarioTce, instante);
+                await contexto.SaveChangesAsync();
+            }
+
+            if (reincorporaciones == 3)
+                await VolverAsync(TratamientoRequisitosReingreso.Conservar, corte.AddDays(-2));
+            await VolverAsync(tratamiento, corte);
+            if (reincorporaciones > 1)
+                await VolverAsync(TratamientoRequisitosReingreso.Conservar, ultima);
+
+            EvidenciaInbound Evidencia(Guid original, DateTime? subida) => EvidenciaInbound.Registrar(
+                new(_activo, _tec.Id, original, Guid.NewGuid()), _tipoN3, new(null, "Montajes Moncayo S.L.", "B10380194"),
+                _hoy.AddDays(-3), _hoy.AddMonths(3), false, null,
+                new($"{_tce.Id:N}/evidencias/{original:N}.pdf", new string('a', 64)), _usuarioTce, ultima.AddMinutes(2), subida);
+            // Las cuatro validaciones son posteriores, incluso la de la versión que estaba en cola antes del reingreso.
+            contexto.EvidenciasInbound.AddRange(Evidencia(Guid.NewGuid(), null), Evidencia(Guid.NewGuid(), corte.AddMinutes(-1)),
+                Evidencia(Guid.NewGuid(), corte), Evidencia(posterior, corte.AddMinutes(1)));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, tenantOrigenId: _tec.Id, usuarioId: _usuarioTec,
+            local: true, transaccion: transaccion);
+        await using var lectura = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(),
+            new TenantActualAmbiental { TenantId = _tec.Id });
+        await lectura.Database.UseTransactionAsync(transaccion);
+        var requisitos = await new LectorRequerimientosTecEnBase(lectura).RequisitosAsync();
+        requisitos.Should().NotBeEmpty().And.OnlyContain(r => r.ContratoAccesoId == _activo
+            && r.TratamientoReingreso == tratamiento && r.ReingresoEnUtc == corte);
+        var veredictos = await new LectorVeredictosTecEnBase(lectura).VeredictosAsync();
+        veredictos.Should().HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 4 : 1)
+            .And.ContainSingle(v => v.DocumentoOrigenId == posterior);
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task El_Tenant_TEC_vinculado_lee_las_capas_del_Centro_y_del_Cliente_empresarial_de_su_contrato_activo()
     {
@@ -265,21 +331,24 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             [_activo], "VigenteEn incluye el día de inicio y el de fin");
     }
 
+    private async Task<Guid> CrearTrabajadoraAsignadaAsync()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        contexto.Empresas.Add(propia);
+        await contexto.SaveChangesAsync();
+        var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
+        contexto.Trabajadores.Add(pilar);
+        contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tce.Id, _activo, _centro, pilar.Id, _usuarioTec, DateTime.UtcNow));
+        await contexto.SaveChangesAsync();
+        return pilar.Id;
+    }
+
     [Fact]
     public async Task Un_No_aplica_eliminado_no_oculta_el_requisito_ni_para_todos_ni_para_un_Trabajador()
     {
-        // Un Trabajador del propio Tenant TEC: si no lo fuera, la lectura lo dejaría fuera por el Tenant y no por la baja.
-        Guid trabajador;
-        await using (var contexto = Contexto(_tec.Id))
-        {
-            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
-            contexto.Empresas.Add(propia);
-            await contexto.SaveChangesAsync();
-            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
-            contexto.Trabajadores.Add(pilar);
-            await contexto.SaveChangesAsync();
-            trabajador = pilar.Id;
-        }
+        var trabajador = await CrearTrabajadoraAsignadaAsync();
 
         // Los dos «No aplica» del requisito del Centro (de Trabajador y no N1), vigentes y eliminados. Dos días de margen: el
         // día de la función sale de now().
@@ -339,17 +408,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Un_No_aplica_de_un_Trabajador_anonimizado_o_dado_de_baja_no_devuelve_su_id(bool anonimizar)
     {
-        Guid trabajador;
-        await using (var contexto = Contexto(_tec.Id))
-        {
-            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
-            contexto.Empresas.Add(propia);
-            await contexto.SaveChangesAsync();
-            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
-            contexto.Trabajadores.Add(pilar);
-            await contexto.SaveChangesAsync();
-            trabajador = pilar.Id;
-        }
+        var trabajador = await CrearTrabajadoraAsignadaAsync();
 
         await using (var contexto = Contexto(_tce.Id))
         {
@@ -565,7 +624,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             "ContratoAccesoId", "TenantTceNombre", "CentroId", "CentroNombre", "ClienteEmpresarialNombre", "RequisitoId",
             "TipoDocumentoId", "TipoDocumentoNombre", "Entidad", "Criterio", "ModoVigencia", "VigenciaMeses", "ToleranciaDias",
             "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion", "ModoVigenciaAdicional",
-            "VigenciaMesesAdicional", "NoAplicaSujetoIds", "TiposEquivalentesNombres");
+            "VigenciaMesesAdicional", "NoAplicaSujetoIds", "TiposEquivalentesNombres", "TratamientoReingreso", "ReingresoEnUtc");
         columnas.Should().NotContain(c => c.Contains("Usuario", StringComparison.OrdinalIgnoreCase)
                                           || c.Contains("Gestor", StringComparison.OrdinalIgnoreCase)
                                           || c.Contains("Email", StringComparison.OrdinalIgnoreCase)

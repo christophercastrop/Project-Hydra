@@ -496,12 +496,15 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Un_PDF_se_guarda_y_se_manda_con_el_trio_del_requerimiento_y_ofrece_el_siguiente_pendiente_subible()
+    [Theory]
+    [InlineData(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir)]
+    [InlineData(EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso)]
+    public async Task Un_PDF_se_guarda_y_se_manda_con_el_trio_del_requerimiento_y_ofrece_el_siguiente_pendiente_subible(
+        EstadoRequerimientoTecSinVeredicto estado)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
         var noSubible = Fila("Entrega de EPI", "Marta Ruiz") with { AdmiteSubida = false };
-        var otra = Fila("Alta en la Seguridad Social", "Marta Ruiz");
+        var otra = Fila("Alta en la Seguridad Social", "Marta Ruiz") with { Estado = estado };
         var mediador = new MediadorDePrueba([fila, noSubible, otra]);
         var almacen = new AlmacenEnMemoria();
         var emision = DiaDeNegocio.Hoy().AddDays(-3);

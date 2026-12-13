@@ -69,6 +69,9 @@
   <data name="ResultadoNoValida" xml:space="preserve">
     <value>Credencial no válida</value>
   </data>
+  <data name="ReemitirCarne" xml:space="preserve">
+    <value>El documento de identidad ha cambiado. Hay que volver a emitir el carné antes de entrar.</value>
+  </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Vuelve a leerla. Si se repite, consulta a coordinación.</value>
   </data>
@@ -99,8 +102,11 @@
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sin documento validado</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Sin nueva documentación validada</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
-    <value>Rechazado</value>
+    <value>Rechazado · sin nueva validación</value>
   </data>
   <data name="EstadoVencido" xml:space="preserve">
     <value>Vencido</value>

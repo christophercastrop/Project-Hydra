@@ -159,7 +159,25 @@ internal sealed class ComprobadorCredencialEnCentro(
             ? null
             : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
 
-        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId);
+        // El cotejo individual ya denegó el paso. La diferencia con la lista de asignaciones para regenerar solo
+        // explica el motivo y nunca autoriza la entrada. No se lee el documento actual del otro Tenant propietario.
+        // Solo la consulta de pantalla aporta el estado del Centro. Los comandos no necesitan este diagnóstico.
+        var reemitir = centroDeBaja == false && aptitud is null && evaluacion.ContratosPorId.Count != 0
+            && await RequiereReemisionAsync(credencial, centroId, evaluacion, cancellationToken);
+        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId, RequiereReemision: reemitir);
+    }
+
+    private async Task<bool> RequiereReemisionAsync(
+        CredencialAcceso credencial, Guid centroId, EvaluacionAptitudCentro evaluacion, CancellationToken cancellationToken)
+    {
+        var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
+            credencial.TenantOrigenId, null, credencial.TrabajadorOrigenId, cancellationToken);
+        if (!asignaciones.Any(a => a.CentroId == centroId && evaluacion.ContratosPorId.ContainsKey(a.ContratoAccesoId)))
+            return false;
+
+        var cotejadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
+            credencial.TenantOrigenId, centroId, credencial.TrabajadorOrigenId, cancellationToken);
+        return cotejadas.Count == 0;
     }
 
     private static DateOnly FechaMaximaEn(CredencialVerificada verificada, Guid centroId) =>
@@ -178,7 +196,7 @@ internal sealed class ComprobadorCredencialEnCentro(
 }
 
 /// <summary>
-/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
+/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia Aceptada en un contrato que cuente hoy allí con una
 /// participación vigente de su Tenant TEC y una asignación individual confirmada y vigente, Centro de baja o <paramref name="SoloSalida"/>)
 /// y, con aptitud, la participación vigente que la da. Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie
 /// antigua o token caducado) solo vale sobre la entrada abierta de esa misma credencial. Sin aptitud, su resultado es No
@@ -186,7 +204,7 @@ internal sealed class ComprobadorCredencialEnCentro(
 /// </summary>
 internal sealed record CredencialComprobada(
     CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
-    bool SoloSalida = false)
+    bool SoloSalida = false, bool RequiereReemision = false)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {

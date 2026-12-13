@@ -84,6 +84,12 @@
   <data name="EstadoCancelado" xml:space="preserve">
     <value>Cancel·lat</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Sense documentació nova validada</value>
+  </data>
+  <data name="RequisitoRechazado" xml:space="preserve">
+    <value>Rebutjat fins que es validi una nova aportació</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rebutjat</value>
   </data>
@@ -1126,7 +1132,10 @@
     <value>{0} · {1}</value>
   </data>
   <data name="CredSinDocumentos" xml:space="preserve">
-    <value>Encara sense documents validats</value>
+    <value>Per emetre el carnet cal una evidència acceptada del treballador en aquest contracte.</value>
+  </data>
+  <data name="CredSinAsignacionVigente" xml:space="preserve">
+    <value>Comprova que l’assignació del treballador estigui confirmada i que el contracte i el centre continuïn vigents.</value>
   </data>
   <data name="CredMasAcciones" xml:space="preserve">
     <value>Més accions de la credencial de {0}</value>
@@ -1219,10 +1228,10 @@
     <value>El carnet que el Treballador ja tingui no obrirà cap Centre. {0} haurà de descarregar el nou.</value>
   </data>
   <data name="CredRegenerarNotaSerie" xml:space="preserve">
-    <value>Passa a la sèrie {0}, amb el nom i el document actualitzats.</value>
+    <value>Passa a la sèrie {0} amb les dades de l’evidència acceptada més recent.</value>
   </data>
   <data name="CredRegenerarNotaCuando" xml:space="preserve">
-    <value>Serveix per a un carnet filtrat, o si s&apos;ha corregit una dada del Treballador.</value>
+    <value>Si ha canviat el DNI, el NIE o el passaport, comprova que aquesta evidència reculli el document corregit abans de regenerar la credencial.</value>
   </data>
   <data name="CredToastRegenerada" xml:space="preserve">
     <value>Credencial regenerada: sèrie {0}. La sèrie {1} ja no val.</value>

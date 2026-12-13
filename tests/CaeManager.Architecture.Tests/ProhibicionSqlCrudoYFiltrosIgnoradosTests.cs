@@ -240,6 +240,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", ".SqlQuery<DateOnly?>(")] = 1,
 
+        // B-31.4: hora de PostgreSQL, la misma que gobierna la caducidad de las reservas de avisos internos en su disparador.
+        // No lee ninguna tabla ni dato de un Tenant.
+        [("src/CaeManager.Infrastructure/Inbound/Caducidades/EjecutorAvisosInternosInbound.cs",
+            """db.Database.SqlQuery<DateTime>($"SELECT statement_timestamp() AS \"Value\"").SingleAsync(ct);""")] = 1,
+
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif(p_cif) de la migración
         // AnadeCotejoCifInbound. La Empresa propia del Tenant TEC es de otro Tenant y RLS la oculta, como debe, a la conexión
         // del Tenant TCE; la función toma el Tenant TCE y el Usuario del contexto firmado, exige la línea Inbound vigente,

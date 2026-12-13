@@ -78,12 +78,16 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     /// </summary>
     public int LecturasFueraDeInstantanea { get; private set; }
 
+    public Guid? TrabajadorConDocumentoCorregido { get; set; }
+
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
     {
         AnotarLectura();
         AlLeerAsignaciones?.Invoke(tenantTecId);
         TenantsTecConsultados.Add(tenantTecId);
+        if (centroId != null && trabajadorId != null && trabajadorId == TrabajadorConDocumentoCorregido)
+            return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>([]);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))

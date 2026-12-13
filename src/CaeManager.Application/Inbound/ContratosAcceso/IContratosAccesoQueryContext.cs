@@ -17,7 +17,8 @@ public interface IContratosAccesoQueryContext
     /// Asignaciones individuales confirmadas y vigentes del Tenant TEC indicado en contratos del Tenant TCE del contexto firmado.
     /// Solo contratos <c>Activo</c> y vigentes hoy, como en la aptitud: uno Finalizado no da acceso ningún día, tampoco el de
     /// su cierre real (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). Centro y Trabajador acotan la lectura
-    /// cuando se conocen.
+    /// cuando se conocen. Con ambos filtros la comprobación individual de portería excluye la credencial emitida
+    /// cuyo documento no coincide. Sin Centro se conservan las asignaciones para poder regenerar esa credencial.
     /// </summary>
     Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken);
