@@ -48,8 +48,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         var catalan = correo.Envios.Single(e => e.Destino == $"{dos:N}@caemanager.local");
         castellano.Asunto.Should().Be("Aviso interno de TALVEG");
         catalan.Asunto.Should().Be("Avís intern de TALVEG");
-        castellano.Cuerpo.Should().Contain("Inicia sesión");
-        catalan.Cuerpo.Should().Contain("Inicia sessió");
+        castellano.Cuerpo.Should().Contain("Inicia sesión en TALVEG para revisar los requerimientos.");
+        catalan.Cuerpo.Should().Contain("Inicia sessió a TALVEG per revisar els requeriments.");
         foreach (var envio in correo.Envios)
         {
             envio.Tipo.Should().Be(TipoAvisoCorreo.Informativo);
@@ -225,7 +225,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, cuentas);
         await using var datos = Contexto(_tceX.Id, _usuarioX);
-        var regla = await datos.ReglasAvisoInbound.SingleAsync();
+        var regla = await datos.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
         regla.EditarMensaje(true, inicioSesion, "Asunto con texto libre", "Cuerpo con texto libre");
         await datos.SaveChangesAsync();
         var medianoche = DiaDeNegocio.InicioEnUtc(regla.ActivaDesde.AddDays(1));

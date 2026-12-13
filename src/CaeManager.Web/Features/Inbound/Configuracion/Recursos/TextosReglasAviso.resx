@@ -19,7 +19,7 @@
     <value>Añadir regla</value>
   </data>
   <data name="NotaActivos" xml:space="preserve">
-    <value>Los avisos internos están activados. Cada regla usa los canales que hayas seleccionado.</value>
+    <value>Los avisos internos están activados. El correo es genérico y enlaza al Inicio.</value>
   </data>
   <data name="AvisosInternos" xml:space="preserve">
     <value>Avisos internos</value>
@@ -199,16 +199,16 @@
     <value>Resumen periódico</value>
   </data>
   <data name="AyudaVencimiento" xml:space="preserve">
-    <value>Avisa cuando se acerca el vencimiento de un requerimiento vigente.</value>
+    <value>Avisa cuando se acerca el vencimiento de un requisito vigente de la Empresa contratista.</value>
   </data>
   <data name="AyudaEstadoDelRequerimiento" xml:space="preserve">
-    <value>Avisa mientras el requerimiento siga en uno de los estados elegidos.</value>
+    <value>Avisa mientras el requisito de la Empresa contratista siga en uno de los estados elegidos.</value>
   </data>
   <data name="AyudaDocumentoNuevo" xml:space="preserve">
-    <value>En la pasada diaria se avisa una vez por cada documento nuevo pendiente de validar.</value>
+    <value>En la revisión diaria se avisa una vez por cada documento nuevo de la Empresa contratista pendiente de validar si el contrato tiene una sola Participación.</value>
   </data>
   <data name="AyudaResumenPeriodico" xml:space="preserve">
-    <value>Reúne los avisos de la semana en un solo mensaje.</value>
+    <value>El resumen semanal es un recordatorio sin detalles. El correo es genérico y enlaza al Inicio.</value>
   </data>
   <data name="Umbral" xml:space="preserve">
     <value>Umbral y repetición</value>
@@ -247,7 +247,7 @@
     <value>días</value>
   </data>
   <data name="Inmediato" xml:space="preserve">
-    <value>Con Rechazado e Incompleto, indica 0 para avisar una vez por rechazo en la pasada diaria.</value>
+    <value>Con Rechazado e Incompleto, indica 0 para avisar una vez por rechazo en la revisión diaria.</value>
   </data>
   <data name="DiaResumen" xml:space="preserve">
     <value>Día del resumen semanal</value>
@@ -310,7 +310,7 @@
     <value>Resumen semanal</value>
   </data>
   <data name="Rechazo inmediato" xml:space="preserve">
-    <value>Rechazo en la pasada diaria</value>
+    <value>Rechazo en la revisión diaria</value>
   </data>
   <data name="Vencimiento a 30 días" xml:space="preserve">
     <value>Vencimiento a 30 días</value>
@@ -379,7 +379,7 @@
     <value>Vencido en tolerancia hasta el 05/12</value>
   </data>
   <data name="Ejemplo" xml:space="preserve">
-    <value>Formación en trabajos en altura</value>
+    <value>Póliza de responsabilidad civil</value>
   </data>
   <data name="EmpresaEjemplo" xml:space="preserve">
     <value>Montajes Moncayo S.L.</value>
@@ -406,13 +406,13 @@
     <value>{0} y {1} hasta que vence</value>
   </data>
   <data name="UnaVez" xml:space="preserve">
-    <value>Una vez por rechazo en la pasada diaria ({0})</value>
+    <value>Una vez por rechazo en la revisión diaria ({0})</value>
   </data>
   <data name="Mientras" xml:space="preserve">
     <value>Se repite {0} mientras esté en uno de estos estados: {1}</value>
   </data>
   <data name="AlRecibir" xml:space="preserve">
-    <value>En la pasada diaria tras recibir un documento pendiente de validar</value>
+    <value>En la revisión diaria tras recibir un documento pendiente de validar</value>
   </data>
   <data name="Semanal" xml:space="preserve">
     <value>Resumen semanal los {0}</value>
@@ -439,7 +439,7 @@
     <value>Resumen semanal de {Centro}</value>
   </data>
   <data name="CuerpoResumenPeriodico" xml:space="preserve">
-    <value>Revisa el resumen de requerimientos de {Centro}.</value>
+    <value>Revisa los requerimientos de {Centro}.</value>
   </data>
   <data name="Historial" xml:space="preserve">
     <value>Historial de cambios</value>
@@ -480,7 +480,43 @@
   <data name="LecturaIncompleta" xml:space="preserve">
     <value>Faltan avisos de algunos Centros de Trabajo que no se han podido consultar.</value>
   </data>
+  <data name="SoloCorreo" xml:space="preserve">
+    <value>Si eliges solo el correo, el aviso no aparecerá en el Inicio.</value>
+  </data>
   <data name="CorreoFijo" xml:space="preserve">
-    <value>El correo usa un texto fijo. El asunto y el cuerpo que escribas se guardan, pero todavía no se envían.</value>
+    <value>El correo usa un texto fijo y enlaza al Inicio. El asunto y el cuerpo que escribas se guardan, pero todavía no se envían.</value>
+  </data>
+  <data name="VencimientosInactivos" xml:space="preserve">
+    <value>Las reglas de vencimiento no generan avisos porque la automatización «{0}» no está activa.</value>
+  </data>
+  <data name="SinAvisos" xml:space="preserve">
+    <value>Sin avisos</value>
+  </data>
+  <data name="MotivoSinAvisos" xml:space="preserve">
+    <value>Sin avisos de vencimiento. La automatización está inactiva.</value>
+  </data>
+  <data name="Cobertura" xml:space="preserve">
+    <value>Solo se avisa sobre requisitos de la Empresa contratista. Se excluyen los requisitos de Trabajadores, los documentos que revelan datos de salud y las subidas a contratos con más de una Participación.</value>
+  </data>
+  <data name="FalloTecnico" xml:space="preserve">
+    <value>Se ha producido un error técnico. Vuelve a cargar las reglas en unos minutos.</value>
+  </data>
+  <data name="Ver" xml:space="preserve">
+    <value>Ver regla</value>
+  </data>
+  <data name="VerNombre" xml:space="preserve">
+    <value>Ver la regla {0}</value>
+  </data>
+  <data name="Cerrar" xml:space="preserve">
+    <value>Cerrar regla</value>
+  </data>
+  <data name="PerderCambios" xml:space="preserve">
+    <value>Si recargas las reglas, perderás los cambios sin guardar.</value>
+  </data>
+  <data name="DescartarYRecargar" xml:space="preserve">
+    <value>Descartar cambios y recargar reglas</value>
+  </data>
+  <data name="SeguirEditando" xml:space="preserve">
+    <value>Seguir editando la regla</value>
   </data>
 </root>

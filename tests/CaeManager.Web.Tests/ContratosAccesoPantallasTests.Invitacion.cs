@@ -4,14 +4,18 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -243,8 +247,48 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Invitacion} button").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Actualizar la ficha");
     }
 
-    [Fact]
-    public async Task Si_falla_la_consulta_se_puede_actualizar_y_la_lectura_tardia_no_habilita_otro_contrato()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Perder_la_escritura_con_el_mismo_Id_retira_la_accion_y_relee_una_sola_vez(bool fallaLaRelectura)
+    {
+        var identidad = new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.GestorCae)], "test");
+        var estado = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identidad)));
+        var falla = false;
+        var mediador = Preparar(new MediadorDePrueba
+        {
+            LeerContratoAsync = _ => falla ? throw new InvalidOperationException() : Task.FromResult<ContratoAccesoDto?>(SinVincular()),
+            LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(null, null, false, true, Habilitada: true)),
+        });
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.AddCascadingValue(estado).Add(c => c.Id, ContratoId)));
+        await AbrirInvitacionAsync(cut);
+        PrincipalDelDialogo(cut).TextContent.Trim().Should().Be(EnviarInvitacion);
+
+        identidad.RemoveClaim(identidad.FindFirst(ClaimTypes.Role)!);
+        identidad.AddClaim(new Claim(ClaimTypes.Role, Roles.Consulta));
+        falla = fallaLaRelectura;
+        cut.Render(p => p.Add(c => c.Id, ContratoId));
+        Cargada(cut);
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, ContratoId);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll(Invitacion).Should().BeEmpty();
+        if (fallaLaRelectura)
+            cut.Markup.Should().Contain("No se pudieron cargar los contratos de acceso");
+        else
+            cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Montajes Moncayo");
+
+        cut.Render(p => p.Add(c => c.Id, ContratoId));
+        Cargada(cut);
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle();
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().BeEmpty();
+        cut.FindAll(Invitacion).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_falla_la_consulta_se_puede_actualizar_y_la_lectura_tardia_no_habilita_otro_contrato(bool fallaEnOtro)
     {
         var otro = Guid.NewGuid();
         var mediador = ConInvitacion(null);
@@ -258,7 +302,8 @@ public partial class ContratosAccesoPantallasTests
         var iniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         mediador.LeerInvitacionAsync = id =>
         {
-            if (id != ContratoId) return Task.FromResult<EstadoInvitacionAltaTecDto?>(null);
+            if (id != ContratoId)
+                return fallaEnOtro ? throw new InvalidOperationException() : Task.FromResult<EstadoInvitacionAltaTecDto?>(null);
             iniciada.TrySetResult();
             return lectura.Task;
         };
@@ -277,34 +322,59 @@ public partial class ContratosAccesoPantallasTests
         }
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=vinculo-contrato]"));
-        cut.FindAll(Invitacion).Should().BeEmpty();
+        cut.FindComponent<EditarCondicionesContratoDrawer>().Instance.Contrato.Id.Should().Be(otro);
+        if (fallaEnOtro)
+        {
+            // La excepción deja a la vista cualquier estado que haya escrito la respuesta tardía.
+            cut.Find($"{Invitacion} [role=alert]").TextContent.Should().Contain("No se ha podido consultar");
+            cut.FindAll($"{Invitacion} [role=status]").Should().BeEmpty();
+            cut.FindAll($"{Invitacion} button").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Actualizar la ficha");
+        }
+        else
+            cut.FindAll(Invitacion).Should().BeEmpty();
         mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Select(q => q.ContratoAccesoId)
             .Should().Equal(ContratoId, ContratoId, otro);
     }
 
-    [Fact]
-    public async Task La_recarga_tras_fallar_el_vinculo_no_sustituye_el_contrato_ni_la_version_de_otra_invitacion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_recarga_tras_fallar_el_vinculo_no_sustituye_el_contrato_ni_la_version_de_otra_invitacion(bool duranteLaResolucion)
     {
         var anterior = SinVincular();
         var otro = anterior with { Id = Guid.NewGuid(), Version = Guid.NewGuid() };
         var recargaIniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<ContratoAccesoDto?>? recarga = null;
-        var mediador = new MediadorDePrueba
+        var continuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enRecarga = false;
+        async Task EsperarRecargaAsync()
         {
-            LeerContratoAsync = id =>
+            recargaIniciada.TrySetResult();
+            await continuar.Task;
+        }
+
+        var mediador = Preparar(new MediadorDePrueba
+        {
+            LeerContratoAsync = async id =>
             {
-                if (id != ContratoId) return Task.FromResult<ContratoAccesoDto?>(otro);
-                if (recarga is null) return Task.FromResult<ContratoAccesoDto?>(anterior);
-                recargaIniciada.TrySetResult();
-                return recarga.Task;
+                if (id != ContratoId) return enRecarga ? throw new InvalidOperationException() : otro;
+                if (enRecarga && !duranteLaResolucion) await EsperarRecargaAsync();
+                return anterior;
             },
             LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(null, null, false, true, Habilitada: true)),
             RespuestaVinculo = Result.Fallo(Error.Crear("X.Interno", "Error de vinculación")),
-        };
-        var cut = DetalleSinVincular(mediador);
+        });
+        async Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerDatosAsync(ObtenerDatosDeFilasContratoAccesoQuery consulta)
+        {
+            if (enRecarga && duranteLaResolucion) await EsperarRecargaAsync();
+            return await mediador.Send(consulta);
+        }
+
+        var datos = new MediadorPorFuncion(q => LeerDatosAsync((ObtenerDatosDeFilasContratoAccesoQuery)q));
+        Services.AddScoped(_ => new ResolutorContratosAcceso(datos));
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
         await AbrirVincularAsync(cut);
         cut.WaitForAssertion(() => PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse());
-        recarga = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        enRecarga = true;
         var vinculo = PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
         try
         {
@@ -319,10 +389,20 @@ public partial class ContratosAccesoPantallasTests
         }
         finally
         {
-            recarga.SetResult(anterior);
+            continuar.TrySetResult();
             await vinculo;
         }
 
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudieron cargar los contratos de acceso"));
+        // Antes de resolver, la recarga caducada no debe pedir datos. Después, no debe remontar el cajón de A.
+        datos.Enviadas.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should().HaveCount(duranteLaResolucion ? 2 : 1);
+        cut.FindComponents<EditarCondicionesContratoDrawer>().Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll(Invitacion).Should().BeEmpty();
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle();
+
+        enRecarga = false;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Find($"{Invitacion} button"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().OnlyContain(q => q.IncluirActividades);
@@ -359,8 +439,10 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_doble_clic_envia_una_sola_vez_y_la_respuesta_tardia_no_cambia_el_otro_contrato()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_doble_clic_envia_una_sola_vez_y_la_respuesta_tardia_no_cierra_el_dialogo_de_la_nueva_visita(bool volver)
     {
         var enCurso = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
         var enviado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -381,11 +463,18 @@ public partial class ContratosAccesoPantallasTests
 
         cut.Render(p => p.Add(c => c.Id, otro));
         cut.WaitForAssertion(() => cut.Find($"{Invitacion} button").TextContent.Trim().Should().Be(EnviarInvitacion));
+        if (volver)
+        {
+            cut.Render(p => p.Add(c => c.Id, ContratoId));
+            cut.WaitForAssertion(() => cut.Find($"{Invitacion} button").TextContent.Trim().Should().Be(EnviarInvitacion));
+        }
+        cut.FindComponent<EditarCondicionesContratoDrawer>().Instance.Contrato.Id.Should().Be(volver ? ContratoId : otro);
         await AbrirInvitacionAsync(cut);
         enCurso.SetResult(Result.Fallo(Error.Crear("InvitacionAltaTec.ResultadoIncierto", "interno")));
         await Task.WhenAll(primero, segundo);
 
         mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle().Which.ContratoAccesoId.Should().Be(ContratoId);
+        PrincipalDelDialogo(cut).TextContent.Trim().Should().Be(EnviarInvitacion);
         PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse();
         cut.Find(Invitacion).TextContent.Should().NotContain("No podemos confirmar");
     }

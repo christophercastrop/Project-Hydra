@@ -58,7 +58,7 @@
     <value>Treballador</value>
   </data>
   <data name="Entidad_ReglaAvisoTenantInbound" xml:space="preserve">
-    <value>Regla d'avís d'entrada</value>
+    <value>Regla d’avís</value>
   </data>
   <data name="Entidad_ReglaAvisoCentroInbound" xml:space="preserve">
     <value>Centre de treball de la regla d'avís</value>

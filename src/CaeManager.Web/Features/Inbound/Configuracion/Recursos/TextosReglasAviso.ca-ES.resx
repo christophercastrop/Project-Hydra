@@ -19,7 +19,7 @@
     <value>Afegeix una regla</value>
   </data>
   <data name="NotaActivos" xml:space="preserve">
-    <value>Els avisos interns estan activats. Cada regla utilitza els canals que hagis seleccionat.</value>
+    <value>Els avisos interns estan activats. El correu és genèric i enllaça a l’Inici.</value>
   </data>
   <data name="AvisosInternos" xml:space="preserve">
     <value>Avisos interns</value>
@@ -199,16 +199,16 @@
     <value>Resum periòdic</value>
   </data>
   <data name="AyudaVencimiento" xml:space="preserve">
-    <value>Avisa quan s’acosta el venciment d’un requeriment vigent.</value>
+    <value>Avisa quan s’acosta el venciment d’un requisit vigent de l’Empresa contractista.</value>
   </data>
   <data name="AyudaEstadoDelRequerimiento" xml:space="preserve">
-    <value>Avisa mentre el requeriment continuï en un dels estats triats.</value>
+    <value>Avisa mentre el requisit de l’Empresa contractista continuï en un dels estats triats.</value>
   </data>
   <data name="AyudaDocumentoNuevo" xml:space="preserve">
-    <value>A la passada diària s’avisa un cop per cada document nou pendent de validar.</value>
+    <value>A la revisió diària s’avisa un cop per cada document nou de l’Empresa contractista pendent de validar si el contracte té una sola Participació.</value>
   </data>
   <data name="AyudaResumenPeriodico" xml:space="preserve">
-    <value>Agrupa els avisos de la setmana en un sol missatge.</value>
+    <value>El resum setmanal és un recordatori sense detalls. El correu és genèric i enllaça a l’Inici.</value>
   </data>
   <data name="Umbral" xml:space="preserve">
     <value>Llindar i repetició</value>
@@ -247,7 +247,7 @@
     <value>dies</value>
   </data>
   <data name="Inmediato" xml:space="preserve">
-    <value>Amb Rebutjat i Incomplet, indica 0 per avisar un cop per rebuig a la passada diària.</value>
+    <value>Amb Rebutjat i Incomplet, indica 0 per avisar un cop per rebuig a la revisió diària.</value>
   </data>
   <data name="DiaResumen" xml:space="preserve">
     <value>Dia del resum setmanal</value>
@@ -310,7 +310,7 @@
     <value>Resum setmanal</value>
   </data>
   <data name="Rechazo inmediato" xml:space="preserve">
-    <value>Rebuig a la passada diària</value>
+    <value>Rebuig a la revisió diària</value>
   </data>
   <data name="Vencimiento a 30 días" xml:space="preserve">
     <value>Venciment a 30 dies</value>
@@ -379,7 +379,7 @@
     <value>Vençut en tolerància fins al 05/12</value>
   </data>
   <data name="Ejemplo" xml:space="preserve">
-    <value>Formació en treballs en altura</value>
+    <value>Pòlissa de responsabilitat civil</value>
   </data>
   <data name="EmpresaEjemplo" xml:space="preserve">
     <value>Muntatges Moncayo S.L.</value>
@@ -406,13 +406,13 @@
     <value>{0} i {1} fins que venç</value>
   </data>
   <data name="UnaVez" xml:space="preserve">
-    <value>Un cop per rebuig a la passada diària ({0})</value>
+    <value>Un cop per rebuig a la revisió diària ({0})</value>
   </data>
   <data name="Mientras" xml:space="preserve">
     <value>Es repeteix {0} mentre estigui en un d’aquests estats: {1}</value>
   </data>
   <data name="AlRecibir" xml:space="preserve">
-    <value>A la passada diària després de rebre un document pendent de validar</value>
+    <value>A la revisió diària després de rebre un document pendent de validar</value>
   </data>
   <data name="Semanal" xml:space="preserve">
     <value>Resum setmanal els {0}</value>
@@ -439,7 +439,7 @@
     <value>Resum setmanal de {Centro}</value>
   </data>
   <data name="CuerpoResumenPeriodico" xml:space="preserve">
-    <value>Revisa el resum de requeriments de {Centro}.</value>
+    <value>Revisa els requeriments de {Centro}.</value>
   </data>
   <data name="Historial" xml:space="preserve">
     <value>Historial de canvis</value>
@@ -480,7 +480,43 @@
   <data name="LecturaIncompleta" xml:space="preserve">
     <value>Falten avisos d’alguns Centres de Treball que no s’han pogut consultar.</value>
   </data>
+  <data name="SoloCorreo" xml:space="preserve">
+    <value>Si tries només el correu, l’avís no apareixerà a l’Inici.</value>
+  </data>
   <data name="CorreoFijo" xml:space="preserve">
-    <value>El correu fa servir un text fix. L’assumpte i el cos que escriguis es desen, però encara no s’envien.</value>
+    <value>El correu fa servir un text fix i enllaça a l’Inici. L’assumpte i el cos que escriguis es desen, però encara no s’envien.</value>
+  </data>
+  <data name="VencimientosInactivos" xml:space="preserve">
+    <value>Les regles de venciment no generen avisos perquè l’automatització «{0}» no està activa.</value>
+  </data>
+  <data name="SinAvisos" xml:space="preserve">
+    <value>Sense avisos</value>
+  </data>
+  <data name="MotivoSinAvisos" xml:space="preserve">
+    <value>Sense avisos de venciment. L’automatització està inactiva.</value>
+  </data>
+  <data name="Cobertura" xml:space="preserve">
+    <value>Només s’avisa sobre requisits de l’Empresa contractista. Se n’exclouen els requisits de Treballadors, els documents que revelen dades de salut i les pujades a contractes amb més d’una Participació.</value>
+  </data>
+  <data name="FalloTecnico" xml:space="preserve">
+    <value>S’ha produït un error tècnic. Torna a carregar les regles d’aquí a uns minuts.</value>
+  </data>
+  <data name="Ver" xml:space="preserve">
+    <value>Veure la regla</value>
+  </data>
+  <data name="VerNombre" xml:space="preserve">
+    <value>Veure la regla {0}</value>
+  </data>
+  <data name="Cerrar" xml:space="preserve">
+    <value>Tanca la regla</value>
+  </data>
+  <data name="PerderCambios" xml:space="preserve">
+    <value>Si tornes a carregar les regles, perdràs els canvis sense desar.</value>
+  </data>
+  <data name="DescartarYRecargar" xml:space="preserve">
+    <value>Descarta els canvis i torna a carregar les regles</value>
+  </data>
+  <data name="SeguirEditando" xml:space="preserve">
+    <value>Continua editant la regla</value>
   </data>
 </root>

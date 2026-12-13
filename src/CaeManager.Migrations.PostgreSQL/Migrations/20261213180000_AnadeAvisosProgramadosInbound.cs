@@ -31,6 +31,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     Asunto = table.Column<string>(type: "text", maxLength: 200, nullable: false),
                     Cuerpo = table.Column<string>(type: "text", maxLength: 4000, nullable: false),
                     Retirada = table.Column<bool>(type: "boolean", nullable: false),
+                    RevisionProgramacion = table.Column<int>(type: "integer", nullable: false),
                     Revision = table.Column<int>(type: "integer", nullable: false)
                 },
                 constraints: table =>
@@ -188,7 +189,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     public."AvisosProgramados" TO cae_app_runtime;
                 GRANT UPDATE ("Nombre", "Disparador", "DiasUmbral", "RepetirCadaDias", "Estados", "DiaResumen",
                     "TodosLosCentros", "PorCorreo", "AlIniciarSesion", "Asunto", "Cuerpo",
-                    "Activa", "ActivaDesde", "Retirada", "Revision") ON public."ReglasAvisoInbound" TO cae_app_runtime;
+                    "Activa", "ActivaDesde", "Retirada", "Revision", "RevisionProgramacion") ON public."ReglasAvisoInbound" TO cae_app_runtime;
                 GRANT UPDATE ("Estado", "Intentos", "ReservadoEnUtc", "EntregadoEnUtc") ON public."AvisosProgramados" TO cae_app_runtime;
 
                 -- Marcas internas de PostgreSQL. El xid8 cubre los puntos de guardado y el inicio distingue restauraciones.
@@ -200,8 +201,32 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     SET search_path TO 'pg_catalog', 'pg_temp'
                     AS $$
                 BEGIN
-                    IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" OR public.app_ctx_usuario_id() IS NULL THEN
-                        RAISE EXCEPTION 'Se requiere el contexto firmado del Tenant TCE y del usuario.' USING ERRCODE = '42501';
+                    IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" THEN
+                        RAISE EXCEPTION 'Se requiere el contexto firmado del Tenant TCE.' USING ERRCODE = '42501';
+                    END IF;
+                    -- El sexto campo de la carga firmada v1 distingue el ámbito explícito de Sistema.
+                    IF public.app_ctx_usuario_id() IS NULL AND (
+                        TG_OP = 'INSERT' AND split_part(current_setting('app.contexto', true), '|', 6) = 'ambito'
+                        AND NEW."DeSerie" AND NEW."Activa" AND NOT NEW."Retirada" AND NEW."TodosLosCentros"
+                        AND NEW."ActivaDesde" = (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date
+                        AND NEW."Revision" = 1 AND NEW."RevisionProgramacion" = 1
+                        AND NEW."PorCorreo" AND NEW."AlIniciarSesion" AND NEW."RepetirCadaDias" = 0
+                        AND NEW."Asunto" = NEW."Nombre"
+                        AND NEW."Cuerpo" = CASE WHEN NEW."Disparador" = 'ResumenPeriodico'
+                            THEN 'Revisa el resumen semanal de requerimientos del Centro {Centro}.'
+                            ELSE 'Revisa el requerimiento «{requerimiento}» del Centro {Centro}.' END
+                        AND EXISTS (
+                            SELECT 1 FROM (VALUES
+                                ('Resumen semanal', 'ResumenPeriodico', 0, 1, ARRAY[]::integer[]),
+                                ('Vencimiento a 30 días', 'Vencimiento', 30, NULL, ARRAY[]::integer[]),
+                                ('Vencimiento a 15 días', 'Vencimiento', 15, NULL, ARRAY[]::integer[]),
+                                ('Vencimiento a 7 días', 'Vencimiento', 7, NULL, ARRAY[]::integer[]),
+                                ('Rechazo inmediato', 'EstadoDelRequerimiento', 0, NULL, ARRAY[2,4])
+                            ) AS serie(nombre, disparador, dias, dia, estados)
+                            WHERE (serie.nombre, serie.disparador, serie.dias, serie.dia, serie.estados)
+                                IS NOT DISTINCT FROM (NEW."Nombre", NEW."Disparador", NEW."DiasUmbral", NEW."DiaResumen", NEW."Estados"))
+                    ) IS NOT TRUE THEN
+                        RAISE EXCEPTION 'Sin usuario solo se admite el alta inicial de serie por Sistema.' USING ERRCODE = '42501';
                     END IF;
                     IF TG_OP = 'UPDATE' THEN
                         IF OLD."Retirada" OR NEW."Revision" <= OLD."Revision"
@@ -210,6 +235,20 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             RAISE EXCEPTION 'Cambio de regla de aviso no válido.'
                                 USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ReglasAvisoInbound_Cambio';
                         END IF;
+                        IF (NEW."Activa", NEW."ActivaDesde", NEW."Retirada", NEW."TodosLosCentros", NEW."PorCorreo",
+                            NEW."AlIniciarSesion", NEW."Disparador", NEW."DiasUmbral", NEW."RepetirCadaDias", NEW."DiaResumen", NEW."Estados")
+                            IS DISTINCT FROM (OLD."Activa", OLD."ActivaDesde", OLD."Retirada", OLD."TodosLosCentros", OLD."PorCorreo",
+                            OLD."AlIniciarSesion", OLD."Disparador", OLD."DiasUmbral", OLD."RepetirCadaDias", OLD."DiaResumen", OLD."Estados")
+                            AND NEW."RevisionProgramacion" = OLD."RevisionProgramacion" THEN
+                            NEW."RevisionProgramacion" := NEW."Revision";
+                        END IF;
+                        IF NEW."RevisionProgramacion" <> OLD."RevisionProgramacion"
+                            AND NEW."RevisionProgramacion" <= OLD."Revision" THEN
+                            RAISE EXCEPTION 'Revisión de programación obsoleta.' USING ERRCODE = 'check_violation';
+                        END IF;
+                    END IF;
+                    IF NEW."RevisionProgramacion" NOT BETWEEN 1 AND NEW."Revision" THEN
+                        RAISE EXCEPTION 'Revisión de programación no válida.' USING ERRCODE = 'check_violation';
                     END IF;
                     -- Toda edición, incluido el cambio de TodosLosCentros, exige una revisión mayor.
                     NEW."TransaccionDeRevision" := pg_current_xact_id();

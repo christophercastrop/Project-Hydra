@@ -74,7 +74,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
         await using var lectura = Contexto(_tceX.Id, sistema: true);
         (await lectura.EntregasAvisoInbound.SingleAsync()).UsuarioId.Should().Be(local);
-        (await lectura.ReglasAvisoInbound.CountAsync()).Should().Be(1);
+        (await lectura.ReglasAvisoInbound.CountAsync(r => !r.DeSerie)).Should().Be(1);
     }
 
     [Theory]
@@ -149,6 +149,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
     [Theory]
     [InlineData("vigente")]
+    [InlineData("texto")]
     [InlineData("resumenTrasMedianoche")]
     [InlineData("vencido")]
     [InlineData("centro")]
@@ -177,6 +178,11 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await EnvejecerReservaAsync(id);
         switch (cambio)
         {
+            case "texto":
+                var editable = await datos.ReglasAvisoInbound.SingleAsync(r => r.Id == regla.Id);
+                editable.Editar("Nuevo nombre", pauta, dia);
+                editable.EditarMensaje(true, true, "Otro asunto", "Otro cuerpo");
+                break;
             case "resumenTrasMedianoche":
                 _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
                 break;
@@ -199,7 +205,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         }
         await datos.SaveChangesAsync();
 
-        var vigente = cambio == "vigente" || resumen;
+        var vigente = cambio is "vigente" or "texto" || resumen;
         var inicio = await LeerInicioAsync();
         var correo = new CanalDePrueba();
         var reintento = await EjecutarAvisosAsync(_tceX.Id, correo);
@@ -224,6 +230,50 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                 new LineaVigente(), new AlcanceDatosServiceFalso(), new ReglasAvisoInboundRepository(lectura),
                 _relojAvisos, new(true)).Handle(new(), default)).Elementos;
         }
+    }
+
+    [Theory]
+    [InlineData("canal")]
+    [InlineData("pauta")]
+    [InlineData("centros")]
+    public async Task La_revision_nueva_recupera_solo_lo_pendiente_del_mismo_dia(string cambio)
+    {
+        _relojAvisos.Ahora = DateTimeOffset.UtcNow;
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var regla = ReglaAvisoTenantInbound.Propia("Aviso", PautaAvisoInbound.Vencimiento(7), hoy, true);
+        regla.EditarMensaje(true, true, "Aviso", "Revisa los requisitos.");
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+        var primero = new CanalDePrueba { AceptarCorreo = false };
+        (await EjecutarAvisosAsync(_tceX.Id, primero)).Entregados.Should().Be(1);
+
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var editable = await datos.ReglasAvisoInbound.SingleAsync(r => r.Id == regla.Id);
+        if (cambio == "canal")
+            editable.EditarMensaje(true, false, "Aviso", "Revisa los requisitos.");
+        else if (cambio == "pauta")
+            editable.Editar(editable.Nombre, PautaAvisoInbound.Vencimiento(7, 2), hoy);
+        else
+        {
+            var id = await datos.Centros.Select(c => c.Id).SingleAsync();
+            editable.EditarCentrosVisibles(false, [id], new HashSet<Guid> { id }, hoy, true);
+        }
+        await datos.SaveChangesAsync();
+
+        var segundo = new CanalDePrueba();
+        var resultado = await EjecutarAvisosAsync(_tceX.Id, segundo);
+        resultado.Programados.Should().Be(1);
+        resultado.Entregados.Should().Be(1);
+        segundo.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        (await EjecutarAvisosAsync(_tceX.Id, segundo)).Programados.Should().Be(0);
+        var avisos = await datos.AvisosProgramados.AsNoTracking().Include(a => a.Entregas).ToListAsync();
+        avisos.Should().HaveCount(2);
+        avisos.Single(a => a.Estado == EstadoEntregaAvisoInbound.Descartado).MotivoDescarte
+            .Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
+        avisos.Single(a => a.Estado == EstadoEntregaAvisoInbound.Entregado).RevisionProgramada
+            .Should().Be(editable.RevisionProgramacion);
+        avisos.SelectMany(a => a.Entregas).Where(e => e.Estado == EstadoEntregaAvisoInbound.Entregado)
+            .Select(e => e.Canal).Should().BeEquivalentTo([CanalAvisoInbound.InicioSesion, CanalAvisoInbound.Correo]);
     }
 
     [Theory]
@@ -260,7 +310,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                         evidencia.TenantOrigenId, evidencia.TipoDocumentoId, _usuarioX, DiaDeNegocio.Hoy(_relojAvisos).AddDays(90)));
                     break;
                 case "revision":
-                    (await escritura.ReglasAvisoInbound.SingleAsync()).CambiarEstado(false, DiaDeNegocio.Hoy(_relojAvisos));
+                    (await escritura.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie)).CambiarEstado(false, DiaDeNegocio.Hoy(_relojAvisos));
                     break;
             }
             await escritura.SaveChangesAsync();
@@ -297,7 +347,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using (var escritura = Contexto(_tceX.Id, _usuarioX))
         {
             (await escritura.Users.SingleAsync(u => u.Id == local)).EmailConfirmed = false;
-            (await escritura.ReglasAvisoInbound.SingleAsync()).EditarMensaje(true, true, "Aviso", "Revisa los requisitos.");
+            (await escritura.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie)).EditarMensaje(true, true, "Aviso", "Revisa los requisitos.");
             await escritura.SaveChangesAsync();
         }
 
@@ -353,6 +403,32 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
         await using var lectura = Contexto(_tceX.Id, sistema: true);
         (await lectura.EntregasAvisoInbound.CountAsync(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_aviso_sin_destinos_pendientes_no_consume_la_cota_del_resumen_nuevo()
+    {
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var regla = ReglaAvisoTenantInbound.Propia("Aviso", PautaAvisoInbound.Vencimiento(7), hoy, true);
+        regla.EditarMensaje(true, true, regla.Asunto, regla.Cuerpo);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+        var primero = new CanalDePrueba { AceptarCorreo = false };
+        (await EjecutarAvisosAsync(_tceX.Id, primero)).Entregados.Should().Be(1);
+
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var editable = await datos.ReglasAvisoInbound.SingleAsync(r => r.Id == regla.Id);
+        editable.EditarMensaje(false, true, editable.Asunto, editable.Cuerpo);
+        // Los resúmenes se programan después de los avisos individuales.
+        var resumen = ReglaAvisoTenantInbound.Propia("Resumen", PautaAvisoInbound.ResumenSemanal(hoy.DayOfWeek), hoy, true);
+        datos.ReglasAvisoInbound.Add(resumen);
+        await datos.SaveChangesAsync();
+
+        var segundo = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, segundo, limite: 1)).Programados.Should().Be(1);
+        segundo.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        (await datos.AvisosProgramados.SingleAsync(a => a.ReglaId == resumen.Id)).Estado
+            .Should().Be(EstadoEntregaAvisoInbound.Entregado);
     }
 
     [Fact]
@@ -643,6 +719,33 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_correo_aceptado_se_reenvia_si_cambia_la_pauta_antes_de_confirmar()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var primero = new CanalDePrueba(async _ =>
+        {
+            await using var escritura = Contexto(_tceX.Id, _usuarioX);
+            var regla = await escritura.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
+            regla.Editar(regla.Nombre, PautaAvisoInbound.Vencimiento(7, 2), DiaDeNegocio.Hoy(_relojAvisos));
+            await escritura.SaveChangesAsync();
+            return true;
+        });
+
+        (await EjecutarAvisosAsync(_tceX.Id, primero)).Entregados.Should().Be(0);
+        primero.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        await using var lectura = Contexto(_tceX.Id);
+        (await lectura.EntregasAvisoInbound.SingleAsync()).MotivoDescarte
+            .Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
+
+        var segundo = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, segundo)).Entregados.Should().Be(1);
+        (await EjecutarAvisosAsync(_tceX.Id, segundo)).Programados.Should().Be(0);
+        segundo.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        segundo.Usuarios.Should().Equal(local);
+    }
+
+    [Fact]
     public async Task La_cancelacion_tras_aceptar_no_interrumpe_la_confirmacion()
     {
         var local = await CrearGestorCaeAsync(_tceX.Id);
@@ -658,6 +761,33 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         _relojAvisos.Plazos.Last().Plazo.Should().Be(TimeSpan.FromSeconds(30));
         await using var lectura = Contexto(_tceX.Id);
         (await lectura.EntregasAvisoInbound.SingleAsync()).Estado.Should().Be(EstadoEntregaAvisoInbound.Entregado);
+    }
+
+    [Fact]
+    public async Task La_pauta_editada_hoy_no_regenera_el_aviso_pendiente_de_ayer()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var ayer = DiaDeNegocio.Hoy(_relojAvisos);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var cerrado = new CanalDePrueba { AceptarCorreo = false };
+        (await EjecutarAvisosAsync(_tceX.Id, cerrado)).Fallidos.Should().Be(1);
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var regla = await datos.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
+        regla.Editar(regla.Nombre, PautaAvisoInbound.Vencimiento(7, 2), DiaDeNegocio.Hoy(_relojAvisos));
+        await datos.SaveChangesAsync();
+
+        var canal = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        canal.Canales.Should().BeEmpty();
+        var anterior = await datos.AvisosProgramados.SingleAsync();
+        anterior.DiaPrevisto.Should().Be(ayer);
+        anterior.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Entregados.Should().Be(1);
+        (await datos.AvisosProgramados.AnyAsync(a => a.DiaPrevisto == ayer.AddDays(2))).Should().BeTrue();
     }
 
     [Fact]
@@ -869,7 +999,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var datos = Contexto(_tceX.Id, _usuarioX);
         var grupo = new GrupoDestinoAvisoInbound();
         datos.GruposDestinoAvisoInbound.Add(grupo);
-        var aviso = AvisoProgramadoInbound.Programar(grupo.Id, await datos.ReglasAvisoInbound.SingleAsync(),
+        var aviso = AvisoProgramadoInbound.Programar(grupo.Id, await datos.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie),
             Guid.NewGuid(), DiaDeNegocio.Hoy(_relojAvisos));
         datos.AvisosProgramados.Add(aviso);
         await datos.SaveChangesAsync();
@@ -880,6 +1010,114 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await datos.Entry(aviso).ReloadAsync();
         aviso.Intentos.Should().Be(0);
         aviso.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.SinDestinatarios);
+    }
+
+    [Fact]
+    public async Task Sin_linea_Inbound_vigente_no_se_crean_reglas_ni_grupo()
+    {
+        (await EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba())).Fallidos.Should().Be(0);
+        await using var datos = Contexto(_tceX.Id);
+        (await datos.ReglasAvisoInbound.AnyAsync()).Should().BeFalse();
+        (await datos.GruposDestinoAvisoInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_alta_concurrente_respeta_el_interruptor_y_las_cinco_pautas_de_serie(bool pausarAntes)
+    {
+        _relojAvisos.Ahora = DateTimeOffset.UtcNow;
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], sinReglas: true);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        await EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba(), habilitado: () => false);
+        (await datos.ReglasAvisoInbound.AnyAsync()).Should().BeFalse();
+        (await datos.GruposDestinoAvisoInbound.AnyAsync()).Should().BeFalse();
+        (await datos.AvisosProgramados.AnyAsync()).Should().BeFalse();
+
+        var iniciales = ReglaAvisoTenantInbound.DeSerieIniciales(hoy);
+        var siete = iniciales.Single(r => r.DiasUmbral == 7);
+        if (pausarAntes)
+        {
+            siete.CambiarEstado(false, hoy);
+            datos.Add(siete);
+            await datos.SaveChangesAsync();
+        }
+
+        await Task.WhenAll(EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba()),
+            EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba()));
+        var filas = await datos.ReglasAvisoInbound.AsNoTracking().ToListAsync();
+        filas.Should().HaveCount(5);
+        // Las cinco filas C# deben pasar la lista cerrada del disparador PostgreSQL.
+        foreach (var inicial in iniciales)
+        {
+            var fila = filas.Single(r => r.Nombre == inicial.Nombre);
+            fila.Should().BeEquivalentTo(inicial, o => o.ComparingByMembers<ReglaAvisoTenantInbound>()
+                .Excluding(r => r.Id).Excluding(r => r.TenantId));
+            if (!inicial.Activa)
+                fila.Id.Should().Be(inicial.Id);
+        }
+        var reglaId = filas.Single(r => r.DiasUmbral == 7).Id;
+        (await datos.AvisosProgramados.CountAsync(a => a.ReglaId == reglaId)).Should().Be(pausarAntes ? 0 : 1);
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy);
+        (await EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba())).Programados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_primera_pasada_incompleta_recupera_la_ocurrencia_unica_al_cruzar_medianoche_de_Madrid()
+    {
+        _relojAvisos.Ahora = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(Dia.AddDays(1))).AddMinutes(-1);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        await using var datos = Contexto(_tceX.Id);
+        var fallo = new LecturasDelCentro(await datos.Centros.Select(c => c.Id).SingleAsync(), fallar: true);
+        var canal = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, canal, lector: fallo)).Fallidos.Should().BePositive();
+        var grupo = await datos.GruposDestinoAvisoInbound.AsNoTracking().SingleAsync();
+        grupo.PrimeraPasadaIntentada.Should().Be(Dia);
+        grupo.UltimaPasadaCompletada.Should().BeNull();
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(2);
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Entregados.Should().Be(1);
+        (await datos.AvisosProgramados.SingleAsync()).DiaPrevisto.Should().Be(Dia);
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(Dia.AddDays(1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_una_correspondencia_con_fecha_acreditada_programa_Documento_nuevo(bool auditarCambio)
+    {
+        _relojAvisos.Ahora = DateTimeOffset.UtcNow.AddDays(-2);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var regla = ReglaAvisoTenantInbound.Propia("Nuevo", PautaAvisoInbound.DocumentoNuevo(),
+            DiaDeNegocio.Hoy(_relojAvisos), true);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+        await using var datos = Contexto(_tceX.Id, _usuarioX, actor: new ActorAvisos(ActorAuditoria.Normal(_usuarioX)));
+        var evidencia = await datos.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
+        var entrada = PendienteValidacionInbound.Indexar(new(evidencia.ContratoAccesoId, Guid.NewGuid()),
+            null, null, _relojAvisos.Ahora.UtcDateTime);
+        datos.Add(entrada);
+        await datos.SaveChangesAsync();
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        var canal = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Exclusiones["DocumentoSinTipo"].Should().Be(1);
+        await using var cambio = Contexto(_tceX.Id, _usuarioX,
+            actor: auditarCambio ? new ActorAvisos(ActorAuditoria.Normal(_usuarioX)) : null);
+        (await cambio.PendientesValidacionInbound.SingleAsync()).CorresponderTipo(evidencia.TipoDocumentoId);
+        await cambio.SaveChangesAsync();
+        _relojAvisos.Ahora = DateTimeOffset.UtcNow;
+        var resultado = await EjecutarAvisosAsync(_tceX.Id, canal);
+        if (auditarCambio)
+        {
+            resultado.Entregados.Should().Be(1);
+            (await datos.AvisosProgramados.SingleAsync()).DiaPrevisto.Should().Be(DiaDeNegocio.Hoy(_relojAvisos));
+        }
+        else
+        {
+            resultado.Exclusiones["DocumentoSinFechaDeTipo"].Should().Be(1);
+            resultado.Programados.Should().Be(0);
+        }
     }
 
     private async Task<ResultadoAvisosInternosInbound> EjecutarAvisosAsync(Guid tenantId, CanalDePrueba canal,
@@ -918,7 +1156,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     private async Task PrepararEjecucionAsync(Guid tenantId, Guid usuarioId, Guid tenantTecId,
-        Guid[] locales, Guid? parcial = null, Guid? externo = null, ReglaAvisoTenantInbound? regla = null, int diasParaVencer = 7)
+        Guid[] locales, Guid? parcial = null, Guid? externo = null, ReglaAvisoTenantInbound? regla = null, int diasParaVencer = 7,
+        bool sinReglas = false)
     {
         using var calendario = DiaDeNegocio.FijarRelojEnEsteFlujo(_relojAvisos);
         var ahora = _relojAvisos.Ahora.UtcDateTime;
@@ -979,7 +1218,16 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         datos.EvidenciasInbound.Add(EvidenciaParaAviso(contrato.Id, tenantTecId, formacion.Id, usuarioId, hoy.AddDays(7), Guid.NewGuid()));
         await datos.SaveChangesAsync();
 
+        if (sinReglas)
+            return;
+
+        // Estas pruebas aíslan una pauta propia. Las de alta automática parten del Tenant sin filas.
         await using var escritura = Contexto(tenantId, usuarioId);
+        foreach (var inicial in ReglaAvisoTenantInbound.DeSerieIniciales(hoy))
+        {
+            inicial.CambiarEstado(false, hoy);
+            escritura.ReglasAvisoInbound.Add(inicial);
+        }
         escritura.ReglasAvisoInbound.Add(regla ?? ReglaAvisoTenantInbound.Propia("Vence", PautaAvisoInbound.Vencimiento(7), hoy, true));
         await escritura.SaveChangesAsync();
     }

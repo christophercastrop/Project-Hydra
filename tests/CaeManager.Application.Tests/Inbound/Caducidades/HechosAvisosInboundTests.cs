@@ -87,6 +87,23 @@ public class HechosAvisosInboundTests
     }
 
     [Fact]
+    public void Documento_nuevo_usa_el_instante_mas_tardio_entre_entrada_y_correspondencia_en_Madrid()
+    {
+        var entrada = Pendiente(null);
+        var manana = Ahora.AddDays(1);
+        HechoParaAvisoInbound Leer(DateTime fecha) => Hechos([], pendientes: [entrada], ahora: manana,
+            fechasTipo: new Dictionary<Guid, DateTime?> { [entrada.Id] = fecha }).Single();
+        Hechos([], pendientes: [entrada], fechasTipo: new Dictionary<Guid, DateTime?> { [entrada.Id] = null })
+            .Should().BeEmpty();
+        Leer(Ahora.AddDays(-1)).Desde.Should().Be(Hoy);
+        var tardia = Leer(manana);
+        tardia.Desde.Should().Be(Hoy.AddDays(1));
+        var regla = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Nuevo", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        AvisosInternosInbound.Evaluar(tardia.Desde, tardia.Desde, Guid.NewGuid(), [regla], tardia, true)
+            .Single().Clave.DiaPrevisto.Should().Be(tardia.Desde);
+    }
+
+    [Fact]
     public void Ni_salud_ni_Trabajadores_generan_claves_tampoco_para_el_resumen()
     {
         var pendiente = Pendiente(null);
@@ -239,11 +256,11 @@ public class HechosAvisosInboundTests
 
     private IEnumerable<HechoParaAvisoInbound> Hechos(IReadOnlyList<EvidenciaInbound> evidencias,
         IReadOnlyList<VeredictoInbound>? veredictos = null, IReadOnlyList<PendienteValidacionInbound>? pendientes = null,
-        bool salud = false, DateTime? ahora = null)
+        bool salud = false, DateTime? ahora = null, IReadOnlyDictionary<Guid, DateTime?>? fechasTipo = null)
     {
         var nivel = new NivelRequisitoExigido([new(ModoVigenciaRequisito.LaPoneElDocumento, null)],
             "Documento", 2, salud, new HashSet<Guid> { _tipo }, new HashSet<Guid>());
         return HechosAvisosInbound.DeRequisito(_centro, _contrato, _participacion, new("Documento", _tipo, [nivel]),
-            evidencias, pendientes ?? [], veredictos ?? [], ahora ?? Ahora);
+            evidencias, pendientes ?? [], veredictos ?? [], ahora ?? Ahora, fechasTipo);
     }
 }

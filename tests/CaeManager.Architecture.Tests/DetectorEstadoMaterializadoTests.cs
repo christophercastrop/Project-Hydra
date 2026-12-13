@@ -182,6 +182,7 @@ public class DetectorEstadoMaterializadoTests
             "GeneradorExportacionCompletaHostedService.cs", // reclama una solicitud de exportación (#2008) y abre la foto de solo lectura del núcleo; no toca entradas
             "EventoWebhookRepository.cs",              // registra un webhook; no toca entradas
             "DespachadorBandejaSalida.cs",             // reclama un lote de la bandeja de salida (IN-41b); no toca entradas. Cada suscriptor va por ITransaccionDeComando
+            "EjecutorAvisosInternosInbound.cs",        // programa y entrega avisos internos (B-31), con un contexto nuevo por reintento; solo escribe reglas de serie, grupos de destino y avisos, no toca entradas
             "TransicionLineaBaseCompactada.cs",        // migraciones, conexión propia
             "ReparacionAdjuntosTemporales.cs",         // modo manual: solo cambia rutas de adjuntos, ninguna entrada del cálculo
         };
