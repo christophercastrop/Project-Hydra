@@ -33,15 +33,19 @@ public class InboundConfiguracionTests : BunitContext
 
     private readonly ReglasFalso _reglas = new();
     private readonly GobiernoFalso _gobierno = new();
+    private readonly MediadorPorFuncion _mediador;
+    private Func<ObtenerConfiguracionInboundQuery, ConfiguracionInboundDto?> _leer = _ => null;
 
     public InboundConfiguracionTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
-        Services.AddScoped<ISender>(_ => _reglas);
         Services.AddScoped<IServicioReglasAviso, ServicioReglasAvisoConBackend>();
         Services.AddScoped<IServicioGobiernoInbound>(_ => _gobierno);
+        _mediador = new MediadorPorFuncion(p => _leer((ObtenerConfiguracionInboundQuery)p));
+        Services.AddScoped<ISender>(_ => new EmisorConfiguracion(_reglas, _mediador));
+        Services.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
         this.ConRolDeEscritura(Roles.Administrador);
     }
 
@@ -411,15 +415,199 @@ public class InboundConfiguracionTests : BunitContext
          new TipoRequisitoConvalidable("vehiculo/seguro", "Seguro", "Vehículo"), new TipoRequisitoConvalidable("empresa/seguro", "Seguro", "Empresa")],
         [new CambioGobierno(new DateTime(2026, 11, 2, 10, 5, 0), "Elena Gracia Sanz", "Activó la convalidación entre Tenants TCE con Conservas Moncayo Norte S.A. y 1 tipo de requisito.")]);
 
+    private static readonly Guid Autor = Guid.Parse("aabbccdd-1234-4321-8765-123456abcdef");
+    private static readonly DateTime Instante = new(2026, 11, 2, 10, 5, 0, DateTimeKind.Utc);
+
+    private static ConfiguracionInboundDto Lectura(ConfiguracionInboundTenant configuracion, int? antesDeVersion = null) =>
+        new(configuracion.NumeroVersion, configuracion.NumeroVersion == 0,
+            [.. Enum.GetValues<CadenaInbound>().Select(c =>
+                new InterruptorCadenaInboundDto(c, CambioConfiguracionInbound.CodigoDe(c), configuracion.ModoDe(c)))],
+            configuracion.AltaPorCif,
+            [.. configuracion.Historial.Reverse()
+                .Where(c => antesDeVersion is null || c.VersionNueva < antesDeVersion)
+                .Take(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial)
+                .Select(c => new CambioConfiguracionInboundDto(c.VersionAnterior, c.VersionNueva, c.Ajuste,
+                    c.ValorAnterior, c.ValorNuevo, c.CambiadoPorUsuarioId, c.CambiadoEnUtc))]);
+
     [Fact]
-    public void El_gobierno_sin_backend_dice_que_no_esta_disponible_y_no_pinta_ajustes()
+    public void Sin_fila_se_consultan_diez_automatizaciones_apagadas_sin_crear_configuracion()
+    {
+        _leer = _ => Lectura(ConfiguracionInboundTenant.PorOmision());
+
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Versión 0.").And.Contain("valores predeterminados")
+            .And.Contain("El registro automático de vencimientos está apagado. La comprobación de requisitos sigue funcionando.");
+        cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(10);
+        cut.FindAll("[data-pieza=cadenas] tbody td:nth-child(2)").Select(c => c.TextContent.Trim())
+            .Should().Equal(Enumerable.Repeat("Apagada", 10));
+        cut.Find("[data-pieza=historial-cadenas]").TextContent.Should().Contain("Todavía no se ha cambiado ningún ajuste.");
+        _mediador.Enviadas.Should().ContainSingle().Which.Should().BeOfType<ObtenerConfiguracionInboundQuery>();
+    }
+
+    [Fact]
+    public void El_modo_guardado_no_promete_reacciones_y_el_historial_muestra_los_valores_sin_identificar_al_autor()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.SoloProponer, Autor, Instante);
+        configuracion.CambiarModo(CadenaInbound.ContratoFinalizado, ModoCadena.Activa, Autor, Instante);
+        configuracion.CambiarAltaPorCif(ModoAltaPorCif.Automatica, Autor, Instante);
+        _leer = _ => Lectura(configuracion);
+
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Versión 3.").And.Contain("ajustes guardados");
+        var filas = cut.FindAll("[data-pieza=cadenas] tbody tr");
+        filas[0].TextContent.Should().Contain("Solo proponer").And.Contain("Se registran vencimientos de algunos documentos. No se envían avisos.");
+        filas[1].TextContent.Should().Contain("Finaliza un contrato de acceso").And.Contain("Activa");
+        filas.Skip(1).Should().HaveCount(9).And.OnlyContain(f => f.TextContent.Contains("Esta automatización aún no está disponible."));
+        var historial = cut.FindAll("[data-pieza=historial-cadenas] tbody tr");
+        historial.Select(f => f.Children[0].TextContent).Should().Equal("3", "2", "1");
+        historial[0].TextContent.Should().Contain("relaciones empresariales").And.Contain("Con aceptación previa").And.Contain("Automática");
+        historial[1].Children.Select(c => c.TextContent.Trim()).Should()
+            .Equal("2", "02/11/2026 11:05", "Finaliza un contrato de acceso", "Apagada", "Activa");
+        historial[2].TextContent.Should().Contain("Solo proponer");
+        cut.Markup.Should().NotContain(Autor.ToString()).And.NotContain("C-1").And.NotContain("SoloProponer").And.NotContain("AltaPorCif");
+    }
+
+    [Fact]
+    public void Las_cadenas_se_leen_aunque_la_convalidacion_no_este_disponible()
+    {
+        _leer = _ => Lectura(ConfiguracionInboundTenant.PorOmision());
+
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura");
+        cut.Find(".contenedor-pagina").TextContent.Should().Contain("La convalidación entre organizaciones aún no está disponible.")
+            .And.NotContain("Estos ajustes no están disponibles").And.NotContain("Conservas Moncayo");
+        cut.FindAll("[data-pieza=quien-gestiona], [data-pieza=convalidacion], [data-pieza=aviso-vista-previa], [role=switch], button:not([data-abrir-atajos]), input")
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_permiso_o_sin_linea_vigente_la_consulta_nula_no_revela_datos()
     {
         var cut = Render<GobiernoDeInbound>();
 
-        cut.Markup.Should().Contain("Reglas de validación").And.Contain("Las reglas de validación no están disponibles");
-        cut.FindAll("[data-pieza=aviso-vista-previa]").Should().ContainSingle().Which.TextContent.Should().Be(AvisoVista);
+        cut.Find(".contenedor-pagina").TextContent.Should().Contain("Reglas de validación")
+            .And.Contain("Estos ajustes no están disponibles para tu cuenta en esta organización.");
+        _mediador.Enviadas.Should().ContainSingle().Which.Should().BeOfType<ObtenerConfiguracionInboundQuery>();
+        cut.FindAll("[data-pieza=cadenas], [data-pieza=historial-cadenas], [role=switch]").Should().BeEmpty();
         cut.Markup.Should().NotContain("Gobierno de Inbound").And.NotContain("gobierno de Inbound");
-        cut.FindAll("[role=switch]").Should().BeEmpty("sin backend no se enseña ningún ajuste");
+    }
+
+    private static ConfiguracionInboundTenant ConCambios(int cantidad)
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        for (var i = 0; i < cantidad; i++)
+            configuracion.CambiarModo(CadenaInbound.CierreDelDia, i % 2 == 0 ? ModoCadena.Activa : ModoCadena.Apagada, Autor, Instante);
+        return configuracion;
+    }
+
+    [Fact]
+    public void Con_exactamente_cien_cambios_no_se_ofrecen_cambios_anteriores()
+    {
+        _leer = _ => Lectura(ConCambios(100));
+
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(100);
+        cut.FindAll("[data-pieza=historial-cadenas] button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Al_recorrer_el_historial_solo_se_piden_lecturas_con_la_version_excluida()
+    {
+        var configuracion = ConCambios(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial + 1);
+        _leer = q => Lectura(configuracion, q.AntesDeVersion);
+
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial);
+        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().ContainSingle().Which.Children[0].TextContent.Should().Be("1");
+        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial);
+        _mediador.Enviadas.Cast<ObtenerConfiguracionInboundQuery>().Select(q => q.AntesDeVersion).Should().Equal(new int?[] { null, 2, null });
+        _gobierno.Guardadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_falla_la_paginacion_se_conservan_las_cadenas_y_se_puede_volver_a_los_cambios_recientes()
+    {
+        var configuracion = ConCambios(101);
+        _leer = q => q.AntesDeVersion is null ? Lectura(configuracion) : throw new InvalidOperationException();
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.Find("[data-pieza=historial-cadenas] button").Click();
+
+        cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(10);
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(100);
+        cut.Find("[data-pieza=historial-cadenas] [role=alert]").TextContent.Should().Contain("No se pudo actualizar el historial.");
+        cut.FindAll("[data-pieza=historial-cadenas] button").Single(b => b.TextContent.Trim() == "Volver a los cambios más recientes").Click();
+
+        cut.FindAll("[data-pieza=historial-cadenas] [role=alert]").Should().BeEmpty();
+        cut.Find("[data-pieza=historial-cadenas] button").TextContent.Trim().Should().Be("Ver cambios anteriores");
+        _mediador.Enviadas.Cast<ObtenerConfiguracionInboundQuery>().Select(q => q.AntesDeVersion).Should().Equal(new int?[] { null, 2, null });
+    }
+
+    [Fact]
+    public void Si_la_consulta_devuelve_null_al_paginar_se_retiran_los_datos_anteriores()
+    {
+        _leer = q => q.AntesDeVersion is null ? Lectura(ConCambios(101)) : null;
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.Find("[data-pieza=historial-cadenas] button").Click();
+
+        cut.FindAll("[data-pieza=cadenas], [data-pieza=historial-cadenas]").Should().BeEmpty();
+        cut.Find(".contenedor-pagina").TextContent.Should().Contain("Estos ajustes no están disponibles para tu cuenta en esta organización.");
+    }
+
+    [Fact]
+    public void El_error_de_lectura_de_cadenas_permite_reintentar_sin_confundirse_con_la_convalidacion()
+    {
+        _leer = _ => throw new InvalidOperationException();
+        var cut = Render<GobiernoDeInbound>();
+        cut.Find(".contenedor-pagina").TextContent.Should().Contain("No se pudieron cargar las automatizaciones")
+            .And.Contain("La convalidación entre organizaciones aún no está disponible.");
+
+        _leer = _ => Lectura(ConfiguracionInboundTenant.PorOmision());
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+
+        cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(10);
+        cut.Markup.Should().NotContain("No se pudieron cargar las automatizaciones");
+        _mediador.Enviadas.Should().HaveCount(2).And.OnlyContain(p => p is ObtenerConfiguracionInboundQuery);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Solo lectura", "aún no está disponible", "Termina la jornada", "Apagada", "Solo proponer")]
+    [InlineData("ca-ES", "Només lectura", "encara no està disponible", "Acaba la jornada", "Desactivada", "Només proposar")]
+    public void Todas_las_cadenas_y_modos_tienen_rotulo_en_la_tabla_y_el_historial(
+        string cultura, string lectura, string pendiente, string cierre, string apagada, string proponer)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var configuracion = ConfiguracionInboundTenant.PorOmision();
+            foreach (var modo in Enum.GetValues<ModoCadena>())
+                configuracion.CambiarModo(CadenaInbound.CierreDelDia, modo, Autor, Instante);
+            foreach (var modo in Enum.GetValues<ModoAltaPorCif>())
+                configuracion.CambiarAltaPorCif(modo, Autor, Instante);
+            _leer = _ => Lectura(configuracion);
+
+            var cut = Render<GobiernoDeInbound>();
+
+            cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(Enum.GetValues<CadenaInbound>().Length);
+            cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain(lectura).And.Contain(pendiente)
+                .And.NotContain("Sin información").And.NotContain("Sense informació");
+            cut.Find("[data-pieza=historial-cadenas]").TextContent.Should().Contain(cierre).And.Contain(apagada).And.Contain(proponer)
+                .And.NotContain("Sin información").And.NotContain("Sense informació");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -452,6 +640,7 @@ public class InboundConfiguracionTests : BunitContext
     [Fact]
     public void El_gobierno_se_niega_a_si_mismo_con_un_encargo_no_pleno()
     {
+        _leer = _ => Lectura(ConfiguracionInboundTenant.PorOmision());
         _gobierno.Datos = GobiernoEjemplo();
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Role, Roles.Administrador), new Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoAdministracion, "1")], "prueba"));
@@ -460,6 +649,8 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<GobiernoDeInbound>();
 
         cut.Markup.Should().Contain("no están disponibles con el encargo de administración");
+        _mediador.Enviadas.Should().BeEmpty();
+        cut.FindAll("[data-pieza=cadenas], [data-pieza=historial-cadenas]").Should().BeEmpty();
         cut.FindAll("[role=switch]").Should().BeEmpty();
     }
 
@@ -569,16 +760,17 @@ public class InboundConfiguracionTests : BunitContext
         var servicios = new ServiceCollection();
         servicios.AddLocalization();
         servicios.AddLogging();
-        servicios.AddScoped<ISender>(_ => _reglas);
+        servicios.AddScoped<ISender>(_ => new EmisorConfiguracion(_reglas, _mediador));
         CaeManager.Web.Features.Inbound.InboundServicios.Registrar(servicios);
         using var proveedor = servicios.BuildServiceProvider();
 
         proveedor.GetRequiredService<IServicioReglasAviso>().Should().BeOfType<ServicioReglasAvisoConBackend>();
         proveedor.GetRequiredService<IServicioGobiernoInbound>().Should().BeOfType<ServicioGobiernoInboundSinBackend>();
+        proveedor.GetRequiredService<IConfiguracionCadenasInbound>().Should().BeOfType<ConfiguracionCadenasInboundConBackend>();
 
         // La pestaña «Requerimientos» del detalle del contrato monta el panel: lo fija el marcado, y no un test que renderice el panel suelto.
         var detalle = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src/CaeManager.Web/Features/Inbound/ContratosAcceso/Pages/ContratoAccesoDetalle.razor"));
-        detalle.Should().Contain("<PanelRequerimientosContrato ContratoId=\"@contrato.Id\"");
+        detalle.Should().Contain("<PanelRequerimientosContrato ContratoId=\"@contrato.Id\" FechaFin=\"@contrato.FechaFin\"");
     }
 
     private static string RaizDelRepositorio()
@@ -757,6 +949,24 @@ public class InboundConfiguracionTests : BunitContext
     {
         public override Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> GetAuthenticationStateAsync() =>
             Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(principal));
+    }
+
+    // Las dos pantallas comparten ISender: cada petición va a su doble.
+    private sealed class EmisorConfiguracion(ISender reglas, ISender cadenas) : ISender
+    {
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            (request is ObtenerConfiguracionInboundQuery ? cadenas : reglas).Send(request, cancellationToken);
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class ReglasFalso : ISender

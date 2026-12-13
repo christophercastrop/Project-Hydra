@@ -1,11 +1,15 @@
+using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 
 namespace CaeManager.Web.Tests;
@@ -25,10 +29,12 @@ public partial class ContratosAccesoPantallasTests
     private static Task AbrirInvitacionAsync(IRenderedComponent<ContratoAccesoDetalle> cut) =>
         cut.Find($"{Invitacion} button").ClickAsync(new MouseEventArgs());
 
-    [Fact]
-    public async Task Con_la_opcion_apagada_no_hay_accion_de_invitacion_y_se_puede_vincular()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_la_opcion_apagada_no_hay_aviso_ni_accion_de_invitacion_y_se_puede_vincular(bool sinContacto)
     {
-        var mediador = ConInvitacion(new(null, null, false, false));
+        var mediador = ConInvitacion(new(null, null, sinContacto, PuedeEnviar: false, Habilitada: false));
         var cut = DetalleSinVincular(mediador);
 
         mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle();
@@ -43,7 +49,7 @@ public partial class ContratosAccesoPantallasTests
     public void La_sesion_privilegiada_y_el_rol_de_consulta_omiten_la_consulta_de_invitacion(bool privilegiada, string rol)
     {
         this.ConRolDeEscritura(rol);
-        var mediador = Preparar(ConInvitacion(new(null, null, false, true)), sesionPrivilegiada: privilegiada);
+        var mediador = Preparar(ConInvitacion(new(null, null, false, true, Habilitada: true)), sesionPrivilegiada: privilegiada);
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Montajes Moncayo");
@@ -51,22 +57,35 @@ public partial class ContratosAccesoPantallasTests
         mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().BeEmpty();
     }
 
-    [Fact]
-    public void Sin_correo_de_contacto_se_explica_el_motivo_sin_ofrecer_envio()
+    [Theory]
+    [InlineData("es-ES", "se creó sin un correo de contacto válido")]
+    [InlineData("ca-ES", "es va crear sense un correu de contacte vàlid")]
+    public void Sin_correo_de_contacto_se_explica_el_motivo_sin_ofrecer_envio(string cultura, string motivo)
     {
-        var cut = DetalleSinVincular(ConInvitacion(new(null, null, true, false)));
-        cut.Find(Invitacion).TextContent.Should().Contain("Falta un correo de contacto válido");
+        using var _ = new CulturaTemporal(cultura);
+        var cut = DetalleSinVincular(ConInvitacion(new(null, null, true, false, Habilitada: true)));
+        cut.Find($"{Invitacion} [role=note]").TextContent.Should().Contain(motivo);
         cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, true, "Se ha enviado la invitación")]
-    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, true, "Para evitar duplicados")]
-    [InlineData(EstadoInvitacionAltaTecInbound.Fallida, false, "No se ha podido enviar")]
-    [InlineData(EstadoInvitacionAltaTecInbound.Pendiente, false, "pendiente de envío")]
-    public void El_estado_no_basta_para_ofrecer_un_reenvio(EstadoInvitacionAltaTecInbound estado, bool puedeEnviar, string texto)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Una_invitacion_pendiente_sin_posibilidad_de_envio_no_se_muestra(bool habilitada)
     {
-        var cut = DetalleSinVincular(ConInvitacion(new(estado, Guid.NewGuid(), false, puedeEnviar)));
+        var cut = DetalleSinVincular(ConInvitacion(new(EstadoInvitacionAltaTecInbound.Pendiente, Guid.NewGuid(), false, false, habilitada)));
+        cut.FindAll(Invitacion).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, true, true, "Se ha enviado la invitación")]
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, false, false, "Se ha enviado la invitación")]
+    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, true, true, "Para evitar duplicados")]
+    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, false, false, "Para evitar duplicados")]
+    [InlineData(EstadoInvitacionAltaTecInbound.Fallida, false, true, "No se ha podido enviar")]
+    public void El_estado_no_basta_para_ofrecer_un_reenvio(EstadoInvitacionAltaTecInbound estado, bool puedeEnviar, bool habilitada, string texto)
+    {
+        var cut = DetalleSinVincular(ConInvitacion(new(estado, Guid.NewGuid(), false, puedeEnviar, habilitada)));
         cut.Find(Invitacion).TextContent.Should().Contain(texto);
         cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
@@ -78,7 +97,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Solo_el_reintento_confirmado_de_una_fallida_lleva_su_version(EstadoInvitacionAltaTecInbound? estado, string accion)
     {
         var version = Guid.NewGuid();
-        var mediador = ConInvitacion(new(estado, estado is null ? null : version, false, true));
+        var mediador = ConInvitacion(new(estado, estado is null ? null : version, false, true, Habilitada: true));
         var cut = DetalleSinVincular(mediador);
         cut.Find($"{Invitacion} button").TextContent.Trim().Should().Be(accion);
         await AbrirInvitacionAsync(cut);
@@ -86,7 +105,8 @@ public partial class ContratosAccesoPantallasTests
         cut.Find(".modal-cuerpo").TextContent.Should().Contain("Montajes Moncayo").And.NotContain("@");
         mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().BeEmpty();
 
-        mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(EstadoInvitacionAltaTecInbound.Enviada, Guid.NewGuid(), false, false));
+        mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
+            new(EstadoInvitacionAltaTecInbound.Enviada, Guid.NewGuid(), false, false, Habilitada: true));
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
 
         var comando = mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle().Which;
@@ -104,7 +124,7 @@ public partial class ContratosAccesoPantallasTests
         string cultura, string enviar, string cancelar, string explicacion, string incierta)
     {
         using var _ = new CulturaTemporal(cultura);
-        var mediador = ConInvitacion(new(null, null, false, true));
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
         mediador.InvitarAsync = c => Task.FromResult(Result.Fallo(Error.Crear("InvitacionAltaTec.ResultadoIncierto", "interno")));
         var cut = DetalleSinVincular(mediador);
         cut.Find($"{Invitacion} button").TextContent.Trim().Should().Be(enviar);
@@ -119,12 +139,37 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData("es-ES", "La invitación al alta no se ha enviado.", "Actualiza la ficha para consultar el estado de la invitación.", "Actualizar la ficha")]
+    [InlineData("ca-ES", "La invitació a l'alta no s'ha enviat.", "Actualitza la fitxa per consultar l'estat de la invitació.", "Actualitza la fitxa")]
+    public async Task Una_excepcion_del_comando_pide_actualizar_y_la_relectura_decide_si_se_puede_enviar(
+        string cultura, string pendiente, string aviso, string actualizar)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Pendiente, Guid.NewGuid(), false, true, Habilitada: true));
+        mediador.InvitarAsync = c => throw new InvalidOperationException();
+        var cut = DetalleSinVincular(mediador);
+        cut.Find($"{Invitacion} [role=status]").TextContent.Should().Be(pendiente);
+        await AbrirInvitacionAsync(cut);
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.Find($"{Invitacion} [role=alert]").TextContent.Should().Be(aviso);
+        var boton = cut.FindAll($"{Invitacion} button").Should().ContainSingle().Which;
+        boton.TextContent.Trim().Should().Be(actualizar);
+        await boton.ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().HaveCount(2);
+        cut.Find($"{Invitacion} [role=status]").TextContent.Should().Be(pendiente);
+        cut.FindAll($"{Invitacion} [role=alert]").Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("InvitacionAltaTec.Coincidencia")]
     [InlineData("CotejoCif.LimiteSuperado")]
     [InlineData("InvitacionAltaTec.CifInvalido")]
     public async Task El_error_de_cotejo_es_neutro_y_no_expone_la_respuesta_del_comando(string codigo)
     {
-        var mediador = ConInvitacion(new(null, null, false, true));
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
         mediador.InvitarAsync = _ => Task.FromResult(Result.Fallo(Error.Crear(codigo, "Tiene cuenta en TALVEG")));
         var cut = DetalleSinVincular(mediador);
         await AbrirInvitacionAsync(cut);
@@ -134,13 +179,31 @@ public partial class ContratosAccesoPantallasTests
         cut.Markup.Should().NotContain("Tiene cuenta en TALVEG");
     }
 
+    [Fact]
+    public async Task Si_se_pierde_la_escritura_con_el_dialogo_abierto_la_confirmacion_local_no_envia_el_comando()
+    {
+        var rol = new Claim(ClaimTypes.Role, Roles.GestorCae);
+        var identidad = new ClaimsIdentity([rol], "test");
+        var estado = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identidad)));
+        var mediador = Preparar(ConInvitacion(new(null, null, false, true, Habilitada: true)));
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.AddCascadingValue(estado).Add(c => c.Id, ContratoId)));
+        await AbrirInvitacionAsync(cut);
+
+        identidad.RemoveClaim(identidad.FindFirst(ClaimTypes.Role)!);
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll(Invitacion).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("AutorizacionInbound.SinCapacidad")]
     [InlineData("ContratoAcceso.NoEncontrado")]
     [InlineData("Autorizacion.SoloLectura")]
     public async Task Perder_el_permiso_al_confirmar_retira_el_reintento_aunque_la_lectura_anterior_lo_permitiera(string codigo)
     {
-        var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true));
+        var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
         mediador.InvitarAsync = _ => Task.FromResult(Result.Fallo(Error.Crear(codigo, "interno")));
         var cut = DetalleSinVincular(mediador);
         await AbrirInvitacionAsync(cut);
@@ -174,7 +237,7 @@ public partial class ContratosAccesoPantallasTests
         await iniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cut.Render(p => p.Add(c => c.Id, otro));
         cut.WaitForAssertion(() => cut.Find("[data-pieza=vinculo-contrato]"));
-        lectura.SetResult(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true));
+        lectura.SetResult(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
         await actualizar;
 
         cut.FindAll(Invitacion).Should().BeEmpty();
@@ -183,14 +246,53 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public async Task La_recarga_tras_fallar_el_vinculo_no_sustituye_el_contrato_ni_la_version_de_otra_invitacion()
+    {
+        var anterior = SinVincular();
+        var otro = anterior with { Id = Guid.NewGuid(), Version = Guid.NewGuid() };
+        var lectura = Task.FromResult<ContratoAccesoDto?>(anterior);
+        var mediador = new MediadorDePrueba
+        {
+            LeerContratoAsync = id => id == ContratoId ? lectura : Task.FromResult<ContratoAccesoDto?>(otro),
+            LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(null, null, false, true, Habilitada: true)),
+            RespuestaVinculo = Result.Fallo(Error.Crear("X.Interno", "Error de vinculación")),
+        };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        var recarga = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lectura = recarga.Task;
+        var vinculo = PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        try
+        {
+            cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
+            cut.Render(p => p.Add(c => c.Id, otro.Id));
+            cut.WaitForAssertion(() => cut.Find($"{Invitacion} button"));
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            await AbrirInvitacionAsync(cut);
+        }
+        finally
+        {
+            recarga.SetResult(anterior);
+            await vinculo;
+        }
+
+        PrincipalDelDialogo(cut).TextContent.Trim().Should().Be(EnviarInvitacion);
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        var envio = mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle().Which;
+        envio.ContratoAccesoId.Should().Be(otro.Id);
+        envio.Version.Should().Be(otro.Version);
+    }
+
+    [Fact]
     public async Task Tras_un_fallo_seguro_el_reintento_exige_otra_confirmacion_y_la_version_releida()
     {
         var version = Guid.NewGuid();
-        var mediador = ConInvitacion(new(null, null, false, true));
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
         mediador.InvitarAsync = _ => Task.FromResult(Result.Fallo(Error.Crear("Email.NoConfigurado", "interno")));
         var cut = DetalleSinVincular(mediador);
         await AbrirInvitacionAsync(cut);
-        mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(EstadoInvitacionAltaTecInbound.Fallida, version, false, true));
+        mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
+            new(EstadoInvitacionAltaTecInbound.Fallida, version, false, true, Habilitada: true));
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
 
         cut.Find($"{Invitacion} button").TextContent.Trim().Should().Be(ReintentarInvitacion);
@@ -210,7 +312,7 @@ public partial class ContratosAccesoPantallasTests
         var enCurso = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
         var enviado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var otro = Guid.NewGuid();
-        var mediador = ConInvitacion(new(null, null, false, true));
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
         mediador.Contratos = [SinVincular(), Contrato(id: otro, vinculado: false)];
         mediador.InvitarAsync = _ =>
         {

@@ -47,9 +47,7 @@ public sealed class SerializacionFechasDocumentoOriginal(
                     FechasDocumentoOriginalBloqueado? fechas = null;
                     if (original is not null)
                     {
-                        var referencia = new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)referenciaArchivoAutorizado ?? DBNull.Value };
-                        var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);
-                        fechas = filas.SingleOrDefault();
+                        fechas = await BloquearAsync(contratoAccesoId, documentoId, referenciaArchivoAutorizado, dentro);
 
                         invalidadorAlcance.Invalidar();
                         if (await comprobarCartera(dentro) is { } revocada)
@@ -71,5 +69,16 @@ public sealed class SerializacionFechasDocumentoOriginal(
 
         fallo?.Throw();
         return resultado!;
+    }
+
+    public async Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
+        Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, CancellationToken dentro)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El bloqueo del Documento original exige una transacción.");
+
+        var referencia = new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)referenciaArchivoAutorizado ?? DBNull.Value };
+        var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);
+        return filas.SingleOrDefault();
     }
 }
