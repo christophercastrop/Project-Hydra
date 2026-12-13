@@ -499,12 +499,14 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     }
 
     private async Task<(IRenderedComponent<ContratoAccesoDetalle> Ficha, TaskCompletionSource Lectura, Task Consulta)>
-        ConsultarConRespuestaPendienteAsync()
+        ConsultarConRespuestaPendienteAsync(bool elegirSegunda = false)
     {
         _mediador.PermiteHistorial = true;
         _mediador.LeerHistorial = () => new(EstadoAptitudInbound.Apto, null, null);
-        var cut = await AbrirAsync([_primera]);
+        var cut = await AbrirAsync(elegirSegunda ? [_primera, _segunda] : [_primera]);
         await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+        if (elegirSegunda)
+            await cut.FindAll($"{Historial} select")[0].ChangeAsync(new ChangeEventArgs { Value = _segunda.Id.ToString() });
         await cut.FindAll($"{Historial} select")[2].ChangeAsync(new ChangeEventArgs { Value = _mediador.Tipo.ToString() });
         var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Espera = (typeof(ObtenerCumplimientoInboundAFechaQuery), lectura);
@@ -512,6 +514,62 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().ContainSingle());
         _mediador.Espera = null;
         return (cut, lectura, consulta);
+    }
+
+    [Theory]
+    [InlineData("Fin contratado", false)]
+    [InlineData("Fin contratado", true)]
+    [InlineData("Estado efectivo", false)]
+    [InlineData("Estado efectivo", true)]
+    [InlineData("Cierre real", false)]
+    [InlineData("Cierre real", true)]
+    [InlineData("Finalización", false)]
+    [InlineData("Finalización", true)]
+    [InlineData("Retirada", false)]
+    [InlineData("Retirada", true)]
+    public async Task Al_cambiar_la_vigencia_se_descarta_el_apto_y_se_conserva_la_seleccion(string cambio, bool pendiente)
+    {
+        var (cut, lectura, consulta) = await ConsultarConRespuestaPendienteAsync(elegirSegunda: true);
+        var historial = cut.FindComponent<HistorialCumplimientoContrato>();
+        var primeraRetirada = _primera with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = _hoy };
+        var inicial = _mediador.Contrato with
+        {
+            Version = Guid.NewGuid(),
+            Participaciones = [primeraRetirada, _segunda]
+        };
+        historial.Render(p => p.Add(c => c.Contrato, inicial));
+        if (!pendiente)
+        {
+            lectura.SetResult();
+            await consulta;
+            cut.Find($"{Historial} [role=status]").TextContent.Should().Contain("Apto");
+        }
+
+        var releido = cambio switch
+        {
+            "Fin contratado" => inicial with { FechaFin = _hoy.AddDays(-1) },
+            "Estado efectivo" => inicial with { Estado = EstadoContratoAcceso.Suspendido },
+            "Cierre real" => inicial with { FechaCierreReal = _hoy },
+            "Finalización" => inicial with { Estado = EstadoContratoAcceso.Finalizado, FechaCierreReal = _hoy },
+            "Retirada" => inicial with
+            {
+                Participaciones = [primeraRetirada, _segunda with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = _hoy }]
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(cambio)),
+        };
+        historial.Render(p => p.Add(c => c.Contrato, releido));
+        if (pendiente)
+        {
+            lectura.SetResult();
+            await consulta;
+        }
+
+        cut.FindAll($"{Historial} [role=status]").Should().BeEmpty();
+        _mediador.LeerHistorial = () => null;
+        await PulsarAsync(cut, "Consultar cumplimiento", Historial);
+        var peticion = new ObtenerCumplimientoInboundAFechaQuery(inicial.Id, _segunda.Id, null, _mediador.Tipo, _hoy);
+        _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().Equal(peticion, peticion);
+        cut.Find($"{Historial} [role=status]").TextContent.Should().Contain("No hay datos disponibles");
     }
 
     [Fact]

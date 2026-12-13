@@ -43,6 +43,13 @@ public partial class HistorialCumplimientoContrato : IDisposable
     private DateOnly? _fecha = DiaDeNegocio.Hoy();
     private bool _fechaNoValida;
     private CumplimientoInboundAFechaDto? _resultado;
+    private VigenciaConsulta? _vigenciaConsulta;
+
+    private readonly record struct VigenciaConsulta(
+        DateOnly? FechaFin, EstadoContratoAcceso Estado, DateOnly? FechaCierreReal, EstadoParticipacionContrato EstadoParticipacion);
+
+    private VigenciaConsulta VigenciaDe(Guid participacionId) =>
+        new(Contrato.FechaFin, Contrato.Estado, Contrato.FechaCierreReal, Contrato.Participaciones.First(p => p.Id == participacionId).Estado);
 
     // Las listas actuales ayudan a elegir, pero no delimitan los sujetos ni los tipos de un día cerrado.
     private IEnumerable<AsignacionContratoAccesoDto> Trabajadores =>
@@ -93,6 +100,10 @@ public partial class HistorialCumplimientoContrato : IDisposable
         if (Identificador(_participacion) is not { } id || !_opciones.Any(p => p.Id == id))
         {
             _participacion = _opciones.Count == 0 ? string.Empty : _opciones[0].Id.ToString();
+            Limpiar();
+        }
+        else if (_vigenciaConsulta is { } vigencia && vigencia != VigenciaDe(id))
+        {
             Limpiar();
         }
 
@@ -155,6 +166,7 @@ public partial class HistorialCumplimientoContrato : IDisposable
     {
         // Volver a la misma fecha no recupera la consulta que se abandonó.
         _revisionConsulta++;
+        _vigenciaConsulta = null;
         _consultando = false;
         _resultado = null;
         _consultado = false;
@@ -183,6 +195,7 @@ public partial class HistorialCumplimientoContrato : IDisposable
     {
         if (_consultando || Peticion() is not { } peticion) return;
         Limpiar();
+        _vigenciaConsulta = VigenciaDe(peticion.ParticipacionId);
         var revision = _revisionConsulta;
         _consultando = true;
         try
