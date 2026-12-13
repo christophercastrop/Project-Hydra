@@ -283,7 +283,7 @@
     <value>Contractació · {0}</value>
   </data>
   <data name="BadgeEquivalencias" xml:space="preserve">
-    <value>Equivalències · {0}</value>
+    <value>Equivalències per a estrangers · {0}</value>
   </data>
   <data name="VigenciaAnios" xml:space="preserve">
     <value>{0} anys</value>
@@ -405,8 +405,74 @@
   <data name="ContratacionAyuda" xml:space="preserve">
     <value>A quins models de contractació del Treballador es demana. A un estranger se li demana amb Estranger.</value>
   </data>
+  <data name="EquivalenciasDocumentales" xml:space="preserve">
+    <value>Equivalències documentals</value>
+  </data>
+  <data name="SinEquivalenciasDocumentales" xml:space="preserve">
+    <value>No hi ha equivalències documentals actives.</value>
+  </data>
+  <data name="SinTiposEquivalentes" xml:space="preserve">
+    <value>No hi ha altres tipus de document disponibles.</value>
+  </data>
+  <data name="DocumentalesAyuda" xml:space="preserve">
+    <value>Cada tipus de document afegit també cobreix el requisit. Afegir o retirar una equivalència té efecte immediat, encara que cancel·lis l’edició del requisit.</value>
+  </data>
+  <data name="TipoEquivalente" xml:space="preserve">
+    <value>Tipus de document equivalent</value>
+  </data>
+  <data name="ElegirEquivalente" xml:space="preserve">
+    <value>Tria un tipus de document</value>
+  </data>
+  <data name="AnadirEquivalencia" xml:space="preserve">
+    <value>Afegeix l’equivalència</value>
+  </data>
+  <data name="RetirarEquivalencia" xml:space="preserve">
+    <value>Retira l’equivalència</value>
+  </data>
+  <data name="RetirarEquivalenciaAria" xml:space="preserve">
+    <value>Retira l’equivalència de {0}</value>
+  </data>
+  <data name="RecargarEquivalencias" xml:space="preserve">
+    <value>Torna a carregar les equivalències</value>
+  </data>
+  <data name="EquivalenciasN1" xml:space="preserve">
+    <value>Un requisit legal (N1) no admet equivalències documentals noves.</value>
+  </data>
+  <data name="EquivalenciasSoloLectura" xml:space="preserve">
+    <value>Només pots consultar les equivalències d’aquest requisit.</value>
+  </data>
+  <data name="ErrorLeerEquivalencias" xml:space="preserve">
+    <value>No s’han pogut consultar les equivalències. Torna a carregar la llista abans de continuar.</value>
+  </data>
+  <data name="ConflictoPlantillaBorrador" xml:space="preserve">
+    <value>La plantilla ha canviat. Hem conservat els teus canvis perquè aquest requisit continua igual. Revisa’ls abans de desar.</value>
+  </data>
+  <data name="ConflictoEquivalencia" xml:space="preserve">
+    <value>L’equivalència ha canviat. Revisa la llista actualitzada abans de tornar a retirar-la.</value>
+  </data>
+  <data name="EquivalenciaDuplicada" xml:space="preserve">
+    <value>Aquest tipus de document ja cobreix el requisit.</value>
+  </data>
+  <data name="MotivoCambioEquivalencia" xml:space="preserve">
+    <value>Espera que acabi el canvi d’equivalència.</value>
+  </data>
+  <data name="ResultadoEquivalenciaIncierto" xml:space="preserve">
+    <value>No s’ha pogut confirmar el canvi d’equivalència. Revisa la llista actualitzada abans de tornar-ho a provar.</value>
+  </data>
+  <data name="ErrorGuardarEquivalencia" xml:space="preserve">
+    <value>No s’ha pogut desar el canvi d’equivalència. Revisa el requisit i el tipus de document.</value>
+  </data>
+  <data name="ToastEquivalenciaNoGuardada" xml:space="preserve">
+    <value>No s’ha desat el canvi d’equivalència. Torna a obrir el panell per tornar-ho a provar.</value>
+  </data>
+  <data name="ToastEquivalenciaIncierta" xml:space="preserve">
+    <value>No s’ha pogut confirmar el canvi d’equivalència. Torna a obrir el panell per comprovar-ho.</value>
+  </data>
+  <data name="EquivalenciasNacionales" xml:space="preserve">
+    <value>Per demanar el requisit només a nacionals, elimina el text per a estrangers o canvia a qui es demana.</value>
+  </data>
   <data name="EquivalenciasAyuda" xml:space="preserve">
-    <value>Documents que valen en el seu lloc per a qui no és nacional, un per línia (fins a {0}).</value>
+    <value>Indica què acceptes per a estrangers, un document per línia (fins a {0}). Aquest text es desa amb el requisit i no crea equivalències documentals.</value>
   </data>
   <data name="VigenciaMesesAria" xml:space="preserve">
     <value>Mesos de vigència</value>

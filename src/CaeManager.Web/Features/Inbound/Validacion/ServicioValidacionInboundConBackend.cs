@@ -140,8 +140,7 @@ public sealed class ServicioValidacionInboundConBackend(
             cancellationToken);
     }
 
-    // shortcut: sin backend, cablear cuando la evidencia guarde la causa «Incompleto» (K-5 de ADR-013: hoy la evidencia guarda
-    // la causa con el enum de acreditación, que no la tiene); el veredicto previo ya la admite en su CHECK.
+    // shortcut: escritura de Incompleto cerrada, activar el veredicto previo en B-22b cuando todas las instancias lean la causa.
     public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
 

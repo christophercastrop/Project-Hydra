@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -121,6 +122,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Queries.ObtenerEmpresasContratistas.ObtenerEmpresasContratistasQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato.ObtenerRequisitosNoAplicaContratoQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato.ObtenerRespaldosNoAplicaContratoQueryHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir.ObtenerTiposDocumentoParaIncluirQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerAutorizacionInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerDocumentosInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerArchivoInboundQueryHandler"] = CapacidadInbound.LeerInbound,
@@ -139,6 +141,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["Requisitos.Commands.RetirarPlantillaRequisitos.RetirarPlantillaRequisitosCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.RetirarRequisitoPlantilla.RetirarRequisitoPlantillaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Queries.BuscarRequisitosParecidosQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["Requisitos.Queries.ObtenerEquivalenciasDocumentalesQueryHandler"] = CapacidadInbound.LeerInbound,
         ["Requisitos.Queries.ObtenerPlantillaRequisitosPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["Requisitos.Queries.ObtenerPlantillasRequisitosQueryHandler"] = CapacidadInbound.LeerInbound,
     };
@@ -181,6 +184,20 @@ public class HandlersInboundDeniegaSinCapacidadTests
         var datos = new TheoryData<string>();
         foreach (var h in HandlersConPuerta()) datos.Add(h.FullName![Espacio.Length..]);
         return datos;
+    }
+
+    [Fact]
+    public async Task El_permiso_de_declaracion_de_la_ficha_deniega_antes_de_consultar_el_rol_o_los_datos()
+    {
+        var puerta = new PuertaQueNiega();
+        IPermisoDeclararPerfilTrabajador permiso = new DeclararPerfilTrabajadorCommandHandler(
+            puerta, null!, null!, null!, null!, null!, null!, null!);
+
+        var resultado = await permiso.ComprobarAsync(CancellationToken.None);
+
+        puerta.Pedidas.Should().Equal(CapacidadInbound.ParticipanteTec);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
     }
 
     [Fact]

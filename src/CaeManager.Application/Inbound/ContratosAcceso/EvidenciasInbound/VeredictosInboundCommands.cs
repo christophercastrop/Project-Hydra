@@ -89,7 +89,8 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
         RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
-            RuleFor(c => c.Rechazo!.Causa).IsInEnum();
+            RuleFor(c => c.Rechazo!.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
+                .WithMessage("La causa del rechazo no es válida.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(VeredictoInbound.LongitudMaximaMotivoRechazo);
         });
@@ -126,7 +127,7 @@ public class RegistrarVeredictoInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (request.FechasVistas is null)
+        if (request.FechasVistas is null || request.Rechazo?.Causa == CausaRechazoEvidenciaInbound.Incompleto)
             new RegistrarVeredictoInboundCommandValidator().ValidateAndThrow(request);
 
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
@@ -348,6 +349,8 @@ public class MaterializarVeredictosInboundCommandHandler(
         var limite = reloj.GetUtcNow().UtcDateTime;
         var candidatos = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
+                // Durante el relevo, dejar Incompleto pendiente para que lo materialice B-22b.
+                && v.CausaRechazo != CausaRechazoEvidenciaInbound.Incompleto
                 && legibles.Any(c => c.Id == v.ContratoAccesoId))
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 

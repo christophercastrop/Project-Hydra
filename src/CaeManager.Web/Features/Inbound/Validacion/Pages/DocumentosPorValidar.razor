@@ -12,25 +12,25 @@
    mínima la cola es real (ObtenerColaValidacionInboundQuery), sin paginar ni índice de pendientes (B-21) y sin lectura con
    IA, así que nada entra en lote (B-27). «Exportar a Excel» de la maqueta tampoco está: no hay endpoint hasta B-21. La línea Inbound activa
    (gate B-01) la impone la base; la pantalla no tiene aún una consulta con la que ocultarse sola. *@
-<PageTitle>Documentos por validar — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"Documentos por validar — {Marca.Nombre}")" />
+<PageTitle>@TituloPagina</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@(TituloPagina)" />
 
 <div class="contenedor-pagina lista-design dpv">
-    <CabeceraListado Grupo="Validación" Titulo="Documentos por validar" Contador="@(HayDatos ? Visibles.Count : null)">
+    <CabeceraListado Grupo="@TextosValidacion["Validacion"]" Titulo="@TextosValidacion["DocumentosPorValidar"]" Contador="@(HayDatos ? Visibles.Count : null)">
         <Primaria>
             <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!HayDatos || Visibles.Count == 0)" OnClick="() => EmpezarAsync(Visibles)">@TextoEmpezar</Boton>
         </Primaria>
     </CabeceraListado>
     @if (HayDatos)
     {
-        <p class="dpv-subtitulo">@LogicaValidacionInbound.Subtitulo(_agrupar)</p>
+        <p class="dpv-subtitulo">@SubtituloCola</p>
     }
 
     @* El aviso de Deshacer vive fuera de las ramas de carga: recargar la cola tras el lote no lo destruye ni reinicia sus 10 s. *@
     @if (_loteHecho is { } hecho)
     {
-        <AvisoDeshacer @key="hecho.LoteId" Mensaje="@(hecho.Documentos == 1 ? "1 documento validado en lote" : $"{hecho.Documentos} documentos validados en lote")"
-                       Detalle="@($"Se abrirán {hecho.ParaRevision} para revisión. El aviso a las Empresas contratistas sale al terminar el plazo.")"
+        <AvisoDeshacer @key="hecho.LoteId" Mensaje="@TextoLoteValidado(hecho.Documentos)"
+                       Detalle="@TextosValidacion["DetalleLoteValidado", hecho.ParaRevision]"
                        OnDeshacer="DeshacerLoteAsync" OnVencido="CerrarAvisoLote" />
     }
 
@@ -40,40 +40,40 @@
     }
     else if (_error)
     {
-        <EstadoVacio Titulo="No se pudo cargar la cola" Descripcion="Inténtalo de nuevo en unos segundos.">
+        <EstadoVacio Titulo="@TextosValidacion["ErrorCargaCola"]" Descripcion="@TextosValidacion["ReintentoCarga"]">
             <Accion>
-                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@TextosValidacion["Reintentar"]</Boton>
             </Accion>
         </EstadoVacio>
     }
     else if (_noDisponible)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="La cola de validación no está disponible"
-                     Descripcion="Todavía no se pueden consultar los documentos por validar. Cuando estén disponibles, aparecerán aquí." />
+        <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["ColaNoDisponible"]"
+                     Descripcion="@TextosValidacion["ColaNoDisponibleDetalle"]" />
     }
     else
     {
-        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="BuscarAsync" PlaceholderBuscador="Filtrar: requerimiento, titular, DNI/NIE, CIF o matrícula"
+        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="BuscarAsync" PlaceholderBuscador="@TextosValidacion["FiltrarCola"]"
                       HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros">
             <Pastillas>
-                <PastillaFiltroBuscable Etiqueta="Requerimiento" Opciones="OpcionesRequerimiento" Valor="@_req" ValorChanged="v => Cambiar(() => _req = v)" />
-                <PastillaFiltroBuscable Etiqueta="Entidad" Opciones="OpcionesEntidad" Valor="@_entidad" ValorChanged="v => Cambiar(() => _entidad = v)" />
-                <PastillaFiltroBuscable Etiqueta="Empresa contratista" Opciones="OpcionesEmpresa" Valor="@_empresa" ValorChanged="v => Cambiar(() => _empresa = v)" />
-                <PastillaFiltroBuscable Etiqueta="Centro" Opciones="OpcionesCentro" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" />
-                <PastillaFiltroBuscable Etiqueta="Lectura con IA" Opciones="OpcionesLectura" Valor="@_lectura" ValorChanged="v => Cambiar(() => _lectura = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Requerimiento"]" Opciones="OpcionesRequerimiento" Valor="@_req" ValorChanged="v => Cambiar(() => _req = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Entidad"]" Opciones="OpcionesEntidad" Valor="@_entidad" ValorChanged="v => Cambiar(() => _entidad = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["EmpresaContratista"]" Opciones="OpcionesEmpresa" Valor="@_empresa" ValorChanged="v => Cambiar(() => _empresa = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Centro"]" Opciones="OpcionesCentro" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["LecturaIa"]" Opciones="OpcionesLectura" Valor="@_lectura" ValorChanged="v => Cambiar(() => _lectura = v)" />
             </Pastillas>
             <Estados>
                 <FranjaEstado Opciones="OpcionesTramo" Valor="@(_tramo == "" ? null : _tramo)" ValorChanged="v => Cambiar(() => _tramo = v ?? string.Empty)"
-                              Recuentos="RecuentosTramo" TotalTodos="@Base.Count" TextoTodos="Todos" Etiqueta="Antigüedad" EtiquetaAccesible="Antigüedad en la cola" />
+                              Recuentos="RecuentosTramo" TotalTodos="@Base.Count" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
             </Estados>
             <Herramientas>
-                <div class="dpv-agrupar" role="group" aria-label="Agrupar por">
-                    <span class="dpv-agrupar-rotulo">Agrupar por</span>
+                <div class="dpv-agrupar" role="group" aria-label="@TextosValidacion["AgruparPor"]">
+                    <span class="dpv-agrupar-rotulo">@TextosValidacion["AgruparPor"]</span>
                     @foreach (var agrupacion in Agrupaciones)
                     {
                         var actual = agrupacion;
                         <button type="button" class="@("dpv-agrupar-opcion" + (_agrupar == actual ? " dpv-agrupar-activa" : ""))"
-                                aria-pressed="@(_agrupar == actual ? "true" : "false")" @onclick="() => _agrupar = actual">@LogicaValidacionInbound.Texto(actual)</button>
+                                aria-pressed="@(_agrupar == actual ? "true" : "false")" @onclick="() => _agrupar = actual">@TextoAgrupacion(actual)</button>
                     }
                 </div>
             </Herramientas>
@@ -81,15 +81,15 @@
 
         @if (!_hayBase)
         {
-            <EstadoVacio NombreIcono="vacio" Titulo="No te queda nada por validar"
-                         Descripcion="Cuando las Empresas contratistas suban documentos de tu cartera, aparecerán aquí." />
+            <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["ColaVacia"]"
+                         Descripcion="@TextosValidacion["ColaVaciaDetalle"]" />
         }
         else if (Visibles.Count == 0 && HayFiltrosActivos)
         {
-            <EstadoVacio NombreIcono="vacio" Titulo="Ningún documento coincide con los filtros."
-                         Descripcion="Prueba con otros criterios o quita los filtros.">
+            <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["SinResultadosCola"]"
+                         Descripcion="@TextosValidacion["SinResultadosColaDetalle"]">
                 <Accion>
-                    <Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">Limpiar filtros</Boton>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@TextosValidacion["LimpiarFiltros"]</Boton>
                 </Accion>
             </EstadoVacio>
         }
@@ -99,13 +99,13 @@
                 <table class="dpv-tabla">
                     <thead>
                         <tr>
-                            <th class="dpv-col-casilla"><span class="dpv-solo-lector">Seleccionar</span></th>
-                            <th>Titular</th>
-                            <th>Entidad</th>
-                            <th>Empresa contratista</th>
-                            <th>Centro</th>
-                            <th>Subido</th>
-                            <th>Lectura con IA</th>
+                            <th class="dpv-col-casilla"><span class="dpv-solo-lector">@TextosValidacion["Seleccionar"]</span></th>
+                            <th>@TextosValidacion["Titular"]</th>
+                            <th>@TextosValidacion["Entidad"]</th>
+                            <th>@TextosValidacion["EmpresaContratista"]</th>
+                            <th>@TextosValidacion["Centro"]</th>
+                            <th>@TextosValidacion["ColumnaSubido"]</th>
+                            <th>@TextosValidacion["LecturaIa"]</th>
                         </tr>
                     </thead>
                     @foreach (var grupo in Grupos)
@@ -116,8 +116,8 @@
                                 <tr class="dpv-grupo">
                                     <td colspan="7">
                                         <div class="dpv-grupo-cabecera">
-                                            <span><strong>@grupo.Titulo</strong> <span class="dpv-mut">@(grupo.Documentos.Count == 1 ? "1 documento" : $"{grupo.Documentos.Count} documentos")</span></span>
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(grupo.Documentos)">Empezar a validar</Boton>
+                                            <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(grupo.Documentos.Count)</span></span>
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(grupo.Documentos)">@TextosValidacion["EmpezarValidacion"]</Boton>
                                         </div>
                                     </td>
                                 </tr>
@@ -125,11 +125,11 @@
                             @foreach (var documento in grupo.Documentos)
                             {
                                 var id = documento.Id;
-                                var motivo = LogicaValidacionInbound.MotivoNoLote(documento);
+                                var motivo = LogicaValidacionInbound.MotivoNoLote(documento, TextosValidacion);
                                 <tr class="@("dpv-fila" + (_marcados.Contains(id) ? " dpv-fila-marcada" : ""))" data-documento="@id">
                                     <td class="dpv-col-casilla">
                                         <input type="checkbox" checked="@_marcados.Contains(id)" disabled="@(motivo is not null)"
-                                               title="@(motivo ?? "Añadir al lote")" aria-label="@($"Seleccionar {documento.Titular}")"
+                                               title="@(motivo ?? TextosValidacion["AnadirAlLote"].Value)" aria-label="@TextosValidacion["SeleccionarTitular", documento.Titular]"
                                                @onchange="e => AlternarMarca(id, (bool)e.Value!)" />
                                     </td>
                                     <td>
@@ -145,14 +145,14 @@
                                             <div class="dpv-propio dpv-pequeno">@TextosValidacion["SubidoPorTi"]</div>
                                         }
                                     </td>
-                                    <td>@LogicaValidacionInbound.Texto(documento.Entidad)</td>
+                                    <td>@TextoEntidad(documento.Entidad)</td>
                                     <td>
                                         <div>@documento.EmpresaContratista</div>
                                         <div class="dpv-mut dpv-pequeno">@documento.RolEmpresaContratista</div>
                                     </td>
-                                    <td title="@string.Join(", ", documento.Centros)">@LogicaValidacionInbound.TextoCentros(documento.Centros)</td>
+                                    <td title="@string.Join(", ", documento.Centros)">@TextoCentros(documento.Centros)</td>
                                     <td class="@(LogicaValidacionInbound.Tramo(documento, _ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>
-                                    <td><span class="@($"dpv-lectura dpv-lectura-{LogicaValidacionInbound.ClaseResultado(documento.Lectura)}")">@LogicaValidacionInbound.TextoLectura(documento, TextosValidacion["SinLecturaIa"])</span></td>
+                                    <td><span class="@($"dpv-lectura dpv-lectura-{LogicaValidacionInbound.ClaseResultado(documento.Lectura)}")">@TextoLectura(documento)</span></td>
                                 </tr>
                             }
                         </tbody>
@@ -170,7 +170,7 @@
     }
 </div>
 
-<DialogoConfirmacion @bind-Visible="_confirmarLote" Titulo="@($"Validar {_marcados.Count} documentos")"
-                     Mensaje="@($"Se validarán {_marcados.Count} documentos cuya lectura es «Todo correcto». Se abrirá 1 de cada {_cola?.MuestraUnoDeCada ?? 5} para revisión, y el aviso a las Empresas contratistas sale al terminar el plazo de Deshacer.")"
-                     TextoBotonConfirmar="Validar" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviandoLote" OnConfirmar="ValidarLoteAsync" />
+<DialogoConfirmacion @bind-Visible="_confirmarLote" Titulo="@TextosValidacion["TituloValidarLote", _marcados.Count]"
+                     Mensaje="@TextosValidacion["ConfirmarLote", _marcados.Count, _cola?.MuestraUnoDeCada ?? 5]"
+                     TextoBotonConfirmar="@TextosValidacion["Validar"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviandoLote" OnConfirmar="ValidarLoteAsync" />
 </LimiteDeErrores>
