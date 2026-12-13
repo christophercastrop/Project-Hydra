@@ -713,6 +713,28 @@ public class ConsentimientoLecturaHandlersTests
     }
 
     [Fact]
+    public async Task Solo_entrega_conserva_la_lectura_por_contrato_sin_consultar_el_directorio_ni_contar_trabajadores()
+    {
+        var otorgante = Guid.NewGuid();
+        _repositorio.Consentimientos.Add(ConsentimientoLecturaDocumental.Otorgar(otorgante, "v1", DateTime.UtcNow));
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, otorgante, DateTime.UtcNow));
+        Asignar(_tenantTce, _lector.Contratos[0], NuevoTrabajador());
+        var directorio = new DirectorioFalso(new Dictionary<Guid, string>());
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite(), directorio);
+
+        var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
+        directorio.ConsultasNombres.Should().Be(0);
+        var destino = entrega!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        destino.TrabajadoresAsignados.Should().Be(0);
+        var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        directorio.ConsultasNombres.Should().Be(1);
+        var original = completo!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        original.TrabajadoresAsignados.Should().Be(1);
+        destino.Estado.Should().Be(original.Estado);
+        destino.Contratos.Should().Equal(original.Contratos);
+    }
+
+    [Fact]
     public async Task El_panorama_da_el_consentimiento_visto_y_cada_Tenant_TCE_con_su_revocacion_confirmacion_y_contratos()
     {
         var otorgante = Guid.NewGuid();
@@ -1315,10 +1337,14 @@ public class ConsentimientoLecturaHandlersTests
 
     private sealed class DirectorioFalso(IReadOnlyDictionary<Guid, string> nombres) : IDirectorioUsuariosService
     {
+        public int ConsultasNombres { get; private set; }
         public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Guid?>(null);
         public Task<bool> EsVisibleEnTenantActualAsync(Guid id, CancellationToken ct = default) => Task.FromResult(true);
-        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, string>>(nombres.Where(n => ids.Contains(n.Key)).ToDictionary());
+        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+        {
+            ConsultasNombres++;
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(nombres.Where(n => ids.Contains(n.Key)).ToDictionary());
+        }
         public Task<bool> EsCuentaActivaConRolAsync(Guid id, Guid tenant, string rol, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(Guid tenant, string rol, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
