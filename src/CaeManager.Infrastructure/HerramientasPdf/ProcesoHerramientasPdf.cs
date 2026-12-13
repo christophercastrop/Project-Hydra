@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using Microsoft.Extensions.Logging.Abstractions;
+using PdfSharp.Pdf;
+using static CaeManager.Infrastructure.HerramientasPdf.ProtocoloProcesoHerramientasPdf;
 
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
@@ -53,6 +56,10 @@ public static class ProcesoHerramientasPdf
 
             switch (peticion.Operacion)
             {
+                case OperacionSubida:
+                case OperacionSubidaConPaginas:
+                    return CombinarSubida(entrada, salida, peticion.CantidadSubida, peticion.Operacion == OperacionSubidaConPaginas);
+
                 case ProtocoloProcesoHerramientasPdf.OperacionAbrirParaDividir:
                     ProtocoloProcesoHerramientasPdf.EscribirApertura(salida, Divisor().AbrirParaMedir(peticion.Pdfs[0]));
                     break;
@@ -78,6 +85,52 @@ public static class ProcesoHerramientasPdf
         {
             // El motor deja pasar la falta de memoria a propósito: aquí es el límite duro haciendo su trabajo.
             return CodigoSinMemoria;
+        }
+    }
+
+    private static int CombinarSubida(Stream entrada, Stream salida, int cantidad, bool exigirPaginas)
+    {
+        try
+        {
+            using var combinado = new PdfDocument();
+            Span<byte> longitud = stackalloc byte[4];
+            for (var i = 0; i < cantidad; i++)
+            {
+                entrada.ReadExactly(longitud);
+                var bytes = BinaryPrimitives.ReadInt32LittleEndian(longitud);
+                if (bytes is < 0 or > MaximoBytesPdfSubida)
+                    return CodigoPeticionInvalida;
+
+                var pdf = new byte[bytes];
+                entrada.ReadExactly(pdf);
+                var estado = PdfSharpUnidorPdf.IncorporarSubida(combinado, pdf, exigirPaginas);
+                salida.WriteByte(estado);
+                salida.Flush();
+                if (estado != Incorporado)
+                    return CodigoRespuestaEscrita;
+            }
+
+            if (entrada.ReadByte() != -1)
+                return CodigoPeticionInvalida;
+
+            using var resultado = new FlujoMemoriaAcotado(MaximoBytesPdfSubida);
+            combinado.Save(resultado, closeStream: false);
+            if (resultado.CotaSuperada)
+                return CodigoPeticionInvalida;
+            BinaryPrimitives.WriteInt32LittleEndian(longitud, (int)resultado.Length);
+            salida.Write(longitud);
+            resultado.WriteTo(salida);
+            return CodigoRespuestaEscrita;
+        }
+        catch (EndOfStreamException)
+        {
+            return CodigoPeticionInvalida;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Nunca enviar texto de PDFsharp: puede incluir contenido del archivo.
+            salida.WriteByte(NoConvertible);
+            return CodigoRespuestaEscrita;
         }
     }
 

@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
 /// <summary>
-/// Límites del proceso aparte que abre PDF ajenos. Van en código y no en configuración: cambiarlos cambia cuánto puede
-/// gastar un PDF hostil, y eso se revisa en una PR.
+/// La memoria total y los plazos del proceso aparte se fijan en código. Solo se configura
+/// entre cuántas subidas se reparte la memoria.
 /// </summary>
 public sealed record OpcionesProcesoHerramientasPdf
 {
@@ -20,6 +20,9 @@ public sealed record OpcionesProcesoHerramientasPdf
     /// tiene 3 GB y el proceso web sigue con lo suyo.
     /// </summary>
     public long MemoriaMaximaBytes { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>Las subidas se reparten el mismo techo. Unir y Dividir lo usan en exclusiva.</summary>
+    public int TurnosSubida { get; init; } = 2;
 
     public TimeSpan TiempoMaximoInspeccionar { get; init; } = TimeSpan.FromSeconds(30);
 

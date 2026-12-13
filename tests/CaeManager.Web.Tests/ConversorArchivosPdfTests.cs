@@ -1,6 +1,5 @@
-using System.Reflection;
-using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Web.Documentos;
 using FluentAssertions;
 using PdfSharp.Pdf;
@@ -44,7 +43,7 @@ public class ConversorArchivosPdfTests
         var bomba = CrearPdfConPaginas(2001);
 
         var convertir = async () => await ConversorArchivosPdf.UnificarAsync(
-            [(bomba, "bomba.pdf")], new ConversorWordFalso());
+            [(bomba, "bomba.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
         await convertir.Should().ThrowAsync<InvalidDataException>();
     }
@@ -60,7 +59,7 @@ public class ConversorArchivosPdfTests
             (CrearPdfConPaginas(1200), "parte2.pdf"),
         ];
 
-        var convertir = async () => await ConversorArchivosPdf.UnificarAsync(archivos, new ConversorWordFalso());
+        var convertir = async () => await ConversorArchivosPdf.UnificarAsync(archivos, new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
         await convertir.Should().ThrowAsync<InvalidDataException>();
     }
@@ -72,137 +71,22 @@ public class ConversorArchivosPdfTests
         // pasaría el caso de arriba.
         var normal = CrearPdfConPaginas(5);
 
-        var pdf = await ConversorArchivosPdf.UnificarAsync([(normal, "documento.pdf")], new ConversorWordFalso());
+        var pdf = await ConversorArchivosPdf.UnificarAsync([(normal, "documento.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }
 
-    // REC-176 comprueba la lectura de /Count y el momento del rechazo por separado.
-    // La prueba de integración usa un PDF que PdfSharp no puede abrir.
-
+    // La lectura de /Count y su plazo se prueban en LectorRecuentoPaginasPdfSinAbrirTests.
     [Fact]
-    public void IntentarLeerRecuentoDePaginasSinAbrir_lee_el_recuento_real_de_un_pdf_de_pdfsharp()
+    public async Task La_subida_admite_dos_mil_paginas_aunque_Unir_tenga_otro_tope()
     {
-        var pdf = CrearPdfConPaginas(2500);
+        var entrada = CrearPdfConPaginas(1000);
+        var resultado = await ConversorArchivosPdf.UnificarAsync([(entrada, "a.pdf"), (entrada, "b.pdf")],
+            new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
-        // Una pausa del hilo puede agotar el plazo de producción. Aquí comprobamos el recuento.
-        var recuento = ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(pdf, Regex.InfiniteMatchTimeout);
-
-        recuento.Should().Be(2500);
-    }
-
-    [Fact]
-    public void El_plazo_de_produccion_para_el_recuento_sin_abrir_es_de_200_ms()
-    {
-        var campo = typeof(ConversorArchivosPdf)
-            .GetField("TimeoutBusquedaTextual", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-        ((TimeSpan)campo.GetValue(null)!).Should().Be(TimeSpan.FromMilliseconds(200));
-    }
-
-    [Fact]
-    public void IntentarLeerRecuentoDePaginasSinAbrir_no_confunde_un_pdf_moderado_con_uno_que_excede()
-    {
-        // Control positivo del anterior: si esto diera cualquier número
-        // (o ninguno) para un PDF normal, el rechazo de más abajo por este
-        // camino sería un accidente, no una lectura real de /Count.
-        var pdf = CrearPdfConPaginas(5);
-
-        ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(pdf).Should().Be(5);
-    }
-
-    [Fact]
-    public void IntentarLeerRecuentoDePaginasSinAbrir_se_abstiene_sin_trailer_literal()
-    {
-        // Forma de un PDF con xref STREAM (PDF 1.5+): no lleva la palabra
-        // "trailer" en absoluto. El método tiene que devolver null -- no
-        // inventar un cero ni un número cualquiera -- para que
-        // UnificarAsync caiga al camino de siempre (abrir y mirar
-        // PageCount), que es la red de seguridad para esta forma.
-        var sinTrailer = System.Text.Encoding.Latin1.GetBytes(
-            "%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n" +
-            "2 0 obj\n<</Type/Pages/Count 50000/Kids[]>>\nendobj\n" +
-            "3 0 obj\n<</Type/XRef/Size 4/Root 1 0 R/W[1 1 1]>>stream\nBASURA\nendstream\nendobj\n" +
-            "startxref\n9\n%%EOF");
-
-        ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(sinTrailer).Should().BeNull();
-    }
-
-    [Fact]
-    public void IntentarLeerRecuentoDePaginasSinAbrir_usa_el_ultimo_trailer_de_dos_actualizaciones_incrementales()
-    {
-        // Dos "trailer": el primero es una versión vieja del documento con
-        // pocas páginas, el segundo (el vigente) declara muchísimas. Leer
-        // el trailer equivocado daría un falso negativo -- aceptaría un
-        // documento que en realidad excede el tope.
-        var incremental = System.Text.Encoding.Latin1.GetBytes(
-            "%PDF-1.4\n" +
-            "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n" +
-            "2 0 obj\n<</Type/Pages/Count 3/Kids[]>>\nendobj\n" +
-            "trailer\n<</Root 1 0 R/Size 3>>\n" +
-            "%%EOF\n" +
-            "1 0 obj\n<</Type/Catalog/Pages 4 0 R>>\nendobj\n" +
-            "4 0 obj\n<</Type/Pages/Count 500000/Kids[]>>\nendobj\n" +
-            "trailer\n<</Root 1 0 R/Size 5>>\n" +
-            "%%EOF");
-
-        ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(incremental).Should().Be(500_000);
-    }
-
-    // ── Hallazgos de la revisión adversarial (agente en este mismo chat,
-    // ver el RETURN PACKAGE) ────────────────────────────────────────────
-
-    [Fact]
-    public void IntentarLeerRecuentoDePaginasSinAbrir_no_confunde_una_clave_que_es_prefijo_de_otra()
-    {
-        // Hallazgo del revisor: buscar "/Pages" con IndexOf + una regex sin
-        // límite de nombre podía casar con "/PagesBackup" (que CONTIENE
-        // "/Pages" como subcadena) en vez de con la clave real "/Pages" que
-        // viene después -- leyendo la referencia equivocada. El objeto 10
-        // existe adrede y también parece un árbol de páginas válido, para
-        // que un match erróneo no se note por casualidad (no encontrar
-        // "10 0 obj" y abstenerse).
-        var conClavePrefijo = System.Text.Encoding.Latin1.GetBytes(
-            "%PDF-1.4\n" +
-            "1 0 obj\n<</Type/Catalog/PagesBackup 10 0 R/Pages 2 0 R>>\nendobj\n" +
-            "2 0 obj\n<</Type/Pages/Count 7/Kids[]>>\nendobj\n" +
-            "10 0 obj\n<</Type/Pages/Count 999999/Kids[]>>\nendobj\n" +
-            "trailer\n<</Root 1 0 R/Size 11>>\n" +
-            "%%EOF");
-
-        // La clave real es "/Pages" (7 páginas), no "/PagesBackup" (999999).
-        ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(conClavePrefijo).Should().Be(7);
-    }
-
-    [Fact]
-    public void IntentarLeerRecuentoDePaginasSinAbrir_se_abstiene_ante_un_numero_de_objeto_que_no_cabe_en_un_entero()
-    {
-        // Hallazgo del revisor: el número/generación de "/Root N G R" se
-        // parseaba con int.Parse, así que un número de objeto de 11 dígitos
-        // (más allá de int.MaxValue) lanzaba OverflowException sin capturar
-        // -- justo lo que el contrato de la función promete no hacer nunca
-        // sobre bytes de una subida. Once nueves no caben en un Int32.
-        //
-        // MEDIDO, no solo esperado: revertir SOLO el long.TryParse de
-        // BuscarReferencia a int.Parse (dejando intacto el try/catch
-        // general del método) NO pone este test en rojo -- el catch de
-        // fuera absorbe la misma OverflowException y el resultado
-        // observable (abstención) es idéntico. Este test demuestra el
-        // CONTRATO final (nunca lanza, se abstiene), no aísla esa línea en
-        // particular: las dos capas se solapan a propósito. La única
-        // mutación que sí lo pone en rojo por el motivo nombrado es
-        // eliminar TAMBIÉN el try/catch de IntentarLeerRecuentoDePaginasSinAbrir.
-        // El test que sí aísla el lookahead de BuscarReferencia en
-        // solitario es el de arriba (prefijo de clave).
-        var numeroDeObjetoDesmesurado = System.Text.Encoding.Latin1.GetBytes(
-            "%PDF-1.4\n" +
-            "trailer\n<</Root 99999999999 0 R/Size 1>>\n" +
-            "%%EOF");
-
-        var actuar = () => ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(numeroDeObjetoDesmesurado);
-
-        actuar.Should().NotThrow();
-        actuar().Should().BeNull(); // no puede resolver "99999999999 0 obj": no existe tal objeto -- abstención, no acierto de casualidad.
+        using var flujo = new MemoryStream(resultado);
+        using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        pdf.PageCount.Should().Be(2000);
     }
 
     /// <summary>
@@ -218,14 +102,8 @@ public class ConversorArchivosPdfTests
     /// cref="PdfSharp.Pdf.IO.PdfDocumentOpenMode"/> públicos -- PdfSharp
     /// jamás llega a devolver un PageCount para este documento.
     ///
-    /// Si el rechazo viniera de la comprobación de siempre (después de
-    /// abrir), esta llamada no terminaría en <see
-    /// cref="InvalidDataException"/> con el mensaje del tope: terminaría en
-    /// <c>PdfReaderException</c>, porque PdfSharp no puede abrir estos
-    /// bytes. Que el test vea <see cref="InvalidDataException"/> con el
-    /// mensaje esperado es la prueba de que el rechazo ocurrió ANTES de
-    /// invocar <c>PdfReader.Open</c> -- no un efecto colateral de que
-    /// "de todos modos habría fallado".
+    /// Solo el recuento previo puede devolver el mensaje de exceso de páginas. Si llegara
+    /// a abrir el documento, el hijo comunicaría un fallo de lectura.
     /// </summary>
     [Fact]
     public async Task El_rechazo_ocurre_sin_que_PdfSharp_llegue_a_abrir_el_documento()
@@ -239,12 +117,33 @@ public class ConversorArchivosPdfTests
             "startxref\n0\n%%EOF");
 
         var convertir = async () => await ConversorArchivosPdf.UnificarAsync(
-            [(bombaIlegible, "bomba.pdf")], new ConversorWordFalso());
+            [(bombaIlegible, "bomba.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
-        // Si PdfSharp hubiera llegado a intentar abrir este documento,
-        // habría lanzado PdfReaderException (medido), no InvalidDataException.
         var excepcion = await convertir.Should().ThrowAsync<InvalidDataException>();
         excepcion.Which.Message.Should().Contain("2000 páginas");
+    }
+
+    [Fact]
+    public async Task Si_la_escritura_del_hijo_sigue_pendiente_se_conservan_ambas_reservas_y_se_pide_reintentar()
+    {
+        var presupuesto = new PresupuestoMemoriaDocumentos(
+            Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        using (var lectura = await presupuesto.ReservarAsync(100))
+        using (var imagen = await presupuesto.ReservarAsync(200))
+        {
+            Func<Task> convertir = () => ConversorArchivosPdf.UnificarAsync([(CrearPdfConPaginas(1), "uno.pdf")],
+                new ConversorWordFalso(), new EntradaPendiente(), lectura, imagen);
+            await convertir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        }
+
+        presupuesto.Reservado.Should().Be(300);
+    }
+
+    private sealed class EntradaPendiente : ICombinadorPdfSubida
+    {
+        public Task<byte[]> CombinarAsync(int cantidad, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+            bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken) =>
+            throw new EntradaPdfRetenidaException();
     }
 
     private sealed class ConversorWordFalso : IConversorWordPdfService

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using CaeManager.Application.Common;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Domain.Common;
 
@@ -10,7 +11,9 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 ///
 /// Petición: operación (1 byte), número de PDF (int32), solo al extraer un tramo sus parámetros (página inicial y final,
 /// int32, y cota, int64) y, por cada PDF, su longitud (int32) y sus bytes.
-/// Respuesta: estado (1 byte, 0 éxito o 1 fallo). Un fallo lleva solo el código (1 byte, índice en
+/// En las subidas el hijo confirma cada entrada con un byte (cero para continuar o el motivo de rechazo).
+/// Tras la última confirmación correcta envía la longitud (int32) y el PDF completo.
+/// En Unir y Dividir la respuesta lleva estado (1 byte, 0 éxito o 1 fallo). Un fallo lleva solo el código (1 byte, índice en
 /// <see cref="CodigosDeFallo"/> o, en Dividir, en <see cref="CodigosDeFalloDivision"/>): el texto lo pone el proceso web.
 /// Una inspección con éxito lleva páginas (int32), firmado (1 byte) y bytes de estructura (int64); una unión, páginas
 /// (int32), longitud (int32) y el PDF unido; una apertura para dividir, páginas (int32) y firmado (1 byte); un tramo,
@@ -25,12 +28,23 @@ internal static class ProtocoloProcesoHerramientasPdf
     public const byte OperacionUnir = 2;
     public const byte OperacionAbrirParaDividir = 3;
     public const byte OperacionExtraerTramo = 4;
+    public const byte OperacionSubida = 5;
+    public const byte OperacionSubidaConPaginas = 6;
+
+    // Los límites de la selección se comprueban antes de convertir. El formulario individual admite
+    // hasta veinte originales de 10 MiB y un Word o una imagen pueden crecer al convertirse.
+    public const int MaximoBytesPdfSubida = LimitesUnionPdf.MaximoFicheros * LimitesArchivoSubido.TamanoMaximoBytes;
+    public const int MaximoPaginasSubida = 2000;
+    public const byte Incorporado = 0;
+    public const byte ExcesoPaginas = 1;
+    public const byte SinPaginas = 2;
+    public const byte NoConvertible = 3;
 
     private const byte EstadoExito = 0;
     private const byte EstadoFallo = 1;
 
     /// <summary>Con lo que empieza todo PDF (ISO 32000-1, 7.5.2): el padre lo exige al contenido de una unión.</summary>
-    private static ReadOnlySpan<byte> CabeceraPdf => "%PDF-"u8;
+    internal static ReadOnlySpan<byte> CabeceraPdf => "%PDF-"u8;
 
     /// <summary>Los únicos códigos que el proceso aparte puede devolver: los de una entrada que dependen del PDF.</summary>
     internal static readonly string[] CodigosDeFallo =
@@ -72,7 +86,7 @@ internal static class ProtocoloProcesoHerramientasPdf
     public const int MaximoBytesRespuestaUnion = (int)(2 * LimitesUnionPdf.TamanoMaximoTotalBytes) + 64;
 
     /// <param name="Tramo">Solo al extraer un tramo.</param>
-    public sealed record Peticion(byte Operacion, IReadOnlyList<byte[]> Pdfs, ParametrosTramo? Tramo = null);
+    public sealed record Peticion(byte Operacion, IReadOnlyList<byte[]> Pdfs, ParametrosTramo? Tramo = null, int CantidadSubida = 0);
 
     /// <summary>Páginas (desde 1, ambas incluidas) y cota en bytes del tramo que se extrae.</summary>
     public sealed record ParametrosTramo(int PaginaInicial, int PaginaFinal, long Cota);
@@ -124,6 +138,11 @@ internal static class ProtocoloProcesoHerramientasPdf
 
         var operacion = cabecera[0];
         var numero = BinaryPrimitives.ReadInt32LittleEndian(cabecera[1..]);
+        // El hijo lee las entradas de subida una a una y confirma cada importación por la salida estándar.
+        if (operacion is OperacionSubida or OperacionSubidaConPaginas)
+            return numero is >= 1 and <= LimitesUnionPdf.MaximoFicheros
+                ? new Peticion(operacion, [], CantidadSubida: numero) : null;
+
         var valido = operacion switch
         {
             OperacionInspeccionar or OperacionAbrirParaDividir or OperacionExtraerTramo => numero == 1,

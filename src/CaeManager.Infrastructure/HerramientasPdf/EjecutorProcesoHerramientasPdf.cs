@@ -16,8 +16,8 @@ internal sealed record CodigosProcesoAparte(string DemasiadoComplejo, string Ile
 /// Lo común de las herramientas que abren PDF ajenos en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>): Unir
 /// (<see cref="UnidorPdfEnProcesoAparte"/>) y Dividir (<see cref="DivisorPdfEnProcesoAparte"/>). Pide turno al
 /// <see cref="LimitadorProcesosAislados"/>, lanza el hijo con el entorno vaciado y su límite duro de memoria y de tiempo, y
-/// traduce lo que devuelve. Las dos herramientas comparten el mismo limitador: un solo hijo a la vez en la instancia, y si
-/// uno no consta terminado, las dos quedan desactivadas hasta reiniciarla.
+/// traduce lo que devuelve. Las subidas se reparten ese mismo turno exclusivo y su memoria.
+/// Sin muerte confirmada se impiden nuevas admisiones hasta reiniciar la instancia.
 ///
 /// El turno solo se suelta cuando el lanzador confirma, en su <see cref="SeguimientoProcesoAislado"/>, que no queda nada vivo
 /// de la ejecución. Si no consta, el turno se retiene, el limitador queda degradado y el llamante recibe
@@ -84,22 +84,28 @@ internal sealed class EjecutorProcesoHerramientasPdf
     }
 
     public async Task<SalidaProcesoAislado> EjecutarAsync(Func<Stream, CancellationToken, Task> escribirPeticion,
-        TimeSpan tiempoMaximo, int maximoBytesSalida, CancellationToken cancellationToken)
+        TimeSpan tiempoMaximo, int maximoBytesSalida, CancellationToken cancellationToken,
+        TaskCompletionSource<byte>[]? confirmacionesSubida = null)
     {
         // Antes del turno: un fallo al preparar el arranque no tiene hijo y no debe degradar la instancia.
-        var inicio = Inicio(_opciones);
+        var subida = confirmacionesSubida is not null;
+        var inicio = Inicio(subida
+            ? _opciones with { MemoriaMaximaBytes = _opciones.MemoriaMaximaBytes / _opciones.TurnosSubida }
+            : _opciones);
 
         // Sin turno a tiempo, o con el limitador degradado, es el mismo transitorio que un presupuesto de memoria lleno: la
         // pantalla pide reintentar más tarde, y no se lanza nada.
-        var turno = await _limitador.EntrarAsync(_opciones.EsperaMaximaTurno, cancellationToken)
+        var turno = (subida
+            ? _limitador.IntentarSubida(_opciones.TurnosSubida, cancellationToken)
+            : await _limitador.EntrarAsync(_opciones.EsperaMaximaTurno, cancellationToken))
             ?? throw new PresupuestoMemoriaAgotadoException();
 
         // El turno no va en un using: se suelta solo en el camino en que consta que no queda nada vivo de la ejecución.
-        var seguimiento = new SeguimientoProcesoAislado();
+        var seguimiento = new SeguimientoProcesoAislado { Confirmaciones = confirmacionesSubida };
         // En otro hilo: el tramo síncrono del lanzador (Process.Start, registrar la cancelación) también queda dentro de la
         // espera acotada de abajo, aunque se bloquee antes de devolver su tarea.
-        // Con capacidad 1 (ver el constructor) nadie más tiene turno mientras este se usa, así que nadie puede degradar la
-        // instancia entre la última comprobación de EntrarAsync y el lanzamiento: no hace falta volver a mirarlo aquí.
+        // Unir y Dividir tienen el turno entero. Una subida ya admitida tiene descontada su fracción
+        // aunque otra degrade el grupo antes de que arranque el hijo.
         var ejecucion = Task.Run(() => _lanzador.EjecutarAsync(inicio, escribirPeticion,
             tiempoMaximo, maximoBytesSalida, cancellationToken, seguimiento), CancellationToken.None);
 
@@ -184,7 +190,7 @@ internal sealed class EjecutorProcesoHerramientasPdf
         {
             // Sin nada del Documento: solo el identificador del proceso, que es lo que hace falta para buscarlo en el host.
             _logger.LogCritical(
-                "Unir PDF y Dividir PDF quedan desactivadas en esta instancia hasta reiniciarla: no se pudo confirmar que terminara el proceso aislado {IdProceso}.",
+                "Las subidas, Unir PDF y Dividir PDF quedan desactivadas en esta instancia hasta reiniciarla: no se pudo confirmar que terminara el proceso aislado {IdProceso}.",
                 idProceso?.ToString(CultureInfo.InvariantCulture) ?? "desconocido (no consta que llegara a arrancar)");
         }
         catch (Exception)

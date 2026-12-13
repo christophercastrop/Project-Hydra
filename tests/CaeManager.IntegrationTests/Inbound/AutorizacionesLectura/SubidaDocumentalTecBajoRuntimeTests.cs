@@ -16,6 +16,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -745,6 +746,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        // Aquí el ensamblado de entrada es el de pruebas. El modo de proceso aparte vive en la web.
+        builder.Services.AddSingleton(new OpcionesProcesoHerramientasPdf
+        {
+            RutaEnsamblado = typeof(SubidaDocumentoTenantTecConBackend).Assembly.Location,
+        });
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();

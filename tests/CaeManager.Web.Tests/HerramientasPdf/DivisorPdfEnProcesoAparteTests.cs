@@ -338,13 +338,13 @@ public sealed class DivisorPdfEnProcesoAparteTests
     }
 
     [Fact]
-    public async Task En_la_composicion_real_Unir_y_Dividir_reciben_el_mismo_limitador()
+    public async Task En_la_composicion_real_Unir_Dividir_y_las_subidas_reciben_el_mismo_limitador()
     {
         // Los registros de verdad de AddInfrastructure, con un lanzador doble: si cada herramienta recibiera su propio
         // limitador, degradar el registrado no impediría que lanzaran.
         var reales = new ServiceCollection();
         reales.AddInfrastructure(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), new EntornoFalso());
-        Type[] tipos = [typeof(OpcionesProcesoHerramientasPdf), typeof(LimitadorProcesosAislados), typeof(IUnidorPdf), typeof(IDivisorPdf)];
+        Type[] tipos = [typeof(OpcionesProcesoHerramientasPdf), typeof(LimitadorProcesosAislados), typeof(IUnidorPdf), typeof(IDivisorPdf), typeof(ICombinadorPdfSubida)];
         IServiceCollection servicios = new ServiceCollection();
         foreach (var registro in reales.Where(s => tipos.Contains(s.ServiceType)))
             servicios.Add(registro);
@@ -360,7 +360,10 @@ public sealed class DivisorPdfEnProcesoAparteTests
         var inspeccionar = () => proveedor.GetRequiredService<IUnidorPdf>().InspeccionarAsync(Original, CancellationToken.None);
         await abrir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
         await inspeccionar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
-        lanzador.Llamadas.Should().Be(0, "las dos herramientas ven el limitador registrado, ya degradado");
+        var subir = () => proveedor.GetRequiredService<ICombinadorPdfSubida>().CombinarAsync(
+            1, (_, _) => Task.FromResult(Original), true, null, CancellationToken.None);
+        await subir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        lanzador.Llamadas.Should().Be(0, "las tres operaciones ven el limitador registrado, ya degradado");
     }
 
     private sealed class EntornoFalso : Microsoft.Extensions.Hosting.IHostEnvironment

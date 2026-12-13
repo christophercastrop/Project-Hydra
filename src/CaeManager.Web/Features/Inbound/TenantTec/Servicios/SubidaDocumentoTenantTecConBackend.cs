@@ -29,6 +29,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     IMediator mediator,
     IFileStorageService almacenamiento,
     IConversorWordPdfService conversorWord,
+    ICombinadorPdfSubida combinador,
     IPresupuestoMemoriaDocumentos presupuesto,
     ILogger<SubidaDocumentoTenantTecConBackend> registro,
     IStringLocalizer<TextosInboundTenantTec> textos)
@@ -210,7 +211,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             int? origen = null;
             try
             {
-                pdf = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord,
+                pdf = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord, combinador, reserva, decodificacion,
                     indice => origen = indice, exigirPaginas: true, ct);
             }
             catch (FalloConversionWordPdfException ex) when (origen is int indice

@@ -1,0 +1,98 @@
+using System.Buffers.Binary;
+using System.Runtime.ExceptionServices;
+using CaeManager.Application.Common;
+using CaeManager.Application.HerramientasPdf;
+using Microsoft.Extensions.Logging;
+using static CaeManager.Infrastructure.HerramientasPdf.ProtocoloProcesoHerramientasPdf;
+
+namespace CaeManager.Infrastructure.HerramientasPdf;
+
+public sealed class CombinadorPdfSubida(
+    OpcionesProcesoHerramientasPdf opciones, LimitadorProcesosAislados limitador,
+    ILanzadorProcesoAislado lanzador, ILogger<CombinadorPdfSubida> registro) : ICombinadorPdfSubida
+{
+    private readonly EjecutorProcesoHerramientasPdf _ejecutor = new(opciones, limitador, lanzador, registro);
+
+    public async Task<byte[]> CombinarAsync(int cantidad, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+        bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
+    {
+        if (cantidad is < 1 or > LimitesUnionPdf.MaximoFicheros)
+            throw new InvalidDataException("La cantidad de archivos no es válida.");
+
+        var confirmaciones = Enumerable.Range(0, cantidad)
+            .Select(_ => new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        ExceptionDispatchInfo? falloConversion = null;
+        int? origen = null;
+
+        async Task EscribirAsync(Stream entrada, CancellationToken plazo)
+        {
+            var cabecera = new byte[5];
+            cabecera[0] = exigirPaginas ? OperacionSubidaConPaginas : OperacionSubida;
+            BinaryPrimitives.WriteInt32LittleEndian(cabecera.AsSpan(1), cantidad);
+            await entrada.WriteAsync(cabecera, plazo);
+
+            var longitud = new byte[4];
+            for (var i = 0; i < cantidad; i++)
+            {
+                origen = i;
+                byte[] pdf;
+                try
+                {
+                    pdf = await obtenerPdf(i, plazo);
+                    if (pdf.Length > MaximoBytesPdfSubida)
+                        throw new InvalidDataException("El archivo convertido es demasiado grande.");
+                }
+                catch (Exception ex)
+                {
+                    // Conservar el motivo de Word o de imagen. Al cerrar la entrada, el hijo descarta el lote.
+                    falloConversion = ExceptionDispatchInfo.Capture(ex);
+                    return;
+                }
+
+                BinaryPrimitives.WriteInt32LittleEndian(longitud, pdf.Length);
+                await entrada.WriteAsync(longitud, plazo);
+                await entrada.WriteAsync(pdf, plazo);
+                await entrada.FlushAsync(plazo);
+                if (await confirmaciones[i].Task.WaitAsync(plazo) != Incorporado)
+                    return;
+            }
+            origen = null;
+        }
+
+        var salida = await _ejecutor.EjecutarAsync(EscribirAsync, opciones.TiempoMaximoUnir,
+            MaximoBytesPdfSubida + cantidad + sizeof(int), cancellationToken, confirmaciones);
+        cancellationToken.ThrowIfCancellationRequested();
+        alCambiarOrigen?.Invoke(origen);
+        if (salida.Desenlace != DesenlaceProcesoAislado.TiempoAgotado)
+            falloConversion?.Throw();
+
+        if (salida.Desenlace != DesenlaceProcesoAislado.Terminado ||
+            salida.CodigoSalida != ProcesoHerramientasPdf.CodigoRespuestaEscrita)
+            throw new InvalidDataException("No se pudo procesar el PDF.");
+
+        return LeerRespuesta(salida.Salida.Span, cantidad);
+    }
+
+    private static byte[] LeerRespuesta(ReadOnlySpan<byte> respuesta, int cantidad)
+    {
+        for (var i = 0; i < cantidad; i++)
+        {
+            if (respuesta.Length <= i)
+                throw new InvalidDataException("Respuesta incompleta.");
+            if (respuesta[i] != Incorporado)
+                throw new InvalidDataException(respuesta[i] switch
+                {
+                    ExcesoPaginas => $"El documento combinado supera el máximo de {MaximoPaginasSubida} páginas admitidas y no se puede procesar.",
+                    SinPaginas => "El archivo no contiene páginas.",
+                    _ => "No se pudo procesar el PDF.",
+                });
+        }
+
+        var resultado = respuesta[cantidad..];
+        if (resultado.Length <= sizeof(int) || resultado.Length - sizeof(int) > MaximoBytesPdfSubida ||
+            BinaryPrimitives.ReadInt32LittleEndian(resultado) != resultado.Length - sizeof(int) ||
+            !resultado[sizeof(int)..].StartsWith(CabeceraPdf))
+            throw new InvalidDataException("El proceso no devolvió un PDF completo.");
+        return resultado[sizeof(int)..].ToArray();
+    }
+}

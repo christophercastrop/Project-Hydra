@@ -480,10 +480,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IClasificadorDocumentoService, PdfSharpClasificadorDocumentoService>();
         services.AddSingleton<IExtractorTextoDigitalService, PdfSharpExtractorTextoDigitalService>();
         services.AddSingleton<CaeManager.Application.Trabajadores.Extraccion.IExtractorPalabrasPdf, PdfPigExtractorPalabrasPdf>();
-        // Unir y Dividir abren PDF ajenos en un proceso aparte con límite de memoria y de tiempo, de uno en uno y con el mismo
-        // limitador para las dos: el techo que añade al contenedor es un proceso por su límite
-        // (OpcionesProcesoHerramientasPdf.MemoriaMaximaBytes).
-        services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf());
+        // Unir y Dividir ocupan el turno entero. Las subidas se reparten ese mismo turno y su límite de montón.
+        services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf
+        {
+            TurnosSubida = Math.Clamp(configuration.GetValue("HerramientasPdf:TurnosSubida", 2), 1, 4),
+        });
+        services.AddSingleton<CaeManager.Application.Common.ICombinadorPdfSubida, CaeManager.Infrastructure.HerramientasPdf.CombinadorPdfSubida>();
         services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.LimitadorProcesosAislados(capacidad: 1));
         services.AddSingleton<CaeManager.Infrastructure.HerramientasPdf.ILanzadorProcesoAislado, CaeManager.Infrastructure.HerramientasPdf.LanzadorProcesoAislado>();
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IUnidorPdf, CaeManager.Infrastructure.HerramientasPdf.UnidorPdfEnProcesoAparte>();

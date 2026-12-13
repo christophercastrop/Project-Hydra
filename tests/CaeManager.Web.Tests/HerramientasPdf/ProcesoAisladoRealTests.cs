@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using CaeManager.Application.Common;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Web.Tests.Email;
@@ -58,6 +59,144 @@ public sealed class ProcesoAisladoRealTests
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Grande 4 0 R >>",
             array.ToString());
+    }
+
+    private CombinadorPdfSubida Subidas(OpcionesProcesoHerramientasPdf opciones, LimitadorProcesosAislados turnos) =>
+        new(opciones, turnos, new Grabador(Lanzador(), salida => _ultima = salida),
+            NullLogger<CombinadorPdfSubida>.Instance);
+
+    [Fact]
+    public async Task Dos_subidas_se_solapan_la_tercera_no_arranca_y_el_ultimo_hijo_devuelve_el_turno_entero()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        var subidas = Subidas(Opciones(), turnos);
+        var pdf = UnionSobrePdfRealTests.Pdf("Documento");
+        var primera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var segunda = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<byte[]> SubirAsync(TaskCompletionSource lista) =>
+            await subidas.CombinarAsync(1, async (_, plazo) =>
+            {
+                lista.TrySetResult();
+                await continuar.Task.WaitAsync(plazo);
+                return pdf;
+            }, true, null, CancellationToken.None);
+
+        var una = SubirAsync(primera);
+        await primera.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var otra = SubirAsync(segunda);
+        try
+        {
+            await segunda.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Func<Task> tercera = () => subidas.CombinarAsync(1, (_, _) => Task.FromResult(pdf), true, null, CancellationToken.None);
+            await tercera.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+            _arrancados.Should().HaveCount(2);
+            turnos.Libres.Should().Be(0);
+        }
+        finally
+        {
+            continuar.TrySetResult();
+        }
+
+        (await Task.WhenAll(una, otra)).Should().OnlyContain(bytes => bytes.Length > 0);
+        _arrancados.Should().OnlyContain(id => YaNoExiste(id));
+        turnos.Libres.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_subida_conserva_el_indice_al_agotar_el_monton_y_el_siguiente_PDF_se_procesa()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        var subidas = Subidas(Opciones(memoria: 128L * 1024 * 1024), turnos);
+        var normal = UnionSobrePdfRealTests.Pdf("Primero");
+        var bomba = PdfQueAgotaLaMemoria();
+        int? origen = null;
+        Func<Task> intento = () => subidas.CombinarAsync(2, (i, _) => Task.FromResult(i == 0 ? normal : bomba),
+            true, i => origen = i, CancellationToken.None);
+
+        await intento.Should().ThrowAsync<InvalidDataException>();
+        origen.Should().Be(1);
+        _ultima!.CodigoSalida.Should().Be(ProcesoHerramientasPdf.CodigoSinMemoria);
+        YaNoExiste(_ultima.IdProceso).Should().BeTrue();
+        turnos.Libres.Should().Be(1);
+        (await subidas.CombinarAsync(1, (_, _) => Task.FromResult(normal), true, null, CancellationToken.None))
+            .Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_subida_que_agota_el_tiempo_se_mata_sin_devolver_el_PDF_parcial()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        var subidas = Subidas(Opciones(segundos: 0.2), turnos);
+        var bomba = PdfQueAgotaLaMemoria();
+        Func<Task> subir = () => subidas.CombinarAsync(1, (_, _) => Task.FromResult(bomba), true, null, CancellationToken.None);
+
+        await subir.Should().ThrowAsync<InvalidDataException>();
+        _ultima!.Desenlace.Should().Be(DesenlaceProcesoAislado.TiempoAgotado);
+        YaNoExiste(_ultima.IdProceso).Should().BeTrue();
+        turnos.Libres.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Al_cancelar_una_subida_muere_el_hijo_antes_de_recuperar_su_turno()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        var subidas = Subidas(Opciones(), turnos);
+        using var cancelar = new CancellationTokenSource();
+        var esperando = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tarea = subidas.CombinarAsync(1, async (_, plazo) =>
+        {
+            esperando.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, plazo);
+            return Array.Empty<byte>();
+        }, true, null, cancelar.Token);
+
+        await esperando.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        turnos.Libres.Should().Be(0);
+        cancelar.Cancel();
+        Func<Task> fin = () => tarea;
+        await fin.Should().ThrowAsync<OperationCanceledException>();
+        YaNoExiste(_arrancados.Single()).Should().BeTrue();
+        turnos.Libres.Should().Be(1);
+        turnos.Degradado.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(2, "0x10000000")]
+    [InlineData(4, "0x8000000")]
+    public async Task Una_subida_sin_muerte_confirmada_retiene_su_fraccion_y_bloquea_tambien_Unir(int cantidad, string limite)
+    {
+        var opciones = Opciones() with { TurnosSubida = cantidad };
+        var turnos = new LimitadorProcesosAislados(1);
+        var lanzador = new SinConfirmar();
+        var subidas = new CombinadorPdfSubida(opciones, turnos, lanzador, NullLogger<CombinadorPdfSubida>.Instance);
+        var unidor = new UnidorPdfEnProcesoAparte(opciones, turnos, lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance);
+        var pdf = UnionSobrePdfRealTests.Pdf("Documento");
+
+        Func<Task> subir = () => subidas.CombinarAsync(1, (_, _) => Task.FromResult(pdf), true, null, CancellationToken.None);
+        await subir.Should().ThrowAsync<EntradaPdfRetenidaException>();
+        turnos.Libres.Should().Be(0);
+        turnos.Degradado.Should().BeTrue();
+        await subir.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        Func<Task> inspeccionar = () => unidor.InspeccionarAsync(pdf, CancellationToken.None);
+        await inspeccionar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+
+        var inicio = lanzador.Inicios.Should().ContainSingle().Which;
+        inicio.Environment["DOTNET_GCHeapHardLimit"].Should().Be(limite);
+        inicio.ArgumentList.Should().Equal(opciones.RutaEnsamblado, ProcesoHerramientasPdf.Argumento);
+    }
+
+    private sealed class SinConfirmar : ILanzadorProcesoAislado
+    {
+        public List<ProcessStartInfo> Inicios { get; } = [];
+
+        public Task<SalidaProcesoAislado> EjecutarAsync(ProcessStartInfo inicio, Func<Stream, CancellationToken, Task> escribirEntrada,
+            TimeSpan tiempoMaximo, int maximoBytesSalida, CancellationToken cancellationToken, SeguimientoProcesoAislado? seguimiento = null)
+        {
+            Inicios.Add(inicio);
+            seguimiento!.Arrancado(4321);
+            throw new ProcesoAisladoSinTerminarException(4321);
+        }
     }
 
     [Fact]
