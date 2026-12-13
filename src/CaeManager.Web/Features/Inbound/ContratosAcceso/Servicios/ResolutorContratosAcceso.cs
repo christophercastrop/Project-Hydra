@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using MediatR;
 
@@ -16,6 +17,19 @@ public sealed record ContratoAccesoFila(
 /// </summary>
 public sealed class ResolutorContratosAcceso(IMediator mediator)
 {
+    public async Task<IReadOnlyList<ContratoAccesoFila>> CompletarPaginaAsync(
+        IReadOnlyList<ContratoAccesoFila> filas, CancellationToken cancellationToken = default)
+    {
+        if (filas.Count == 0)
+            return [];
+
+        var consulta = new ObtenerContratosAccesoQuery { IdsPagina = filas.Select(f => f.Contrato.Id).ToList() };
+        var contratos = (await mediator.Send(consulta, cancellationToken)).ToDictionary(c => c.Id);
+        // Conserva el orden de la pantalla y omite contratos que hayan dejado de ser visibles.
+        return filas.Where(f => contratos.ContainsKey(f.Contrato.Id))
+            .Select(f => f with { Contrato = contratos[f.Contrato.Id] }).ToList();
+    }
+
     public async Task<IReadOnlyList<ContratoAccesoFila>> ResolverAsync(
         IReadOnlyList<ContratoAccesoDto> contratos, CancellationToken cancellationToken = default)
     {

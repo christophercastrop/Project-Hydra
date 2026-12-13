@@ -3,6 +3,7 @@ using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Documentos;
@@ -106,7 +107,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
                 ObtenerPlantillasRequisitosQuery => new PaginaPlantillasRequisitos(Plantillas, Plantillas.Count, 1, 100, Altas),
                 ObtenerPlantillaRequisitosPorIdQuery => (object?)Detalle!,
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([new ActividadCatalogoDto(ActividadId, "A-1", "Mantenimiento industrial", [])], []),
-                ObtenerCentrosParaSelectorQuery => Centros,
+                ObtenerCentrosParaGestionInboundQuery => Centros,
                 ObtenerTiposDocumentoQuery { ParaAltaNueva: true } => Tipos.Where(t => !Archivados.Contains(t.Id)).ToList() as IReadOnlyList<TipoDocumentoListaDto>,
                 ObtenerTiposDocumentoQuery => Tipos,
                 CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand
@@ -819,6 +820,26 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Añadir");
+    }
+
+    [Fact]
+    public void La_plantilla_existente_conserva_el_nombre_del_Centro_excluido_del_alta()
+    {
+        var mediador = Preparar(conDatos: false);
+        var existente = Guid.NewGuid();
+        var elegible = Guid.NewGuid();
+        mediador.Plantillas = [new(PlantillaId, TipoPlantillaRequisitos.DeCentro, existente, true, 0, VersionPlantilla)];
+        mediador.Centros =
+        [
+            new(existente, "Almacén Sur", string.Empty, string.Empty),
+            new(elegible, "Planta Norte", "Delta", "Delta")
+        ];
+        mediador.Altas = new(false, new HashSet<Guid> { elegible }, null);
+        var cut = Cargada(Render<PlantillasRequisitos>());
+
+        cut.Find(".pl-fila-t").TextContent.Should().Contain("Almacén Sur");
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
     }
 
     // Mutación: ofrecer todos los niveles y todos los Centros visibles, o seleccionar Actividad por defecto.

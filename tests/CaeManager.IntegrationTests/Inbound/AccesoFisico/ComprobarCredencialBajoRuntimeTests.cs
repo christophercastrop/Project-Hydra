@@ -1,6 +1,9 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -11,10 +14,13 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.EstadoMaterializado;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using MediatR;
@@ -25,6 +31,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
@@ -71,6 +78,106 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Tras_la_baja_el_Centro_asignado_solo_admite_la_salida_y_desaparece_al_cerrar_la_ultima_entrada()
+    {
+        var id = _asignado.CentroId;
+        await using (var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            porteria.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid()));
+            await porteria.SaveChangesAsync();
+        }
+
+        await using var servicios = ComponerAplicacion();
+        await using var ambito = servicios.CreateAsyncScope();
+        var proveedor = ambito.ServiceProvider;
+        var lista = proveedor.GetRequiredService<IRequestHandler<ObtenerMisCentrosDeControlAccesoQuery, IReadOnlyList<CentroDeControlAccesoDto>>>();
+        var comprobar = proveedor.GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
+        var entrar = proveedor.GetRequiredService<IRequestHandler<RegistrarEntradaCommand, Result<RegistroAccesoDto>>>();
+        var salir = proveedor.GetRequiredService<IRequestHandler<RegistrarSalidaCommand, Result<RegistroAccesoDto>>>();
+        (await lista.Handle(new(), default)).Should().ContainSingle().Which.SoloSalida.Should().BeFalse();
+
+        await using (var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
+            await DarDeBajaAsync(contexto);
+
+        (await lista.Handle(new(), default)).Should().ContainSingle().Which.Should().Be(
+            new CentroDeControlAccesoDto(id, "Nave logística norte") { SoloSalida = true });
+        var consulta = new ComprobarCredencialQuery("token", id);
+        var resultado = await comprobar.Handle(consulta, default);
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+        resultado.Valor.Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe("Ana Pérez", "12345678Z"));
+        (await entrar.Handle(new("token", id, Guid.NewGuid()), default)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await salir.Handle(new("token", id, Guid.NewGuid()), default)).EsExitoso.Should().BeTrue();
+
+        (await lista.Handle(new(), default)).Should().BeEmpty();
+        (await comprobar.Handle(consulta, default)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.OrderBy(r => r.OcurridoEnUtc).Select(r => r.Tipo).ToListAsync())
+            .Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+        (await control.RegistrosAuditoria.CountAsync(r => r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial
+            && r.EntidadId == id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_reintento_de_una_baja_ya_preparada_conserva_el_fallo_original_y_no_confirma_un_lote_vacio()
+    {
+        await using var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae, reintentar: true);
+        var centro = await contexto.Centros.SingleAsync(c => c.Id == _asignado.CentroId);
+        centro.MarcarComoEliminado(_gestor);
+        var original = new PostgresException("Fallo transitorio", "ERROR", "ERROR", PostgresErrorCodes.SerializationFailure);
+        var guardados = 0;
+
+        var fallo = await FluentActions.Awaiting(() => new CentroRepository(contexto).GuardarBajasAsync([centro.Id], async ct =>
+        {
+            guardados++;
+            await contexto.SaveChangesAsync(ct);
+            if (guardados == 1)
+                throw original;
+        }, default)).Should().ThrowAsync<InvalidOperationException>();
+
+        fallo.Which.InnerException.Should().BeSameAs(original);
+        guardados.Should().Be(1);
+        await using var control = Contexto(_tceX.Id);
+        (await control.Centros.AnyAsync(c => c.Id == centro.Id && !c.EstaEliminado)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_baja_bloquea_el_guardado_de_entradas_y_al_confirmarse_invalida_la_entrada_ya_preparada()
+    {
+        await using var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var registros = new RegistroAccesoRepository(porteria);
+        (await porteria.Centros.AnyAsync(c => c.Id == _asignado.CentroId)).Should().BeTrue();
+        registros.Agregar(Entrada(_asignado, Guid.NewGuid()));
+
+        await using var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae);
+        await using var baja = await gestion.Database.BeginTransactionAsync();
+        await DarDeBajaAsync(gestion);
+
+        // Mientras la baja no se ha confirmado, otra conexión aún ve el Centro vigente, pero no puede insertar.
+        await using (var otra = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        await using (var intento = await otra.Database.BeginTransactionAsync())
+        {
+            await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(otra, "500ms");
+            var concurrente = new RegistroAccesoRepository(otra);
+            concurrente.Agregar(Entrada(_asignado, Guid.NewGuid()));
+            var fallo = await FluentActions.Awaiting(() => concurrente.GuardarAsync()).Should().ThrowAsync<PostgresException>();
+            fallo.Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+            await intento.RollbackAsync();
+        }
+
+        await baja.CommitAsync();
+        await FluentActions.Awaiting(() => registros.GuardarAsync()).Should().ThrowAsync<EntradaEnCentroDeBajaException>();
+        await porteria.SaveChangesAsync();
+        (await porteria.RegistrosAcceso.AnyAsync()).Should().BeFalse("un guardado posterior tampoco debe insertar la entrada rechazada");
+    }
+
+    private async Task DarDeBajaAsync(CaeManagerDbContext contexto)
+    {
+        var centro = await contexto.Centros.SingleAsync(c => c.Id == _asignado.CentroId);
+        centro.MarcarComoEliminado(_gestor);
+        await new CentroRepository(contexto).GuardarBajasAsync([centro.Id], ct => contexto.SaveChangesAsync(ct), default);
+    }
 
     // Decisión del 2026-11-25 (O0-3b): con la credencial revocada y una entrada abierta suya en el Centro, la portería solo ve
     // la salida. La entrada abierta solo la encuentra la lectura de la bitácora; sin ella, «credencial no válida» sin nombre.
@@ -186,13 +293,17 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae, bool reintentar = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (reintentar) n.EnableRetryOnFailure();
+            });
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

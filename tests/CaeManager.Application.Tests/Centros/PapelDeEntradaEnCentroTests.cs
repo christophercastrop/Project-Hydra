@@ -409,6 +409,9 @@ public class PapelDeEntradaEnCentroTests
 
     private sealed class CentrosQueAnotan(ICentroRepository interno, List<string> consultas) : ICentroRepository
     {
+        public Task GuardarBajasAsync(IReadOnlyCollection<Guid> ids, Func<CancellationToken, Task> guardar, CancellationToken cancellationToken) =>
+            interno.GuardarBajasAsync(ids, guardar, cancellationToken);
+
         public Task<Centro?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             consultas.Add("Centros.ObtenerPorId");

@@ -8,6 +8,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using System.Runtime.CompilerServices;
 
 namespace CaeManager.Application.Inbound.AccesoFisico.Informes;
 
@@ -106,8 +107,7 @@ public class ObtenerInformePermanenciaQueryHandler(
     : IRequestHandler<ObtenerInformePermanenciaQuery, InformePermanenciaDto>
 {
     /// <summary>
-    /// Tope del rango en días (un año bisiesto); si se pasa, se recorta por el inicio. Acota los días, no las filas: el informe
-    /// agrega en memoria los ingresos del rango, y un techo de filas o la agregación en SQL queda como mejora.
+    /// Tope del rango en días (un año bisiesto). Si se pasa, se recorta por el inicio.
     /// </summary>
     public const int DiasMaximos = 366;
 
@@ -121,32 +121,147 @@ public class ObtenerInformePermanenciaQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken) || hasta < desde)
             return InformePermanenciaDto.Vacio(desde, hasta);
 
+        return await contratos.EnInstantaneaDeLecturaAsync(
+            ct => ResumirAsync(request, desde, hasta, ct), cancellationToken);
+    }
+
+    private async Task<InformePermanenciaDto> ResumirAsync(
+        ObtenerInformePermanenciaQuery request, DateOnly desde, DateOnly hasta, CancellationToken cancellationToken)
+    {
+        // Cada intento vuelve a leer la Asignación de Cartera en la misma instantánea que los ingresos.
+        (alcanceDatos as IInvalidadorAlcance)?.Invalidar();
         var consulta = new ObtenerBitacoraIngresosQuery(
             request.CentroId, request.EmpresaContratistaId, Desde: desde, Hasta: hasta, ConRecuentos: false);
         var (universo, _) = await ObtenerBitacoraIngresosQueryHandler.UniversoVisibleAsync(
             bitacora, contratos, centros, empresas, alcanceDatos, usuario, consulta, cancellationToken);
-        var ingresos = await universo.ToListAsync(cancellationToken);
-
+        var trabajadores = new Dictionary<(Guid Tenant, Guid Trabajador), Grupo>();
+        var empresasContratistas = new Dictionary<Guid, Grupo>();
+        var porCentro = new Dictionary<Guid, Grupo>();
         var laborables = DiasLaborables(desde, hasta);
-        return new InformePermanenciaDto(
-            desde, hasta, laborables,
-            Resumir(ingresos, i => (i.TenantOrigenId, i.TrabajadorOrigenId), i => (null, i.Trabajador), laborables, conMedia: true),
-            Resumir(ingresos, i => i.EmpresaContratistaId, i => (i.EmpresaContratistaId, i.EmpresaContratista), laborables),
-            Resumir(ingresos, i => i.CentroId, i => (i.CentroId, i.Centro), laborables))
+        var conSalida = 0;
+        var sinSalida = 0;
+        var permanencia = TimeSpan.Zero;
+
+        await foreach (var ingreso in LeerPorLotesAsync(universo, cancellationToken))
         {
-            Totales = Totalizar(ingresos),
+            var trabajador = (ingreso.TenantOrigenId, ingreso.TrabajadorOrigenId);
+            DateOnly? dia = null;
+            var duracion = TimeSpan.Zero;
+            if (ingreso.SalidaUtc is { } salida)
+            {
+                dia = DiaDeNegocio.De(ingreso.EntradaUtc);
+                duracion = salida - ingreso.EntradaUtc;
+                conSalida++;
+                permanencia += duracion;
+            }
+            else
+                sinSalida++;
+
+            Acumular(trabajadores, trabajador, null, ingreso.Trabajador);
+            Acumular(empresasContratistas, ingreso.EmpresaContratistaId, ingreso.EmpresaContratistaId, ingreso.EmpresaContratista);
+            Acumular(porCentro, ingreso.CentroId, ingreso.CentroId, ingreso.Centro);
+
+            void Acumular<T>(Dictionary<T, Grupo> grupos, T clave, Guid? id, string? nombre) where T : notnull
+            {
+                if (!grupos.TryGetValue(clave, out var grupo))
+                    grupos.Add(clave, grupo = new Grupo(id));
+                grupo.Agregar(ingreso.EntradaUtc, nombre, ingreso.CentroId, trabajador, dia, duracion);
+            }
+        }
+
+        // El Id desempata el cursor, pero no decide el nombre. MaxBy tomaba la primera coincidencia
+        // del universo original. Solo hay que consultarla si en ese instante se registraron nombres distintos.
+        foreach (var (clave, grupo) in trabajadores)
+            await grupo.ResolverEmpateAsync(universo, clave.Tenant, clave.Trabajador, cancellationToken);
+
+        return new InformePermanenciaDto(desde, hasta, laborables,
+            Resumir(trabajadores.Values, laborables), Resumir(empresasContratistas.Values, laborables),
+            Resumir(porCentro.Values, laborables))
+        {
+            Totales = new(trabajadores.Count, empresasContratistas.Count, porCentro.Count, conSalida, sinSalida, permanencia),
         };
     }
 
-    private static TotalesPermanenciaDto Totalizar(List<IngresoBitacoraDto> ingresos)
+    // Con reintentos EF puede almacenar el resultado de cada consulta, incluso al enumerar de forma asíncrona.
+    // El cursor sigue el orden de la bitácora y distingue entradas del mismo instante sin usar desplazamientos.
+    private static async IAsyncEnumerable<IngresoBitacoraDto> LeerPorLotesAsync(
+        IQueryable<IngresoBitacoraDto> universo, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var conSalida = ingresos.Where(i => i.SalidaUtc is not null).ToList();
-        return new TotalesPermanenciaDto(
-            ingresos.Select(i => (i.TenantOrigenId, i.TrabajadorOrigenId)).Distinct().Count(),
-            ingresos.Select(i => i.EmpresaContratistaId).Distinct().Count(),
-            ingresos.Select(i => i.CentroId).Distinct().Count(),
-            conSalida.Count, ingresos.Count - conSalida.Count,
-            conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc)));
+        const int tamano = 512;
+        var restantes = universo;
+        while (true)
+        {
+            var lote = restantes.OrderByDescending(i => i.EntradaUtc).ThenByDescending(i => i.EntradaId).Take(tamano);
+            var leidos = 0;
+            IngresoBitacoraDto? ultimo = null;
+            await foreach (var ingreso in lote.AsAsyncEnumerable().WithCancellation(cancellationToken))
+            {
+                ultimo = ingreso;
+                leidos++;
+                yield return ingreso;
+            }
+
+            if (leidos < tamano || ultimo is null)
+                yield break;
+
+            var fecha = ultimo.EntradaUtc;
+            var id = ultimo.EntradaId;
+            restantes = universo.Where(i => i.EntradaUtc <= fecha
+                && (i.EntradaUtc < fecha || (i.EntradaUtc == fecha && i.EntradaId.CompareTo(id) < 0)));
+        }
+    }
+
+    private sealed class Grupo(Guid? id)
+    {
+        private readonly HashSet<DateOnly> dias = [];
+        private readonly HashSet<Guid> centrosVisitados = [];
+        private readonly HashSet<(Guid Tenant, Guid Trabajador)> trabajadores = [];
+        private DateTime? ultimaEntrada;
+        private string? nombre;
+        private bool empateDeNombres;
+        private TimeSpan permanencia;
+        private int conSalida;
+        private int sinSalida;
+
+        public void Agregar(DateTime entrada, string? nombreActual, Guid centro, (Guid, Guid) trabajador,
+            DateOnly? dia, TimeSpan duracion)
+        {
+            if (ultimaEntrada is null || entrada > ultimaEntrada)
+            {
+                ultimaEntrada = entrada;
+                nombre = nombreActual;
+                empateDeNombres = false;
+            }
+            else if (entrada == ultimaEntrada && nombre != nombreActual)
+                empateDeNombres = true;
+            centrosVisitados.Add(centro);
+            trabajadores.Add(trabajador);
+            if (dia is { } fecha)
+            {
+                dias.Add(fecha);
+                conSalida++;
+                permanencia += duracion;
+            }
+            else
+                sinSalida++;
+        }
+
+        public async Task ResolverEmpateAsync(IQueryable<IngresoBitacoraDto> universo, Guid tenant, Guid trabajador,
+            CancellationToken cancellationToken)
+        {
+            if (empateDeNombres && ultimaEntrada is { } fecha)
+                nombre = await universo.Where(i => i.EntradaUtc == fecha && i.TenantOrigenId == tenant
+                        && i.TrabajadorOrigenId == trabajador)
+                    .Select(i => i.Trabajador).FirstAsync(cancellationToken);
+        }
+
+        public ResumenPermanenciaDto Resumen(int laborables) =>
+            new(id, nombre, dias.Count, CalcularFrecuencia(dias.Count, laborables), permanencia, conSalida, sinSalida)
+            {
+                CentrosVisitados = centrosVisitados.Count,
+                Trabajadores = trabajadores.Count,
+                MediaPorJornada = id is null ? CalcularMediaPorJornada(permanencia, dias.Count) : null,
+            };
     }
 
     /// <summary>Horas medias por jornada: permanencia entre días con salida; nula sin ningún día.</summary>
@@ -172,26 +287,8 @@ public class ObtenerInformePermanenciaQueryHandler(
         diasLaborables > 0 ? (decimal)diasConPresencia / diasLaborables : null;
 
     // Orden total: dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
-    private static List<ResumenPermanenciaDto> Resumir<TClave>(
-        List<IngresoBitacoraDto> ingresos, Func<IngresoBitacoraDto, TClave> clave,
-        Func<IngresoBitacoraDto, (Guid? Id, string? Nombre)> quien, int laborables, bool conMedia = false) where TClave : notnull =>
-        ingresos.GroupBy(clave)
-            .Select(grupo =>
-            {
-                var conSalida = grupo.Where(i => i.SalidaUtc is not null).ToList();
-                var dias = conSalida.Select(i => DiaDeNegocio.De(i.EntradaUtc)).Distinct().Count();
-                var permanencia = conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc));
-                var (id, nombre) = quien(grupo.MaxBy(i => i.EntradaUtc)!);
-                return new ResumenPermanenciaDto(
-                    id, nombre, dias, CalcularFrecuencia(dias, laborables), permanencia,
-                    conSalida.Count, grupo.Count() - conSalida.Count)
-                {
-                    CentrosVisitados = grupo.Select(i => i.CentroId).Distinct().Count(),
-                    Trabajadores = grupo.Select(i => (i.TenantOrigenId, i.TrabajadorOrigenId)).Distinct().Count(),
-                    // Solo por Trabajador (decisión del módulo, 2026-11-23): en un grupo de varios, las horas de un mismo día suman las de todos.
-                    MediaPorJornada = conMedia ? CalcularMediaPorJornada(permanencia, dias) : null,
-                };
-            })
+    private static List<ResumenPermanenciaDto> Resumir(IEnumerable<Grupo> grupos, int laborables) =>
+        grupos.Select(grupo => grupo.Resumen(laborables))
             .OrderBy(r => r.Nombre ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
             .ThenByDescending(r => r.Dias).ThenByDescending(r => r.Permanencia)
             .ThenByDescending(r => r.Ingresos).ThenByDescending(r => r.IngresosSinSalida)

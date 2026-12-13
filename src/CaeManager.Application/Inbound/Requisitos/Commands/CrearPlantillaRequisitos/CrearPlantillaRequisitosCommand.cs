@@ -5,6 +5,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.Requisitos;
 using FluentValidation;
 using MediatR;
@@ -27,6 +28,14 @@ public class CrearPlantillaRequisitosCommandValidator : AbstractValidator<CrearP
         RuleFor(c => c.Tipo).IsInEnum();
         RuleFor(c => c.ReferenciaId).NotEmpty();
     }
+}
+
+internal static class ReferenciasDePlantilla
+{
+    // El selector Inbound y el alta comparten el criterio de Cliente empresarial incluso con acceso total,
+    // cuando la cartera no filtra por el discriminador heredado.
+    internal static IQueryable<Empresa> ClientesEmpresarialesParaPlantillas(this IEmpresasQueryContext contexto) =>
+        contexto.Empresas.Where(e => e.EsCritico != null);
 }
 
 public class CrearPlantillaRequisitosCommandHandler(
@@ -68,9 +77,7 @@ public class CrearPlantillaRequisitosCommandHandler(
                     plantilla = PlantillaRequisitos.ParaCentro(request.ReferenciaId);
                     break;
                 case TipoPlantillaRequisitos.ExigenciasClienteEmpresarial:
-                    // Una Empresa contratista no es Cliente empresarial: EsCritico != null lo identifica, como en
-                    // AlcanceDatosService. Con acceso total la cartera no lo filtra, así que se comprueba aquí.
-                    if (!await empresas.Empresas.AnyAsync(e => e.Id == request.ReferenciaId && e.EsCritico != null, cancellationToken))
+                    if (!await empresas.ClientesEmpresarialesParaPlantillas().AnyAsync(e => e.Id == request.ReferenciaId, cancellationToken))
                         return Result.Fallo<Guid>(PlantillaRequisitosErrores.ReferenciaNoEncontrada);
                     plantilla = PlantillaRequisitos.ParaExigenciasDe(request.ReferenciaId);
                     break;

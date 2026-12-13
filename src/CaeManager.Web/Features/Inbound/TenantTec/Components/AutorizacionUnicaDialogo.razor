@@ -1,3 +1,4 @@
+@using CaeManager.Application.Inbound.ConsentimientoLectura
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
@@ -5,81 +6,88 @@
 
 @* Autorización única de reutilización (consentimiento único, CA-22): se concede una vez por Empresa. Es la misma
    autorización que «Quién lee mis documentos» muestra como concedida (plan de pantallas, § 5 bis). *@
-<ModalFormulario Visible="Visible" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande" Sobretitulo="@Textos["AuSobretitulo"]"
-                 Titulo="@Textos["AuTitulo"]" Subtitulo="@Textos["AuIntro"]" HayCambios="() => _marcado"
-                 TextoGuardar="@Textos["Autorizar"]" TextoCancelar="@Textos["Cancelar"]"
-                 Guardando="Enviando" MensajeError="@Error" OnGuardar="OnAutorizar"
+<ModalFormulario Visible="true" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande"
+                 Titulo="@Texto.Titulo" IdiomaTitulo="es" HayCambios="() => _marcado"
+                 TextoGuardar="@Texto.Boton" IdiomaTextoGuardar="es" TextoCancelar="@Textos["Cancelar"]"
+                 Guardando="Enviando" OnGuardar="GuardarAsync"
                  MotivoGuardarDeshabilitado="@(_marcado ? null : Textos["AuMotivoCasilla"].Value)">
-        <div class="au-cuerpo">
-            <div class="au-columnas">
-                <section class="au-ocurre">
-                    <strong>@Textos["AuQueOcurre"]</strong>
+        <div class="au-cuerpo" lang="es">
+            <p>@Texto.Introduccion</p>
+            <ul>
+                @foreach (var punto in Texto.Puntos)
+                {
+                    <li>@punto</li>
+                }
+            </ul>
+            @if (Clientes.Count > 0)
+            {
+                <section class="au-lectores" lang="@System.Globalization.CultureInfo.CurrentUICulture.Name">
+                    <div class="au-lectores-cabecera">
+                        <strong>@Textos["AuQuienLeera"]</strong>
+                        <span class="det-sub">@Textos["AuLoVerasSiempre"]</span>
+                    </div>
                     <ul>
-                        <li>@Textos["AuOcurre1"]</li>
-                        <li>@Textos["AuOcurre2"]</li>
-                        <li>@Textos["AuOcurre3"]</li>
+                        @foreach (var cliente in Clientes)
+                        {
+                            <li>
+                                <span class="au-lector-nombre">@cliente.Cliente</span>
+                                <span class="det-sub">@string.Join(" · ", cliente.Centros)</span>
+                                <Badge Tamano="TamanoBadge.Pequeno" Tono="TonoBadge.Advertencia">@Textos["AuAlConfirmar"]</Badge>
+                            </li>
+                        }
                     </ul>
                 </section>
-                <section class="au-no-ocurre">
-                    <strong>@Textos["AuQueNoOcurre"]</strong>
-                    <ul>
-                        <li>@Textos["AuNoOcurre1"]</li>
-                        <li>@Textos["AuNoOcurre2"]</li>
-                        <li>@Textos["AuNoOcurre3"]</li>
-                    </ul>
-                </section>
-            </div>
+            }
 
-            <section class="au-lectores">
-                <div class="au-lectores-cabecera">
-                    <strong>@Textos["AuQuienLeera"]</strong>
-                    <span class="det-sub">@Textos["AuLoVerasSiempre"]</span>
-                </div>
-                <ul>
-                    @foreach (var cliente in Clientes)
+            <p>@Texto.Aviso
+                <a href="#au-informacion" aria-expanded="@_informacion" @onclick="AlternarInformacion" @onclick:preventDefault>@Texto.MasInformacion</a>
+            </p>
+            @if (_informacion)
+            {
+                <section id="au-informacion" tabindex="-1" @ref="_detalle">
+                    <h3>@Texto.TituloInformacion</h3>
+                    @foreach (var parrafo in Texto.Informacion)
                     {
-                        <li>
-                            <span class="au-lector-nombre">@cliente.Cliente</span>
-                            <span class="det-sub">@string.Join(" · ", cliente.Centros)</span>
-                            <Badge Tamano="TamanoBadge.Pequeno" Tono="TonoBadge.Advertencia">@Textos["AuAlConfirmar"]</Badge>
-                        </li>
+                        <p>@string.Format(parrafo, Empresa.RazonSocial, Empresa.Cif)</p>
                     }
-                    <li>
-                        <span class="au-lector-nombre">@Textos["AuFuturos"]</span>
-                        <span class="det-sub">@Textos["AuFuturosDetalle"]</span>
-                        <Badge Tamano="TamanoBadge.Pequeno">@Textos["AuIncluidos"]</Badge>
-                    </li>
-                </ul>
-            </section>
-
-            <p class="det-sub">@Textos["AuNotaRetirar"]</p>
-            <p class="det-sub">@Textos["AuNotaExcluir"]</p>
+                </section>
+            }
 
             <label class="au-casilla">
-                <input type="checkbox" checked="@_marcado" @onchange="e => _marcado = (bool)(e.Value ?? false)" />
-                <span>@Textos["AuCasilla"]</span>
+                <input type="checkbox" @bind="_marcado" disabled="@Enviando" />
+                <span>@string.Format(Texto.CasillaInicio, Empresa.RazonSocial)<a href="#au-informacion" @onclick="AbrirInformacion" @onclick:preventDefault>@Texto.Enlace</a>@string.Format(Texto.CasillaFin, Texto.Version)</span>
             </label>
         </div>
 </ModalFormulario>
 
 @code {
     private bool _marcado;
+    private bool _informacion;
+    private bool _enfocar;
+    private ElementReference _detalle;
 
-    [Parameter] public bool Visible { get; set; }
+    [Parameter, EditorRequired] public TextoAutorizacionUnica Texto { get; set; } = default!;
+    [Parameter, EditorRequired] public EmpresaAutorizanteTec Empresa { get; set; } = default!;
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
     /// <summary>Los Clientes empresariales con contrato que leerán los documentos al confirmar.</summary>
     [Parameter] public IReadOnlyList<LecturaClienteTec> Clientes { get; set; } = [];
 
     [Parameter] public bool Enviando { get; set; }
-    [Parameter] public string? Error { get; set; }
     [Parameter] public EventCallback OnAutorizar { get; set; }
 
-    protected override void OnParametersSet()
+    private Task GuardarAsync() => _marcado && !Enviando ? OnAutorizar.InvokeAsync() : Task.CompletedTask;
+
+    private void AlternarInformacion() => _informacion = !_informacion;
+
+    private void AbrirInformacion() => _enfocar = _informacion = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!Visible)
+        if (_enfocar)
         {
-            _marcado = false;
+            _enfocar = false;
+            await _detalle.FocusAsync();
         }
     }
 }

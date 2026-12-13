@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Queries;
@@ -42,7 +43,7 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
                     return new PaginaPlantillasRequisitos(plantillas.ToList(), plantillas.Count, 1, 100, new(true, null, null));
                 case ObtenerCatalogoBaseQuery:
                     return new CatalogoBaseDto([], []);
-                case ObtenerCentrosParaSelectorQuery:
+                case ObtenerCentrosParaGestionInboundQuery:
                     return new[]
                     {
                         new CentroSelectorDto(anterior.ReferenciaId, "Almacén", "Delta", "Delta", clienteEmpresarial),

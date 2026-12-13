@@ -1,9 +1,9 @@
 using System.Reflection;
 using Bunit;
-using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
@@ -79,11 +79,9 @@ public class CentroInboundPantallasTests : BunitContext
             }
             return (TResponse)(request switch
             {
-                // Solo el Centro de prueba es visible: cualquier otro Id (p. ej. Guid.Empty) devuelve null, como la Query real.
-                ObtenerCentroPorIdQuery q => CentroNoVisible || (q.Id != CentroId && q.Id != OtroCentro) ? null! : (object)new CentroDetalleDto(
-                    q.Id, ClienteId, "Logística Delta Sur S.A.", Guid.NewGuid(), "Logística Delta Sur S.A.",
-                    q.Id == CentroId ? "Planta Zaragoza Norte" : "Almacén Sur", null,
-                    "Polígono Malpica, calle E, 12 · 50016 Zaragoza", null, null, Guid.NewGuid()),
+                ObtenerCentroInboundPorIdQuery q => CentroNoVisible || (q.Id != CentroId && q.Id != OtroCentro) ? null! : (object)new CentroInboundDetalleDto(
+                    q.Id, q.Id == CentroId ? "Planta Zaragoza Norte" : "Almacén Sur",
+                    "Polígono Malpica, calle E, 12 · 50016 Zaragoza", "Logística Delta Sur S.A."),
                 // Registra la petición: sin CentroId (listado) devuelve todos los contratos, así que que la ficha acota por su Centro
                 // se comprueba sobre PeticionesContratos, no sobre los datos devueltos.
                 ObtenerContratosAccesoQuery q => (object)Registrar(q),
@@ -628,6 +626,7 @@ public class CentroInboundPantallasTests : BunitContext
 
         // La ficha cae en FichaNoEncontrada (no en el error de carga con «Reintentar»).
         await FichaNoEncontradaAsync(cut);
+        _mediador.PeticionesContratos.Should().BeEmpty();
         cut.Markup.Should().NotContain("Reintentar").And.NotContain("esqueleto-lista");
     }
 

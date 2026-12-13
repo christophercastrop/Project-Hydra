@@ -45,7 +45,7 @@ public class TransaccionDeComando(
         => EjecutarAsync(operacion, cancellationToken, confirmarOConservarEfectos: null, recuperarConfirmacion: true);
 
     internal async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken,
-        Action? confirmarOConservarEfectos, bool recuperarConfirmacion = false)
+        Action? confirmarOConservarEfectos, bool recuperarConfirmacion = false, Action<Exception>? alFallar = null)
     {
         // Reentrante: un Command que abre su transacción y se ejecuta dentro de otra (el paso
         // de un plan de Vega envía CrearClienteCommand dentro de la suya) se une a la de
@@ -121,7 +121,7 @@ public class TransaccionDeComando(
                 confirmarOConservarEfectos?.Invoke();
                 return resultado;
             }
-            catch
+            catch (Exception ex)
             {
                 // Si hay efectos externos, solo un rollback confirmado de esta transacción permite retirarlos.
                 // Un fallo de rollback conserva el error original.
@@ -129,6 +129,7 @@ public class TransaccionDeComando(
                     confirmarOConservarEfectos();
                 dbContext.ChangeTracker.Clear();
                 DetectorCambiosEstadoInterceptor.De(dbContext)?.Descartar(dbContext);
+                alFallar?.Invoke(ex);
                 throw;
             }
             finally

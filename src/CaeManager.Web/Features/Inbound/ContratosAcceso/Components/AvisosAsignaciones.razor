@@ -1,0 +1,33 @@
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosContratosAcceso> Textos
+
+@if (Resultado is not null)
+{
+    if (Resultado.Avisos.Count > 0)
+    {
+        <div role="status" aria-live="polite">
+            @foreach (var aviso in Resultado.Avisos)
+            {
+                <p class="inbound-aviso">@aviso</p>
+            }
+        </div>
+    }
+    foreach (var error in Resultado.Errores)
+    {
+        <AvisoFormulario Mensaje="@error" EnPanel="true" />
+    }
+    if (Resultado.Bloqueo == BloqueoDecision.RequiereCuentaPropia)
+    {
+        var motivo = Textos["AsigSoloLectura"].Value;
+        if (HayFilas)
+        {
+            motivo += " " + Textos["AsigPuedeVer"].Value;
+        }
+        <AvisoFormulario Mensaje="@motivo" EnPanel="true" />
+    }
+}
+
+@code {
+    [Parameter] public ResultadoAsignaciones? Resultado { get; set; }
+    [Parameter] public bool HayFilas { get; set; }
+}

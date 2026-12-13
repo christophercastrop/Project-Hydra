@@ -151,7 +151,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         }
 
         // C1 por el Command; C3 queda abierta: los contratos esperan y el par no está decidido.
-        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Dar().Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Dar().Handle(new DarConsentimientoLecturaCommand(
+            TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Empresa contratista", "B10380194")), default)))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -846,7 +847,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 new DecisionesTenantTecRepository(C), new TransaccionDeComando(C), C, C, TimeProvider.System);
 
         public DarConsentimientoLecturaCommandHandler Dar() =>
-            new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), C, TenantActual(), Cuentas());
+            new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), C, TenantActual(), Cuentas(),
+                C, new TransaccionDeComando(C),
+                new DisponibilidadAutorizacionUnica("Development", () => "true"));
 
         private TenantActualAmbiental TenantActual() => new() { TenantId = Tenant };
 

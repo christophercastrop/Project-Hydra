@@ -2,6 +2,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@using CaeManager.Application.Inbound.ConsentimientoLectura
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
@@ -54,7 +55,18 @@
             <p class="det-sub">@Textos["QlAvisoValidar"]</p>
             @if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
             {
-                <Boton Variante="VarianteBoton.Primario" OnClick="() => _dialogoAutorizacion = true">@Textos["Autorizar"]</Boton>
+                if (_panorama.Autorizante is not null)
+                {
+                    <Boton Variante="VarianteBoton.Primario" OnClick="AbrirAutorizacion">@Textos["Autorizar"]</Boton>
+                }
+                else
+                {
+                    <p class="det-sub">@Textos[_panorama.DatosEmpresaIncompletos ? "QlDatosEmpresaIncompletos" : "QlAutorizarNoDisponible"]</p>
+                }
+            }
+            @if (_confirmacion is not null)
+            {
+                <p role="status" lang="es">@_confirmacion</p>
             }
         </section>
 
@@ -136,15 +148,18 @@
         }
     }
 
-    @if (_errorAccion is not null && !_dialogoAutorizacion && _aRevocar is null)
+    @if (_errorAccion is not null && _dialogoAutorizacion is null && _aRevocar is null)
     {
         <p role="alert" class="det-motivo">@_errorAccion</p>
     }
 </div>
 
-<AutorizacionUnicaDialogo Visible="_dialogoAutorizacion" VisibleChanged="v => _dialogoAutorizacion = v"
-                          Clientes="@(_panorama?.Clientes.Where(LeeraAlAutorizar).ToList() ?? [])" Enviando="_enviando" Error="@(_dialogoAutorizacion ? _errorAccion : null)"
-                          OnAutorizar="ConcederAsync" />
+@if (_dialogoAutorizacion is { } dialogo && _panorama is not null)
+{
+    <AutorizacionUnicaDialogo Texto="@dialogo.Texto" Empresa="dialogo.Empresa" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
+                              Clientes="@_panorama.Clientes.Where(LeeraAlAutorizar).ToList()" Enviando="_enviando"
+                              OnAutorizar="ConcederAsync" />
+}
 
 <DialogoConfirmacion Visible="@(_aRevocar is not null)" VisibleChanged="v => { if (!v) _aRevocar = null; }"
                      Titulo="@Textos["QlRevocarTitulo", _aRevocar?.Cliente ?? string.Empty]" Mensaje="@Textos["QlRevocarIntro"]"
@@ -234,7 +249,8 @@
     private bool _errorCarga;
     private bool _enviando;
     private string? _errorAccion;
-    private bool _dialogoAutorizacion;
+    private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec Empresa)? _dialogoAutorizacion;
+    private string? _confirmacion;
     private LecturaClienteTec? _aRevocar;
     private LecturaClienteTec? _registroDe;
     private IReadOnlyList<RegistroLecturaTec> _registro = [];
@@ -250,7 +266,7 @@
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
-    private async Task CargarAsync()
+    private async Task CargarAsync(bool trasConcesion = false)
     {
         _cargando = true;
         _errorCarga = false;
@@ -260,18 +276,19 @@
             if (_panorama is not { TieneCuentaPropiaAdministradora: true })
             {
                 _aRevocar = null;
-                _dialogoAutorizacion = false;
+                _dialogoAutorizacion = null;
             }
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (Exception excepcion) when (trasConcesion || excepcion is not OperationCanceledException)
         {
-            Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
+            if (!trasConcesion)
+                Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
             _errorCarga = true;
             // Sin panorama nuevo no se conserva el anterior: tras una acción denegada, la cuenta propia que decía y el
             // diálogo abierto dejarían reintentar lo que el Command acaba de rechazar.
             _panorama = null;
             _aRevocar = null;
-            _dialogoAutorizacion = false;
+            _dialogoAutorizacion = null;
         }
         finally
         {
@@ -324,7 +341,49 @@
         _filtroHasta = null;
     }
 
-    private Task ConcederAsync() => EjecutarAsync(() => QuienLee.ConcederAutorizacionUnicaAsync(), "QlAutorizarError", () => _dialogoAutorizacion = false);
+    private void AbrirAutorizacion()
+    {
+        _errorAccion = null;
+        if (_panorama?.Autorizante is { } empresa)
+            _dialogoAutorizacion = (TextoAutorizacionUnica.Vigente, empresa);
+    }
+
+    private async Task ConcederAsync()
+    {
+        if (_enviando || _dialogoAutorizacion is not { } dialogo || _panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: not null })
+            return;
+
+        _enviando = true;
+        try
+        {
+            RespuestaAccionTec? respuesta;
+            try
+            {
+                respuesta = await QuienLee.ConcederAutorizacionUnicaAsync(dialogo.Texto.Version, dialogo.Empresa);
+            }
+            catch (Exception)
+            {
+                // Incluso una cancelación puede llegar después de guardar. La relectura no atribuye la acción a esta cuenta.
+                respuesta = null;
+            }
+
+            _dialogoAutorizacion = null;
+            await CargarAsync(trasConcesion: true);
+            if (respuesta?.Resultado == ResultadoAccionTec.Hecho && _panorama?.Autorizacion.OtorgadaEnUtc is { } fecha)
+                _confirmacion = string.Format(dialogo.Texto.Confirmacion, PresentacionTenantTec.FechaHoraPeninsular(fecha));
+            else
+                _errorAccion = respuesta switch
+                {
+                    null => Textos["QlResultadoIncierto"].Value,
+                    { Resultado: ResultadoAccionTec.Hecho } => Textos["QlGuardadaRecargar"].Value,
+                    _ => respuesta.Mensaje ?? Textos["QlConcesionRechazada"].Value,
+                };
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
 
     // Se restablece la revocación que se ve en la fila, no «la vigente»: si otra cuenta Administrador del Tenant TEC la
     // restableció y volvió a revocar, el Command no cierra la nueva y el panorama se recarga. Sin revocación identificada no hay nada que enviar.
@@ -349,6 +408,7 @@
         }
 
         _enviando = true;
+        _confirmacion = null;
         _errorAccion = null;
         try
         {
@@ -360,12 +420,12 @@
             }
             else
             {
-                // NoDisponible no es un fallo que se arregle reintentando (hoy, conceder hasta B-09c): se dice tal cual. Un
+                // NoDisponible no es un fallo que se arregle reintentando: se dice tal cual. Un
                 // fallo de negocio trae su motivo (otra pestaña ya revocó, ya no hay revocación...): se dice ese motivo y
                 // se recarga el panorama, que puede haber cambiado por debajo.
                 _errorAccion = respuesta.Resultado == ResultadoAccionTec.NoDisponible
-                    ? Textos["QlAutorizarNoDisponible"]
-                    : respuesta.Mensaje ?? Textos[claveError];
+                    ? Textos["QlAutorizarNoDisponible"].Value
+                    : respuesta.Mensaje ?? Textos[claveError].Value;
                 if (respuesta.Resultado == ResultadoAccionTec.Error)
                 {
                     await CargarAsync();

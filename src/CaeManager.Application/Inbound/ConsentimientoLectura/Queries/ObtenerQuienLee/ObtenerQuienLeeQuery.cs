@@ -85,8 +85,11 @@ public sealed record TenantTceQuienLeeDto(
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
 /// <param name="TieneCuentaPropiaAdministradora">Cuenta activa con rol Administrador del propio Tenant TEC (B9-2).</param>
+/// <param name="Autorizante">Identificación para el texto, solo si se puede ofrecer la concesión.</param>
+/// <param name="DatosEmpresaIncompletos">La concesión está abierta para la cuenta, pero falta identificar una única Empresa propia.</param>
 public sealed record QuienLeeDto(
-    ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce, bool TieneCuentaPropiaAdministradora);
+    ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce, bool TieneCuentaPropiaAdministradora,
+    EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false);
 
 /// <summary>
 /// Panorama de «Quién lee mis documentos» del Tenant TEC (B-09b): su consentimiento único y, por cada Tenant TCE con un
@@ -107,7 +110,8 @@ public class ObtenerQuienLeeQueryHandler(
     ICurrentUserService currentUserService,
     IAutorizacionInbound autorizacionInbound,
     ITenantActual tenantActual,
-    IAdministradorDelTenantPropietario administradorDelTenant)
+    IAdministradorDelTenantPropietario administradorDelTenant,
+    DisponibilidadAutorizacionUnica? publicacion = null)
     : IRequestHandler<ObtenerQuienLeeQuery, QuienLeeDto?>
 {
     private const string EstadoActivo = "Activo";
@@ -216,9 +220,14 @@ public class ObtenerQuienLeeQueryHandler(
         var tieneCuentaPropiaAdministradora = await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
             currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 
+        var concesionAbierta = tieneCuentaPropiaAdministradora && consentimiento is null && publicacion?.Disponible == true;
+        var autorizante = concesionAbierta
+            ? await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken)
+            : null;
+
         return new QuienLeeDto(
             consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
-            tenantsTce, tieneCuentaPropiaAdministradora);
+            tenantsTce, tieneCuentaPropiaAdministradora, autorizante, DatosEmpresaIncompletos: concesionAbierta && autorizante is null);
     }
 
     /// <summary>

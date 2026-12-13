@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
@@ -38,6 +39,13 @@ public class ControlAccesoCentrosTests
 
     private sealed class Repositorio : IUsuarioControlAccesoCentroRepository
     {
+        public Dictionary<Guid, string> ConSalidasPendientes { get; } = [];
+
+        public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ConSalidasPendientes
+                .Where(c => centrosAsignados.Contains(c.Key)).ToDictionary(c => c.Key, c => c.Value));
+
         public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
@@ -144,6 +152,26 @@ public class ControlAccesoCentrosTests
             new TransaccionDeComandoFalsa());
 
     [Fact]
+    public async Task Los_Centros_publicables_son_exactamente_los_que_admite_la_asignacion_a_porteria()
+    {
+        var (centros, a, b) = DosCentros();
+        var ausente = Guid.NewGuid();
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [a.Id, b.Id],
+            centroIdsParaGestion: [a.Id, ausente]);
+        var consulta = new ObtenerCentrosParaPublicarInformacionQueryHandler(
+            new Puerta(CapacidadInbound.GestionarInbound), alcance, centros);
+        var ofrecidos = await consulta.Handle(new ObtenerCentrosParaPublicarInformacionQuery(), default);
+        ofrecidos!.Select(c => c.Id).Should().Equal([a.Id]);
+
+        foreach (var id in new[] { a.Id, b.Id, ausente })
+        {
+            var comando = Asignador(new Repositorio(), DirectorioConPortero(), centros, alcance, new Guardado());
+            var resultado = await comando.Handle(new AsignarCentrosControlAccesoCommand(Portero, [id], []), default);
+            resultado.EsExitoso.Should().Be(ofrecidos!.Any(c => c.Id == id));
+        }
+    }
+
+    [Fact]
     public async Task Quien_tiene_el_rol_solo_ve_los_Centros_que_le_asignaron_y_en_otro_Centro_del_Tenant_recibe_vacio()
     {
         var (centros, a, b) = DosCentros();
@@ -160,6 +188,29 @@ public class ControlAccesoCentrosTests
 
         resultado.Should().ContainSingle().Which.CentroId.Should().Be(a.Id);
         resultado.Should().NotContain(c => c.CentroId == b.Id, "el otro Centro del mismo Tenant no se asignó");
+    }
+
+    [Fact]
+    public async Task El_Centro_de_baja_solo_se_ofrece_si_esta_asignado_y_mientras_queden_salidas_pendientes()
+    {
+        var (centros, a, b) = DosCentros();
+        a.MarcarComoEliminado(Portero);
+        var ajeno = NuevoCentro("Planta C");
+        var repo = new Repositorio();
+        repo.Agregar(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.Agregar(new UsuarioControlAccesoCentro(Portero, b.Id));
+        repo.Agregar(new UsuarioControlAccesoCentro(Guid.NewGuid(), ajeno.Id));
+        repo.ConSalidasPendientes.Add(a.Id, a.Nombre);
+        repo.ConSalidasPendientes.Add(ajeno.Id, ajeno.Nombre);
+        var mis = new ObtenerMisCentrosDeControlAccesoQueryHandler(
+            repo, centros, new UsuarioActual(Portero), new Puerta(CapacidadInbound.ControlarAcceso));
+
+        (await mis.Handle(new(), default)).Should().Equal(
+            new CentroDeControlAccesoDto(a.Id, a.Nombre) { SoloSalida = true },
+            new CentroDeControlAccesoDto(b.Id, b.Nombre));
+
+        repo.ConSalidasPendientes.Remove(a.Id);
+        (await mis.Handle(new(), default)).Should().ContainSingle().Which.Should().Be(new CentroDeControlAccesoDto(b.Id, b.Nombre));
     }
 
     [Fact]

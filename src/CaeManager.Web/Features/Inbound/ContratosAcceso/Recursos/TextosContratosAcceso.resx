@@ -735,6 +735,282 @@
   <data name="VincTextoNoVinculado" xml:space="preserve">
     <value>Este contrato no está unido a la cuenta de {0} en TALVEG.</value>
   </data>
+  <data name="AsigMaximo" xml:space="preserve">
+    <value>Máximo del contrato</value>
+  </data>
+  <data name="AsigAsignadasPor" xml:space="preserve">
+    <value>Asignadas por {0}</value>
+  </data>
+  <data name="AsigSinMotivoResumen" xml:space="preserve">
+    <value>{0} las ve como rechazadas, sin motivo</value>
+  </data>
+  <data name="AsigTitulo" xml:space="preserve">
+    <value>Trabajadores asignados</value>
+  </data>
+  <data name="AsigAvisoUna" xml:space="preserve">
+    <value>Tienes una asignación por decidir.</value>
+  </data>
+  <data name="AsigAviso" xml:space="preserve">
+    <value>Tienes {0} asignaciones por decidir.</value>
+  </data>
+  <data name="AsigPrivacidad" xml:space="preserve">
+    <value>Hasta que las confirmes solo ves el nombre de esos Trabajadores, no su DNI ni sus documentos. Una asignación pendiente no ocupa el máximo del contrato.</value>
+  </data>
+  <data name="AsigConfirmadasTitulo" xml:space="preserve">
+    <value>Asignaciones confirmadas</value>
+  </data>
+  <data name="AsigTodas" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="AsigPorDecidir" xml:space="preserve">
+    <value>Por decidir</value>
+  </data>
+  <data name="AsigConfirmadas" xml:space="preserve">
+    <value>Confirmadas</value>
+  </data>
+  <data name="AsigRechazadas" xml:space="preserve">
+    <value>Rechazadas</value>
+  </data>
+  <data name="AsigDe" xml:space="preserve">
+    <value>{0} de {1}</value>
+  </data>
+  <data name="AsigTotal" xml:space="preserve">
+    <value>Asignaciones confirmadas · {0}</value>
+  </data>
+  <data name="AsigConfirmarUna" xml:space="preserve">
+    <value>Confirmar 1 asignación</value>
+  </data>
+  <data name="AsigConfirmarVarias" xml:space="preserve">
+    <value>Confirmar {0} asignaciones</value>
+  </data>
+  <data name="AsigAlConfirmar" xml:space="preserve">
+    <value>Se muestra al confirmar</value>
+  </data>
+  <data name="AsigDni" xml:space="preserve">
+    <value>DNI ****{0}</value>
+  </data>
+  <data name="AsigOculto" xml:space="preserve">
+    <value>No se muestra</value>
+  </data>
+  <data name="AsigPreguntaExceso" xml:space="preserve">
+    <value>¿Confirmar la asignación de {0}?</value>
+  </data>
+  <data name="AsigPreguntaRechazo" xml:space="preserve">
+    <value>¿Rechazar la asignación de {0}?</value>
+  </data>
+  <data name="AsigSinPlazas" xml:space="preserve">
+    <value>No cabe ninguna de las asignaciones seleccionadas</value>
+  </data>
+  <data name="AsigPreguntaBloque" xml:space="preserve">
+    <value>¿Confirmar las {0} asignaciones seleccionadas?</value>
+  </data>
+  <data name="AsigCabeUna" xml:space="preserve">
+    <value>¿Confirmar solo la asignación que cabe?</value>
+  </data>
+  <data name="AsigCaben" xml:space="preserve">
+    <value>¿Confirmar solo las {0} asignaciones que caben?</value>
+  </data>
+  <data name="AsigFalloLecturaPrevia" xml:space="preserve">
+    <value>No hemos podido comprobar el contrato. No se ha cambiado nada. Vuelve a intentarlo.</value>
+  </data>
+  <data name="AsigContextoObsoleto" xml:space="preserve">
+    <value>Has cambiado de organización o de papel. No se ha guardado esta decisión. Vuelve a cargar la página.</value>
+  </data>
+  <data name="AsigNoGuardada" xml:space="preserve">
+    <value>No hemos podido guardar la decisión. No se ha cambiado nada. {0}</value>
+  </data>
+  <data name="AsigSeleccionarTodas" xml:space="preserve">
+    <value>Seleccionar todas las asignaciones por decidir ({0} de {1} seleccionadas)</value>
+  </data>
+  <data name="AsigBloqueConfirmado" xml:space="preserve">
+    <value>Has confirmado {0} asignaciones.</value>
+  </data>
+  <data name="AsigBloqueConTotal" xml:space="preserve">
+    <value>Has confirmado {0} asignaciones. Quedan {1} confirmadas.</value>
+  </data>
+  <data name="AsigCerrado" xml:space="preserve">
+    <value>El contrato está cerrado. Ya no se pueden decidir asignaciones.</value>
+  </data>
+  <data name="AsigNoEncontrada" xml:space="preserve">
+    <value>No encontramos esta asignación entre las de tus contratos de acceso.</value>
+  </data>
+  <data name="AsigCambioMaximo" xml:space="preserve">
+    <value>Ha cambiado el máximo del contrato. Revisa las asignaciones antes de confirmar.</value>
+  </data>
+  <data name="AsigIncidencia" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="AsigYaRechazada" xml:space="preserve">
+    <value>La asignación de {0} ya estaba rechazada. No se ha cambiado nada.</value>
+  </data>
+  <data name="AsigYaConfirmada" xml:space="preserve">
+    <value>La asignación de {0} ya estaba confirmada. No se ha cambiado nada.</value>
+  </data>
+  <data name="AsigHechoRechazo" xml:space="preserve">
+    <value>Has rechazado la asignación de {0}.</value>
+  </data>
+  <data name="AsigHechoConfirmar" xml:space="preserve">
+    <value>Has confirmado la asignación de {0}.</value>
+  </data>
+  <data name="AsigIncierta" xml:space="preserve">
+    <value>No hemos podido comprobar si se ha guardado la decisión. Revisa la lista antes de volver a intentarlo.</value>
+  </data>
+  <data name="AsigBalanceIncierto" xml:space="preserve">
+    <value>Hemos podido verificar {0} confirmaciones de las {1} asignaciones seleccionadas.</value>
+  </data>
+  <data name="AsigBalance" xml:space="preserve">
+    <value>Has confirmado {0} de {1} asignaciones.</value>
+  </data>
+  <data name="AsigRetirada" xml:space="preserve">
+    <value>La Empresa contratista ya retiró esta asignación. Ya no aparece en la lista. No hace falta decidir nada.</value>
+  </data>
+  <data name="AsigRechazoPrevio" xml:space="preserve">
+    <value>Esta asignación ya está rechazada y no se puede confirmar. La Empresa contratista tiene que volver a asignar al Trabajador.</value>
+  </data>
+  <data name="AsigExceso" xml:space="preserve">
+    <value>Supera el máximo del contrato</value>
+  </data>
+  <data name="AsigSoloLectura" xml:space="preserve">
+    <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte.</value>
+  </data>
+  <data name="AsigPuedeVer" xml:space="preserve">
+    <value>Puedes ver las asignaciones, pero no decidirlas.</value>
+  </data>
+  <data name="AsigActualizar" xml:space="preserve">
+    <value>Actualizar la lista</value>
+  </data>
+  <data name="AsigErrorCarga" xml:space="preserve">
+    <value>No se pudieron cargar las asignaciones</value>
+  </data>
+  <data name="AsigSinAcceso" xml:space="preserve">
+    <value>No puedes consultar las asignaciones de este contrato.</value>
+  </data>
+  <data name="AsigVacio" xml:space="preserve">
+    <value>No hay asignaciones que mostrar</value>
+  </data>
+  <data name="AsigVacioTexto" xml:space="preserve">
+    <value>Cuando haya asignaciones que puedas decidir, aparecerán aquí.</value>
+  </data>
+  <data name="AsigDecididas" xml:space="preserve">
+    <value>No tienes asignaciones por decidir en este contrato.</value>
+  </data>
+  <data name="AsigFiltrar" xml:space="preserve">
+    <value>Filtrar por estado de la asignación</value>
+  </data>
+  <data name="AsigSeleccionUna" xml:space="preserve">
+    <value>1 asignación seleccionada</value>
+  </data>
+  <data name="AsigSeleccion" xml:space="preserve">
+    <value>{0} asignaciones seleccionadas</value>
+  </data>
+  <data name="AsigSoloPendientes" xml:space="preserve">
+    <value>Solo se pueden seleccionar las que están por decidir.</value>
+  </data>
+  <data name="AsigQuitar" xml:space="preserve">
+    <value>Quitar selección</value>
+  </data>
+  <data name="AsigDocumento" xml:space="preserve">
+    <value>Documento</value>
+  </data>
+  <data name="AsigEstado" xml:space="preserve">
+    <value>Asignación</value>
+  </data>
+  <data name="AsigFechas" xml:space="preserve">
+    <value>Fechas</value>
+  </data>
+  <data name="AsigSeleccionar" xml:space="preserve">
+    <value>Seleccionar la asignación de {0}</value>
+  </data>
+  <data name="AsigConfirmada" xml:space="preserve">
+    <value>Confirmada</value>
+  </data>
+  <data name="AsigRechazada" xml:space="preserve">
+    <value>Rechazada</value>
+  </data>
+  <data name="AsigFecha" xml:space="preserve">
+    <value>Asignada el {0}</value>
+  </data>
+  <data name="AsigFechaConfirmada" xml:space="preserve">
+    <value>Confirmada el {0}</value>
+  </data>
+  <data name="AsigFechaRechazada" xml:space="preserve">
+    <value>Rechazada el {0}</value>
+  </data>
+  <data name="AsigConfirmarNombre" xml:space="preserve">
+    <value>Confirmar asignación de {0}</value>
+  </data>
+  <data name="AsigRechazarNombre" xml:space="preserve">
+    <value>Rechazar asignación de {0}</value>
+  </data>
+  <data name="AsigConfirmar" xml:space="preserve">
+    <value>Confirmar asignación</value>
+  </data>
+  <data name="AsigRechazar" xml:space="preserve">
+    <value>Rechazar asignación</value>
+  </data>
+  <data name="AsigAcciones" xml:space="preserve">
+    <value>Más acciones de la asignación de {0}</value>
+  </data>
+  <data name="AsigMenu" xml:space="preserve">
+    <value>Asignación confirmada</value>
+  </data>
+  <data name="AsigReasignar" xml:space="preserve">
+    <value>{0} tiene que volver a asignarla</value>
+  </data>
+  <data name="AsigPie" xml:space="preserve">
+    <value>{0} de {1} Trabajadores</value>
+  </data>
+  <data name="AsigIrreversible" xml:space="preserve">
+    <value>No se puede confirmar después</value>
+  </data>
+  <data name="AsigVarias" xml:space="preserve">
+    <value>Confirmar varias asignaciones</value>
+  </data>
+  <data name="AsigAvisoConfirmada" xml:space="preserve">
+    <value>Dejarás de ver sus documentos por este contrato. No se podrá confirmar otra vez. {0} tendrá que asignarla de nuevo.</value>
+  </data>
+  <data name="AsigAvisoPendiente" xml:space="preserve">
+    <value>La asignación no se podrá confirmar otra vez. Si cambias de opinión, {0} tendrá que volver a asignar a esta persona.</value>
+  </data>
+  <data name="AsigPasarian" xml:space="preserve">
+    <value>Las asignaciones confirmadas pasarían de {0} a {1}.</value>
+  </data>
+  <data name="AsigSinMotivo" xml:space="preserve">
+    <value>{0} verá la asignación como rechazada y la fecha. No se le indica ningún motivo. No cambian las demás asignaciones del contrato.</value>
+  </data>
+  <data name="AsigPlaza" xml:space="preserve">
+    <value>Solo cabe {0} de las {1} seleccionadas. Hay {2} asignaciones confirmadas.</value>
+  </data>
+  <data name="AsigPlazas" xml:space="preserve">
+    <value>Caben {0} de las {1} seleccionadas. Hay {2} asignaciones confirmadas.</value>
+  </data>
+  <data name="AsigSeConfirma" xml:space="preserve">
+    <value>Se confirma</value>
+  </data>
+  <data name="AsigQueda" xml:space="preserve">
+    <value>Queda pendiente</value>
+  </data>
+  <data name="AsigDespues" xml:space="preserve">
+    <value>Pasarás a ver su DNI y sus documentos por este contrato. Quedarán {0} asignaciones confirmadas.</value>
+  </data>
+  <data name="AsigUnaAUna" xml:space="preserve">
+    <value>Para confirmar las que quedan pendientes superando el máximo, hazlo una a una desde la lista, con confirmación expresa.</value>
+  </data>
+  <data name="AsigIndependientes" xml:space="preserve">
+    <value>Cada asignación se confirma por separado. Si alguna ya no se puede confirmar, por ejemplo porque la Empresa contratista la ha retirado, las demás se confirman igualmente y te lo diremos.</value>
+  </data>
+  <data name="AsigSupera" xml:space="preserve">
+    <value>Confirmarla supera el máximo de Trabajadores del contrato. Hoy hay {0} asignaciones confirmadas. Con esta serían {1}.</value>
+  </data>
+  <data name="AsigContrato" xml:space="preserve">
+    <value>Contrato</value>
+  </data>
+  <data name="AsigIgualmente" xml:space="preserve">
+    <value>Puedes confirmarla igualmente. Si no, déjala pendiente y amplía antes el máximo del contrato.</value>
+  </data>
+  <data name="AsigSuperar" xml:space="preserve">
+    <value>Confirmar y superar el máximo</value>
+  </data>
   <data name="CredErrorCargaTitulo" xml:space="preserve">
     <value>No se pudieron cargar las credenciales</value>
   </data>
