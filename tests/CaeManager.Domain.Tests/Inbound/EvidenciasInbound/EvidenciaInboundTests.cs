@@ -1,5 +1,4 @@
 using CaeManager.Domain.Auditoria;
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using Xunit;
@@ -61,7 +60,7 @@ public class EvidenciaInboundTests
     {
         var evidencia = NoMedica();
 
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.ArchivoUrl.Should().NotBeNull();
         evidencia.HuellaSha256.Should().Be(Huella);
         evidencia.ConclusionAptitud.Should().BeNull();
@@ -173,16 +172,16 @@ public class EvidenciaInboundTests
         var revisor = Guid.NewGuid();
         var momento = evidencia.ValidadaEnUtc.AddHours(1);
 
-        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide", revisor, momento);
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "El NIE no coincide", revisor, momento);
 
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         (evidencia.CausaRechazo, evidencia.MotivoRechazo, evidencia.RechazadaPorUsuarioId, evidencia.RechazadaEnUtc)
-            .Should().Be((CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide", revisor, momento));
+            .Should().Be((CausaRechazoEvidenciaInbound.DatosErroneos, "El NIE no coincide", revisor, momento));
 
         var validador = Guid.NewGuid();
         evidencia.Validar(validador, momento.AddHours(1));
 
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         (evidencia.ValidadaPorUsuarioId, evidencia.ValidadaEnUtc).Should().Be((validador, momento.AddHours(1)));
     }
 
@@ -192,10 +191,10 @@ public class EvidenciaInboundTests
         var evidencia = NoMedica();
         var instante = evidencia.ValidadaEnUtc;
         var revisor = Guid.NewGuid();
-        void Rechazar(DateTime cuando) => evidencia.Rechazar(CausaRechazoAcreditacion.Ilegible, "No se lee", revisor, cuando);
+        void Rechazar(DateTime cuando) => evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", revisor, cuando);
 
         FluentActions.Invoking(() => Rechazar(instante.AddTicks(-1))).Should().Throw<ArgumentException>();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.CausaRechazo.Should().BeNull();
         evidencia.MotivoRechazo.Should().BeNull();
         evidencia.RechazadaPorUsuarioId.Should().BeNull();
@@ -204,7 +203,7 @@ public class EvidenciaInboundTests
         Rechazar(instante);
         evidencia.Validar(Guid.NewGuid(), instante.AddHours(1));
         FluentActions.Invoking(() => Rechazar(instante)).Should().Throw<ArgumentException>();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.RechazadaEnUtc.Should().Be(instante);
     }
 
@@ -214,10 +213,10 @@ public class EvidenciaInboundTests
         var evidencia = NoMedica();
         var validacion = (evidencia.ValidadaPorUsuarioId, evidencia.ValidadaEnUtc);
         var rechazo = evidencia.ValidadaEnUtc.AddHours(1);
-        evidencia.Rechazar(CausaRechazoAcreditacion.Ilegible, "No se lee", Guid.NewGuid(), rechazo);
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", Guid.NewGuid(), rechazo);
 
         evidencia.Invoking(e => e.Validar(Guid.NewGuid(), rechazo.AddTicks(-1))).Should().Throw<ArgumentException>();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         (evidencia.ValidadaPorUsuarioId, evidencia.ValidadaEnUtc).Should().Be(validacion);
 
         evidencia.Validar(Guid.NewGuid(), rechazo);
@@ -230,8 +229,8 @@ public class EvidenciaInboundTests
         var evidencia = NoMedica();
 
         evidencia.Invoking(e => e.Validar(Guid.NewGuid(), DateTime.UtcNow)).Should().Throw<InvalidOperationException>();
-        evidencia.Rechazar(CausaRechazoAcreditacion.Ilegible, "No se lee", Guid.NewGuid(), DateTime.UtcNow);
-        evidencia.Invoking(e => e.Rechazar(CausaRechazoAcreditacion.Otro, "Otra vez", Guid.NewGuid(), DateTime.UtcNow))
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", Guid.NewGuid(), DateTime.UtcNow);
+        evidencia.Invoking(e => e.Rechazar(CausaRechazoEvidenciaInbound.Otro, "Otra vez", Guid.NewGuid(), DateTime.UtcNow))
             .Should().Throw<InvalidOperationException>();
     }
 
@@ -242,8 +241,8 @@ public class EvidenciaInboundTests
     {
         var evidencia = NoMedica();
 
-        evidencia.Invoking(e => e.Rechazar(CausaRechazoAcreditacion.Otro, motivo, Guid.NewGuid(), DateTime.UtcNow))
+        evidencia.Invoking(e => e.Rechazar(CausaRechazoEvidenciaInbound.Otro, motivo, Guid.NewGuid(), DateTime.UtcNow))
             .Should().Throw<ArgumentException>();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
     }
 }

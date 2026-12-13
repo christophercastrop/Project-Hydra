@@ -40,6 +40,7 @@ public class ObtenerInformeCumplimientoInboundTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
@@ -52,6 +53,7 @@ public class ObtenerInformeCumplimientoInboundTests
 
     public ObtenerInformeCumplimientoInboundTests()
     {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
         _centro = new Centro(_cliente, Guid.NewGuid(), "Planta Delta Norte");
         _centros.ListaCentros.Add(_centro);
         _empresas.ListaEmpresas.Add(_montajes);
@@ -76,14 +78,14 @@ public class ObtenerInformeCumplimientoInboundTests
         var pilar = Guid.NewGuid();
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
         Dar(pilar, "Pilar", _formacion, emision)
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(pilar, "Pilar", _formacion, emision, tenantTecId: otroTec);
         var ivan = Guid.NewGuid();
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, ivan, EstadoAsignacionTrabajadorContrato.Rechazada);
         Dar(ivan, "Iván", _formacion, emision);
         var ana = Guid.NewGuid();
         Dar(ana, "Ana", _formacion, emision)
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana).Retirar(_usuario, Ahora.UtcDateTime);
 
         (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 0));
@@ -151,7 +153,7 @@ public class ObtenerInformeCumplimientoInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var recuento = (await Consultar()).Total;
 
@@ -216,6 +218,61 @@ public class ObtenerInformeCumplimientoInboundTests
         informe.Total.Should().Be(new RecuentoCumplimientoInbound(2, 1, 1, 1));
         informe.Total.TotalAlDia.Should().Be(3);
         informe.Total.TotalNoAlDia.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task El_No_aplica_y_el_ajuste_solo_afectan_a_su_contrato_aunque_los_Centros_compartan_exigencias()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        Contrato(sur.Id, _montajes.Id);
+        var comunes = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        var recibo = Tipo("Recibo del seguro", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var certificado = Tipo("Certificado de cobertura", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var exento = Requisito(comunes, recibo, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var ajustado = Requisito(comunes, certificado, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(comunes);
+        var dia = new DateOnly(2026, 11, 17);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, exento, null, "Pago exento", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, dia, null, dia));
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(
+            _contrato.Id, ajustado, certificado, new ValoresModificadosRequisito(null, null, null, false),
+            "Solo informativo", _usuario, dia, null, dia));
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var centros = (await Consultar()).Centros;
+
+        centros.Single(c => c.CentroId == _centro.Id).Total.Should().Be(new RecuentoCumplimientoInbound(2, 0, 0, 0),
+            "cuentan el seguro y el «No aplica», pero el certificado ya no bloquea");
+        centros.Single(c => c.CentroId == sur.Id).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 0, 0));
+    }
+
+    [Fact]
+    public async Task Solo_acredita_la_equivalencia_de_su_Centro_con_ambos_tipos_sin_archivar()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var plantillaSur = PlantillaRequisitos.ParaCentro(sur.Id);
+        var seguroSur = Requisito(plantillaSur, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantillaSur);
+        var poliza = Tipo("Póliza general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var anterior = Tipo("Póliza anterior", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var seguroNorte = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _seguro.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, seguroNorte));
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(anterior, seguroSur));
+        var emision = new DateOnly(2026, 1, 1);
+        var vence = new DateOnly(2027, 1, 1);
+        Dar(null, "Montajes Moncayo S.L.", poliza, emision, venc: vence);
+        Dar(null, "Montajes Moncayo S.L.", poliza, emision, contratoSur, venc: vence);
+        Dar(null, "Montajes Moncayo S.L.", anterior, emision, contratoSur, venc: vence);
+        anterior.Archivar(sustituto: null);
+
+        var centros = (await Consultar()).Centros;
+
+        centros.Single(c => c.CentroId == _centro.Id).Total.Should().Be(new RecuentoCumplimientoInbound(1, 0, 0, 0));
+        centros.Single(c => c.CentroId == sur.Id).Total.Should().Be(new RecuentoCumplimientoInbound(0, 1, 0, 0));
     }
 
     [Fact]
@@ -595,7 +652,7 @@ public class ObtenerInformeCumplimientoInboundTests
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var evaluador = new EvaluadorAptitudInbound(
-            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             new AlcanceDatosServiceFalso());
         return await evaluador.EvaluarAsync(_centro.Id, null, CancellationToken.None);
     }
@@ -611,7 +668,7 @@ public class ObtenerInformeCumplimientoInboundTests
     private ObtenerInformeCumplimientoInboundQueryHandler CrearHandler(
         MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
         new(
-            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
             puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador);
 

@@ -51,8 +51,8 @@ public class TriajeVisibleTests
     [Fact]
     public async Task Un_rol_de_la_lista_que_alcanza_el_Tenant_entero_sin_acceso_total_ve_el_triaje()
     {
-        // Coordinador CAE por la vía de Operación con papel Inbound dentro de una petición de Inbound: cartera universal,
-        // sin acceso total (AlcanceConPapelInboundTests).
+        // Con papel Inbound en una petición Inbound, el Coordinador CAE externo alcanza el Tenant TCE entero por la
+        // Asignación de Operación Inbound, incluso sin Asignación de Cartera ni acceso total (AlcanceConPapelInboundTests).
         await using var contexto = ContextoSinServidor();
         var alcance = Alcance(contexto, new Usuario("CoordinadorCae", PapelActivo.Inbound));
 

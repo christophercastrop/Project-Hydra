@@ -80,7 +80,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         var pilar = Guid.NewGuid();
         foreach (var contrato in new[] { _contrato, otro })
             Dar(pilar, "Pilar", _formacion, Dia, contrato)
-                .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+                .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar).Retirar(_usuario, Ahora.UtcDateTime);
         foreach (var estado in new[] { EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, EstadoAsignacionTrabajadorContrato.Rechazada })
         {
@@ -147,7 +147,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
 
         var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
@@ -349,7 +349,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var olas = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.OlasDelDia);
         var rango = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
@@ -518,7 +518,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         // IN-D7: un veredicto saca la entrada del índice; lo rechazado vuelve a reclamarse.
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(ivan, _formacion).ResolverConVeredicto(Ahora.UtcDateTime);
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
 
@@ -533,9 +533,9 @@ public class ObtenerReclamacionRequisitosInboundTests
         var ivan = Guid.NewGuid();
         var pilar = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(pilar, _formacion);
 
         var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject;
@@ -544,6 +544,59 @@ public class ObtenerReclamacionRequisitosInboundTests
         empresa.Pendientes.Should().NotContain(p => p.TrabajadorOrigenId == pilar);
         empresa.Pendientes.Should().Contain(p => p.Sujeto == SujetoDelRequisitoInbound.EmpresaContratista,
             "lo subido para Pilar no cubre el seguro de la Empresa contratista");
+    }
+
+    [Fact]
+    public async Task El_No_aplica_y_el_ajuste_solo_afectan_a_su_contrato_aunque_los_Centros_compartan_exigencias()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var comunes = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        var recibo = Tipo("Recibo del seguro", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var certificado = Tipo("Certificado de cobertura", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var exento = Requisito(comunes, recibo, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var ajustado = Requisito(comunes, certificado, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(comunes);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, exento, null, "Pago exento", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, Dia, null, Dia));
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(
+            _contrato.Id, ajustado, certificado, new ValoresModificadosRequisito(null, null, null, false),
+            "Solo informativo", _usuario, Dia, null, Dia));
+        Subido(null, _seguro);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        empresa.Pendientes.Select(p => (p.CentroId, p.ContratoAccesoId, p.TipoDocumentoId)).Should().BeEquivalentTo(
+            new[] { (sur.Id, contratoSur.Id, recibo.Id), (sur.Id, contratoSur.Id, certificado.Id) });
+        empresa.Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Solo_acredita_la_equivalencia_de_su_Centro_con_ambos_tipos_sin_archivar()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var plantillaSur = PlantillaRequisitos.ParaCentro(sur.Id);
+        var seguroSur = Requisito(plantillaSur, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantillaSur);
+        var poliza = Tipo("Póliza general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var anterior = Tipo("Póliza anterior", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(anterior, seguroSur));
+        Subido(null, poliza);
+        Subido(null, poliza, contratoSur);
+        Subido(null, anterior, contratoSur);
+        anterior.Archivar(sustituto: null);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        var pendiente = empresa.Pendientes.Should().ContainSingle().Subject;
+        (pendiente.CentroId, pendiente.ContratoAccesoId, pendiente.TipoDocumentoId).Should().Be((sur.Id, contratoSur.Id, _seguro.Id));
+        pendiente.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
+        empresa.Avisos.Should().BeEmpty();
     }
 
     [Fact]
@@ -559,7 +612,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         var pilar = Guid.NewGuid();
         foreach (var contrato in new[] { _contrato, contratoSur })
             Dar(pilar, "Pilar", _formacion, new DateOnly(2026, 6, 1), contrato)
-                .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+                .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(pilar, _formacion, contratoSur);
         Subido(null, _seguro, _contrato);
 
@@ -598,6 +651,146 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio,
             "la póliza equivalente subida acreditaría el único nivel del seguro");
+    }
+
+    [Fact]
+    public async Task Una_poliza_subida_de_tipo_archivado_no_evita_reclamar_el_seguro()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        Subido(null, poliza);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        poliza.Archivar(sustituto: null);
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
+        pendiente.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_solo_bloquea_se_protege_tanto_el_tipo_ausente_como_la_conclusion_transcrita(bool faltaTipo)
+    {
+        var otro = Tipo("Otro carné", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        var requisito = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(otro, requisito));
+        _formacion.Archivar(sustituto: null);
+        var pilar = Guid.NewGuid();
+        Dar(null, "Montajes Moncayo S.L.", _seguro, Dia, venc: Dia.AddDays(100));
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 6, 1));
+        if (faltaTipo)
+            _tipos.ListaTiposDocumento.Remove(otro);
+        else
+            Dar(pilar, "Pilar Sanjuán Aznar", otro, Dia, conclusion: ConclusionAptitud.Apto);
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Single();
+
+        pendiente.TipoDocumentoId.Should().Be(_formacion.Id);
+        pendiente.Causa.Should().BeNull();
+        pendiente.Vencimiento.Should().BeNull();
+    }
+
+    private TipoDocumento EquivalenteMedico()
+    {
+        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        var requisito = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, requisito));
+        return aptitud;
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.Apto)]
+    [InlineData(ConclusionAptitud.NoApto)]
+    public async Task Se_reclama_el_carne_en_tolerancia_con_su_vencimiento_aunque_haya_un_equivalente_archivado(
+        ConclusionAptitud conclusion)
+    {
+        var aptitud = EquivalenteMedico();
+        var pilar = Guid.NewGuid();
+        Dar(null, "Montajes Moncayo S.L.", _seguro, Dia, venc: Dia.AddDays(100));
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 11, 10));
+        Dar(pilar, "Pilar Sanjuán Aznar", aptitud, new DateOnly(conclusion == ConclusionAptitud.Apto ? 2026 : 2025, 6, 1),
+            conclusion: conclusion);
+        aptitud.Archivar(sustituto: null);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        empresa.Avisos.Should().BeEmpty();
+        empresa.Pendientes.Should().Equal(new RequisitoPendienteDto(
+            _contrato.Id, _centro.Id, _formacion.Id, _formacion.Nombre, SujetoDelRequisitoInbound.Trabajador,
+            pilar, "Pilar Sanjuán Aznar", true, null, Dia.AddDays(-7)));
+    }
+
+    [Fact]
+    public async Task El_aviso_del_carne_vigente_conserva_fecha_y_ola_con_un_equivalente_medico_archivado()
+    {
+        var aptitud = EquivalenteMedico();
+        var pilar = Guid.NewGuid();
+        Dar(null, "Montajes Moncayo S.L.", _seguro, Dia, venc: Dia.AddDays(100));
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, Dia.AddDays(-30), venc: Dia.AddDays(15));
+        Dar(pilar, "Pilar Sanjuán Aznar", aptitud, Dia, conclusion: ConclusionAptitud.Apto);
+        aptitud.Archivar(sustituto: null);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        empresa.Pendientes.Should().BeEmpty();
+        empresa.Avisos.Should().Equal(new AvisoVencimientoDto(
+            _contrato.Id, _centro.Id, _formacion.Id, _formacion.Nombre, SujetoDelRequisitoInbound.Trabajador,
+            pilar, "Pilar Sanjuán Aznar", OlaAvisoVencimientoInbound.Dias15, Dia.AddDays(15)));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Sin_carne_la_reclamacion_entera_es_identica_con_y_sin_No_apto_del_equivalente_archivado(
+        bool ajeno, bool vigente)
+    {
+        var aptitud = EquivalenteMedico();
+        aptitud.Archivar(sustituto: null);
+        var otro = Contrato(_centro.Id, Guid.NewGuid());
+        otro.Suspender();
+        var pilar = Guid.NewGuid();
+        var otroCarne = Tipo("Otro carné", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, Dia, venc: Dia.AddDays(100));
+        Dar(pilar, "Pilar Sanjuán Aznar", otroCarne, Dia);
+        Dar(Guid.NewGuid(), "Ana Ruiz", otroCarne, Dia);
+        var control = await Consultar();
+        var empresa = control.EmpresasContratistas.Single();
+        empresa.Avisos.Should().BeEmpty();
+        empresa.Pendientes.Should().HaveCount(2).And.OnlyContain(p => p.TipoDocumentoId == _formacion.Id
+            && !p.EnTolerancia && p.Causa == null && p.Vencimiento == null);
+
+        Dar(pilar, "Pilar Sanjuán Aznar", aptitud, new DateOnly(vigente ? 2026 : 2025, 6, 1),
+            ajeno ? otro : _contrato, conclusion: ConclusionAptitud.NoApto);
+
+        (await Consultar()).Should().BeEquivalentTo(control, opciones => opciones.WithStrictOrdering());
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.NoApto)]
+    [InlineData(ConclusionAptitud.Apto)]
+    public async Task Se_reclama_el_tipo_propio_sin_revelar_la_conclusion_del_equivalente_archivado(ConclusionAptitud conclusion)
+    {
+        var aptitud = EquivalenteMedico();
+        var pilar = Guid.NewGuid();
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        // El «No apto» bloquea aunque haya formación vigente. El «Apto» por sí solo no la acredita.
+        if (conclusion == ConclusionAptitud.NoApto)
+            Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 9, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 6, 1), conclusion: conclusion);
+        Subido(pilar, aptitud);
+        aptitud.Archivar(sustituto: null);
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TipoDocumentoId.Should().Be(_formacion.Id);
+        pendiente.Causa.Should().BeNull();
+        pendiente.Vencimiento.Should().BeNull();
     }
 
     [Fact]

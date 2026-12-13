@@ -380,7 +380,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
                 tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, documento), _hoy.AddDays(-2), _hoy.AddMonths(1),
                 false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
                 _gestorTce, DateTime.UtcNow);
-            evidencia.Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _gestorTce, DateTime.UtcNow);
+            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _gestorTce, DateTime.UtcNow);
             contexto.EvidenciasInbound.Add(evidencia);
         }
     }
@@ -623,6 +623,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await new DecisorAsignacionTrabajadorTceEnBase(primera).DecidirAsync(_contrato, _ana, confirmar: true, superarCupo: false))
             .Should().Be(RespuestaDecisionAsignacion.Confirmada);
 
+        var pid = ((NpgsqlConnection)primera.Database.GetDbConnection()).ProcessID;
         var segunda = Task.Run(async () =>
         {
             await using var contexto = Contexto(_tce.Id, _gestorTce);
@@ -631,7 +632,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             await suya.CommitAsync();
             return respuesta;
         });
-        (await Task.WhenAny(segunda, Task.Delay(TimeSpan.FromSeconds(2)))).Should().NotBeSameAs(segunda,
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, segunda,
             "la segunda espera el bloqueo del contrato que tiene la primera");
 
         await transaccion.CommitAsync();
@@ -688,7 +689,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Una_asignacion_de_un_Centro_anterior_o_de_un_contrato_sin_vincular_no_se_decide()
     {
-        Guid nuevoCentro, sinVincular;
+        Guid nuevoCentro;
         await using (var contexto = Contexto(_tce.Id))
         {
             var centro = new Centro(_propiaTce, _propiaTce, "Centro nuevo del contrato");
@@ -697,11 +698,22 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             var contrato = ContratoAcceso.Crear(_propiaTce, centro.Id, _contratistaEnTce, _hoy.AddDays(-1), null, null);
             contexto.ContratosAcceso.Add(contrato);
             await contexto.SaveChangesAsync();
-            (nuevoCentro, sinVincular) = (centro.Id, contrato.Id);
-        }
+            nuevoCentro = centro.Id;
 
-        // Un contrato del Tenant TCE sin vincular con ningún Tenant TEC no decide nada.
-        (await DecidirAsync(_tce.Id, _gestorTce, sinVincular, _ana, confirmar: true)).Should().Be("NoEncontrada");
+            await using var contextoTec = Contexto(_tec.Id, _adminTec);
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, contrato.Id, centro.Id, _trabajadorLuis, _adminTec, DateTime.UtcNow);
+            contextoTec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            await contextoTec.SaveChangesAsync();
+
+            // La misma asignación del mismo Centro se puede confirmar en cuanto se vincula el contrato con el Tenant TEC.
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: true)).Should().Be("NoEncontrada");
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: false)).Should().Be("NoEncontrada");
+            (await EstadoAsync(asignacion.Id)).Estado.Should().Be("PendienteDeConfirmar");
+            contrato.VincularTenantContratista(_tec.Id);
+            await contexto.SaveChangesAsync();
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: true)).Should().Be("Confirmada");
+        }
 
         // El contrato cambia de Centro: la asignación de Ana nombra el anterior, ya no daría lectura (C4) y tampoco se decide.
         await EjecutarComoPropietarioAsync(

@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Crear" xml:space="preserve">
+    <value>Crea l’ajust</value>
+  </data>
+  <data name="Incluir" xml:space="preserve">
+    <value>Inclou el requisit</value>
+  </data>
+  <data name="Cambiar" xml:space="preserve">
+    <value>Canvia l’ajust</value>
+  </data>
+  <data name="Acabar" xml:space="preserve">
+    <value>Finalitza l’ajust</value>
+  </data>
+  <data name="Anular" xml:space="preserve">
+    <value>Anul·la l’ajust</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancel·la l’edició</value>
+  </data>
+  <data name="NivelPropio" xml:space="preserve">
+    <value>Només en aquest contracte</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Ajust vigent</value>
+  </data>
+  <data name="Previsto" xml:space="preserve">
+    <value>Ajust previst</value>
+  </data>
+  <data name="Hasta" xml:space="preserve">
+    <value>fins al {0}</value>
+  </data>
+  <data name="Condiciones" xml:space="preserve">
+    <value>{0} · {1} dies de tolerància · {2}</value>
+  </data>
+  <data name="ExcluidoPorPais" xml:space="preserve">
+    <value>En aquest nivell no s’exigeix pel país de l’empresa contractista</value>
+  </data>
+  <data name="EsteNivel" xml:space="preserve">
+    <value>En aquest nivell · {0}</value>
+  </data>
+  <data name="Conjunto" xml:space="preserve">
+    <value>En conjunt, {0} nivells · {1}</value>
+  </data>
+  <data name="Dias" xml:space="preserve">
+    <value>{0} dies de tolerància</value>
+  </data>
+  <data name="Bloquea" xml:space="preserve">
+    <value>Bloqueja l’accés</value>
+  </data>
+  <data name="NoBloquea" xml:space="preserve">
+    <value>No bloqueja l’accés</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>S’ha desat l’ajust del contracte.</value>
+  </data>
+  <data name="FinInclusivo" xml:space="preserve">
+    <value>L’ajust s’aplica fins al dia indicat, inclòs. Deixa la data en blanc per treure la fi.</value>
+  </data>
+  <data name="ConfirmarAnulacion" xml:space="preserve">
+    <value>L’ajust previst per al {0} quedarà anul·lat i no s’arribarà a aplicar.</value>
+  </data>
+  <data name="MotivoAnulacion" xml:space="preserve">
+    <value>Motiu de l’anul·lació</value>
+  </data>
+  <data name="Tipo" xml:space="preserve">
+    <value>Tipus de document</value>
+  </data>
+  <data name="ElegirTipo" xml:space="preserve">
+    <value>Tria un tipus de document.</value>
+  </data>
+  <data name="SinTipos" xml:space="preserve">
+    <value>No hi ha tipus de document disponibles per a aquest contracte.</value>
+  </data>
+  <data name="Sustituye" xml:space="preserve">
+    <value>L’ajust vigent acaba avui. El canvi s’aplicarà a partir del {0}.</value>
+  </data>
+  <data name="Desde" xml:space="preserve">
+    <value>Primer dia de l’ajust</value>
+  </data>
+  <data name="Fin" xml:space="preserve">
+    <value>Darrer dia de l’ajust (opcional)</value>
+  </data>
+  <data name="Plantilla" xml:space="preserve">
+    <value>A la plantilla, {0} · {1} dies de tolerància · {2}</value>
+  </data>
+  <data name="Legal" xml:space="preserve">
+    <value>Un requisit legal només admet condicions igual d’exigents o més estrictes.</value>
+  </data>
+  <data name="Heredar" xml:space="preserve">
+    <value>Mantén el valor de la plantilla</value>
+  </data>
+  <data name="Tolerancia" xml:space="preserve">
+    <value>Dies de tolerància</value>
+  </data>
+  <data name="SinTolerancia" xml:space="preserve">
+    <value>Sense tolerància</value>
+  </data>
+  <data name="Acceso" xml:space="preserve">
+    <value>Accés sense acreditar el requisit</value>
+  </data>
+  <data name="Pago" xml:space="preserve">
+    <value>Bloqueja el pagament</value>
+  </data>
+  <data name="Ambito" xml:space="preserve">
+    <value>Validesa del document</value>
+  </data>
+  <data name="GeneralTec" xml:space="preserve">
+    <value>General per a l’empresa contractista</value>
+  </data>
+  <data name="EspecificoTce" xml:space="preserve">
+    <value>Només per a l’empresa que rep el servei</value>
+  </data>
+  <data name="EspecificoCentro" xml:space="preserve">
+    <value>Només per a aquest centre de treball</value>
+  </data>
+  <data name="Contratacion" xml:space="preserve">
+    <value>Tipus de contractació</value>
+  </data>
+  <data name="FaltaContratacion" xml:space="preserve">
+    <value>Tria almenys un tipus de contractació.</value>
+  </data>
+  <data name="CriterioLargo" xml:space="preserve">
+    <value>El criteri admet fins a {0} caràcters.</value>
+  </data>
+  <data name="IndicarMotivo" xml:space="preserve">
+    <value>Indica el motiu en un màxim de {0} caràcters.</value>
+  </data>
+  <data name="FinInvalido" xml:space="preserve">
+    <value>El darrer dia ha de ser avui o posterior, dins del contracte i a partir de l’inici de l’ajust.</value>
+  </data>
+  <data name="MismoFin" xml:space="preserve">
+    <value>Tria una data de fi diferent de l’actual.</value>
+  </data>
+  <data name="InicioInvalido" xml:space="preserve">
+    <value>Tria una data a partir del {0} dins del contracte.</value>
+  </data>
+  <data name="DiasInvalidos" xml:space="preserve">
+    <value>Revisa els dies de tolerància permesos per a aquest document.</value>
+  </data>
+  <data name="TipoSinTolerancia" xml:space="preserve">
+    <value>Aquest tipus de document no admet tolerància. Deixa els dies en blanc o indica 0.</value>
+  </data>
+  <data name="SinValores" xml:space="preserve">
+    <value>Indica quina condició de la plantilla vols ajustar.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>Modifica algun valor de l’ajust.</value>
+  </data>
+  <data name="Solapado" xml:space="preserve">
+    <value>Ja hi ha un ajust en aquestes dates. Tria un altre període.</value>
+  </data>
+  <data name="AjusteInvalido" xml:space="preserve">
+    <value>Revisa les dates de l’ajust, la vigència del document i els dies de tolerància.</value>
+  </data>
+  <data name="AnulacionInvalida" xml:space="preserve">
+    <value>Revisa el motiu de l’anul·lació. Només pots anul·lar un ajust que encara no ha començat.</value>
+  </data>
+  <data name="DiaCambiado" xml:space="preserve">
+    <value>Ha canviat el dia i no s’ha desat l’ajust. Torna’l a obrir per revisar les dates.</value>
+  </data>
+  <data name="ContratoCerrado" xml:space="preserve">
+    <value>El contracte s’ha tancat i ja no admet aquest canvi.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat l’ajust. Torna’l a obrir per revisar les dades actuals.</value>
+  </data>
+  <data name="Revisar" xml:space="preserve">
+    <value>No s’ha desat l’ajust. Revisa l’estat actual del contracte i del requisit.</value>
+  </data>
+  <data name="Valores" xml:space="preserve">
+    <value>Condicions de l’ajust · {0}</value>
+  </data>
+</root>
