@@ -19,7 +19,8 @@
             <ul>
                 @foreach (var aviso in _avisos)
                 {
-                    <li>@T["FilaInicio", T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value, aviso.Centro, aviso.Fecha]</li>
+                    var situacion = T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value;
+                    <li>@T["FilaInicio", situacion, aviso.Centro, aviso.Fecha]</li>
                 }
             </ul>
         </ChildContent>

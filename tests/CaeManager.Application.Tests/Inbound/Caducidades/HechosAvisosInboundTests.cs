@@ -169,6 +169,37 @@ public class HechosAvisosInboundTests
     }
 
     [Fact]
+    public void La_validacion_dentro_del_umbral_no_recupera_una_ola_anterior_a_la_validacion()
+    {
+        var grupo = Guid.NewGuid();
+        var previsto = Hoy.AddDays(-2);
+        var regla = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Vence", PautaAvisoInbound.Vencimiento(7), previsto);
+        var vence = Hoy.AddDays(5);
+        var tarde = Hechos([Evidencia(vence, Ahora)]).Single();
+        var aTiempo = Hechos([Evidencia(vence, Ahora.AddDays(-2))]).Single();
+
+        AvisosInternosInbound.Evaluar(Hoy, previsto, grupo, [regla], tarde, true).Should().BeEmpty();
+        AvisosInternosInbound.Evaluar(Hoy, previsto, grupo, [regla], aTiempo, true).Single().Clave.DiaPrevisto.Should().Be(previsto);
+    }
+
+    [Fact]
+    public void El_resumen_conserva_el_vencimiento_en_tolerancia_y_vencido_pero_no_una_renovacion_posterior()
+    {
+        var regla = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Resumen", PautaAvisoInbound.ResumenSemanal(Hoy.DayOfWeek), Hoy);
+        var evidencia = Evidencia(Hoy, Ahora.AddDays(-1));
+        var clave = AvisosInternosInbound.Evaluar(Hoy, null, Guid.NewGuid(), [regla], Hechos([evidencia]).Single(), true).Single().Clave;
+
+        HechoParaAvisoInbound? Revalidar(int dias, EvidenciaInbound actual) =>
+            AvisosInternosInbound.HechoVigente(Hoy.AddDays(dias), clave, null, [regla],
+                Hechos([actual], ahora: Ahora.AddDays(dias)), true);
+
+        Revalidar(1, evidencia)!.Estado.Should().Be(EstadoParaAvisoInbound.EnTolerancia);
+        Revalidar(3, evidencia)!.Estado.Should().Be(EstadoParaAvisoInbound.Vencido);
+        Revalidar(3, Evidencia(Hoy.AddDays(1), Ahora.AddDays(1))).Should().BeNull();
+        Revalidar(3, Evidencia(Hoy.AddDays(90), Ahora.AddDays(1))).Should().BeNull();
+    }
+
+    [Fact]
     public void La_primera_pasada_solo_programa_hoy_y_C1_solo_gobierna_el_vencimiento()
     {
         var grupo = Guid.NewGuid();

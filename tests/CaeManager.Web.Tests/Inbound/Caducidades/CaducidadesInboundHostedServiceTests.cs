@@ -152,7 +152,8 @@ public class CaducidadesInboundHostedServiceTests
         const string correo = "persona@ejemplo.test";
         var registro = new RegistroQueCapturaTodo<CaducidadesInboundHostedService>();
         var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
-        ((ContextoDeTenantsFalso)(object)contexto).Lista = [new Tenant("Tenant TCE de prueba")];
+        var tenant = new Tenant("Tenant TCE de prueba");
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenant];
         using var proveedor = new ServiceCollection().AddSingleton(contexto)
             .AddScoped<ILineaInboundQueryContext>(_ => throw new IOException(correo))
             .BuildServiceProvider();
@@ -163,7 +164,28 @@ public class CaducidadesInboundHostedServiceTests
         await servicio.ProcesarAsync(CancellationToken.None);
 
         registro.DebeEstarLimpioDeDatosPersonales(correo);
-        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Tipo=IOException"));
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Tipo=IOException"))
+            .Which.Contenido.Should().Contain($"TenantId={tenant.Id}");
+    }
+
+    [Fact]
+    public void Registra_por_Tenant_los_recuentos_incluso_si_solo_hay_exclusiones()
+    {
+        var registro = new RegistroQueCapturaTodo<CaducidadesInboundHostedService>();
+        using var servicio = new CaducidadesInboundHostedService(null!, null!, TimeProvider.System, registro);
+        var tenantId = Guid.NewGuid();
+        servicio.RegistrarResultado(tenantId, new(0, 0, 0, 0)
+        {
+            Exclusiones = new Dictionary<string, int> { ["ParticipacionAmbigua"] = 3 },
+        });
+        servicio.RegistrarResultado(tenantId, new(0, 0, 0, 2)
+        {
+            FallosPorTipo = new Dictionary<string, int> { ["CanalCerrado"] = 2 },
+        });
+
+        registro.Entradas.Should().OnlyContain(e => e.Contenido.Contains($"TenantId={tenantId}"));
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Motivo=ParticipacionAmbigua Cantidad=3"));
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Tipo=CanalCerrado Cantidad=2"));
     }
 
     private static CaducidadesInboundHostedService Servicio(RelojManual reloj, RegistroDeErrores registro, List<Tenant> tenants)

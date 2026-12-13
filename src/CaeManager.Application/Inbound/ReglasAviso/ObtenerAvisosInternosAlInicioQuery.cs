@@ -39,7 +39,9 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
     public async Task<IReadOnlyList<AvisoInternoAlInicioDto>> Handle(
         ObtenerAvisosInternosAlInicioQuery request, CancellationToken cancellationToken)
     {
-        if (opciones?.Habilitados != true || tenantActual.TenantId is not { } tenantId || tenantId == Guid.Empty)
+        if (opciones?.Habilitados != true
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+            || tenantActual.TenantId is not { } tenantId || tenantId == Guid.Empty)
             return [];
 
         var actor = await auditoria.ObtenerAsync();
@@ -49,7 +51,6 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             || await usuario.ObtenerTenantOrigenIdAsync() != tenantId
             || await usuario.ObtenerRolOrigenAsync() != "GestorCae"
             || await usuario.ObtenerRolEfectivoAsync() != "GestorCae"
-            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
             || !await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return [];
 
@@ -57,17 +58,15 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
         var hoy = DiaDeNegocio.De(ahora.UtcDateTime);
         const int limite = ObtenerAvisosInternosAlInicioQuery.Limite;
         // La entrega de sesión puede haberse confirmado aunque el correo siga pendiente.
-        var avisos = await repositorio.Avisos
+        var confirmados = repositorio.Avisos
             .Where(a => a.TenantId == tenantId && a.DiaPrevisto <= hoy
                 && a.Entregas.Any(e => e.TenantId == tenantId && e.UsuarioId == usuarioId
                     && e.Canal == CanalAvisoInbound.InicioSesion && e.Estado == EstadoEntregaAvisoInbound.Entregado))
-            .OrderByDescending(a => a.DiaPrevisto).ThenByDescending(a => a.Id)
-            .Select(a => new { a.ReglaId, a.RevisionProgramada, a.HechoId, a.DiaPrevisto, a.GrupoDestinoId, a.ToleranciaHasta })
-            .Take(limite).ToListAsync(cancellationToken);
-        if (avisos.Count == 0)
+            .Select(a => new { a.Id, a.ReglaId, a.RevisionProgramada, a.HechoId, a.DiaPrevisto, a.GrupoDestinoId, a.ToleranciaHasta });
+        var ids = await confirmados.Select(a => a.ReglaId).Distinct().ToArrayAsync(cancellationToken);
+        if (ids.Length == 0)
             return [];
 
-        var ids = avisos.Select(a => a.ReglaId).Distinct().ToArray();
         // Otra ola de serie puede cortar la repetición aunque no tenga entrega de sesión.
         var aplicables = await repositorio.Reglas.Where(r => r.TenantId == tenantId && r.Activa && !r.Retirada
                 && r.ActivaDesde <= hoy && ((r.DeSerie && r.Disparador == DisparadorAvisoInbound.Vencimiento)
@@ -97,19 +96,32 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             consulta = consulta.Where(c => seleccion.Contains(c.Id));
         }
 
-        // shortcut: se valoran hasta 20 Centros por inicio, buscar por Centro cuando la entrega conserve su procedencia
-        var centros = await consulta.OrderBy(c => c.Nombre).ThenBy(c => c.Id).Take(20).ToListAsync(cancellationToken);
+        var centros = await consulta.OrderBy(c => c.Nombre).ThenBy(c => c.Id).ToListAsync(cancellationToken);
         var hechos = new Dictionary<Guid, List<HechoParaAvisoInbound>>();
         var resultado = new List<(Guid ClienteEmpresarialId, AvisoInternoAlInicioDto Aviso)>();
-        foreach (var aviso in avisos)
+        // El límite es de filas vigentes. Las entregas ya resueltas no ocupan una plaza.
+        var idsVigentes = reglas.Select(r => r.Id).ToArray();
+        var ordenados = confirmados.Where(a => idsVigentes.Contains(a.ReglaId))
+            .OrderByDescending(a => a.DiaPrevisto).ThenByDescending(a => a.Id);
+        for (var salto = 0; resultado.Count < limite; salto += limite)
         {
-            if (aviso.RevisionProgramada is not { } revision || !vigentes.TryGetValue((aviso.ReglaId, revision), out var regla))
-                continue;
+            var pagina = await ordenados.Skip(salto).Take(limite).ToListAsync(cancellationToken);
+            foreach (var aviso in pagina)
+            {
+                if (aviso.RevisionProgramada is { } revision && vigentes.TryGetValue((aviso.ReglaId, revision), out var regla))
+                    await AgregarAsync(new(aviso.GrupoDestinoId, aviso.ReglaId, aviso.HechoId, aviso.DiaPrevisto), aviso.ToleranciaHasta, regla);
+                if (resultado.Count == limite)
+                    break;
+            }
+            if (pagina.Count < limite)
+                break;
+        }
 
-            var clave = new ClaveAvisoInbound(aviso.GrupoDestinoId, aviso.ReglaId, aviso.HechoId, aviso.DiaPrevisto);
+        async Task AgregarAsync(ClaveAvisoInbound clave, DateOnly? toleranciaHasta, ReglaAvisoInbound regla)
+        {
             foreach (var centro in centros)
             {
-                if (!regla.AplicaEl(centro.Id, aviso.DiaPrevisto))
+                if (!regla.AplicaEl(centro.Id, clave.DiaPrevisto))
                     continue;
 
                 if (!hechos.TryGetValue(centro.Id, out var candidatos))
@@ -121,18 +133,16 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
                     hechos.Add(centro.Id, candidatos);
                 }
 
-                var hecho = AvisosInternosInbound.HechoVigente(hoy, clave, aviso.ToleranciaHasta, motor,
+                var hecho = AvisosInternosInbound.HechoVigente(hoy, clave, toleranciaHasta, motor,
                     candidatos.Where(h => h.CentroId == centro.Id), activas);
                 if (hecho is null)
                     continue;
 
                 resultado.Add((centro.ClienteEmpresarialId,
-                    new(aviso.HechoId.HasValue ? hecho.Estado : null, centro.Nombre, aviso.DiaPrevisto)));
-                if (resultado.Count == limite || aviso.HechoId.HasValue)
+                    new(clave.HechoId.HasValue ? hecho.Estado : null, centro.Nombre, clave.DiaPrevisto)));
+                if (resultado.Count == limite || clave.HechoId.HasValue)
                     break;
             }
-            if (resultado.Count == limite)
-                break;
         }
 
         if (resultado.Count == 0 || tenantActual.TenantId != tenantId)

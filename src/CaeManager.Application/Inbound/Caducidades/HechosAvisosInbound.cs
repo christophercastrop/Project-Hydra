@@ -202,6 +202,6 @@ public static class HechosAvisosInbound
                 desde = entrada;
         }
         DateOnly? hasta = estado == EstadoParaAvisoInbound.EnTolerancia ? vence.AddDays(tolerancia) : null;
-        yield return new(clave, estado, desde, false, vence, hasta, CentroId: centroId);
+        yield return new(clave, estado, desde, false, vence, hasta, CentroId: centroId) { DiaValidacion = validacion };
     }
 }

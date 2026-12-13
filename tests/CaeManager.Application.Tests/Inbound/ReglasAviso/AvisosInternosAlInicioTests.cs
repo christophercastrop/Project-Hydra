@@ -109,7 +109,7 @@ public sealed class AvisosInternosAlInicioTests
     [Fact]
     public async Task Apagado_no_consulta_ni_la_sesion_ni_el_repositorio()
     {
-        var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(new TenantActualFijo(_tenant),
+        var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(null!,
             null!, null!, null!, null!, null!, null!, _reloj, new(false));
         (await consulta.Handle(new(), default)).Should().BeEmpty();
     }
@@ -167,15 +167,27 @@ public sealed class AvisosInternosAlInicioTests
     }
 
     [Fact]
-    public async Task Solo_valora_los_primeros_veinte_centros_de_trabajo()
+    public async Task Una_entrega_confirmada_se_muestra_tambien_en_el_centro_veintiuno()
     {
         Entregar();
         _datos.Cartera = new AlcanceDatosServiceFalso();
         for (var i = 0; i < 20; i++)
             _datos.Catalogo.Add(new() { Id = Guid.NewGuid(), Nombre = $"Centro {i}" });
 
-        (await LeerAsync()).Should().BeEmpty();
-        _datos.CentrosConsultados.Should().HaveCount(20).And.NotContain(_centro);
+        (await LeerAsync()).Should().ContainSingle().Which.Centro.Should().Be("Nave");
+        _datos.CentrosConsultados.Should().HaveCount(21).And.Contain(_centro);
+    }
+
+    [Fact]
+    public async Task Diez_entregas_resueltas_no_ocultan_la_primera_vigente()
+    {
+        _reloj.Hoy = Dia.AddDays(10);
+        for (var dia = 0; dia <= 10; dia++)
+            Entregar(dias: dia);
+        _datos.Hechos.RemoveRange(1, 10);
+
+        (await LeerAsync()).Should().ContainSingle().Which.Fecha.Should().Be(Dia);
+        _datos.CentrosConsultados.Should().Equal(_centro);
     }
 
     [Fact]

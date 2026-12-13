@@ -14,8 +14,16 @@ public static class AvisosInternosInbound
     public static HechoParaAvisoInbound? HechoVigente(DateOnly hoy, ClaveAvisoInbound clave, DateOnly? toleranciaHasta,
         IReadOnlyList<ReglaAvisoInbound> reglas, IEnumerable<HechoParaAvisoInbound> hechos, bool caducidadesActivas) =>
         hechos.FirstOrDefault(h => (clave.HechoId is null || clave.HechoId == h.HechoId)
-            && Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, reglas, h, caducidadesActivas)
+            && Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, reglas, ParaRevalidar(clave, h), caducidadesActivas)
                 .Any(a => a.Clave == clave && a.ToleranciaHasta == toleranciaHasta));
+
+    // El mismo documento puede haber entrado en tolerancia o vencido desde el resumen.
+    // Se conserva su estado actual y se exige que ya estuviera validado el día previsto.
+    private static HechoParaAvisoInbound ParaRevalidar(ClaveAvisoInbound clave, HechoParaAvisoInbound hecho) =>
+        clave.HechoId is null && hecho.DiaValidacion is { } validacion
+            && hecho.Estado is EstadoParaAvisoInbound.EnTolerancia or EstadoParaAvisoInbound.Vencido
+            ? hecho with { Desde = validacion }
+            : hecho;
 
     // Se evalúa cada hecho con todas sus olas aplicables. Así un resumen conserva la procedencia
     // por Centro de Trabajo hasta intersectarla con la Asignación de Cartera de cada Gestor CAE.
@@ -39,6 +47,7 @@ public static class AvisosInternosInbound
             if (dia == hecho.Vencimiento && aplicables.Any(r => r.Id == aviso.Clave.ReglaId
                 && r.Pauta.Disparador == DisparadorAvisoInbound.Vencimiento && r.Pauta.DiasUmbral == 0))
                 yield return aviso with { ToleranciaHasta = null };
+            // Una validación posterior al día previsto de una ola no la dispara retroactivamente.
             else if (dia >= hecho.Desde)
                 yield return aviso;
         }

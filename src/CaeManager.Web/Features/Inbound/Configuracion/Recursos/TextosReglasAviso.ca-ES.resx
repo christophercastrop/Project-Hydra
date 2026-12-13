@@ -369,6 +369,9 @@
   <data name="Ejemplo" xml:space="preserve">
     <value>Formació en treballs en altura</value>
   </data>
+  <data name="EmpresaEjemplo" xml:space="preserve">
+    <value>Muntatges Moncayo S.L.</value>
+  </data>
   <data name="CentroEjemplo" xml:space="preserve">
     <value>Planta Saragossa Nord</value>
   </data>

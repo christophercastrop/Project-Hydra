@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ReglasAviso;
@@ -21,6 +22,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -75,6 +77,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
     [Theory]
     [InlineData("vigente")]
+    [InlineData("resumenTrasMedianoche")]
     [InlineData("vencido")]
     [InlineData("centro")]
     [InlineData("cartera")]
@@ -84,14 +87,16 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         var local = await CrearGestorCaeAsync(_tceX.Id);
         var dia = DiaDeNegocio.Hoy(_relojAvisos);
-        var regla = ReglaAvisoTenantInbound.Propia("Vence", PautaAvisoInbound.Vencimiento(7), dia, true);
+        var resumen = cambio == "resumenTrasMedianoche";
+        var pauta = resumen ? PautaAvisoInbound.ResumenSemanal(dia.DayOfWeek) : PautaAvisoInbound.Vencimiento(7);
+        var regla = ReglaAvisoTenantInbound.Propia("Aviso", pauta, dia, true);
         regla.EditarMensaje(true, true, "Aviso", "Revisa los requisitos.");
-        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla, diasParaVencer: resumen ? 0 : 7);
 
         var inicial = new CanalDePrueba { AceptarCorreo = false };
         (await EjecutarAvisosAsync(_tceX.Id, inicial)).Entregados.Should().Be(1);
         inicial.Canales.Should().BeEquivalentTo([CanalAvisoInbound.InicioSesion, CanalAvisoInbound.Correo]);
-        var esperado = new AvisoInternoAlInicioDto(EstadoParaAvisoInbound.Vigente, "Nave", dia);
+        var esperado = new AvisoInternoAlInicioDto(resumen ? null : EstadoParaAvisoInbound.Vigente, "Nave", dia);
         (await LeerInicioAsync()).Should().Equal(esperado);
 
         await using var datos = Contexto(_tceX.Id, _usuarioX);
@@ -99,6 +104,9 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await EnvejecerReservaAsync(id);
         switch (cambio)
         {
+            case "resumenTrasMedianoche":
+                _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+                break;
             case "vencido":
                 _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(8);
                 break;
@@ -118,7 +126,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         }
         await datos.SaveChangesAsync();
 
-        var vigente = cambio == "vigente";
+        var vigente = cambio == "vigente" || resumen;
         var inicio = await LeerInicioAsync();
         var correo = new CanalDePrueba();
         var reintento = await EjecutarAvisosAsync(_tceX.Id, correo);
@@ -291,6 +299,72 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             (await EjecutarAvisosAsync(_tceX.Id, canal, 1)).Should().BeEquivalentTo(new ResultadoAvisosInternosInbound(1, 1, 0, 0));
         (await EjecutarAvisosAsync(_tceX.Id, canal, 1)).Should().BeEquivalentTo(new ResultadoAvisosInternosInbound(0, 0, 0, 0));
         canal.Usuarios.Should().Equal(local, local);
+    }
+
+    [Fact]
+    public async Task La_programacion_completa_no_vuelve_a_valorar_los_Centros_hasta_el_dia_siguiente()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        await using var datos = Contexto(_tceX.Id);
+        var lector = new LecturasDelCentro(await datos.Centros.Select(c => c.Id).SingleAsync());
+        var canal = new CanalDePrueba();
+
+        (await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector)).Entregados.Should().Be(1);
+        var primera = lector.Consultas;
+        primera.Should().BePositive();
+        (await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector)).Fallidos.Should().Be(0);
+        lector.Consultas.Should().Be(primera);
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        (await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector)).Fallidos.Should().Be(0);
+        lector.Consultas.Should().BeGreaterThan(primera);
+    }
+
+    [Fact]
+    public async Task Un_Centro_inaccesible_no_impide_el_resumen_de_los_demas_y_se_declara_incompleto()
+    {
+        using var calendario = DiaDeNegocio.FijarRelojEnEsteFlujo(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var regla = ReglaAvisoTenantInbound.Propia("Resumen", PautaAvisoInbound.ResumenSemanal(hoy.DayOfWeek), hoy, true);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+        await using var datos = Contexto(_tceX.Id);
+        var inicial = await datos.ContratosAcceso.SingleAsync();
+        var otro = new Centro(inicial.ClienteEmpresarialId, inicial.ClienteEmpresarialId, "Almacén");
+        datos.Centros.Add(otro);
+        var contrato = ContratoAcceso.Crear(inicial.ClienteEmpresarialId, otro.Id, inicial.EmpresaContratistaId,
+            hoy.AddDays(-10), null, null);
+        contrato.VincularTenantContratista(_tceY.Id);
+        datos.ContratosAcceso.Add(contrato);
+        await datos.SaveChangesAsync();
+
+        var lector = new LecturasDelCentro(otro.Id, fallar: true);
+        var canal = new CanalDePrueba();
+        var resultado = await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector);
+        resultado.Exclusiones["ResumenIncompleto"].Should().Be(1);
+        resultado.FallosPorTipo[nameof(InvalidOperationException)].Should().BePositive();
+        resultado.Entregados.Should().Be(1);
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().BeNull();
+        (await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector)).Fallidos.Should().BePositive();
+        canal.Usuarios.Should().Equal(local);
+    }
+
+    private sealed class LecturasDelCentro(Guid centroId, bool fallar = false) : DbCommandInterceptor
+    {
+        public int Consultas { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == centroId))
+            {
+                Consultas++;
+                if (fallar)
+                    throw new InvalidOperationException("Fallo de lectura del Centro de Trabajo.");
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]
@@ -575,13 +649,14 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     private async Task<ResultadoAvisosInternosInbound> EjecutarAvisosAsync(Guid tenantId, CanalDePrueba canal,
-        int limite = 50, CancellationToken ct = default, Func<bool>? habilitado = null, Action<CaeManagerDbContext>? preparar = null)
+        int limite = 50, CancellationToken ct = default, Func<bool>? habilitado = null, Action<CaeManagerDbContext>? preparar = null,
+        DbCommandInterceptor? lector = null)
     {
         using var sistema = AmbitoActorAuditoria.EstablecerSistema();
         using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
         await using var servicios = new ServiceCollection().AddScoped(_ =>
         {
-            var db = Contexto(tenantId, sistema: true);
+            var db = Contexto(tenantId, sistema: true, lector: lector);
             preparar?.Invoke(db);
             return db;
         }).BuildServiceProvider();

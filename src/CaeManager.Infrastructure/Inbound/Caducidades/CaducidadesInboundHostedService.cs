@@ -139,20 +139,34 @@ public sealed class CaducidadesInboundHostedService(
         }
 
         var resultados = new Dictionary<Guid, ResultadoEmisionCaducidades>();
-        foreach (var tenantId in tenants)
+        await RecorrerAsync(EmitirCaducidadesAsync);
+        // El ejecutor toma el día de Madrid al comenzar cada pasada, aunque haya cambiado
+        // durante la emisión. Ningún correo se intercala entre las caducidades.
+        if (AvisosHabilitados())
+            await RecorrerAsync(id => ProcesarAvisosInternosAsync(id, stoppingToken));
+        return resultados;
+
+        async Task RecorrerAsync(Func<Guid, Task> procesar)
         {
-            stoppingToken.ThrowIfCancellationRequested();
-            using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+            foreach (var tenantId in tenants)
+            {
+                stoppingToken.ThrowIfCancellationRequested();
+                using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+                await procesar(tenantId);
+            }
+        }
+
+        async Task EmitirCaducidadesAsync(Guid tenantId)
+        {
             await PublicarRecalculoAsync(tenantId, hoy, stoppingToken);
-            await ProcesarAvisosInternosAsync(tenantId, stoppingToken);
 
             if (_ultimoDiaHecho.TryGetValue(tenantId, out var hecho) && hecho >= hoy)
-                continue;
+                return;
 
             // Tras un fallo, el Tenant espera 5, 10, 20… minutos (como mucho una hora) antes del reintento: un fallo que se
             // repite no recorre el Tenant entero en cada ciclo.
             if (_fallos.TryGetValue(tenantId, out var fallo) && reloj.GetUtcNow() < fallo.NoAntesDe)
-                continue;
+                return;
 
             try
             {
@@ -182,8 +196,6 @@ public sealed class CaducidadesInboundHostedService(
                     tenantId, fallos, DiagnosticoExcepcion.Describir(ex));
             }
         }
-
-        return resultados;
     }
 
     private bool AvisosHabilitados() =>
@@ -205,12 +217,7 @@ public sealed class CaducidadesInboundHostedService(
 
             var resultado = await servicios.GetRequiredService<EjecutorAvisosInternosInbound>()
                 .EjecutarAsync(AvisosHabilitados, stoppingToken);
-            if (resultado.Programados + resultado.Entregados + resultado.Descartados + resultado.Fallidos > 0)
-            {
-                logger.LogInformation(
-                    "Avisos internos de Inbound. Programados {Programados}, entregados {Entregados}, descartados {Descartados}, fallidos {Fallidos}.",
-                    resultado.Programados, resultado.Entregados, resultado.Descartados, resultado.Fallidos);
-            }
+            RegistrarResultado(tenantId, resultado);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -218,8 +225,23 @@ public sealed class CaducidadesInboundHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError("Falló la pasada de avisos internos de Inbound. Tipo {Tipo}.", ex.GetBaseException().GetType().Name);
+            logger.LogError("Falló la pasada de avisos internos de Inbound del Tenant propietario {TenantId}. Tipo {Tipo}.",
+                tenantId, ex.GetBaseException().GetType().Name);
         }
+    }
+
+    internal void RegistrarResultado(Guid tenantId, ResultadoAvisosInternosInbound resultado)
+    {
+        if (resultado.Programados + resultado.Entregados + resultado.Descartados + resultado.Fallidos > 0)
+            logger.LogInformation(
+                "Avisos internos de Inbound del Tenant propietario {TenantId}. Programados {Programados}, entregados {Entregados}, descartados {Descartados}, fallidos {Fallidos}.",
+                tenantId, resultado.Programados, resultado.Entregados, resultado.Descartados, resultado.Fallidos);
+        foreach (var (motivo, cantidad) in resultado.Exclusiones)
+            logger.LogInformation("Exclusiones de avisos internos de Inbound del Tenant propietario {TenantId}. Motivo {Motivo}, cantidad {Cantidad}.",
+                tenantId, motivo, cantidad);
+        foreach (var (tipo, cantidad) in resultado.FallosPorTipo)
+            logger.LogWarning("Fallos de avisos internos de Inbound del Tenant propietario {TenantId}. Tipo {Tipo}, cantidad {Cantidad}.",
+                tenantId, tipo, cantidad);
     }
 
     private async Task PublicarRecalculoAsync(Guid tenantId, DateOnly hoy, CancellationToken stoppingToken)

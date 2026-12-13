@@ -21,7 +21,7 @@
             <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null || _guardando || _conflicto)" OnClick="Anadir">@T["Anadir"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
-    <p class="ra-subtitulo">@T[Servicio.AvisosInternosHabilitados ? "NotaActivos" : "Nota"]</p>
+    <p class="ra-subtitulo">@(Servicio.AvisosInternosHabilitados ? T["NotaActivos"] : T["Nota"])</p>
 
     @if (_cargando)
     {
@@ -177,7 +177,7 @@
             <div class="ra-campo" role="radiogroup" aria-labelledby="ra-disp">
                 <span class="ra-etiqueta" id="ra-disp">@T["Disparador"]</span>
                 <div class="ra-segmentos">
-                    @foreach (var o in Enum.GetValues<DisparadorAvisoInbound>())
+                    @foreach (var o in Disparadores)
                     {
                         <button type="button" role="radio" aria-checked="@(d.Disparador == o ? "true" : "false")" aria-pressed="@(d.Disparador == o)"
                                 disabled="@(d.DeSerie && d.Disparador != o)" @onclick="() => ElegirDisparador(d, o)">@T[o.ToString()]</button>
@@ -329,6 +329,7 @@
 </LimiteDeErrores>
 
 @code {
+    private static readonly DisparadorAvisoInbound[] Disparadores = Enum.GetValues<DisparadorAvisoInbound>();
     private LogicaReglasAviso Logica { get; set; } = null!;
     private ReglasAvisoDto? _datos;
     private bool _conflicto;
@@ -534,9 +535,12 @@
         await AplicarAsync(new(accion, d.Referencia, d.APublica()), T["Guardada", Logica.Nombre(d.Nombre.Trim(), d.DeSerie)]);
     }
 
-    private Task CambiarEstadoAsync(ReglaAvisoDto regla) =>
-        AplicarAsync(new(regla.Activa ? AccionReglaAviso.Pausar : AccionReglaAviso.Reanudar, regla.Referencia),
-            T[regla.Activa ? "Pausa" : "Reanudacion", Logica.Nombre(regla.Ajustes.Nombre, regla.Ajustes.DeSerie)]);
+    private Task CambiarEstadoAsync(ReglaAvisoDto regla)
+    {
+        var nombre = Logica.Nombre(regla.Ajustes.Nombre, regla.Ajustes.DeSerie);
+        return AplicarAsync(new(regla.Activa ? AccionReglaAviso.Pausar : AccionReglaAviso.Reanudar, regla.Referencia),
+            regla.Activa ? T["Pausa", nombre] : T["Reanudacion", nombre]);
+    }
 
     private async Task ConfirmarEliminarAsync()
     {

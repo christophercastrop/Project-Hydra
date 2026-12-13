@@ -129,6 +129,38 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Todos_los_Tenants_emiten_caducidades_antes_de_los_avisos_y_estos_toman_el_dia_nuevo()
+    {
+        var reloj = await PrepararCorreoAsync([await CrearGestorCaeAsync(_tceX.Id)]);
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var emisiones = new List<Guid>();
+        var alIniciarAvisos = new List<int>();
+        await using var proveedor = ServiciosDeCorreo(reloj, new CorreoDePrueba(), servicios =>
+        {
+            servicios.AddScoped<EmisorCaducidadesInbound>(sp =>
+            {
+                emisiones.Add(AmbitoTenantExplicito.TenantIdActual!.Value);
+                if (emisiones.Count == 2)
+                    reloj.Ahora = reloj.Ahora.AddMinutes(2);
+                return CrearEmisor(sp, reloj);
+            });
+            servicios.AddScoped<ILineaInboundQueryContext>(sp =>
+            {
+                alIniciarAvisos.Add(emisiones.Count);
+                return sp.GetRequiredService<CaeManagerDbContext>();
+            });
+        });
+        using var servicio = ServicioDeAvisos(proveedor, reloj);
+
+        var resultados = await servicio.ProcesarAsync(CancellationToken.None);
+
+        resultados.Keys.Should().Contain([_tceX.Id, _tceY.Id]);
+        alIniciarAvisos.Should().NotBeEmpty().And.OnlyContain(n => n == emisiones.Count);
+        await using var datos = Contexto(_tceX.Id);
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy.AddDays(1));
+    }
+
+    [Fact]
     public async Task La_espera_tras_fallar_caducidades_no_impide_la_pasada_de_medianoche_de_Madrid()
     {
         var reloj = await PrepararCorreoAsync([await CrearGestorCaeAsync(_tceX.Id)]);
@@ -173,11 +205,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         servicios.AddScoped<ITenantsQueryContext>(_ => Contexto(_tceX.Id, sistema: true));
         servicios.AddScoped(_ => Contexto(AmbitoTenantExplicito.TenantIdActual!.Value, sistema: true));
         servicios.AddScoped<ILineaInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
-        servicios.AddScoped(sp =>
-        {
-            var db = sp.GetRequiredService<CaeManagerDbContext>();
-            return new EmisorCaducidadesInbound(db, db, db, db, db, new ClavesDeBandejaSalida(db), new BandejaSalidaEventos(db, reloj), db);
-        });
+        servicios.AddScoped(sp => CrearEmisor(sp, reloj));
         servicios.AddSingleton<IHostEnvironment>(EntornoDePrueba.Desarrollo);
         servicios.AddSingleton(Options.Create(new SmtpEmailOptions { UrlBasePublica = "https://ejemplo.test/aplicacion" }));
         servicios.AddSingleton<ILogger<CorreoAvisosInternosInbound>>(NullLogger<CorreoAvisosInternosInbound>.Instance);
@@ -185,6 +213,12 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         servicios.AddScoped<EjecutorAvisosInternosInbound>();
         configurar?.Invoke(servicios);
         return servicios.BuildServiceProvider();
+    }
+
+    private static EmisorCaducidadesInbound CrearEmisor(IServiceProvider sp, TimeProvider reloj)
+    {
+        var db = sp.GetRequiredService<CaeManagerDbContext>();
+        return new(db, db, db, db, db, new ClavesDeBandejaSalida(db), new BandejaSalidaEventos(db, reloj), db);
     }
 
     private static CaducidadesInboundHostedService ServicioDeAvisos(IServiceProvider servicios, TimeProvider reloj,

@@ -12,7 +12,11 @@ namespace CaeManager.Application.Inbound.Caducidades;
 public sealed record HechoParaAvisoInbound(
     Guid HechoId, EstadoParaAvisoInbound Estado, DateOnly Desde, bool RevelaSalud,
     DateOnly? Vencimiento = null, DateOnly? ToleranciaHasta = null, EstadoVeredictoInbound? Veredicto = null,
-    Guid? CentroId = null);
+    Guid? CentroId = null)
+{
+    // Solo para revalidar resúmenes. Desde sigue siendo la entrada en el estado actual.
+    internal DateOnly? DiaValidacion { get; init; }
+}
 
 /// <summary>
 /// La unicidad persistida incluirá el Tenant propietario (TCE) además de esta clave.

@@ -572,6 +572,29 @@ public class DirectorioUsuariosTenant(
 
     internal sealed record DestinatarioInbound(Guid UsuarioId, Guid? ClienteEmpresarialId, string? Correo);
 
+    private sealed class AmbitoEfectivo
+    {
+        public Guid UsuarioId { get; init; }
+        public Guid PropietarioTenantId { get; init; }
+        public Guid? ClienteEmpresarialId { get; init; }
+    }
+
+    // Cada consulta resuelve la vigencia y el origen de la operación. Las dimensiones diferidas
+    // y las carteras acotadas por Cliente empresarial no conceden acceso en ninguna de las dos.
+    private static IQueryable<AmbitoEfectivo> AmbitosEfectivos(IQueryable<CarteraBajoOperacionVigente> vigentes) =>
+        from v in vigentes
+        where v.Cartera.AmbitoRelacionClienteId == null
+              && v.Cartera.AmbitoCentroId == null && v.Cartera.AmbitoTrabajadorId == null
+              && v.Cartera.AmbitoProyectoId == null
+              && v.Operacion.AmbitoCentroId == null && v.Operacion.AmbitoTrabajadorId == null
+              && v.Operacion.AmbitoProyectoId == null
+        select new AmbitoEfectivo
+        {
+            UsuarioId = v.Cartera.UsuarioId,
+            PropietarioTenantId = v.Operacion.PropietarioTenantId,
+            ClienteEmpresarialId = v.Operacion.AmbitoRelacionClienteId,
+        };
+
     // Papel de origen, igual que AlcanceDatosService.ObtenerCarteraAsync. La operación interna
     // no depende de delegaciones. Una dimensión que todavía no se resuelve nunca concede acceso.
     internal static async Task<List<DestinatarioInbound>> DestinatariosInboundAsync(
@@ -583,10 +606,9 @@ public class DirectorioUsuariosTenant(
         if (usuarioId is { } id)
             cuentas = cuentas.Where(u => u.Id == id);
         var suspendidos = ((IOperacionesQueryContext)datos).TenantsSuspendidosIds;
-        var candidatas = await (
+        var internas =
             from cartera in datos.AsignacionesCartera
             join operacion in datos.AsignacionesOperacion on cartera.AsignacionOperacionId equals operacion.Id
-            join cuenta in CuentasConRolUnico(cuentas, datos) on cartera.UsuarioId equals cuenta.Id
             where cartera.PropietarioTenantId == tenantTceId && operacion.PropietarioTenantId == tenantTceId
                 && operacion.OperadorTenantId == tenantTceId && cartera.OperadorTenantId == tenantTceId
                 && !suspendidos.Contains(tenantTceId)
@@ -594,14 +616,15 @@ public class DirectorioUsuariosTenant(
                 && operacion.Estado == EstadoAsignacion.Vigente && cartera.Estado == EstadoAsignacion.Vigente
                 && operacion.VigenciaDesde <= ahora && (operacion.VigenciaHasta == null || ahora < operacion.VigenciaHasta)
                 && cartera.VigenciaDesde <= ahora && (cartera.VigenciaHasta == null || ahora < cartera.VigenciaHasta)
-                && cartera.AmbitoRelacionClienteId == null && cartera.AmbitoCentroId == null
-                && cartera.AmbitoTrabajadorId == null && cartera.AmbitoProyectoId == null
-                && operacion.AmbitoCentroId == null && operacion.AmbitoTrabajadorId == null && operacion.AmbitoProyectoId == null
-                && cuenta.Rol == Roles.GestorCae
-            select new { cuenta.Id, operacion.AmbitoRelacionClienteId, cuenta.FinBloqueo, cuenta.CorreoConfirmado, cuenta.Email })
+            select new CarteraBajoOperacionVigente { Cartera = cartera, Operacion = operacion };
+        var candidatas = await (
+            from ambito in AmbitosEfectivos(internas)
+            join cuenta in CuentasConRolUnico(cuentas, datos) on ambito.UsuarioId equals cuenta.Id
+            where cuenta.Rol == Roles.GestorCae
+            select new { cuenta.Id, ambito.ClienteEmpresarialId, cuenta.FinBloqueo, cuenta.CorreoConfirmado, cuenta.Email })
             .Distinct().ToListAsync(cancellationToken);
         return candidatas.Where(c => !ApplicationUser.BloqueoDesactivaLaCuenta(c.FinBloqueo, instante))
-            .Select(c => new DestinatarioInbound(c.Id, c.AmbitoRelacionClienteId, c.CorreoConfirmado ? c.Email : null))
+            .Select(c => new DestinatarioInbound(c.Id, c.ClienteEmpresarialId, c.CorreoConfirmado ? c.Email : null))
             .ToList();
     }
 
@@ -963,21 +986,16 @@ public class DirectorioUsuariosTenant(
             var ahora = DateTime.UtcNow;
 
             var porCartera = await (
-                from v in TenantsBeneficiariosAutorizados.CarterasPorOperacionDeLaOrganizacion(identidad, identidad, tenantId, ahora)
-                where v.Cartera.AmbitoRelacionClienteId == null
-                      && v.Cartera.AmbitoCentroId == null && v.Cartera.AmbitoTrabajadorId == null
-                      && v.Cartera.AmbitoProyectoId == null
-                      && v.Operacion.AmbitoCentroId == null && v.Operacion.AmbitoTrabajadorId == null
-                      && v.Operacion.AmbitoProyectoId == null
-                join usuario in identidad.Users on v.Cartera.UsuarioId equals usuario.Id
+                from v in AmbitosEfectivos(TenantsBeneficiariosAutorizados.CarterasPorOperacionDeLaOrganizacion(identidad, identidad, tenantId, ahora))
+                join usuario in identidad.Users on v.UsuarioId equals usuario.Id
                 where usuario.TenantId == tenantId
-                join tenant in identidad.Tenants on v.Operacion.PropietarioTenantId equals tenant.Id
+                join tenant in identidad.Tenants on v.PropietarioTenantId equals tenant.Id
                 select new
                 {
-                    v.Cartera.UsuarioId,
+                    v.UsuarioId,
                     TenantId = tenant.Id,
                     tenant.Nombre,
-                    Parcial = v.Operacion.AmbitoRelacionClienteId != null,
+                    Parcial = v.ClienteEmpresarialId != null,
                 })
                 .Distinct()
                 .ToListAsync(cancellationToken);

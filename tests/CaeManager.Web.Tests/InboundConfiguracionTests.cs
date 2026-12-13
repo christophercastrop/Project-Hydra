@@ -280,10 +280,10 @@ public class InboundConfiguracionTests : BunitContext
     [Theory]
     [InlineData("es", "7 días antes del vencimiento y cada 2 días hasta que vence", "El día que vence",
         "Resumen semanal los viernes", "Una vez por rechazo (Rechazado, Incompleto)",
-        "Selecciona al menos un canal.", "Planta Zaragoza Norte {desconocida}")]
+        "Selecciona al menos un canal.", "Montajes Moncayo S.L. Planta Zaragoza Norte {desconocida}")]
     [InlineData("ca-ES", "7 dies abans del venciment i cada 2 dies fins que venç", "El dia que venç",
         "Resum setmanal els divendres", "Un cop per rebuig (Rebutjat, Incomplet)",
-        "Selecciona almenys un canal.", "Planta Saragossa Nord {desconocida}")]
+        "Selecciona almenys un canal.", "Muntatges Moncayo S.L. Planta Saragossa Nord {desconocida}")]
     public void La_logica_de_las_reglas_describe_cuando_avisa_pide_canal_y_conserva_variables_desconocidas(
         string idioma, string hastaVencer, string alVencer, string semanal, string unaVez, string faltaCanal, string ejemplo)
     {
@@ -314,7 +314,7 @@ public class InboundConfiguracionTests : BunitContext
             borrador.PorCorreo = false;
             borrador.AlIniciarSesion = false;
             logica.Motivo(borrador).Should().Be(faltaCanal);
-            logica.Sustituir("{Centro} {desconocida}").Should().Be(ejemplo);
+            logica.Sustituir("{Empresa contratista} {Centro} {desconocida}").Should().Be(ejemplo);
         }
         finally
         {

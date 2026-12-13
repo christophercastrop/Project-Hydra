@@ -387,7 +387,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     // Con usuario o Sistema se usa cae_app_runtime con contexto firmado. La identidad propietaria siembra y verifica.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, bool sistema = false, IActorAuditoria? actor = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, bool sistema = false, IActorAuditoria? actor = null,
+        Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor? lector = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id
             ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId)
@@ -396,6 +397,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (lector is not null)
+            opciones.AddInterceptors(lector);
         if (actor is not null)
             opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(actor));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));

@@ -69,7 +69,7 @@ public sealed class LogicaReglasAviso(IStringLocalizer<TextosReglasAviso> textos
     public string Sustituir(string texto) =>
         System.Text.RegularExpressions.Regex.Replace(texto, @"\{[^}]+\}", m => m.Value switch
         {
-            "{Empresa contratista}" => "Montajes Moncayo S.L.",
+            "{Empresa contratista}" => textos["EmpresaEjemplo"],
             "{Centro}" => textos["CentroEjemplo"],
             "{requerimiento}" => textos["Ejemplo"],
             "{fecha de vencimiento}" => "25/11/2026",

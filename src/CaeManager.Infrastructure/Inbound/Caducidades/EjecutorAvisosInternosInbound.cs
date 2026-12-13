@@ -29,7 +29,7 @@ internal sealed class EjecutorAvisosInternosInbound(
         public HashSet<Guid> ClientesEmpresariales { get; } = [];
     }
 
-    private sealed class Pasada(ILogger<EjecutorAvisosInternosInbound>? registro)
+    private sealed class Pasada(Guid tenantId, ILogger<EjecutorAvisosInternosInbound>? registro)
     {
         private readonly Dictionary<string, int> _exclusiones = [];
         private readonly Dictionary<string, int> _fallos = [];
@@ -50,7 +50,7 @@ internal sealed class EjecutorAvisosInternosInbound(
         {
             // Ni la excepción ni su mensaje son seguros para el registro.
             var tipo = error?.GetBaseException().GetType().Name ?? "CanalCerrado";
-            registro?.LogWarning("Fallo de avisos internos Inbound en {Fase} de tipo {Tipo}", fase, tipo);
+            registro?.LogWarning("Fallo de avisos internos Inbound del Tenant propietario {TenantId} en {Fase} de tipo {Tipo}", tenantId, fase, tipo);
             _fallos[tipo] = _fallos.GetValueOrDefault(tipo) + 1;
             Fallidos++;
         }
@@ -76,7 +76,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             return new(0, 0, 0, 0);
 
         await using var raiz = ambitos.CreateAsyncScope();
-        var pasada = new Pasada(raiz.ServiceProvider.GetService<ILogger<EjecutorAvisosInternosInbound>>());
+        var pasada = new Pasada(tenantId, raiz.ServiceProvider.GetService<ILogger<EjecutorAvisosInternosInbound>>());
         await EjecutarFaseAsync("Programación", ct => ProgramarAsync(tenantId, limite, habilitado, pasada, ct));
         if (habilitado())
             await EjecutarFaseAsync("Entrega", ct => EntregarPendientesAsync(tenantId, limite, habilitado, pasada, ct));
@@ -193,6 +193,8 @@ internal sealed class EjecutorAvisosInternosInbound(
             return;
         var grupo = await EnTransaccionAsync(
             datos => new AvisosInboundRepository(datos).ObtenerOCrearGrupoInternoAsync(ct), ct);
+        if (grupo.UltimaPasadaCompletada >= hoy)
+            return;
         var desde = grupo.UltimaPasadaCompletada ?? hoy;
         var existentes = (await db.AvisosProgramados.AsNoTracking()
             .Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto >= desde && a.DiaPrevisto <= hoy)
@@ -247,9 +249,10 @@ internal sealed class EjecutorAvisosInternosInbound(
             }
         }
 
-        // La ocurrencia del resumen es única para todos los Centros. Nunca sellar una lista parcial.
+        // Se avisa por los Centros leídos y se registra el resumen incompleto. El fallo
+        // deja abierta la pasada para recuperar avisos individuales.
         if (!lecturaCompleta)
-            return;
+            pasada.Excluir("ResumenIncompleto", resumenes.Count);
         foreach (var (clave, candidato) in resumenes)
         {
             if (!PuedeContinuar())
@@ -257,7 +260,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             await GuardarAsync(clave, candidato);
         }
 
-        if (pasada.Fallidos == 0 && PuedeContinuar() && desde <= hoy && grupo.UltimaPasadaCompletada != hoy)
+        if (pasada.Fallidos == 0 && PuedeContinuar())
         {
             await EnTransaccionAsync(async datos =>
             {
@@ -278,7 +281,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             var hayCartera = false;
             foreach (var cuenta in cuentas)
             {
-                if (cuenta.ClienteEmpresarialId is { } clienteId && !candidato.ClientesEmpresariales.Contains(clienteId))
+                if (cuenta.ClienteEmpresarialId is { } clienteEmpresarialId && !candidato.ClientesEmpresariales.Contains(clienteEmpresarialId))
                     continue;
                 hayCartera = true;
                 if (regla.PorCorreo && !string.IsNullOrWhiteSpace(cuenta.Correo))
@@ -428,7 +431,10 @@ internal sealed class EjecutorAvisosInternosInbound(
         {
             return Resultado.SinReserva;
         }
-        return motivo is null ? Resultado.Entregado : Resultado.Descartado;
+        if (motivo is null)
+            return Resultado.Entregado;
+        pasada.Excluir(motivo.Value.ToString());
+        return Resultado.Descartado;
     }
 
     private async Task<(MotivoDescarteAvisoInbound? Motivo, string? Correo)> RevalidarDestinoAsync(
