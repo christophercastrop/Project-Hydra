@@ -89,7 +89,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     /// <summary>Hora efectiva que ordena la bitácora. La salida nunca es anterior a su entrada.</summary>
     public DateTime OcurridoEnUtc { get; private set; }
 
-    /// <summary>La hora recibida para la salida era anterior a la entrada y se ajustó a la de esta.</summary>
+    /// <summary>Se ajustó la hora efectiva para que el movimiento siguiera al anterior. Se conserva la hora de registro.</summary>
     public bool HoraCorregida { get; private set; }
 
     /// <summary>Hora del servidor al guardar la fila.</summary>
@@ -120,6 +120,33 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
 
     /// <summary>Quién entra o sale: la credencial leída y la instantánea de su sujeto en el Tenant TEC.</summary>
     public sealed record Sujeto(Guid CredencialId, Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre);
+
+    /// <summary>
+    /// Registro bajo el cerrojo del Trabajador en el Centro. El reloj del servidor puede retroceder o repetir un instante.
+    /// La hora efectiva ordena los movimientos incluso si hay dos entradas seguidas. Si la última fila quedó con una hora
+    /// futura, los movimientos siguientes van detrás de ella hasta que el reloj la alcance; RegistradoEnUtc guarda la hora real.
+    /// </summary>
+    public static RegistroAcceso RegistrarEnPorteria(
+        RegistroAcceso? ultimo, TipoRegistroAcceso tipo, MedioRegistroAcceso medio, LugarRegistroAcceso? lugarEntrada,
+        Sujeto sujeto, VeredictoRegistroAcceso veredicto, DateTime ahoraUtc, Guid usuarioId, Guid claveIdempotencia,
+        DateTime? fechaDatosInstantaneaUtc)
+    {
+        var registro = tipo == TipoRegistroAcceso.Salida
+            ? RegistrarSalida(ultimo, medio, sujeto, veredicto, ahoraUtc, ahoraUtc, usuarioId, null, claveIdempotencia, fechaDatosInstantaneaUtc)
+            : Registrar(tipo, medio, lugarEntrada ?? throw new ArgumentNullException(nameof(lugarEntrada)), sujeto,
+                veredicto, ahoraUtc, ahoraUtc, usuarioId, null, claveIdempotencia, fechaDatosInstantaneaUtc);
+
+        // Una salida corregida ya desempata frente a una entrada sin corregir (B-2). En los demás empates
+        // avanzamos un microsegundo completo: PostgreSQL descarta las fracciones y el Id no indica el orden de llegada.
+        const long precision = TimeSpan.TicksPerMicrosecond;
+        if (ultimo is not null && registro.OcurridoEnUtc.Ticks / precision <= ultimo.OcurridoEnUtc.Ticks / precision
+            && !(registro.HoraCorregida && !ultimo.HoraCorregida))
+        {
+            registro.OcurridoEnUtc = ultimo.OcurridoEnUtc.AddTicks(precision - ultimo.OcurridoEnUtc.Ticks % precision);
+            registro.HoraCorregida = true;
+        }
+        return registro;
+    }
 
     /// <summary>Una entrada. La salida va por <see cref="RegistrarSalida"/>, que exige la entrada abierta.</summary>
     public static RegistroAcceso Registrar(
@@ -158,8 +185,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     /// ser su última fila allí y una entrada, del mismo Trabajador del mismo Tenant TEC. El lugar (Centro, contrato de acceso y
     /// Empresa contratista) es el de esa entrada; el veredicto, el del momento de salir, que puede ser No autorizado (D-4).
     /// Si la hora recibida es anterior a la de la entrada, la salida toma la hora de esta y queda con <see cref="HoraCorregida"/>
-    /// (B-2). Solo se corrige la salida: una entrada posterior registrada con una hora anterior a esa salida corregida (reloj
-    /// que retrocede entre la salida y la nueva entrada) queda por detrás de ella en el orden por hora efectiva.
+    /// (B-2). En portería, <see cref="RegistrarEnPorteria"/> resuelve también el empate si la entrada ya estaba corregida.
     /// </summary>
     public static RegistroAcceso RegistrarSalida(
         RegistroAcceso? ultimoDelTrabajadorEnElCentro,
@@ -341,6 +367,24 @@ public interface ILectorUltimoRegistroAcceso
 public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
 {
     Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Serializa, hasta el final de la transacción en curso, los registros de un mismo Trabajador en un mismo Centro: Tenant TCE,
+    /// Centro, Tenant TEC y Trabajador. Sin él, dos puestos leían la misma entrada abierta y cada uno guardaba su salida. Solo
+    /// vale dentro de una transacción; fuera de ella la implementación lanza, para que un uso sin transacción no pase por
+    /// protegido.
+    /// </summary>
+    Task BloquearDelTrabajadorEnCentroAsync(
+        Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
+
+    /// <summary>Solo para la entrada, tras bloquear al usuario de portería y antes de bloquear la credencial.</summary>
+    Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Impide regenerar o revocar la credencial hasta el final de la transacción. Devuelve falso si la fila no es visible.
+    /// La comprobación de la serie debe releer la credencial después de tomar este bloqueo compartido.
+    /// </summary>
+    Task<bool> BloquearCredencialAsync(Guid tenantTceId, Guid credencialId, CancellationToken cancellationToken = default);
 
     void Agregar(RegistroAcceso registro);
 
