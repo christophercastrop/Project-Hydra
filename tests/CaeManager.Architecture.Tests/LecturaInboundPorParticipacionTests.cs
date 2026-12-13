@@ -160,13 +160,13 @@ public class LecturaInboundPorParticipacionTests
     {
         // El Up parte de la constante de la migración que creó cada lectura inversa, no de la definición vigente. Una
         // migración intermedia que redefiniera una de ellas quedaría revertida en silencio; una posterior tiene que partir
-        // del texto por participación. Quien añada una, que la apunte aquí después de comprobarlo. Solo cuentan las cuatro
-        // que reescribe: otras funciones app_inbound_tec_* (las de B-09a2) no las toca esta migración.
+        // del texto por participación. Se vigilan las cuatro lecturas de IN-44 y la de contratos vinculados de B-09a2,
+        // que admite Participaciones futuras para decidir y preparar el contrato.
         var definidoras = typeof(LecturaInboundPorParticipacion).Assembly.GetTypes()
             .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
             .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
                 .Any(o => Regex.IsMatch(
-                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos|credenciales|ingresos)""?\s*\(",
+                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos|credenciales|ingresos|contratos_vinculados)""?\s*\(",
                     RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
@@ -175,6 +175,7 @@ public class LecturaInboundPorParticipacionTests
         // comprueba la prueba de abajo. EndureceFuncionesDefinerInbound también es posterior: reescribe los ingresos y las
         // credenciales desde PorParticipacion y solo retira EXECUTE de los veredictos; lo fija EndureceFuncionesDefinerInboundTests.
         definidoras.Should().BeEquivalentTo(
+            nameof(AnadeAsignacionYCorteLecturaInbound), nameof(ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec),
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
             nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
             nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato),
@@ -194,6 +195,53 @@ public class LecturaInboundPorParticipacionTests
             // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
             // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
             nameof(ExcluyeCentrosDeBajaDelCarneTec));
+    }
+
+    [Fact]
+    public void Contratos_vinculados_solo_cambia_el_filtro_y_el_reloj_y_su_Down_restaura_la_funcion_original()
+    {
+        var migracion = new ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec();
+        var subidas = SqlDe(migracion.UpOperations);
+        var bajadas = SqlDe(migracion.DownOperations);
+        subidas.Should().HaveCount(2);
+        bajadas.Should().HaveCount(2);
+        var up = subidas[0];
+        var down = bajadas[1];
+
+        var bloque = AnadeAsignacionYCorteLecturaInbound.FuncionesTec;
+        var anterior = bloque[..bloque.IndexOf("REVOKE ALL ON FUNCTION ", StringComparison.Ordinal)].TrimEnd();
+        anterior.Should().StartWith("CREATE FUNCTION public.app_inbound_tec_contratos_vinculados()");
+        down.Should().Be(anterior.Replace("CREATE FUNCTION ", "CREATE OR REPLACE FUNCTION ", StringComparison.Ordinal));
+
+        const string reloj = "\n    v_hoy date := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;";
+        up.Should().Contain("v_tec uuid;" + reloj).And.NotContain("c.\"TenantContratistaId\"");
+        const string visible = LecturaInboundPorParticipacion.ParticipacionVisibleDelTenantTec;
+        Plano(visible).Should().Be(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)
+            .Replace(" AND pa.\"FechaAlta\" <= v_hoy", "", StringComparison.Ordinal),
+            "solo la lista permite preparar y decidir antes del alta, con el mismo límite de retirada que D3");
+        Regex.Matches(up, Regex.Escape(visible)).Should().ContainSingle();
+        up.Replace(reloj, "", StringComparison.Ordinal)
+            .Replace(visible, LecturaInboundPorParticipacion.FiltroPorContrato, StringComparison.Ordinal)
+            .Should().Be(down, "la firma, las columnas, las guardas, la línea Inbound y el resto de la función se conservan");
+    }
+
+    [Fact]
+    public void Requerimientos_solo_descarta_equivalencias_con_tipos_archivados_y_su_Down_restaura_la_ultima_definicion()
+    {
+        var migracion = new ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec();
+        var up = SqlDe(migracion.UpOperations).Last();
+        var down = SqlDe(migracion.DownOperations).First();
+        var bloque = AnadeLecturaPerfilesDelContratoInbound.RequerimientosTecSinTrabajadoresRetirados;
+        var inicio = bloque.IndexOf("CREATE FUNCTION public.app_inbound_tec_requerimientos()", StringComparison.Ordinal);
+        var fin = bloque.IndexOf("REVOKE ALL ON FUNCTION ", StringComparison.Ordinal);
+        down.Should().Be(bloque[inicio..fin].TrimEnd().Replace("CREATE FUNCTION ", "CREATE OR REPLACE FUNCTION ", StringComparison.Ordinal));
+
+        const string filtro = " AND NOT tq.\"Archivado\" AND NOT td.\"Archivado\"";
+        up.Should().Contain("eq.\"TipoDocumentoId\" <> r.\"TipoDocumentoId\"" + filtro)
+            .And.NotContain(LecturaInboundPorParticipacion.FiltroPorContrato);
+        Regex.Matches(up, Regex.Escape(filtro)).Should().ContainSingle();
+        Regex.Matches(up, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)).Should().ContainSingle();
+        up.Replace(filtro, "", StringComparison.Ordinal).Should().Be(down);
     }
 
     [Fact]

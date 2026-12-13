@@ -56,7 +56,11 @@ public sealed record LecturaClienteTec(
     DateTimeOffset? UltimaLectura,
     DateOnly? RevocadoEl,
     EstadoLecturaClienteTec Estado,
-    Guid? RevocacionId = null);
+    Guid? RevocacionId = null)
+{
+    public IReadOnlyList<AsignacionTec> AsignacionesSinContratoVisible { get; init; } = [];
+    public string RotuloSinContratoVisible { get; init; } = string.Empty;
+}
 
 public sealed record PanoramaLecturaTec(
     AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora,
@@ -99,6 +103,8 @@ public interface IQuienLeeTenantTec
     Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default);
 
     Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+
+    Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -124,6 +130,9 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
+
+    public Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default) =>
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 }
 

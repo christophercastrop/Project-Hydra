@@ -58,12 +58,13 @@ public sealed record ConsentimientoVigenteDto(Guid ConsentimientoId, DateTime Ot
 /// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
 /// <param name="EnVigor">Si el contrato en vigor cuenta hoy para la lectura por una Participación vigente vinculada al Tenant TEC
 /// (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
-/// Un contrato vinculado que ya no da lectura sigue en la lista, con false.</param>
+/// Una Participación Activa futura permite listar el contrato con false antes del inicio.</param>
 public sealed record ContratoQuienLeeDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, string Estado, DateOnly FechaInicio, DateOnly? FechaFin, bool EnVigor);
 
-/// <summary>Un Tenant TCE con contrato vinculado o con una revocación vigente, visto desde el Tenant TEC.</summary>
-/// <param name="Nombre">Razón social de la Empresa propia única del Tenant TCE; null si no la hay. La pantalla pone un texto neutro.</param>
+/// <summary>Un Tenant TCE con contrato visible, relación propia o revocación vigente, visto desde el Tenant TEC.</summary>
+/// <param name="Nombre">Razón social de la Empresa propia única del Tenant TCE. Sin Empresa propia única o sin contrato visible
+/// llega null y la pantalla distingue la fila por las fechas propias del Tenant TEC.</param>
 /// <param name="RevocadaEnUtc">Desde cuándo tiene la lectura revocada; null si no tiene una revocación vigente. Se conserva
 /// aparte de <paramref name="Estado"/> para poder restablecerla.</param>
 /// <param name="TrabajadoresAsignados">Trabajadores distintos, ni eliminados ni anonimizados, con una asignación vigente y Confirmada a un
@@ -72,6 +73,7 @@ public sealed record ContratoQuienLeeDto(
 /// <param name="UltimaLecturaUtc">La lectura más reciente que dejó traza en el Tenant TEC; null si no hay ninguna.</param>
 /// <param name="Estado">Si lee hoy y, si no, el primer motivo.</param>
 /// <param name="RevocacionId">Identifica la revocación vista para restablecer solo esa fila.</param>
+/// <param name="ConfirmadaEnUtc">Fecha de la confirmación vigente del Tenant TCE por el Tenant TEC, si la hay.</param>
 public sealed record TenantTceQuienLeeDto(
     Guid TenantTceId,
     string? Nombre,
@@ -81,7 +83,8 @@ public sealed record TenantTceQuienLeeDto(
     DateTime? UltimaLecturaUtc,
     IReadOnlyList<ContratoQuienLeeDto> Contratos,
     EstadoLecturaTenantTce Estado,
-    Guid? RevocacionId = null);
+    Guid? RevocacionId = null,
+    DateTime? ConfirmadaEnUtc = null);
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
 /// <param name="TieneCuentaPropiaAdministradora">Cuenta activa con rol Administrador del propio Tenant TEC (B9-2).</param>
@@ -93,7 +96,7 @@ public sealed record QuienLeeDto(
 
 /// <summary>
 /// Panorama de «Quién lee mis documentos» del Tenant TEC (B-09b): su consentimiento único y, por cada Tenant TCE con un
-/// contrato de acceso vinculado (o con una revocación vigente, para poder restablecerla aunque ya no tenga contratos),
+/// contrato visible o cuya lectura puede revocar o restablecer incluso sin contrato visible,
 /// su nombre, su estado de lectura efectivo, su revocación, la confirmación del par, sus contratos, sus Trabajadores
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
 /// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
@@ -131,8 +134,8 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        // El vínculo histórico y la vigencia para la lectura se consultan por separado. La base aplica el mismo
-        // criterio de contrato y Participación que en la lectura efectiva del Tenant TCE.
+        // La lista incluye Participaciones futuras. La segunda consulta exige que tanto la Participación como
+        // el contrato estén en vigor para la lectura efectiva del Tenant TCE.
         var contratos = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
         var conParticipacionVigente = await contratosVinculados.ContratosConParticipacionVigenteAsync(cancellationToken);
         bool CuentaHoy(ContratoVinculadoTecDto c) => conParticipacionVigente.Contains(c.ContratoAccesoId);
@@ -148,7 +151,7 @@ public class ObtenerQuienLeeQueryHandler(
 
         var confirmaciones = await contexto.ConfirmacionesTenantTce
             .Where(c => c.SustituidaEnUtc == null)
-            .Select(c => new { c.TenantTceId, c.Estado })
+            .Select(c => new { c.TenantTceId, c.Estado, c.DecididaEnUtc })
             .ToListAsync(cancellationToken);
 
         // C4: solo una asignación Confirmada por el Tenant TCE le da lectura; una pendiente o rechazada no cuenta aquí.
@@ -177,14 +180,17 @@ public class ObtenerQuienLeeQueryHandler(
             otorgadoPor = nombres.GetValueOrDefault(consentimiento.OtorgadoPorUsuarioId);
         }
 
+        // La relación propia permite revocar. Solo los contratos visibles aportan nombre, Centros y Trabajadores.
+        var conRelacionPropia = await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
         var tenantsTce = contratos.Select(c => c.TenantTceId)
             .Union(revocaciones.Select(r => r.TenantTceId))
-            .Distinct()
+            .Union(conRelacionPropia)
             .Select(tenantTceId =>
             {
                 var suyos = contratos.Where(c => c.TenantTceId == tenantTceId).ToList();
                 var revocacion = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId);
-                var confirmacion = confirmaciones.FirstOrDefault(c => c.TenantTceId == tenantTceId) switch
+                var decision = confirmaciones.FirstOrDefault(c => c.TenantTceId == tenantTceId);
+                var confirmacion = decision switch
                 {
                     null => EstadoConfirmacionPar.SinDecidir,
                     { Estado: EstadoConfirmacionTenantTce.Confirmado } => EstadoConfirmacionPar.Confirmado,
@@ -211,7 +217,8 @@ public class ObtenerQuienLeeQueryHandler(
                         .ToList(),
                     EstadoDeLectura(
                         revocacion is not null, confirmacion, suyos.Any(CuentaHoy), consentimiento is not null),
-                    revocacion?.Id);
+                    revocacion?.Id,
+                    decision is { Estado: EstadoConfirmacionTenantTce.Confirmado } ? decision.DecididaEnUtc : null);
             })
             .OrderBy(t => t.Nombre is null).ThenBy(t => t.Nombre, StringComparer.CurrentCulture).ThenBy(t => t.TenantTceId)
             .ToList();

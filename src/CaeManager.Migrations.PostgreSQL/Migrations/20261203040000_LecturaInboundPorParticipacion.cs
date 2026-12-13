@@ -21,10 +21,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// ya sin uso).</item>
     /// </list>
     /// <para>
-    /// Fuera de esta migración: <c>app_inbound_tec_contratos_vinculados</c> y <c>app_inbound_tec_decidir_contrato</c>
-    /// (B-09a2) siguen filtrando por la columna de compatibilidad. No abren nada que la participación cerrara (la base solo
-    /// admite en la participación el Tenant TEC del contrato), y decidir un contrato Pendiente de confirmar no puede exigir
-    /// una participación ya empezada.
+    /// La lista de contratos vinculados usa <see cref="ParticipacionVisibleDelTenantTec"/> para poder decidir y preparar
+    /// contratos futuros. Queda abierto un hueco en <c>app_inbound_tec_decidir_contrato</c> (20261210230000).
+    /// Para decidir un contrato Pendiente de confirmar aún se filtra por la columna de compatibilidad
+    /// <c>c."TenantContratistaId"</c> sin comprobar la Participación, incluso si la lista ya oculta el contrato.
     /// </para>
     /// <para>
     /// Vigencia de la participación (D3, DECISION_LOG del 2026-12-02): empezada (<c>FechaAlta</c> ≤ hoy) y Activa, o Retirada
@@ -68,6 +68,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                       AND pa."TenantContratistaId" = v_tec
                                       AND NOT pa."EstaEliminado"
                                       AND pa."FechaAlta" <= v_hoy
+                                      AND (pa."Estado" = 'Activa' OR (pa."Estado" = 'Retirada' AND v_hoy < pa."FechaRetirada")))
+            """;
+
+        /// <summary>
+        /// La lista del Tenant TEC permite aceptar o rechazar el contrato y preparar asignaciones antes del inicio.
+        /// Por eso prescinde de FechaAlta. La lectura documental conserva la vigencia de D3.
+        /// </summary>
+        public const string ParticipacionVisibleDelTenantTec =
+            """
+            EXISTS (SELECT 1 FROM public."ParticipacionesContratoAcceso" pa
+                                    WHERE pa."TenantId" = c."TenantId" AND pa."ContratoAccesoId" = c."Id"
+                                      AND pa."TenantContratistaId" = v_tec
+                                      AND NOT pa."EstaEliminado"
                                       AND (pa."Estado" = 'Activa' OR (pa."Estado" = 'Retirada' AND v_hoy < pa."FechaRetirada")))
             """;
 
@@ -151,7 +164,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
         // Falla al aplicar, antes de tocar nada, si el texto de origen deja de tener exactamente una aparición: un reemplazo
         // que no hiciera nada dejaría la función por contrato y la migración aplicada.
-        private static string UnaSolaVez(string texto, string anterior, string nuevo)
+        internal static string UnaSolaVez(string texto, string anterior, string nuevo)
         {
             var primera = texto.IndexOf(anterior, System.StringComparison.Ordinal);
             if (primera < 0 || texto.IndexOf(anterior, primera + anterior.Length, System.StringComparison.Ordinal) >= 0)

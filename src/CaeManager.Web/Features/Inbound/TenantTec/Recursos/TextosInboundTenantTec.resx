@@ -393,8 +393,50 @@
   <data name="QlConcedidaEl" xml:space="preserve">
     <value>El {0}</value>
   </data>
+  <data name="QlAsignacionesSinContrato" xml:space="preserve">
+    <value>Asignaciones de contratos que ya no ves</value>
+  </data>
+  <data name="QlAvisoAsignaciones" xml:space="preserve">
+    <value>Ya no ves estos contratos. Si un contrato vuelve a estar disponible y la lectura está autorizada, las asignaciones confirmadas podrían volver a dar acceso a los documentos de cada Trabajador.</value>
+  </data>
+  <data name="RaFechaAsignacion" xml:space="preserve">
+    <value>Fecha de asignación (hora de Madrid)</value>
+  </data>
+  <data name="RaRetirarConFecha" xml:space="preserve">
+    <value>Retirar asignación de {0} del {1} (hora de Madrid)</value>
+  </data>
+  <data name="QlLecturaRevocada" xml:space="preserve">
+    <value>Lectura revocada</value>
+  </data>
+  <data name="QlAsignacionNoDisponible" xml:space="preserve">
+    <value>La asignación ya no está disponible en esta lista. No se ha enviado la retirada.</value>
+  </data>
+  <data name="RaSinContratoVisible" xml:space="preserve">
+    <value>Si retiras esta asignación, no dará acceso a los documentos aunque el contrato vuelva a estar disponible y la lectura esté autorizada. Las demás asignaciones no cambian.</value>
+  </data>
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Cliente sin nombre disponible</value>
+  </data>
+  <data name="QlAutorizacionEl" xml:space="preserve">
+    <value>Autorización única del {0}</value>
+  </data>
+  <data name="QlConfirmadoEl" xml:space="preserve">
+    <value>Confirmado el {0}</value>
+  </data>
+  <data name="QlLecturaOrdinal" xml:space="preserve">
+    <value>{0} · n.º {1}</value>
+  </data>
+  <data name="QlRestablecerTitulo" xml:space="preserve">
+    <value>Restablecer la lectura de {0}</value>
+  </data>
+  <data name="QlRestablecerIntro" xml:space="preserve">
+    <value>Si vuelves a autorizar a este Cliente, podrá leer tus documentos cuando se cumplan las demás condiciones de acceso.</value>
+  </data>
+  <data name="QlErrorDecisionCambiada" xml:space="preserve">
+    <value>La decisión de lectura ha cambiado. Revisa el estado actual antes de continuar.</value>
+  </data>
+  <data name="QlErrorSinConsentimiento" xml:space="preserve">
+    <value>Ya no hay una autorización única que puedas revocar.</value>
   </data>
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
     <value>La autorización única todavía no está disponible.</value>
@@ -518,6 +560,12 @@
   </data>
   <data name="QlRevocar4" xml:space="preserve">
     <value>Puedes volver a autorizarlo cuando quieras.</value>
+  </data>
+  <data name="QlRevocarAutorizacion" xml:space="preserve">
+    <value>Revocar la autorización única</value>
+  </data>
+  <data name="QlRevocarAutorizacionAviso" xml:space="preserve">
+    <value>Todos los Clientes dejarán de poder leer tus documentos en vivo. Se conservarán las validaciones anteriores y las revocaciones individuales.</value>
   </data>
   <data name="QlRevocarError" xml:space="preserve">
     <value>No se ha podido revocar la lectura. Inténtalo de nuevo.</value>
@@ -853,10 +901,10 @@
     <value>Ningún contrato de acceso coincide con la búsqueda o el filtro.</value>
   </data>
   <data name="McVacioTitulo" xml:space="preserve">
-    <value>Todavía no tienes contratos de acceso</value>
+    <value>No hay contratos de acceso visibles</value>
   </data>
   <data name="McVacioTexto" xml:space="preserve">
-    <value>Cuando un Cliente te dé de alta en un contrato de acceso, aparecerá aquí.</value>
+    <value>Aquí aparecen los contratos de acceso en los que participa tu Empresa o en los que participará más adelante.</value>
   </data>
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No se han podido cargar los contratos de acceso</value>

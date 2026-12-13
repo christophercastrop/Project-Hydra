@@ -120,7 +120,7 @@ internal sealed class ExigenciasDelCentro(
     /// <summary>El tipo de documento de un requisito ya leído, o nulo si no se encuentra.</summary>
     public TipoDocumento? Tipo(Guid tipoDocumentoId) => tipos.GetValueOrDefault(tipoDocumentoId);
 
-    private IReadOnlyList<RequisitoEfectivo> Resolver(
+    internal IReadOnlyList<RequisitoEfectivo> Resolver(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
     {
         var capas = capasPorContrato.GetValueOrDefault(contratoId) ?? [];

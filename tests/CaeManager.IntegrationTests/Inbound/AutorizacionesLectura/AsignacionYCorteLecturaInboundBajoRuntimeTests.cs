@@ -544,7 +544,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     /// <summary>
     /// Hallazgo 11 de la auditoría: «Quién lee mis documentos» toma de <c>app_inbound_tec_participacion_vigente()</c> si cada
     /// contrato vinculado da lectura hoy, con el predicado de la lectura efectiva. Retirada la Participación vinculada, el
-    /// contrato sigue Activo y en la lista de vinculados, pero ya no da lectura, ni al Tenant TCE ni en la pantalla.
+    /// contrato sigue Activo y la función de vigencia devuelve false. La lista del Tenant TEC deja de mostrarlo.
     /// <para>
     /// Se comparan las filas SQL completas que devuelve la función bajo <c>cae_app_runtime</c>, incluidas las propias con
     /// <c>false</c>, y no solo lo que deja pasar el lector, que descarta las <c>false</c>: así la prueba también cae si la
@@ -553,7 +553,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     /// </para>
     /// </summary>
     [Fact]
-    public async Task Participacion_vigente_sigue_a_la_lectura_efectiva_y_la_retirada_la_quita_sin_quitar_el_vinculo()
+    public async Task Retirar_la_Participacion_del_Tenant_TEC_corta_la_lectura_y_oculta_el_contrato_aunque_participe_otra_Empresa()
     {
         var delTec = await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec);
         delTec.Should().BeEquivalentTo(
@@ -590,6 +590,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
 
         (await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().Contain((_contrato, true),
             "añadir otra Empresa contratista sin vínculo conserva la lectura del Tenant TEC");
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Should().ContainSingle(v => v.ContratoAccesoId == _contrato);
 
         await using (var contexto = Contexto(_tce.Id, _adminTce))
         {
@@ -607,12 +608,14 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                 (_contrato, false), (_otroContrato, true), (_deOtroTce, true),
                 (_pendiente, false), (_otroPendiente, false), (_rechazado, false),
             ],
-            "el día de su retirada la Participación ya no da lectura (D3), como en la lectura del Tenant TCE, y el contrato sigue en la lista");
+            "el día de la retirada la función de vigencia aún devuelve el identificador con false (D3)");
         (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo([_otroContrato, _deOtroTce],
             "el lector sigue a la función");
         await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "la Participación vinculada está retirada");
-        var vinculado = (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Single(v => v.ContratoAccesoId == _contrato);
-        vinculado.Estado.Should().Be("Activo", "el vínculo histórico se conserva: el contrato sigue Activo y en la lista");
+        (await EstadoAsync(_contrato)).Should().Be("Activo");
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Select(v => v.ContratoAccesoId).Should().BeEquivalentTo(
+            [_otroContrato, _deOtroTce, _pendiente, _otroPendiente, _rechazado],
+            "la Participación de otra Empresa no permite al Tenant TEC seguir viendo el contrato");
     }
 
     private async Task<IReadOnlySet<Guid>> ConParticipacionVigenteAsync(Guid tenant, Guid usuario)
