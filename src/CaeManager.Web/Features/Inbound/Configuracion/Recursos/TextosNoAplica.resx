@@ -168,6 +168,9 @@
   <data name="Guardado" xml:space="preserve">
     <value>Guardado: «{0}» queda como «No exigido en este contrato».</value>
   </data>
+  <data name="GuardadoContrato" xml:space="preserve">
+    <value>Se ha guardado la excepción de «{0}» para todo el contrato de acceso en la plantilla {1} ({2}).</value>
+  </data>
   <data name="GuardadoEdicion" xml:space="preserve">
     <value>Guardado: «{0}».</value>
   </data>
@@ -188,6 +191,9 @@
   </data>
   <data name="Permanente" xml:space="preserve">
     <value>Permanente</value>
+  </data>
+  <data name="PieContrato" xml:space="preserve">
+    <value>La excepción de «{0}» se aplica a todo el contrato de acceso y solo afecta a la plantilla {1} ({2}).</value>
   </data>
   <data name="PieIndividual" xml:space="preserve">
     <value>Solo la plantilla {2} ({3}) dejará de exigir «{0}» a {1}.</value>

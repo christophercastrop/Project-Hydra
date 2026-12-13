@@ -168,6 +168,9 @@
   <data name="Guardado" xml:space="preserve">
     <value>Desat: «{0}» queda com a «No exigit en aquest contracte».</value>
   </data>
+  <data name="GuardadoContrato" xml:space="preserve">
+    <value>S'ha desat l'excepció de «{0}» per a tot el contracte d'accés a la plantilla {1} ({2}).</value>
+  </data>
   <data name="GuardadoEdicion" xml:space="preserve">
     <value>Desat: «{0}».</value>
   </data>
@@ -188,6 +191,9 @@
   </data>
   <data name="Permanente" xml:space="preserve">
     <value>Permanent</value>
+  </data>
+  <data name="PieContrato" xml:space="preserve">
+    <value>L'excepció de «{0}» s'aplica a tot el contracte d'accés i només afecta la plantilla {1} ({2}).</value>
   </data>
   <data name="PieIndividual" xml:space="preserve">
     <value>Només la plantilla {2} ({3}) deixarà d'exigir «{0}» a {1}.</value>

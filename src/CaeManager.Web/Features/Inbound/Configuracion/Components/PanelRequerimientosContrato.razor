@@ -235,7 +235,7 @@ else
                             }
 
                             <div class="na-pie">
-                                <span class="na-ayuda">@(f.EsIndividual ? TextoIndividual(r, f, guardado: false) : Textos["PieVeraComo", Empresa].Value)</span>
+                                <span class="na-ayuda">@TextoExcepcion(r, f, guardado: false)</span>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="Descartar">@Textos["BotonDescartar"]</Boton>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Falta(f) is not null)"
                                        Cargando="f.Guardando" title="@Falta(f)" data-accion="registrar" OnClick="() => GuardarAsync(r)">@Textos["BotonRegistrar"]</Boton>
@@ -667,25 +667,44 @@ else
         && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == e.AutorizadoPorCargo
         && f.Respaldo == e.DocumentoRespaldoId && (f.ConVigencia ? f.Hasta : null) == e.VigenteHasta;
 
-    private string TextoIndividual(RequisitoNoAplicaContratoDto r, Formulario f, bool guardado)
+    private string TextoExcepcion(RequisitoNoAplicaContratoDto r, Formulario f, bool guardado)
     {
+        var aviso = AvisoExigencia(r, f.Excepcion?.SujetoId ?? f.TrabajadorId);
+        if (!f.EsIndividual && aviso is null && _datos is not null)
+        {
+            if (!guardado) return Textos["PieVeraComo", Empresa];
+            return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.TipoDocumentoNombre];
+        }
+
+        var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)];
+        var sufijo = aviso is null ? string.Empty : " " + aviso;
+        if (!f.EsIndividual)
+            return (guardado
+                ? Textos["GuardadoContrato", r.TipoDocumentoNombre, r.NivelOrigen, capa].Value
+                : Textos["PieContrato", r.TipoDocumentoNombre, r.NivelOrigen, capa].Value) + sufijo;
+
         var sujeto = f.Excepcion is { } e ? Alcance(r, e)
             : f.Trabajadores.FirstOrDefault(t => t.Id == f.TrabajadorId).Texto ?? Textos["AlcanceUnTrabajador"].Value;
-        var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)];
-        var texto = Textos[guardado ? "GuardadoIndividual" : "PieIndividual", r.TipoDocumentoNombre, sujeto, r.NivelOrigen, capa].Value;
-        if (_datos is null) return texto;
+        return (guardado
+            ? Textos["GuardadoIndividual", r.TipoDocumentoNombre, sujeto, r.NivelOrigen, capa].Value
+            : Textos["PieIndividual", r.TipoDocumentoNombre, sujeto, r.NivelOrigen, capa].Value) + sufijo;
+    }
 
+    private string? AvisoExigencia(RequisitoNoAplicaContratoDto r, Guid? sujetoId)
+    {
+        if (_datos is null) return null;
+
+        // El «No aplica» solo quita el nivel de plantilla, incluso para todo el contrato.
         // NivelHoy se calcula sin el tipo de contratación del Trabajador.
         var inclusion = _datos.Inclusiones.FirstOrDefault(i =>
             i.TipoDocumentoId == r.TipoDocumentoId && i.Entidad == r.Entidad && i.NivelHoy is not null);
         if (inclusion is not null)
-            return texto + " " + (r.Entidad != EntidadRequisito.Trabajador || inclusion.Ajuste.Atributos?.TiposContratacion == TiposContratacion.Todos
-                ? Textos["SigueExigiendoInclusion"].Value : Textos["InclusionSegunContratacion"].Value);
+            return r.Entidad != EntidadRequisito.Trabajador || inclusion.Ajuste.Atributos?.TiposContratacion == TiposContratacion.Todos
+                ? Textos["SigueExigiendoInclusion"].Value : Textos["InclusionSegunContratacion"].Value;
 
-        var sujetoId = f.Excepcion?.SujetoId ?? f.TrabajadorId;
         return _datos.Requisitos.Any(otro => otro.RequisitoId != r.RequisitoId && otro.TipoDocumentoId == r.TipoDocumentoId
             && otro.Entidad == r.Entidad && otro.NivelHoy is not null && !otro.NoAplica.Any(n => n.SujetoId == sujetoId))
-            ? texto + " " + Textos["OtraPlantilla"].Value : texto;
+            ? Textos["OtraPlantilla"].Value : null;
     }
 
     private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)
@@ -719,9 +738,7 @@ else
 
             if (ReferenceEquals(_form, f)) _form = null;
             await CargarAsync(conEsqueleto: false);
-            ToastService.Mostrar(f.EsIndividual ? TextoIndividual(r, f, guardado: true)
-                : f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre].Value
-                : Textos["GuardadoEdicion", r.TipoDocumentoNombre].Value, TonoToast.Exito);
+            ToastService.Mostrar(TextoExcepcion(r, f, guardado: true), TonoToast.Exito);
         }
         catch (Exception)
         {
