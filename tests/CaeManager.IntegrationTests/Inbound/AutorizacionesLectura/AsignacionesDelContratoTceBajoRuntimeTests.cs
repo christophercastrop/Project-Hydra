@@ -318,6 +318,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
+        (await PendientesAsync()).Should().Be(0);
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().BeEmpty();
     }
 
