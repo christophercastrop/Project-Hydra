@@ -11,8 +11,9 @@ public partial class CaeManagerDbContext
     /// Cerrojo de asesoramiento de transacción de la pareja contrato y Trabajador: exclusivo al asignar o retirar
     /// y compartido en la subida documental del Tenant TEC y en la emisión y la regeneración
     /// de la credencial de acceso (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>). La RLS oculta al Tenant TCE
-    /// la fila que retira el Tenant TEC, así que no puede bloquearla con FOR SHARE; los dos conocen la pareja sin leer datos
-    /// del otro Tenant. Espacio de clave propio (<c>inbound.vigencia_asignacion:</c>), que no comparte con ningún otro
+    /// la fila que retira el Tenant TEC. Para marcar «No aplica» individualmente, el Tenant TCE bloquea esa fila con FOR SHARE
+    /// mediante <c>app_inbound_tce_trabajador_asignado</c>, sin tomar este cerrojo de asesoramiento.
+    /// Espacio de clave propio (<c>inbound.vigencia_asignacion:</c>), que no comparte con ningún otro
     /// cerrojo de asesoramiento del repositorio.
     /// </summary>
     internal Task BloquearAsignacionAsync(Guid contratoId, Guid trabajadorId, bool compartido, CancellationToken cancellationToken)
