@@ -355,8 +355,8 @@ public class CambiarActivacionUsuarioCommandHandler(
         if (destinoId is null && !sinDestinoConfirmado)
             return Result.Fallo(DecisionDeCarteraRequerida);
 
-        // Mover o retirar una cartera exige autoridad sobre ella, no solo sobre la cuenta. Ya con el
-        // candado de la cuenta: nadie la cambia de equipo mientras tanto.
+        // Mover o retirar una cartera exige autoridad sobre ella, no solo sobre la cuenta. Se comprueba
+        // bajo el mismo exclusivo de la cuenta que toma EditarUsuarioCommand al cambiar de equipo.
         var autoridad = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
             usuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct);
         if (autoridad.EsFallido)
