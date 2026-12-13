@@ -198,6 +198,9 @@
   <data name="FinContratado" xml:space="preserve">
     <value>Fin contratado</value>
   </data>
+  <data name="AvisoFinPasado" xml:space="preserve">
+    <value>Al guardar esta fecha de fin, el contrato dejará de estar vigente.</value>
+  </data>
   <data name="GuardarCambios" xml:space="preserve">
     <value>Guardar cambios</value>
   </data>
@@ -211,7 +214,7 @@
     <value>Notas guardadas en el contrato: {0}</value>
   </data>
   <data name="CambioNotasDenegado" xml:space="preserve">
-    <value>Ya no puedes ver las notas. No se ha guardado ningún cambio.</value>
+    <value>Al intentar guardar no tenías acceso a las notas. No se ha guardado ningún cambio.</value>
   </data>
   <data name="EdicionNoDisponible" xml:space="preserve">
     <value>El contrato ya no admite esta edición. No se han guardado los cambios.</value>

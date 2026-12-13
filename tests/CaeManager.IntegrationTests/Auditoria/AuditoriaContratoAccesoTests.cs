@@ -86,6 +86,37 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
             .Should().ContainSingle(a => a == RegistroAuditoria.AccionFinalizado);
     }
 
+    [Theory]
+    [InlineData("Creado", "Nota de alta", null)]
+    [InlineData("Modificado", "Nota anterior", "Nota nueva")]
+    [InlineData("Modificado", "Nota para borrar", null)]
+    public async Task Crear_fijar_y_vaciar_notas_deja_el_campo_enmascarado_en_la_auditoria(
+        string accion, string inicial, string? nueva)
+    {
+        var (_, id) = await SembrarContratosAsync(DiaDeNegocio.Hoy(), inicial);
+        if (accion == "Modificado")
+        {
+            await using var contexto = CrearContexto();
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == id);
+            contrato.Actualizar(contrato.FechaFin, CambioNotasContrato.Fijar(nueva), _usuario, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = CrearContexto();
+        var fila = await lectura.RegistrosAuditoria.SingleAsync(r =>
+            r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == id && r.Accion == accion);
+        if (accion == "Creado") fila.DatosAntes.Should().BeNull();
+        else fila.DatosAntes.Should().NotBeNull();
+        fila.DatosDespues.Should().NotBeNull();
+        foreach (var datos in new[] { fila.DatosAntes, fila.DatosDespues }.OfType<string>())
+        {
+            datos.Should().NotContain(inicial);
+            if (nueva is not null) datos.Should().NotContain(nueva);
+            using var json = JsonDocument.Parse(datos);
+            json.RootElement.GetProperty(nameof(ContratoAcceso.Notas)).GetString().Should().Be("***");
+        }
+    }
+
     [Fact]
     public async Task Editar_el_fin_con_notas_ocultas_las_conserva_sin_copiarlas_a_la_auditoria()
     {

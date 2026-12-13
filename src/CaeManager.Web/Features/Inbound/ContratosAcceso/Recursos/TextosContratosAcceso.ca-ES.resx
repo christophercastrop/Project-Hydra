@@ -198,6 +198,9 @@
   <data name="FinContratado" xml:space="preserve">
     <value>Data de fi contractada</value>
   </data>
+  <data name="AvisoFinPasado" xml:space="preserve">
+    <value>En desar aquesta data de fi, el contracte deixarà d’estar vigent.</value>
+  </data>
   <data name="GuardarCambios" xml:space="preserve">
     <value>Desa els canvis</value>
   </data>
@@ -211,7 +214,7 @@
     <value>Notes desades al contracte: {0}</value>
   </data>
   <data name="CambioNotasDenegado" xml:space="preserve">
-    <value>Ja no pots veure les notes. No s’ha desat cap canvi.</value>
+    <value>En intentar desar els canvis no tenies accés a les notes. No s’ha desat cap canvi.</value>
   </data>
   <data name="EdicionNoDisponible" xml:space="preserve">
     <value>El contracte ja no admet aquesta edició. No s’han desat els canvis.</value>

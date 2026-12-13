@@ -67,10 +67,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// <summary>Longitud máxima de <see cref="ContactoCorreo"/>: la de un correo de la ficha de Empresa (RFC 5321).</summary>
     public const int LongitudMaximaContactoCorreo = 254;
 
-    // El nombre y el correo del contacto de la Empresa contratista son datos personales de un tercero: el historial conserva
-    // que se fijaron, quién y cuándo, nunca el valor (mismo criterio que el contacto de la Visita 360 y de la ficha de Empresa).
+    // El contacto de la Empresa contratista contiene datos personales y las notas tienen visibilidad restringida.
+    // La auditoría conserva qué cambió, quién y cuándo, nunca el valor.
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(ContactoNombre), nameof(ContactoCorreo)];
+        [nameof(ContactoNombre), nameof(ContactoCorreo), nameof(Notas)];
 
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
     private readonly List<ParticipacionContratoAcceso> _participaciones = [];

@@ -1084,12 +1084,12 @@ public class ContratoAccesoTests
     }
 
     [Fact]
-    public void El_contacto_no_llega_en_claro_al_historial_de_auditoria()
+    public void El_contacto_y_las_notas_no_llegan_en_claro_al_historial_de_auditoria()
     {
         IPropiedadesSensiblesAuditoria contrato = Contrato();
 
         contrato.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(
-            nameof(ContratoAcceso.ContactoNombre), nameof(ContratoAcceso.ContactoCorreo));
+            nameof(ContratoAcceso.ContactoNombre), nameof(ContratoAcceso.ContactoCorreo), nameof(ContratoAcceso.Notas));
     }
 
     /// <summary>La expresión que traducen las consultas y el método en memoria son el mismo criterio.</summary>
