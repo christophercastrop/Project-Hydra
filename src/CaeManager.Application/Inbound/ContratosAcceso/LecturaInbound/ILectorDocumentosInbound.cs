@@ -27,7 +27,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 ///
 /// <para>
 /// Cada listado y cada apertura que dan lectura dejan una fila en <c>AccesosLecturaInbound</c> del Tenant de la Empresa
-/// contratista, escrita por la propia función. <see cref="DocumentosAutorizadosAsync"/> y
+/// contratista, escrita por la propia función. Las dos sobrecargas de <c>DocumentosAutorizadosAsync</c> y
 /// <see cref="ArchivoAutorizadoAsync"/> lanzan <see cref="InvalidOperationException"/> si se llaman dentro de una
 /// transacción (de EF o ambiental): un rollback del llamante borraría la traza de una lectura que sí se dio.
 /// </para>
@@ -53,6 +53,16 @@ public interface ILectorDocumentosInbound
 
     /// <summary>Metadatos de los Documentos autorizados, sin referencia de archivo. Vacío si no hay autorización aplicable.</summary>
     Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Para los contratos que ya pasaron la comprobación de cartera, comprueba la autorización vigente una vez por
+    /// contrato distinto. La función documental vuelve a comprobarla al listar. Solo se devuelven claves con originales,
+    /// en el mismo orden por contrato que en la lectura individual. Cada lectura concedida y entregada deja una traza
+    /// Listado en el Tenant propietario, incluso sin originales o sin pendientes. Si falla la sentencia documental
+    /// agrupada, no se entrega ningún listado y PostgreSQL revierte todas sus trazas, sin confirmaciones parciales.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+        IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// La referencia del archivo de un Documento autorizado. Null si el Documento no está en el alcance de una autorización

@@ -1,16 +1,19 @@
+using System.Data.Common;
 using System.Diagnostics;
+using System.Reflection;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
-using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
-using CaeManager.Infrastructure.Persistence.Interceptors;
 using FluentAssertions;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
@@ -21,20 +24,227 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 {
     [Fact]
-    public async Task H5_las_consultas_de_la_cola_no_superan_la_linea_base_del_N_mas_uno()
+    public async Task Solo_el_lector_guardado_tiene_acceso_a_las_expresiones_de_las_funciones_tabulares()
+    {
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var mapeo = typeof(FuncionesLecturaDocumentalInbound);
+        mapeo.Assembly.GetTypes().Where(t => t.IsSubclassOf(mapeo)).Should().Equal(typeof(LectorDocumentosInboundEnBase));
+        typeof(LectorDocumentosInboundEnBase).IsSealed.Should().BeTrue();
+        var metodos = mapeo.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Static
+            | BindingFlags.Public | BindingFlags.NonPublic);
+        metodos.Where(m => m.Name != "MapearLecturaDocumentalInbound").Should()
+            .OnlyContain(m => m.IsPrivate || (m.IsFamily && !m.IsStatic));
+        foreach (var nombre in new[] { "app_inbound_autorizacion_del_contrato", "app_inbound_documentos_autorizados" })
+        {
+            var funcion = db.Model.GetDbFunctions().Single(f => f.Schema == "public" && f.Name == nombre);
+            var marcador = funcion.MethodInfo!;
+            marcador.DeclaringType.Should().Be(mapeo);
+            marcador.IsPrivate.Should().BeTrue();
+            marcador.IsStatic.Should().BeTrue();
+            marcador.GetParameters().Select(p => p.ParameterType).Should().Equal(typeof(Guid));
+            var fila = db.Model.FindEntityType(funcion.ReturnType.GetGenericArguments().Single())!;
+            fila.ClrType.IsNestedPrivate.Should().BeTrue();
+            fila.FindPrimaryKey().Should().BeNull();
+            fila.GetTableName().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task La_cola_conserva_los_pares_con_otra_Participacion_sin_vinculo_y_no_anticipa_el_reingreso()
+    {
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id, _sinVinculo.Id];
+        var cartera = new AlcanceDatosServiceFalso(clienteIds: [_vigente.ClienteEmpresarialId]);
+        var antes = await ColaDeLaMuestraAsync(ids, cartera);
+        // La autorización M1 ya no decide. El consentimiento permite el mismo original de Empresa en dos contratos.
+        antes.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (_sinAutorizacion.Id, _deEmpresa)]);
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380202");
+        db.Empresas.Add(otra);
+        await db.SaveChangesAsync();
+        var contrato = await db.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _vigente.Id);
+        contrato.AnadirParticipacion(otra.Id, _hoy);
+        await db.SaveChangesAsync();
+
+        var despues = await ColaDeLaMuestraAsync(ids, cartera);
+
+        despues.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            antes.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)));
+        despues.Should().OnlyContain(d => d.EmpresaContratista == "Empresa contratista" && d.CifEmpresaContratista == "B10380194");
+
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy, _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(1));
+        await db.SaveChangesAsync();
+        var participaciones = await db.ParticipacionesContratoAcceso.AsNoTracking()
+            .Where(p => p.ContratoAccesoId == contrato.Id).ToListAsync();
+        participaciones.Single(p => p.EmpresaContratistaId == otra.Id).TenantContratistaId.Should().BeNull();
+        participaciones.Single(p => p.FechaAlta == _hoy.AddDays(1)).TenantContratistaId.Should().Be(_contratista.Id);
+
+        var trasRetirada = await ColaDeLaMuestraAsync(ids, cartera);
+        trasRetirada.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_sinAutorizacion.Id, _deEmpresa)], "hoy solo queda vigente en el primer contrato la Participación sin vínculo");
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
+            [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id, _sinAutorizacion.Id]);
+    }
+
+    [Fact]
+    public async Task La_cola_respeta_la_cartera_las_Asignaciones_confirmadas_y_la_revocacion_del_consentimiento()
+    {
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var centro = new Centro(otroCliente.Id, otroCliente.Id, "Otro Centro de Trabajo");
+        db.Empresas.Add(otroCliente);
+        db.Centros.Add(centro);
+        await db.SaveChangesAsync();
+        var ajeno = ContratoAcceso.Crear(otroCliente.Id, centro.Id, _vigente.EmpresaContratistaId, _hoy, null, null);
+        ajeno.VincularTenantContratista(_contratista.Id);
+        db.ContratosAcceso.Add(ajeno);
+        await db.SaveChangesAsync();
+        var autorizacion = await new LectorDocumentosInboundEnBase(db).AutorizacionDelContratoAsync(ajeno.Id);
+        (autorizacion?.VigenteHoy).Should().BeTrue("el contrato ajeno solo queda fuera por la cartera");
+
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _lector.Id, _sinAutorizacion.Id, _sinAutorizacion.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id, ajeno.Id];
+        var cartera = new AlcanceDatosServiceFalso(clienteIds: [_vigente.ClienteEmpresarialId]);
+        var cola = await ColaDeLaMuestraAsync(ids, cartera);
+        cola.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (_sinAutorizacion.Id, _deEmpresa)],
+            "la Asignación individual de Ana en el segundo contrato sigue pendiente");
+
+        var confirmada = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(
+            a => a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana);
+        confirmada.Retirar(_usuarioContratista, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        var trasRetirada = await ColaDeLaMuestraAsync(ids, cartera);
+        trasRetirada.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_sinAutorizacion.Id, _deEmpresa)]);
+
+        var consentimiento = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+        consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        var consultas = new List<string>();
+        (await ColaDeLaMuestraAsync(ids, cartera, consultas)).Should().BeEmpty();
+        consultas.Should().HaveCount(6);
+        ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
+        consultas.Should().NotContain(sql => sql.Contains("app_inbound_documentos_autorizados"));
+        (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
+            [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id],
+            "ni el contrato fuera de cartera ni la lectura tras la revocación dejan traza");
+    }
+
+    [Fact]
+    public async Task El_listado_agrupado_deduplica_y_conserva_el_orden_y_los_metadatos_de_cada_Tenant_TEC()
+    {
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var empresa = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380202");
+        db.Empresas.Add(empresa);
+        await db.SaveChangesAsync();
+        var segundo = ContratoAcceso.Crear(_vigente.ClienteEmpresarialId, _vigente.CentroId, empresa.Id, _hoy, null, null);
+        segundo.VincularTenantContratista(_otroLector.Id);
+        db.ContratosAcceso.Add(segundo);
+        await db.SaveChangesAsync();
+
+        await using var tec = Contexto(_otroLector.Id, _usuarioOtroLector);
+        var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioOtroLector, "v1", DateTime.UtcNow);
+        tec.ConsentimientosLecturaDocumental.Add(consentimiento);
+        tec.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_lector.Id, _usuarioOtroLector, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
+
+        var lector = new LectorDocumentosInboundEnBase(db);
+        Guid[] ids = [segundo.Id, _vigente.Id, _cerrado.Id, _vigente.Id, segundo.Id];
+        var sinOriginales = await lector.DocumentosAutorizadosAsync(ids);
+        sinOriginales.Keys.Should().Equal(_vigente.Id);
+        sinOriginales[_vigente.Id].Select(d => d.DocumentoId).Should().Equal(_deEmpresa, _deTrabajador);
+        (await tec.AccesosLecturaInbound.SingleAsync()).ContratoAccesoId.Should().Be(segundo.Id,
+            "el listado autorizado sin originales también deja una traza");
+
+        var propia = await tec.Empresas.SingleAsync(e => e.EsPropia);
+        var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        tec.TiposDocumento.Add(tipo);
+        await tec.SaveChangesAsync();
+        var original = Documento.DeEmpresa(propia.Id, tipo.Id, _hoy, VigenciaDocumento.NoCaduca, "z/empresa.pdf");
+        tec.Documentos.Add(original);
+        await tec.SaveChangesAsync();
+
+        var porContrato = await lector.DocumentosAutorizadosAsync(ids);
+        porContrato.Keys.Should().BeEquivalentTo([_vigente.Id, segundo.Id]);
+        porContrato[segundo.Id].Should().ContainSingle().Which.DocumentoId.Should().Be(original.Id);
+        porContrato[_vigente.Id].Should().Equal(sinOriginales[_vigente.Id]);
+        var accesos = await tec.AccesosLecturaInbound.ToListAsync();
+        accesos.Should().HaveCount(2).And.OnlyContain(a => a.Tipo == TipoAccesoLecturaInbound.Listado
+            && a.ConsentimientoId == consentimiento.Id && a.ContratoAccesoId == segundo.Id);
+        (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(2).And.OnlyContain(
+            a => a.Tipo == TipoAccesoLecturaInbound.Listado && a.ContratoAccesoId == _vigente.Id);
+        foreach (var id in porContrato.Keys)
+            porContrato[id].Should().Equal(await lector.DocumentosAutorizadosAsync(id));
+
+        var cola = await ColaDeLaMuestraAsync(ids, new AlcanceDatosServiceFalso());
+        cola.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (segundo.Id, original.Id)]);
+        (await tec.AccesosLecturaInbound.CountAsync()).Should().Be(4);
+        (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task La_revocacion_entre_la_autorizacion_y_el_listado_agrupado_no_entrega_originales_ni_deja_traza()
+    {
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var consentimiento = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+        var corte = new RevocarAntesDelListado(tec, consentimiento, _usuarioContratista);
+        await using var db = Contexto(_lector.Id, _usuarioLector, interceptor: corte);
+        var lector = new LectorDocumentosInboundEnBase(db);
+
+        var resultado = await lector.DocumentosAutorizadosAsync([_vigente.Id, _sinAutorizacion.Id]);
+
+        corte.Revocado.Should().BeTrue();
+        resultado.Should().BeEmpty();
+        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty();
+    }
+
+    private sealed class RevocarAntesDelListado(CaeManagerDbContext tec, ConsentimientoLecturaDocumental consentimiento,
+        Guid usuario) : DbCommandInterceptor
+    {
+        public bool Revocado { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal))
+            {
+                consentimiento.Revocar(usuario, DateTime.UtcNow);
+                await tec.SaveChangesAsync(cancellationToken);
+                Revocado = true;
+            }
+            return result;
+        }
+    }
+
+    private async Task<IReadOnlyList<DocumentoPendienteInboundDto>> ColaDeLaMuestraAsync(Guid[] ids, AlcanceDatosServiceFalso cartera,
+        List<string>? consultas = null)
+    {
+        var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
+        await using var db = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
+        var handler = new ObtenerColaValidacionInboundQueryHandler(
+            new ContratosDeLaMuestra(db, ids), cartera, usuario, new LectorDocumentosInboundEnBase(db),
+            db, db, db, db, new AutorizacionInboundQuePermite(), db);
+        return await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task La_cola_hace_siete_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
     {
         var ids = new[] { _vigente.Id, _sinAutorizacion.Id, _caducada.Id, _sinEmpresa.Id, _revocada.Id };
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
-        var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
         var consultas = new List<string>();
-        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
-            .AddInterceptors(new TenantSelladoInterceptor(tenant),
-                new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls),
-                new ConcurrenciaOptimistaInterceptor())
-            .LogTo((evento, _) => evento == RelationalEventId.CommandExecuted,
-                datos => consultas.Add(((CommandExecutedEventData)datos).Command.CommandText));
-        await using var db = new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+        await using var db = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
 
         // En los cuatro contratos sin Trabajadores asignados solo se lee el Documento de Empresa. Ya tiene veredicto.
         var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
@@ -49,14 +259,20 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         await db.SaveChangesAsync();
 
         IReadOnlyList<DocumentoPendienteInboundDto>? referencia = null;
+        var trazas = ids.Skip(1).ToList();
+        (await ColaDeLaMuestraAsync(trazas.ToArray(), new AlcanceDatosServiceFalso())).Should().BeEmpty(
+            "todos los originales de estos contratos ya tienen evidencia");
+        (await AccesosEnElTenantPropietarioAsync()).Select(a => a.ContratoAccesoId).Should().BeEquivalentTo(trazas);
         foreach (var cantidad in new[] { 1, 3, 5 })
         {
-            var muestra = new ContratosDeLaMuestra(db, ids.Take(cantidad).ToArray());
+            var contratos = ids.Take(cantidad).ToArray();
+            var muestra = new ContratosDeLaMuestra(db, contratos);
             var handler = new ObtenerColaValidacionInboundQueryHandler(
                 muestra, new AlcanceDatosServiceFalso(), usuario, new LectorDocumentosInboundEnBase(db),
                 db, db, db, db, new AutorizacionInboundQuePermite(), db);
             var consulta = new ObtenerColaValidacionInboundQuery();
             await handler.Handle(consulta, CancellationToken.None); // Calentamiento fuera de la medida.
+            trazas.AddRange(contratos);
             var tiempos = new double[5];
             for (var i = 0; i < tiempos.Length; i++)
             {
@@ -69,17 +285,24 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
                     [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador)]);
                 referencia ??= cola;
                 cola.Should().BeEquivalentTo(referencia);
-                // shortcut: la cota es la linea base actual del N+1 de H-5 (cinco consultas fijas y dos lecturas por contrato);
-                // se baja al cerrar H-5. Falla si el recuento sube, pero no si baja: una mejora legitima no rompe el test.
-                consultas.Count(sql => sql.Contains("app_inbound_autorizacion_del_contrato")).Should().BeLessThanOrEqualTo(cantidad);
-                consultas.Count(sql => sql.Contains("app_inbound_documentos_autorizados")).Should().BeLessThanOrEqualTo(cantidad);
-                // Cordura: sin esta cota inferior el test pasaria en vacio si el LogTo dejara de capturar consultas.
-                consultas.Count(sql => sql.Contains("app_inbound_documentos_autorizados")).Should().BeGreaterThan(0);
-                consultas.Count.Should().BeLessThanOrEqualTo(5 + 2 * cantidad);
+                consultas.Should().HaveCount(7);
+                ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
+                ComprobarFuncionCorrelacionada(consultas[6], "app_inbound_documentos_autorizados");
+
+                trazas.AddRange(contratos);
+                var accesos = await AccesosEnElTenantPropietarioAsync();
+                accesos.Should().OnlyContain(a => a.Tipo == TipoAccesoLecturaInbound.Listado && a.ConsentimientoId == _consentimiento);
+                accesos.Select(a => a.ContratoAccesoId).Should().BeEquivalentTo(trazas);
             }
             salida.WriteLine($"H-5 con {cantidad} contratos y dos pendientes, {consultas.Count} consultas EF.");
             salida.WriteLine($"Mediana de cinco ejecuciones con {cantidad} contratos, {tiempos.Order().ElementAt(2):F2} ms.");
         }
+    }
+
+    private static void ComprobarFuncionCorrelacionada(string consulta, string funcion)
+    {
+        consulta.Should().ContainEquivalentOf("(VALUES (").And.ContainEquivalentOf("lateral");
+        consulta.Split(funcion, StringSplitOptions.None).Should().HaveCount(2, "la función aparece una sola vez");
     }
 
     // Solo acota los datos de entrada. La consulta conserva los filtros de EF y el lector entre Tenants.
