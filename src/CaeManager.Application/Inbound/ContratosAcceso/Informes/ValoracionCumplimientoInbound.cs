@@ -150,16 +150,17 @@ internal static class ValoracionCumplimientoInbound
             return null;
 
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
+        var evidenciasDelCentro = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .ToListAsync(cancellationToken);
         var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
+            contratosContext, evidenciasContext, centroId, candidatos, evidenciasDelCentro, null,
             contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
             cancellationToken);
-        if (soloTrabajadoresConfirmados)
-            await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
-                contratosContext, evidencias, centroId, null, cancellationToken);
+        var evidencias = soloTrabajadoresConfirmados
+            ? await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
+                contratosContext, evidenciasDelCentro, centroId, null, cancellationToken)
+            : evidenciasDelCentro;
 
         // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
         // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por

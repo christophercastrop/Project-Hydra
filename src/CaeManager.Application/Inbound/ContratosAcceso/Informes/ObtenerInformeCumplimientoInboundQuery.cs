@@ -2,6 +2,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
@@ -50,9 +51,10 @@ public record InformeCumplimientoInboundDto(IReadOnlyList<CumplimientoCentroDto>
 /// Informe de cumplimiento documental del Tenant TCE del Gestor CAE (IN-53a): por Centro y por Empresa contratista, cuántos
 /// requisitos de la Empresa y de sus Trabajadores están al día y cuántos no, con totales. Sin parámetros: lo que lee lo acota
 /// el Tenant del contexto y su RLS y la Asignación de Cartera del actor, nunca una coordenada que llegue en la petición.
+/// Sin línea Inbound vigente devuelve <c>null</c> porque no se pueden consultar las asignaciones confirmadas.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimientoInboundDto>;
+public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimientoInboundDto?>;
 
 /// <summary>
 /// <b>Qué es «al día».</b> No hay un segundo criterio: usa <see cref="ValoradorRequisitoInbound"/>, el mismo que «Aptos hoy» y
@@ -99,16 +101,19 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
-    ICurrentUserService usuario)
-    : IRequestHandler<ObtenerInformeCumplimientoInboundQuery, InformeCumplimientoInboundDto>
+    ICurrentUserService usuario,
+    ISender mediador)
+    : IRequestHandler<ObtenerInformeCumplimientoInboundQuery, InformeCumplimientoInboundDto?>
 {
-    public async Task<InformeCumplimientoInboundDto> Handle(
+    public async Task<InformeCumplimientoInboundDto?> Handle(
         ObtenerInformeCumplimientoInboundQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return InformeCumplimientoInboundDto.Vacio;
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return InformeCumplimientoInboundDto.Vacio;
+        if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
+            return null;
 
         var hoy = DiaDeNegocio.Hoy();
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratosContext, alcanceDatos, hoy, cancellationToken);

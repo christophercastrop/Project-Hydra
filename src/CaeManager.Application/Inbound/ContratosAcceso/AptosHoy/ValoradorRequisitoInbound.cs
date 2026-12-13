@@ -137,11 +137,11 @@ internal static class ValoradorRequisitoInbound
 {
     /// <summary>
     /// Conserva las evidencias de Empresa y solo las de Trabajadores con asignación confirmada y vigente.
-    /// Se aplica después de recoger los «No apto» del Centro, que también cuentan desde otros contratos.
+    /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
     /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el Centro.
     /// </summary>
-    public static async Task FiltrarTrabajadoresConfirmadosAsync(
-        IContratosAccesoQueryContext contratosContext, List<EvidenciaInbound> evidencias,
+    public static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarTrabajadoresConfirmadosAsync(
+        IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
         Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken)
     {
         var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
@@ -153,8 +153,8 @@ internal static class ValoradorRequisitoInbound
                 asignacionesConfirmadas.Add((tenantTecId, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
         }
 
-        evidencias.RemoveAll(e => e.TrabajadorOrigenId is { } trabajador
-            && !asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroId)));
+        return evidencias.Where(e => e.TrabajadorOrigenId is not { } trabajador
+            || asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroId))).ToList();
     }
 
     /// <summary>

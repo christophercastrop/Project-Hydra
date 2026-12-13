@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
@@ -99,6 +100,18 @@ public class ObtenerReclamacionRequisitosInboundTests
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar);
         (await Consultar()).EmpresasContratistas.Single().Pendientes.Where(p => p.TrabajadorOrigenId == pilar)
             .Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(new[] { _contrato.Id, otro.Id });
+    }
+
+    [Fact]
+    public async Task Sin_linea_Inbound_vigente_la_reclamacion_no_devuelve_ni_siquiera_el_seguro_de_Empresa_pendiente()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var mediador = new MediatorFalso { Respuesta = false };
+
+        var resultado = await CrearHandler(mediador).Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None);
+
+        resultado.Should().BeNull();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<LineaInboundVigenteQuery>();
     }
 
     [Fact]
@@ -713,13 +726,18 @@ public class ObtenerReclamacionRequisitosInboundTests
         ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.OlasDelDia)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
-        var handler = new ObtenerReclamacionRequisitosInboundQueryHandler(
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, puerta, alcance);
+        return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None)
+            ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
+    }
+
+    private ObtenerReclamacionRequisitosInboundQueryHandler CrearHandler(
+        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
+        new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
             _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
-        return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
-    }
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador);
 
     private ContratoAcceso Contrato(Guid centroId, Guid empresaId, Guid? clienteId = null, DateOnly? inicio = null)
     {

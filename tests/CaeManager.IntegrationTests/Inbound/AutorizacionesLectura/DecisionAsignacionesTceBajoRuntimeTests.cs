@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Plataforma;
@@ -25,9 +26,11 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using CaeManager.IntegrationTests.Operaciones;
@@ -255,14 +258,21 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
             var alcance = new AlcanceDatosServiceFalso();
             var puerta = new PuertaQuePermite();
+            using var servicios = new ServiceCollection()
+                .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                    contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+                .BuildServiceProvider();
+            var mediador = new Mediator(servicios);
             var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario)
-                .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
             informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, contratosDeLuis.Length));
 
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario)
-                .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None);
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             var pendientes = reclamacion.EmpresasContratistas.Single().Pendientes;
             pendientes.Should().OnlyContain(p => p.TrabajadorOrigenId == _trabajadorLuis);
             pendientes.Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(contratosDeLuis);

@@ -140,7 +140,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Con filtro, solo las evidencias de ese Trabajador y las de la Empresa contratista (sin Trabajador): las de otros
         // Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
+        var evidenciasDelCentro = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .Where(e => trabajadorId == null || e.TrabajadorOrigenId == null || e.TrabajadorOrigenId == trabajadorId)
             .ToListAsync(cancellationToken);
@@ -150,7 +150,7 @@ internal sealed class EvaluadorAptitudInbound(
         // completa vive en ValoradorRequisitoInbound, que comparte con el informe de cumplimiento). Los de los contratos
         // visibles del Centro, cuenten o no, se suman como ajenos a cada contrato.
         var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, candidatos, evidencias, trabajadorId,
+            contratosContext, evidenciasContext, centroId, candidatos, evidenciasDelCentro, trabajadorId,
             contrato => porCartera
                 ? ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken)
                 : Task.FromResult(true),
@@ -164,8 +164,8 @@ internal sealed class EvaluadorAptitudInbound(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, ignorarInicioDelContrato: false,
             cancellationToken);
 
-        await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
-            contratosContext, evidencias, centroId, trabajadorId, cancellationToken);
+        var evidencias = await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
+            contratosContext, evidenciasDelCentro, centroId, trabajadorId, cancellationToken);
 
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);
