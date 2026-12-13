@@ -330,6 +330,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         Confirmar(cut);
 
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[20].ToString());
+        cut.Render(p => p.Add(x => x.Id, ids[20]));
+        _mediador.Consultas.Should().Be(2, "solo la ficha de destino relee la cola tras el veredicto");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var pagina = (await servicio.ObtenerColaAsync(new(Numero: 2))).Valor!;
         pagina.Numero.Should().Be(1);
@@ -348,6 +350,46 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         _mediador.Comandos.Should().ContainSingle();
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[0].ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_aviso_permite_deshacer_mientras_se_relee_la_cola_tras_el_ultimo_veredicto(bool deshacer)
+    {
+        var id = PrepararEmpate(1).Single();
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        Pulsar(cut, "Validar");
+        var espera = _mediador.RetenerLectura();
+        _mediador.RegistroAsincrono = true;
+        var envio = cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new());
+        var lectura = await _mediador.InicioLectura;
+        try
+        {
+            _mediador.Comandos.Should().ContainSingle();
+            await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Deshacer ("));
+            cut.FindComponent<DialogoConfirmacion>().Instance.Visible.Should().BeFalse();
+            if (deshacer)
+            {
+                _mediador.Espera = null;
+                await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
+                lectura.IsCancellationRequested.Should().BeTrue();
+                _mediador.Deshechos.Should().ContainSingle();
+            }
+        }
+        finally
+        {
+            espera.TrySetResult();
+            await envio;
+        }
+
+        navegacion.Uri.Should().Be(origen);
+        if (deshacer)
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+        else
+            cut.Markup.Should().Contain("No te queda nada por validar");
     }
 
     [Fact]
@@ -386,7 +428,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public async Task Un_fallo_del_selector_descarta_las_filas_pero_permite_reintentar_con_el_borrador_intacto()
+    public async Task Un_fallo_del_selector_oculta_el_resumen_y_permite_reintentar_con_el_borrador_intacto()
     {
         var ids = PrepararEmpate(21);
         var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
@@ -400,15 +442,37 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find(".vd-pendientes-panel [role=alert]").TextContent.Should().Contain("documentos pendientes");
         cut.Find("section.vd-datos").TextContent.Should().Be(documento);
         cut.Find("textarea").GetAttribute("value").Should().Be("Falta la firma.");
+        cut.Find(".vd-siguiente").GetAttribute("title").Should().Be("siguiente documento");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
-        var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[0]);
-        (await servicio.ValidarAsync(new(ids[0], fila.FechaEmision, fila.FechaVencimiento, true, []))).Aceptada.Should().BeFalse();
+        var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[1]);
+        (await servicio.ValidarAsync(new(ids[1], fila.FechaEmision, fila.FechaVencimiento, true, []))).Aceptada.Should().BeFalse();
         _mediador.Comandos.Should().BeEmpty();
 
         _mediador.Espera = null;
         Pulsar(cut, "Reintentar");
         cut.Find(EstadoPagina).TextContent.Should().Be("Página 2 de 2");
         cut.Find("textarea").GetAttribute("value").Should().Be("Falta la firma.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_fallar_el_selector_el_Command_decide_si_se_puede_validar_o_rechazar_la_fila_abierta(bool validar)
+    {
+        var ids = PrepararEmpate(21);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        cut.Find(".vd-pendientes-boton").Click();
+        _mediador.RetenerLectura().SetException(new InvalidOperationException());
+        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var fila = _mediador.Cola.Single(d => Fila(d.DocumentoOrigenId) == ids[0]);
+        var resultado = validar
+            ? await servicio.ValidarAsync(new(ids[0], fila.FechaEmision, fila.FechaVencimiento, true, []))
+            : await servicio.RechazarAsync(new(ids[0], "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento));
+
+        resultado.Aceptada.Should().BeTrue();
+        _mediador.Comandos.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(fila.DocumentoOrigenId);
     }
 
     [Fact]
@@ -742,6 +806,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         private TaskCompletionSource<CancellationToken>? _inicio;
         public Task<CancellationToken> InicioLectura => _inicio!.Task.WaitAsync(TimeSpan.FromSeconds(5));
         public TaskCompletionSource? Espera { get; set; }
+        public bool RegistroAsincrono { get; set; }
 
         public TaskCompletionSource RetenerLectura()
         {
@@ -771,6 +836,8 @@ public class ValidacionInboundConBackendTests : BunitContext
                 DeshacerVeredictoInboundCommand deshacer => Deshacer(deshacer),
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
+            if (request is RegistrarVeredictoInboundCommand && RegistroAsincrono)
+                await Task.Yield();
             if (request is ObtenerColaValidacionInboundQuery && Espera is { } espera)
             {
                 _inicio!.SetResult(cancellationToken);

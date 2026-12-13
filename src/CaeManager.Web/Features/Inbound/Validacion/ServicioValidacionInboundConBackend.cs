@@ -80,7 +80,9 @@ public sealed class ServicioValidacionInboundConBackend(
             }
             catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                _filas.Clear();
+                _filas = consulta?.DocumentoAbierto is { } abierto && _filas.TryGetValue(abierto, out var fila)
+                    ? new() { [abierto] = fila }
+                    : [];
                 throw;
             }
         }, cancellationToken);

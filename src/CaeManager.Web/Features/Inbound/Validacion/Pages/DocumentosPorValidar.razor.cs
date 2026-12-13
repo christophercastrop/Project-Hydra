@@ -41,7 +41,7 @@ public partial class DocumentosPorValidar : IDisposable
     private bool _enviandoLote;
     private LoteRegistrado? _loteHecho;
 
-    private bool HayDatos => !_error && !_noDisponible && _hayBase;
+    private bool HayDatos => !_error && !_noDisponible && _hayBase && _cola is not null;
 
     private FiltrosCola Filtros => new(
         _busqueda, _req,

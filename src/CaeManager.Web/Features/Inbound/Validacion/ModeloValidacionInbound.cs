@@ -23,7 +23,7 @@ public enum ResultadoLectura
     ConError
 }
 
-/// <summary>Cuánto lleva un documento en la cola, para el filtro de antigüedad.</summary>
+/// <summary>Tiempo desde la subida del original, para el filtro de antigüedad.</summary>
 public enum TramoAntiguedad
 {
     MenosDe24h,

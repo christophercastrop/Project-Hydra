@@ -192,7 +192,7 @@ public partial class ValidacionDocumento : IDisposable
         get
         {
             if (SiguienteId is not { } siguiente) return null;
-            var resumen = _cola?.Resumen(siguiente);
+            var resumen = _errorSelector ? null : _cola?.Resumen(siguiente);
             return resumen is null ? TextosValidacion["SiguienteDocumento"] : $"{resumen.Titular} · {resumen.Requerimiento}";
         }
     }
@@ -524,18 +524,23 @@ public partial class ValidacionDocumento : IDisposable
 
             _resuelto = true;
             _selectorAbierto = false;
-            await CambiarPaginaAsync(_cola?.Numero ?? 1);
-            if (_desechada || documentoId != Id) return;
+            _confirmandoValidar = false;
+            StateHasChanged();
 
             if (_pasarAlSiguiente)
             {
                 // Desde un enlace a la última fila pueden quedar pendientes anteriores.
                 var siguiente = SiguienteId ?? _ids.Where(x => !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
                 if (siguiente is { } id)
+                {
                     Navegacion.NavigateTo($"/inbound/validacion/{id}");
-                else
-                    _terminado = true;
+                    return;
+                }
             }
+
+            await CambiarPaginaAsync(_cola?.Numero ?? 1);
+            if (_desechada || documentoId != Id || !_resuelto) return;
+            if (_pasarAlSiguiente) _terminado = true;
         }
         finally
         {

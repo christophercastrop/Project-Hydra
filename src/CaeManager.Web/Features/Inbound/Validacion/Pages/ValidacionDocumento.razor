@@ -95,7 +95,7 @@
                         @if (_errorSelector)
                         {
                             <p role="alert">@TextosValidacion["ErrorCargaPendientes"]</p>
-                            <button type="button" @onclick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</button>
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</Boton>
                         }
                         else if (Pendientes.Count == 0)
                         {
