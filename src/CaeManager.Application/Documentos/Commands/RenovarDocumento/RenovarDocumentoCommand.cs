@@ -50,6 +50,9 @@ public record RenovarDocumentoCommand(
 
     /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
     internal bool DifierePublicacion { get; init; }
+
+    /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
+    internal Action<Guid>? RegistrarAlta { get; init; }
 }
 
 public class RenovarDocumentoCommandValidator : AbstractValidator<RenovarDocumentoCommand>
@@ -251,6 +254,7 @@ public class RenovarDocumentoCommandHandler(
                 nuevo.Id, usuarioId, TipoAnalisisDocumento.VerificacionFirmaDigital));
         }
 
+        request.RegistrarAlta?.Invoke(nuevo.Id);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return nuevo;
