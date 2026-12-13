@@ -1,12 +1,12 @@
 using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
-using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -50,8 +50,8 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
             {
                 case ObtenerEmpresasContratistasQuery:
                     return new[] { new EmpresaContratistaOpcionDto(empresaContratista, "Montajes Sur", "B12345674") };
-                case ObtenerCentrosParaSelectorQuery:
-                    return new[] { new CentroSelectorDto(centro, "Planta Norte", "Delta", "Delta", clienteEmpresarial) };
+                case ObtenerCentrosParaAltaContratoAccesoQuery:
+                    return new[] { new CentroParaAltaContratoAccesoDto(centro, "Planta Norte", clienteEmpresarial, "Delta") };
                 case ObtenerContratosAccesoQuery { SoloProximosAVencer: true }:
                     return Array.Empty<ContratoAccesoDto>();
                 case ObtenerContratosAccesoQuery:

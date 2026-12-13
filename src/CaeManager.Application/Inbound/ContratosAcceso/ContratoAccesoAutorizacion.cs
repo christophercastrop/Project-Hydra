@@ -54,6 +54,14 @@ public static class ContratoAccesoAutorizacion
     }
 
     /// <summary>
+    /// La cartera de Clientes empresariales con la que se decide <see cref="VisibleAsync"/>, para acotar una lista de
+    /// elección (el selector de Centros del alta) al mismo universo que acepta el alta.
+    /// </summary>
+    public static Task<IReadOnlyList<Guid>?> CarteraDeClientesEmpresarialesAsync(
+        IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        CarteraAsync(alcanceDatos, cancellationToken);
+
+    /// <summary>
     /// Los Clientes empresariales de la cartera del actor, o <c>null</c> si no tiene recorte. Un solo sitio para las dos
     /// formas de la regla (y para la lista congelada de nombres legacy, que solo puede decrecer).
     /// </summary>
