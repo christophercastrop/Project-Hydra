@@ -526,6 +526,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         aceptado.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
         (await EstadoAsync(_pendiente)).Should().Be("Activo");
         (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+        (await AvisosDeVinculoAsync(_pendiente)).Should().Equal([_tce.Id],
+            "la confirmación corre en el contexto del Tenant TEC, pero el recálculo es del Tenant TCE propietario del contrato");
 
         var rechazado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
             new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default));
@@ -1051,6 +1053,24 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         await using var comando = new NpgsqlCommand("""SELECT "Estado" FROM public."ContratosAcceso" WHERE "Id" = @id""", conexion);
         comando.Parameters.AddWithValue("id", contrato);
         return (string)(await comando.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>Tenants propietarios de los avisos de recálculo que publicó el vínculo efectivo, leídos sin RLS.</summary>
+    private async Task<List<Guid>> AvisosDeVinculoAsync(Guid contrato)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """
+            SELECT "TenantId" FROM public."EventosBandejaSalida"
+            WHERE "AgregadoId" = @id AND "Tipo" = 'Inbound.RecalcularCumplimiento'
+            """, conexion);
+        comando.Parameters.AddWithValue("id", contrato);
+        await using var lector = await comando.ExecuteReaderAsync();
+        var tenants = new List<Guid>();
+        while (await lector.ReadAsync())
+            tenants.Add(lector.GetGuid(0));
+        return tenants;
     }
 
     /// <summary>Filas de auditoría de una decisión sobre el contrato, en el Tenant TEC y con su Administrador como Actor real.</summary>

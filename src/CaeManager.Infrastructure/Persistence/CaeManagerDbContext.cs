@@ -66,6 +66,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace CaeManager.Infrastructure.Persistence;
@@ -354,12 +355,27 @@ public partial class CaeManagerDbContext(
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound estado) => EstadosCumplimientoInbound.Add(estado);
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound cambio) => CambiosCumplimientoInbound.Add(cambio);
 
-    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.SerializarRecalculoAsync(Guid contratoId)
-    {
-        if (Database.CurrentTransaction is null || TenantPropietarioId is not { } tenantId)
-            throw new InvalidOperationException("El recálculo de cumplimiento Inbound requiere una transacción del Tenant TCE.");
+    public DbSet<CaeManager.Domain.Inbound.Cumplimiento.VigenciaCumplimientoInbound> VigenciasCumplimientoInbound => Set<CaeManager.Domain.Inbound.Cumplimiento.VigenciaCumplimientoInbound>();
+    IQueryable<CaeManager.Domain.Inbound.Cumplimiento.VigenciaCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.VigenciasCumplimientoInbound => VigenciasCumplimientoInbound;
+    void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.VigenciaCumplimientoInbound vigencia) => VigenciasCumplimientoInbound.Add(vigencia);
 
-        return EstadoMaterializado.CerrojosEstadoMaterializado.BloquearAsync(this, [$"cumplimiento_inbound:{tenantId}:{contratoId}"], compartido: false);
+    Task<T> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.EnLecturaConfirmadaAsync<T>(
+        Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken) =>
+        InstantaneaDeLectura.EjecutarConfirmadaAsync(this, lectura, cancellationToken);
+
+    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.EsperarRecalculoAsync(Guid contratoId) =>
+        BloquearCumplimientoAsync(contratoId, compartido: true);
+
+    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.SerializarRecalculoAsync(Guid contratoId) =>
+        BloquearCumplimientoAsync(contratoId, compartido: false);
+
+    private Task BloquearCumplimientoAsync(Guid contratoId, bool compartido)
+    {
+        if (Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted
+            || TenantPropietarioId is not { } tenantId)
+            throw new InvalidOperationException("El cumplimiento Inbound requiere una transacción READ COMMITTED del Tenant TCE.");
+
+        return EstadoMaterializado.CerrojosEstadoMaterializado.BloquearAsync(this, [$"cumplimiento_inbound:{tenantId}:{contratoId}"], compartido);
     }
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> AutorizacionesLecturaDocumental => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaDocumental => AutorizacionesLecturaDocumental;
@@ -678,6 +694,16 @@ public partial class CaeManagerDbContext(
 
 
     internal Guid? TenantPropietarioId => tenantActual.TenantId;
+
+    // La subida necesita otra conexión de tráfico con el mismo Tenant, filtros e interceptores tras tomar el bloqueo.
+    // Límite: cada subida de un Trabajador ocupa dos conexiones a la vez. Si tantas subidas simultáneas como plazas tiene
+    // el pool retienen la primera, todas esperan la segunda hasta agotar el tiempo de conexión y fallan sin escribir.
+    private readonly DbContextOptions<CaeManagerDbContext> _opciones = options;
+    internal Guid? TransaccionConAsignacionBloqueada { get; set; }
+    internal CaeManagerDbContext? CrearLecturaDeSubida() =>
+        TransaccionConAsignacionBloqueada is { } id && Database.CurrentTransaction?.TransactionId == id
+            ? new(_opciones, dataProtectionProvider, tenantActual)
+            : null;
 
     // Z5-7: se sobrescribe la sobrecarga con acceptAllChangesOnSuccess porque es la que
     // invocan todas las demás (SaveChangesAsync(ct) incluida): así ningún camino de guardado

@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -21,13 +23,74 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 /// </summary>
 public partial class VinculoContratoPorCifBajoRuntimeTests
 {
+    private static Task<bool> CarteraVigente(CancellationToken _) => Task.FromResult(true);
+
+    [Fact]
+    public async Task Si_se_pierde_la_Asignacion_de_Cartera_durante_el_bloqueo_no_queda_vinculo_ni_auditoria()
+    {
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var contrato = await contexto.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _contrato);
+        var cartera = new CarteraMemoizada(contrato.ClienteEmpresarialId);
+        var handler = new VincularTenantContratistaCommandHandler(new ContratoAccesoRepository(contexto),
+            cartera, new PuertaQuePermite(), new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)), cartera);
+
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var bloqueo = await conexion.BeginTransactionAsync();
+        await using (var comando = new NpgsqlCommand(
+            """SELECT 1 FROM public."ContratosAcceso" WHERE "Id" = @id FOR UPDATE""", conexion, bloqueo))
+        {
+            comando.Parameters.AddWithValue("id", _contrato);
+            (await comando.ExecuteScalarAsync()).Should().Be(1);
+        }
+
+        var intento = handler.Handle(new(_contrato, contrato.Version), default);
+        await EsperarABloqueoAsync("transactionid", intento);
+        cartera.Revocar();
+        await bloqueo.CommitAsync();
+
+        (await intento).Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
+        (await VersionAsync(_contrato)).Should().Be(contrato.Version);
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+        (await EscalarAsync($"""SELECT "Accion" FROM "RegistrosAuditoria" WHERE "EntidadId" = '{_contrato}'""")).Should().BeNull();
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(0);
+    }
+
+    private sealed class PuertaQuePermite : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class CarteraMemoizada(Guid clienteEmpresarialId) : AlcanceDatosServiceFalso(clienteIds: []),
+        IAlcanceDatosService, IInvalidadorAlcance
+    {
+        private IReadOnlyList<Guid>? _memo;
+        private volatile bool _revocada;
+
+        Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>?>(_memo ??= _revocada ? [] : [clienteEmpresarialId]);
+
+        public void Revocar() => _revocada = true;
+        public void Invalidar() => _memo = null;
+    }
+
+    [Fact]
+    public async Task El_adaptador_confirma_el_contador_incluso_sin_coincidencia()
+    {
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+        (await vinculo.VincularAsync(_contratoSinTenant, await VersionAsync(_contratoSinTenant), CarteraVigente))
+            .Should().Be(ResultadoVinculoPorCif.SinCoincidencia);
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(1);
+    }
+
     [Fact]
     public async Task El_adaptador_vincula_y_escribe_una_fila_Modificado_del_contrato_con_el_Usuario_firmado()
     {
         var version = await VersionAsync(_contrato);
 
         await using (var contexto = ContextoRuntime(_tce.Id))
-            (await new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)).VincularAsync(_contrato, version))
+            (await new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)).VincularAsync(_contrato, version, CarteraVigente))
                 .Should().Be(ResultadoVinculoPorCif.Vinculado);
 
         (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().Be(_tec.Id.ToString());
@@ -52,21 +115,21 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
             var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
             await using (var transaccion = await contexto.Database.BeginTransactionAsync())
             {
-                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version))
+                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
                     .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
                 await transaccion.RollbackAsync();
             }
 
             using (new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
             {
-                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version))
+                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
                     .Should().ThrowAsync<InvalidOperationException>("también una transacción ambiental, en la que Npgsql se alista")
                     .WithMessage("*transacción*");
             }
 
             (await ContarTrazaAsync(_tce.Id)).Should().Be(0, "ninguno de los dos llegó a la función");
             (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
-            (await vinculo.VincularAsync(_contrato, version)).Should().Be(ResultadoVinculoPorCif.Vinculado,
+            (await vinculo.VincularAsync(_contrato, version, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.Vinculado,
                 "control: fuera de la transacción se vincula");
         }
 

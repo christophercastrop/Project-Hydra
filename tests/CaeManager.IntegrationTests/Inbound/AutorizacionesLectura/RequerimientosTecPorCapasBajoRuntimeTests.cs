@@ -308,8 +308,11 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         Capas(filas, _espana).Should().Contain(("centro", "DeCentro"), "la capa del Centro sigue contando");
     }
 
-    [Fact]
-    public async Task El_Tenant_TEC_solo_pide_el_permiso_al_Trabajador_con_modalidad_Extranjero()
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.ReadCommitted)]
+    public async Task El_permiso_del_Trabajador_extranjero_exige_una_instantanea_suficiente_en_la_transaccion_abierta(
+        System.Data.IsolationLevel aislamiento)
     {
         Guid extranjero;
         await using (var tec = Contexto(_tec.Id))
@@ -328,7 +331,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
-        await using var transaccion = await conexion.BeginTransactionAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync(aislamiento);
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, tenantOrigenId: _tec.Id, usuarioId: _usuarioTec,
             local: true, transaccion: transaccion);
         var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
@@ -340,7 +343,13 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             new LectorRequerimientosTecEnBase(contexto), contexto, contexto, contexto, contexto, contexto, contexto,
             usuario, new AutorizacionInbound(usuario), new LectorVeredictosTecEnBase(contexto));
 
-        var filas = await consulta.Handle(new ObtenerRequerimientosTecQuery(), CancellationToken.None);
+        var leer = () => consulta.Handle(new ObtenerRequerimientosTecQuery(), CancellationToken.None);
+        if (aislamiento == System.Data.IsolationLevel.ReadCommitted)
+        {
+            await leer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*REPEATABLE READ*");
+            return;
+        }
+        var filas = await leer();
 
         IEnumerable<Guid> Sujetos(string clave) => filas
             .Where(f => f.ContratoAccesoId == _espana && f.Niveles.Any(n => n.RequisitoId == _requisitos[clave]))
@@ -366,6 +375,38 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         Claves(filas, _espana).Should().NotContain("no aplica todos").And.Contain("no aplica futuro");
         Claves(filas, _francia).Should().Contain("no aplica todos", "el «No aplica» es del contrato de España");
+    }
+
+    [Fact]
+    public async Task El_No_aplica_se_conserva_sin_asignacion_y_tras_el_rechazo_para_la_ranura_anterior()
+    {
+        async Task<Guid[]> SujetosAsync() =>
+            Fila(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec), _espana, "no aplica sujeto").NoAplicaSujetoIds;
+
+        (await SujetosAsync()).Should().Equal([_pilar]);
+        var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tce.Id, _espana, _centro, _pilar, _usuarioTec, DateTime.UtcNow);
+        await using (var tec = Contexto(_tec.Id))
+        {
+            tec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            await tec.SaveChangesAsync();
+        }
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(1);
+        (await SujetosAsync()).Should().Equal([_pilar]);
+
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tce.Id, tenantOrigenId: _tce.Id, usuarioId: _usuarioTce,
+            local: true, transaccion: transaccion);
+        await using var rechazo = new NpgsqlCommand(
+            "SELECT public.app_inbound_tce_decidir_asignacion(@contrato, @asignacion, false, false)", conexion, transaccion);
+        rechazo.Parameters.AddWithValue("contrato", _espana);
+        rechazo.Parameters.AddWithValue("asignacion", asignacion.Id);
+        (await rechazo.ExecuteScalarAsync()).Should().Be("RechazadaTrasConfirmar");
+        await transaccion.CommitAsync();
+
+        (await SujetosAsync()).Should().Equal([_pilar]);
     }
 
     [Fact]
