@@ -136,6 +136,29 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Guardadas.Single().DeSerie.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("Vencimiento a 30 días", "Días antes del vencimiento", 5, 0)]
+    [InlineData("Vencimiento a 30 días", "Repetir cada cuántos días", 30, 5)]
+    [InlineData("Rechazado o pendiente", "Repetir cada cuántos días", 0, 5)]
+    public async Task Los_campos_de_dias_conservan_el_cero_inicial_al_teclear_y_guardan_el_entero(
+        string regla, string etiqueta, int dias, int repeticion)
+    {
+        _reglas.Datos = ReglasEjemplo();
+        var cut = ReglasConGuardado();
+        cut.Find($"button[aria-label='Editar la regla {regla}']").Click();
+        var selector = $"input[aria-label='{etiqueta}']";
+
+        await cut.Find(selector).InputAsync("05");
+
+        var campo = cut.FindComponents<CampoTexto>().Single(c => c.FindAll(selector).Count == 1);
+        campo.Instance.Valor.Should().Be("05", "si el editor devuelve «5» antes de perder el foco, CampoTexto recrea el input");
+        Guardar(cut).Click();
+        await cut.WaitForAssertionAsync(() => _reglas.Guardadas.Should().ContainSingle());
+        var guardada = _reglas.Guardadas.Single();
+        guardada.DiasUmbral.Should().Be(dias);
+        guardada.RepetirCadaDias.Should().Be(repeticion);
+    }
+
     [Fact]
     public void La_logica_de_las_reglas_dice_cuando_y_a_quien_y_pide_lo_que_falta()
     {
