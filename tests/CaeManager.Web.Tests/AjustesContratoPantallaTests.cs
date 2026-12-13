@@ -5,8 +5,8 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
-using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -354,8 +354,8 @@ public class AjustesContratoPantallaTests : BunitContext
     [InlineData(true, true)]
     public async Task La_inclusion_comprueba_la_tolerancia_del_tipo_antes_de_enviar(bool editar, bool admite)
     {
-        var tipo = _mediador.Tipo with { AdmiteTolerancia = admite };
-        _mediador.Tipo = tipo;
+        var tipo = _mediador.Tipos.Single() with { AdmiteTolerancia = admite };
+        _mediador.Tipos = [tipo];
         var ajuste = new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), Hoy, null, "Exigencia local", null, Atributos(null));
         var inclusion = new InclusionContratoDto(tipo.Id, tipo.Nombre, EntidadRequisito.Empresa, ajuste) { AdmiteTolerancia = admite };
         var panel = Panel(Lectura() with { Requisitos = [], Inclusiones = editar ? [inclusion] : [] });
@@ -381,10 +381,15 @@ public class AjustesContratoPantallaTests : BunitContext
     [Fact]
     public async Task Se_puede_incluir_un_tipo_sin_plantilla_y_su_nivel_no_ofrece_No_aplica()
     {
-        var tipo = _mediador.Tipo;
+        var tipo = _mediador.Tipos.Single();
+        var otro = new TipoDocumentoParaIncluirDto(Guid.NewGuid(), "Acreditación", AmbitoAplicacion.Trabajador, true);
+        _mediador.Tipos = [tipo, otro];
         var panel = Panel(Lectura() with { Requisitos = [] });
         panel.Find("[data-accion=incluir-requisito]").Click();
-        panel.FindAll("select").First().Change(tipo.Id.ToString());
+        _mediador.Enviados.OfType<ObtenerTiposDocumentoParaIncluirQuery>().Single().ContratoAccesoId.Should().Be(_contrato);
+        var selector = panel.FindAll("select").First();
+        selector.QuerySelectorAll("option").Skip(1).Select(o => o.TextContent).Should().Equal(tipo.Nombre, otro.Nombre);
+        selector.Change(tipo.Id.ToString());
         panel.FindAll("textarea").Last().Input("Exigencia local");
         var atributos = Atributos(null);
         var incluido = new InclusionContratoDto(tipo.Id, tipo.Nombre, EntidadRequisito.Empresa,
@@ -408,7 +413,8 @@ public class AjustesContratoPantallaTests : BunitContext
     {
         var inicio = futura ? Hoy.AddDays(1) : Hoy;
         var ajuste = new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), inicio, null, "Exigencia local", null, Atributos(null));
-        var inclusion = new InclusionContratoDto(_mediador.Tipo.Id, _mediador.Tipo.Nombre, EntidadRequisito.Empresa, ajuste)
+        var tipo = _mediador.Tipos.Single();
+        var inclusion = new InclusionContratoDto(tipo.Id, tipo.Nombre, EntidadRequisito.Empresa, ajuste)
         {
             TipoArchivado = true,
         };
@@ -444,6 +450,17 @@ public class AjustesContratoPantallaTests : BunitContext
     }
 
     [Fact]
+    public void Si_se_pierde_la_gestion_antes_de_abrir_el_selector_se_avisa_y_se_releen_las_acciones()
+    {
+        var panel = Panel(Lectura());
+        _mediador.Gestionable = false;
+        panel.Find("[data-accion=incluir-requisito]").Click();
+
+        panel.Find("[role=alert]").TextContent.Should().Be("No tienes permiso para cambiar los requisitos de este contrato de acceso.");
+        panel.FindAll("textarea, [data-accion=crear-ajuste], [data-accion=incluir-requisito]").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Sin_gestion_se_lee_el_ajuste_pero_no_se_ofrecen_acciones()
     {
         _mediador.Gestionable = false;
@@ -466,8 +483,8 @@ public class AjustesContratoPantallaTests : BunitContext
         public Error? ErrorAlCambiar { get; set; }
         public Error? ErrorAlAcabar { get; set; }
         public List<object> Enviados { get; } = [];
-        public TipoDocumentoListaDto Tipo { get; set; } = new(Guid.NewGuid(), "Seguro de responsabilidad civil", null, false, 1,
-            AmbitoAplicacion.Empresa, default, default, null, null, null, null, false, false, false, default, []);
+        public IReadOnlyList<TipoDocumentoParaIncluirDto> Tipos { get; set; } =
+            [new(Guid.NewGuid(), "Seguro de responsabilidad civil", AmbitoAplicacion.Empresa, false)];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -478,7 +495,7 @@ public class AjustesContratoPantallaTests : BunitContext
             {
                 ObtenerRequisitosNoAplicaContratoQuery => Datos,
                 ObtenerRespaldosNoAplicaContratoQuery => Gestionable ? Array.Empty<RespaldoNoAplicaDto>() : null,
-                ObtenerTiposDocumentoQuery { ParaAltaNueva: true } => new[] { Tipo },
+                ObtenerTiposDocumentoParaIncluirQuery => Gestionable ? Tipos : null,
                 CambiarAjusteRequisitoContratoCommand when ErrorAlCambiar is { } fallo => Result.Fallo<Guid>(fallo),
                 CambiarAjusteRequisitoContratoCommand c when c.Version != Datos.Requisitos.SelectMany(r => r.Ajustes)
                     .Concat(Datos.Inclusiones.Select(i => i.Ajuste)).Single(a => a.AjusteId == c.AjusteId).Version =>

@@ -1,8 +1,8 @@
 @using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir
 @using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato
-@using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Documentos
 @using CaeManager.Domain.Inbound.CatalogoBase
@@ -157,10 +157,10 @@ else
     private Formulario _inicial = default!;
     private bool _desdeInvalido, _hastaInvalido, _guardando, _cargando;
     private string? _error;
-    private IReadOnlyList<TipoDocumentoListaDto> _tipos = [];
+    private IReadOnlyList<TipoDocumentoParaIncluirDto> _tipos = [];
     private AjusteContratoDto? Actual => Edicion.Ajuste;
     private bool Inclusion => Edicion.Fila is null;
-    private TipoDocumentoListaDto? TipoElegido => _tipos.FirstOrDefault(t => t.Id.ToString() == _f.Tipo);
+    private TipoDocumentoParaIncluirDto? TipoElegido => _tipos.FirstOrDefault(t => t.Id.ToString() == _f.Tipo);
     private bool AdmiteTolerancia => Edicion.Fila?.AdmiteTolerancia ?? Edicion.Inclusion?.AdmiteTolerancia
         ?? TipoElegido?.AdmiteTolerancia ?? false;
     private bool DeTrabajador => Edicion.Inclusion?.Entidad == EntidadRequisito.Trabajador
@@ -204,9 +204,13 @@ else
         _cargando = true;
         try
         {
-            _tipos = (await Mediator.Send(new ObtenerTiposDocumentoQuery(ParaAltaNueva: true)))
-                .Where(t => t.AmbitoAplicacion is AmbitoAplicacion.Empresa or AmbitoAplicacion.Trabajador or AmbitoAplicacion.Vehiculo)
-                .ToList();
+            var tipos = await Mediator.Send(new ObtenerTiposDocumentoParaIncluirQuery(Datos.ContratoAccesoId));
+            if (tipos is null)
+            {
+                await AlRecargar.InvokeAsync(Comunes["ErrorSinPermiso"].Value);
+                return;
+            }
+            _tipos = tipos;
             if (_tipos.Count == 0) _error = Textos["SinTipos"];
         }
         catch (Exception) { _error = Comunes["ErrorCargaDescripcion"]; }
