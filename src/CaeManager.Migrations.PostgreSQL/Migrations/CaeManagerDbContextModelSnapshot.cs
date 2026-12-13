@@ -15227,6 +15227,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<bool>("SubidoPorQuienLee")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime>("SubidoUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("TipoDocumentoNombre")
                         .IsRequired()
                         .HasColumnType("text");
