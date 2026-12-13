@@ -67,7 +67,8 @@ public sealed class SuscriptorCumplimientoInbound(
                 if (ultima is not null && nueva.InicioCobertura > ultima.InicioCobertura)
                 {
                     // La ranura anterior puede haber valorado la nueva cobertura antes de despachar la renovación.
-                    // Conservamos esa revisión para que un cierre posterior registre su baja.
+                    // Conservamos esa revisión para que un cierre posterior registre su baja. La salud no tiene historial que lo pruebe:
+                    // se vacía hasta el siguiente recálculo, sin acreditar nada entre tanto.
                     var cambios = lectura.CambiosCumplimientoInbound;
                     var anteriores = estados.AsTracking().Where(e => e.Estado != null
                         && !cambios.Any(c => c.EstadoCumplimientoId == e.Id && c.Revision == e.Revision
