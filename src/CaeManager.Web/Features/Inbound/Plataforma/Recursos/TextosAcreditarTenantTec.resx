@@ -40,7 +40,7 @@
     <value>Abre la sesión sobre la organización que vas a acreditar.</value>
   </data>
   <data name="SinSesionEnlace" xml:space="preserve">
-    <value>Ir a Organizaciones externas</value>
+    <value>Abrir una Sesión Privilegiada de Aprovisionamiento</value>
   </data>
   <data name="TenantNoResueltoTitulo" xml:space="preserve">
     <value>No encontramos la organización activa de la Sesión Privilegiada</value>

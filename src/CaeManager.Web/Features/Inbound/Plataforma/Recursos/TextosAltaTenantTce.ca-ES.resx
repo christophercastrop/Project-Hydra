@@ -46,7 +46,7 @@
     <value>L&apos;alta de Valida només es fa dins d&apos;una Sessió Privilegiada d&apos;Aprovisionament oberta sobre l&apos;organització per a la qual es contracta el Producte Contractat.</value>
   </data>
   <data name="SinSesionEnlace" xml:space="preserve">
-    <value>Obrir una Sessió Privilegiada des d&apos;Organitzacions externes</value>
+    <value>Obrir una Sessió Privilegiada d’Aprovisionament</value>
   </data>
   <data name="HechoTitulo" xml:space="preserve">
     <value>{0} donat d&apos;alta</value>

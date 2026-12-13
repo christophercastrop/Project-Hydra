@@ -44,7 +44,7 @@ public class AcreditarTenantTecTests : BunitContext
 
         cut.Find($"[data-estado='{estado}']");
         cut.FindAll("input, button, [data-campo=tenant]").Should().BeEmpty();
-        cut.FindAll("a[href='/delegaciones']").Should().HaveCount(impersonacion ? 0 : 1);
+        cut.FindAll("a[href='/plataforma/abrir-aprovisionamiento']").Should().HaveCount(impersonacion ? 0 : 1);
         _mediator.Enviados.Should().ContainSingle().Which.Should().BeOfType<ObtenerIdentidadPlataformaQuery>();
     }
 

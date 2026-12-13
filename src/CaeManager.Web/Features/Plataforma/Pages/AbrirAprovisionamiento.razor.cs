@@ -1,0 +1,85 @@
+using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
+using CaeManager.Domain.Plataforma;
+using MediatR;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+
+namespace CaeManager.Web.Features.Plataforma.Pages;
+
+public partial class AbrirAprovisionamiento
+{
+    [SupplyParameterFromQuery(Name = "errorSoporte")] private string? ErrorSoporte { get; set; }
+    [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private AntiforgeryStateProvider Antifalsificacion { get; set; } = default!;
+    [Inject] private ILogger<AbrirAprovisionamiento> Logger { get; set; } = default!;
+
+    private IReadOnlyList<ConcesionAprovisionamientoDto>? _concesiones;
+    private AntiforgeryRequestToken? _token;
+    private bool _cargando = true;
+    private bool _errorCarga;
+    private string _seleccion = string.Empty;
+    private string _motivo = string.Empty;
+    private string _horas = "1";
+
+    private static int MaximoHoras => (int)SesionPrivilegiada.VentanaMaxima.TotalHours;
+    private bool PuedeEnviar => !string.IsNullOrWhiteSpace(_motivo)
+        && _motivo.Length <= SesionPrivilegiada.LongitudMaximaMotivo
+        && int.TryParse(_horas, out var horas) && horas >= 1 && horas <= MaximoHoras;
+
+    private static string Clave(ConcesionAprovisionamientoDto opcion) =>
+        $"{opcion.ConcesionId:N}/{opcion.TenantObjetivoId:N}";
+
+    private string Descripcion(ConcesionAprovisionamientoDto opcion) => opcion.HastaUtc is { } fin
+        ? Textos["AperturaOpcion", opcion.Organizacion, fin]
+        : opcion.Organizacion;
+
+    private ConcesionAprovisionamientoDto[]? Vigentes =>
+        _concesiones?.Where(c => c.HastaUtc is null || c.HastaUtc > DateTime.UtcNow).ToArray();
+
+    private ConcesionAprovisionamientoDto? Elegida(ConcesionAprovisionamientoDto[] opciones) =>
+        opciones.FirstOrDefault(c => Clave(c) == _seleccion);
+
+    private string? MensajeApertura => ErrorSoporte switch
+    {
+        null or "" => null,
+        "SesionPrivilegiada.SinDobleFactor" => Textos["AperturaDobleFactor"],
+        "SesionPrivilegiada.TotpNoVerificado" => Textos["AperturaTotp"],
+        _ => Textos["AperturaError"]
+    };
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _errorCarga = false;
+        try
+        {
+            _concesiones = await Mediator.Send(new ObtenerConcesionesAprovisionamientoQuery());
+            if (_concesiones is { Count: > 0 })
+            {
+                _token = Antifalsificacion.GetAntiforgeryToken();
+                _errorCarga = _token is null;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo preparar la apertura de la sesión de aprovisionamiento.");
+            _errorCarga = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void Elegir(string clave)
+    {
+        _seleccion = clave;
+        _motivo = string.Empty;
+        _horas = "1";
+    }
+
+    private void CambiarMotivo(string valor) => _motivo = valor;
+    private void CambiarHoras(string valor) => _horas = valor;
+}

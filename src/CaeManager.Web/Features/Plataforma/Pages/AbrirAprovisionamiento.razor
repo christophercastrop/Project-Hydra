@@ -1,0 +1,67 @@
+@page "/plataforma/abrir-aprovisionamiento"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize]
+@using CaeManager.Domain.Plataforma
+@using CaeManager.Web.Features.Plataforma.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosPlataforma> Textos
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["AperturaTitulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["AperturaTitulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina apertura">
+    <CabeceraPagina Titulo="@Textos["AperturaTitulo"]">
+        <Descripcion>@Textos["AperturaDescripcion"]</Descripcion>
+    </CabeceraPagina>
+    <Tarjeta>
+        <AvisoFormulario Mensaje="@MensajeApertura" />
+        @if (_cargando)
+        {
+            <EstadoCargando Filas="3" />
+        }
+        else if (_errorCarga)
+        {
+            <AvisoFormulario Mensaje="@Textos["AperturaErrorCarga"]" />
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["AperturaReintentar"]</Boton>
+        }
+        else if (Vigentes is not { } opciones)
+        {
+            <p role="status">@Textos["AperturaContexto"]</p>
+        }
+        else if (opciones.Length == 0)
+        {
+            <p role="status">@Textos["AperturaSinConcesiones"]</p>
+        }
+        else if (_token is { } token)
+        {
+            <CampoSelect Etiqueta="@Textos["AperturaOrganizacion"]" Valor="@_seleccion" ValorChanged="Elegir">
+                <option value="">@Textos["AperturaElegir"]</option>
+                @foreach (var opcion in opciones)
+                {
+                    <option value="@Clave(opcion)">@Descripcion(opcion)</option>
+                }
+            </CampoSelect>
+            @if (Elegida(opciones) is { } elegida)
+            {
+                <form @key="Clave(elegida)" method="post" action="/cuenta/soporte/abrir">
+                    <input type="hidden" name="@token.FormFieldName" value="@token.Value" />
+                    <input type="hidden" name="returnUrl" value="/plataforma/abrir-aprovisionamiento" />
+                    <input type="hidden" name="concesionPrivilegioId" value="@elegida.ConcesionId" />
+                    <input type="hidden" name="tenantObjetivoId" value="@elegida.TenantObjetivoId" />
+                    <CampoTexto Etiqueta="@Textos["AperturaMotivo"]" name="motivo" Valor="@_motivo"
+                                ValorChanged="CambiarMotivo" required maxlength="@SesionPrivilegiada.LongitudMaximaMotivo"
+                                pattern=".*\S.*" autocomplete="off" />
+                    <CampoTexto Etiqueta="@Textos["AperturaHoras", MaximoHoras]" name="horasDeVentana"
+                                Type="number" Valor="@_horas" ValorChanged="CambiarHoras" required min="1" max="@MaximoHoras" step="1" />
+                    <Boton Variante="VarianteBoton.Primario" Type="submit" Deshabilitado="@(!PuedeEnviar)">
+                        @Textos["AperturaAbrir"]
+                    </Boton>
+                </form>
+            }
+        }
+    </Tarjeta>
+    <a href="/configuracion/plataforma">@Textos["AperturaVolver"]</a>
+</div>
+</LimiteDeErrores>

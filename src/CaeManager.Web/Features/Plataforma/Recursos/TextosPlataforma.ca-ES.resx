@@ -103,4 +103,52 @@
   <data name="EnlaceAcreditarTenantTec" xml:space="preserve">
     <value>Acreditar l’empresa contractista participant →</value>
   </data>
+  <data name="AperturaTitulo" xml:space="preserve">
+    <value>Obrir una Sessió Privilegiada d’Aprovisionament</value>
+  </data>
+  <data name="AperturaDescripcion" xml:space="preserve">
+    <value>Tria l’organització on necessites treballar. Només pots fer servir una concessió vigent al teu nom.</value>
+  </data>
+  <data name="AperturaReintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="AperturaSinConcesiones" xml:space="preserve">
+    <value>No tens concessions vigents d’Aprovisionament. Demana’n una a una altra persona amb permisos d’administració de plataforma.</value>
+  </data>
+  <data name="AperturaContexto" xml:space="preserve">
+    <value>Per obrir una sessió, torna primer a la teva organització i surt de qualsevol Sessió Privilegiada.</value>
+  </data>
+  <data name="AperturaErrorCarga" xml:space="preserve">
+    <value>No s’ha pogut preparar l’obertura.</value>
+  </data>
+  <data name="AperturaOrganizacion" xml:space="preserve">
+    <value>Organització</value>
+  </data>
+  <data name="AperturaElegir" xml:space="preserve">
+    <value>Tria una organització</value>
+  </data>
+  <data name="AperturaOpcion" xml:space="preserve">
+    <value>{0} · Fins al {1:g} UTC</value>
+  </data>
+  <data name="AperturaMotivo" xml:space="preserve">
+    <value>Motiu de l’accés</value>
+  </data>
+  <data name="AperturaHoras" xml:space="preserve">
+    <value>Durada en hores (d’1 a {0})</value>
+  </data>
+  <data name="AperturaAbrir" xml:space="preserve">
+    <value>Obrir la sessió</value>
+  </data>
+  <data name="AperturaError" xml:space="preserve">
+    <value>No s’ha pogut obrir la sessió. Comprova que la concessió continuï vigent i torna-ho a provar.</value>
+  </data>
+  <data name="AperturaDobleFactor" xml:space="preserve">
+    <value>Activa la verificació en dos passos al teu compte abans d’obrir la sessió.</value>
+  </data>
+  <data name="AperturaTotp" xml:space="preserve">
+    <value>Torna a iniciar la sessió amb el codi de la teva aplicació d’autenticació.</value>
+  </data>
+  <data name="AperturaVolver" xml:space="preserve">
+    <value>Tornar a Administració global</value>
+  </data>
 </root>

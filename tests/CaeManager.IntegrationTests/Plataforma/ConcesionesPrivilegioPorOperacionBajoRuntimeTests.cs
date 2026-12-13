@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
 using CaeManager.Application.Plataforma.Commands.RevocarConcesionPrivilegio;
 using CaeManager.Infrastructure.Auditing;
@@ -104,6 +106,36 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
         var resultado = await AutoConcederAsync(_admin, CapacidadPrivilegio.SoporteLectura);
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+    }
+
+    [Fact]
+    public async Task Solo_el_beneficiario_lista_la_concesion_y_el_nombre_del_Tenant_objetivo_bajo_runtime()
+    {
+        var ahora = DateTime.UtcNow;
+        var concesion = ConcesionPrivilegio.SobreTenants(
+            _beneficiario, CapacidadPrivilegio.Aprovisionamiento, [_tenantObjetivo],
+            ahora, ahora.AddDays(7), concedidaPorUsuarioId: _admin, motivoConcesion: "Alta del Tenant objetivo");
+        await using (var alta = CrearContexto(_admin))
+        {
+            new PlataformaWriter(alta).AnadirConcesion(concesion);
+            await alta.SaveChangesAsync();
+        }
+
+        async Task<IReadOnlyList<ConcesionAprovisionamientoDto>?> ConsultarAsync(Guid usuario)
+        {
+            await using var contexto = CrearContexto(usuario);
+            var handler = new ObtenerConcesionesAprovisionamientoQueryHandler(
+                contexto, new ActorFijo(ActorAuditoria.Normal(usuario)), Usuario(usuario), new SesionPrivilegiadaAusente());
+            return await handler.Handle(new ObtenerConcesionesAprovisionamientoQuery(), CancellationToken.None);
+        }
+
+        var propia = (await ConsultarAsync(_beneficiario)).Should().ContainSingle().Which;
+        propia.ConcesionId.Should().Be(concesion.Id);
+        propia.TenantObjetivoId.Should().Be(_tenantObjetivo);
+        propia.Organizacion.Should().Be("Tenant objetivo S.L.");
+        propia.HastaUtc.Should().BeCloseTo(ahora.AddDays(7), TimeSpan.FromMilliseconds(1));
+        (await ConsultarAsync(_admin)).Should().BeEmpty();
+        (await ConsultarAsync(_sinAutoridad)).Should().BeEmpty();
     }
 
     [Fact]

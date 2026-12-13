@@ -100,6 +100,10 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // predicado de la política RLS del plano de privilegio.
         "src/CaeManager.Infrastructure/Plataforma/AutorizacionAutoConcesionPorMatriz.cs",
 
+        // Concesiones de Aprovisionamiento PROPIAS para ofrecer la apertura de la sesión: filtra por
+        // UsuarioPlataformaId == el Actor real del servidor. Solo informa; la apertura lo comprueba todo.
+        "src/CaeManager.Application/Plataforma/Queries/ObtenerConcesionesAprovisionamiento/ObtenerConcesionesAprovisionamientoQuery.cs",
+
         // El contrato de consulta (expone el DbSet) y el unico escritor. El
         // contrato de ESCRITURA no esta aqui: declara firmas sobre los tipos de
         // entidad, no toca ninguna tabla. Era otra entrada muerta, destapada por
