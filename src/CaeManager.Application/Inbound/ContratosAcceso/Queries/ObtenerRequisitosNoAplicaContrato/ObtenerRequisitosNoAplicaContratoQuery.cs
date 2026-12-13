@@ -156,7 +156,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         var filas = requisitos
             .Select(r => new RequisitoNoAplicaContratoDto(
                 r.Id, r.PlantillaId, capas[r.PlantillaId], r.TipoDocumentoId,
-                Nombre(r.TipoDocumentoId), r.Entidad, r.Origen, r.NivelOrigen,
+                Nombre(r.TipoDocumentoId), r.Entidad, r.TiposContratacion, r.Origen, r.NivelOrigen,
                 r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList())
             {
                 Ajustes = modificaciones[r.Id].ToList(),
