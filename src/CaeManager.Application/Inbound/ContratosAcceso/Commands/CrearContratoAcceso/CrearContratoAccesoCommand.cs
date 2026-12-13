@@ -82,36 +82,68 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 public class CrearContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
-    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
-    public async Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
+        CrearAsync(request, null, cancellationToken);
+
+    internal async Task<Result<Guid>> CrearAsync(CrearContratoAccesoCommand request, int? indiceEnGrupo, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
+        // El alta agrupada ya confirma todos los Centros en una sola transacción.
+        if (indiceEnGrupo is not null)
+            return await CrearConCapacidadAsync(request, indiceEnGrupo, cancellationToken);
+
+        var primerIntento = true;
+        var id = Guid.Empty;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            // La primera comprobación precede a la transacción. Cada reintento vuelve a comprobar la capacidad.
+            if (!primerIntento && !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, ct))
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+            primerIntento = false;
+            var creado = await CrearConCapacidadAsync(request, null, ct);
+            if (creado.EsFallido)
+                return Result.Fallo(creado.Error);
+            id = creado.Valor;
+            return Result.Exito();
+        }, cancellationToken);
+
+        return resultado.EsExitoso ? Result.Exito(id) : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearConCapacidadAsync(
+        CrearContratoAccesoCommand request, int? indiceEnGrupo, CancellationToken cancellationToken)
+    {
         // Un único error para «no existe», «está dado de baja» y «no lo ves», sea el Cliente empresarial, el Centro o la
         // Empresa contratista: la respuesta no sirve de oráculo de qué Empresas o Centros hay en el Tenant ni fuera del
         // alcance del actor.
         var noEncontrado = ContratoAccesoErrores.CentroNoEncontrado;
 
+        // Solo los rechazos del propio Centro señalan su posición en el alta agrupada.
+        Result<Guid> RechazarCentro(Error error) => Result.Fallo<Guid>(indiceEnGrupo is { } indice
+            ? CrearContratosAccesoCommand.FalloEnCentro(indice, error) : error);
+
         if (!await ContratoAccesoAutorizacion.VisibleAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(noEncontrado);
 
         var centro = await centrosContext.Centros
-            .Where(c => c.Id == request.CentroId)
+            .Where(c => c.Id == request.CentroId && !c.EstaEliminado)
             .Select(c => new { c.ClienteId })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (centro is null)
-            return Result.Fallo<Guid>(noEncontrado);
+            return RechazarCentro(noEncontrado);
 
         if (centro.ClienteId != request.ClienteEmpresarialId)
         {
             // Decir «no pertenece» de un Centro cuyo Cliente empresarial no ves confirmaría que ese Centro existe.
             if (!await ContratoAccesoAutorizacion.VisibleAsync(centro.ClienteId, alcanceDatos, cancellationToken))
-                return Result.Fallo<Guid>(noEncontrado);
-            return Result.Fallo<Guid>(Error.Crear(
+                return RechazarCentro(noEncontrado);
+            return RechazarCentro(Error.Crear(
                 "ContratoAcceso.CentroNoPerteneceACliente", "Este Centro de trabajo no pertenece al Cliente seleccionado."));
         }
 
