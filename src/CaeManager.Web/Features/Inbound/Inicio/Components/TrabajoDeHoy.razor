@@ -1,0 +1,94 @@
+@using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Web.Features.Inbound.Inicio.Recursos
+@using CaeManager.Web.Features.Inbound.Validacion
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IStringLocalizer<TextosInicioInbound> Textos
+@inject IStringLocalizer<TextosValidacionInbound> TextosValidacion
+@inject ILineaInboundVigente Linea
+@inject IAutorizacionInbound Autorizacion
+@inject PuertaAccesoDatos Puerta
+@inject Microsoft.Extensions.Options.IOptions<OpcionesValidacionInbound> Opciones
+@inject IServicioValidacionInbound Validacion
+@inject ColaEnCursoValidacion ColaEnCurso
+@inject NavigationManager Navegacion
+
+@if (_visible)
+{
+    <section class="contenedor-pagina" aria-label="@Textos["Titulo"]">
+        <Tarjeta Titulo="@Textos["Titulo"]">
+            <div class="acciones-validacion">
+                <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
+                    <Icono Nombre="seleccion" /> @Textos["PorValidar"]
+                </Boton>
+                <Boton Variante="VarianteBoton.Primario" Cargando="_abriendo" OnClick="EmpezarAsync">
+                    @TextosValidacion["EmpezarValidacion"]
+                </Boton>
+                <span role="status">@_mensaje</span>
+            </div>
+        </Tarjeta>
+    </section>
+}
+
+@code {
+    private readonly CancellationTokenSource _salida = new();
+    private bool _visible;
+    private bool _abriendo;
+    private string? _mensaje;
+
+    protected override async Task OnInitializedAsync() =>
+        _visible = await PuedeValidarAsync(_salida.Token);
+
+    private async Task<bool> PuedeValidarAsync(CancellationToken token) =>
+        Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
+        && await Puerta.EjecutarAsync(async () =>
+            await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
+            && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
+
+    private async Task EmpezarAsync()
+    {
+        if (!_visible || _abriendo)
+            return;
+
+        _abriendo = true;
+        _mensaje = null;
+        var token = _salida.Token;
+        try
+        {
+            _visible = await PuedeValidarAsync(token);
+            if (!_visible)
+                return;
+
+            // Solo al pulsar: leer la cola materializa veredictos y registra lecturas entre Tenants.
+            var respuesta = await Validacion.ObtenerColaAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!respuesta.Aceptada)
+            {
+                _mensaje = respuesta.Disponible ? TextosValidacion["ErrorCargaCola"] : TextosValidacion["ColaNoDisponible"];
+                return;
+            }
+
+            var documentos = respuesta.Valor!.Documentos;
+            if (documentos.Count == 0)
+            {
+                _mensaje = TextosValidacion["ColaVacia"];
+                return;
+            }
+
+            var ordenados = LogicaValidacionInbound.Ordenar(documentos);
+            ColaEnCurso.Fijar(ordenados.Select(d => d.Id));
+            Navegacion.NavigateTo($"/inbound/validacion/{ordenados[0].Id}");
+        }
+        finally
+        {
+            _abriendo = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _salida.Cancel();
+        _salida.Dispose();
+    }
+}
