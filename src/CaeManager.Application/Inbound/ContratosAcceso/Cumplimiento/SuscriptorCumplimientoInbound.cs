@@ -38,7 +38,7 @@ public sealed class SuscriptorCumplimientoInbound(
         var vigencias = lectura.VigenciasCumplimientoInbound.AsNoTracking()
             .Where(v => v.ContratoAccesoId == evento.AgregadoId).OrderByDescending(v => v.Revision);
         var ultima = await vigencias.FirstOrDefaultAsync(cancellationToken);
-        var soloVigencia = evento.Tipo == RecalcularCumplimientoInbound.TipoVigencia && !RecalculaPorVinculo(evento);
+        var soloVigencia = evento.Tipo == RecalcularCumplimientoInbound.TipoVigencia && !RecalculaPorVinculo(evento.Payload);
         var estados = lectura.EstadosCumplimientoInbound.Where(e => e.ContratoAccesoId == evento.AgregadoId);
 
         // Se leen todas las entradas antes del instante que compartimos con la marca de despacho.
@@ -139,9 +139,9 @@ public sealed class SuscriptorCumplimientoInbound(
         return procesadoEnUtc;
     }
 
-    private static bool RecalculaPorVinculo(EventoBandejaSalidaLeido evento)
+    private static bool RecalculaPorVinculo(string payload)
     {
-        using var datos = JsonDocument.Parse(evento.Payload);
+        using var datos = JsonDocument.Parse(payload);
         return datos.RootElement.TryGetProperty("RecalcularPorVinculo", out var recalcular) && recalcular.GetBoolean();
     }
 }
