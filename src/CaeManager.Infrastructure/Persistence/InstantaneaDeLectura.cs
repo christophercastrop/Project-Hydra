@@ -5,13 +5,13 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace CaeManager.Infrastructure.Persistence;
 
 /// <summary>
-/// Una transacción de solo lectura REPEATABLE READ alrededor de una lectura de varias consultas: todas ven la misma foto
+/// Por defecto, una transacción de solo lectura REPEATABLE READ alrededor de varias consultas: todas ven la misma foto
 /// de la base, fijada por la primera, y lo que otra conexión confirme después no se ve. Mismo patrón que el cotejo
 /// nocturno del estado materializado (<c>CambioDeDiaEstadoMaterializado</c>): la transacción va dentro de
 /// <c>CreateExecutionStrategy()</c>, porque <c>NpgsqlRetryingExecutionStrategy</c> no admite una que el código abra por su
 /// cuenta; se declara de solo lectura y la base lo hace cumplir; y se confirma al terminar (no hay nada que deshacer).
 /// Si el contexto ya tiene una transacción (ambiente) no se abre otra: la lectura se ejecuta dentro de ella y comparte su
-/// nivel de aislamiento.
+/// nivel de aislamiento. La lectura confirmada requiere READ COMMITTED para ver la confirmación tras el cerrojo.
 /// </summary>
 internal static class InstantaneaDeLectura
 {
@@ -62,13 +62,30 @@ internal static class InstantaneaDeLectura
         return EnTransaccionPropiaAsync(dbContext, lectura, cancellationToken);
     }
 
-    private static Task<T> EnTransaccionPropiaAsync<T>(
+    // La primera lectura tras esperar un cerrojo debe ver lo confirmado durante la espera.
+    public static Task<T> EjecutarConfirmadaAsync<T>(
         DbContext dbContext, Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken)
+    {
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException("La lectura confirmada requiere una transacción explícita de EF.");
+        if (dbContext.Database.CurrentTransaction is { } ambiente)
+        {
+            if (ambiente.GetDbTransaction().IsolationLevel != IsolationLevel.ReadCommitted)
+                throw new InvalidOperationException("La lectura tras el cerrojo necesita READ COMMITTED.");
+            return lectura(cancellationToken);
+        }
+
+        return EnTransaccionPropiaAsync(dbContext, lectura, cancellationToken, IsolationLevel.ReadCommitted);
+    }
+
+    private static Task<T> EnTransaccionPropiaAsync<T>(
+        DbContext dbContext, Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken,
+        IsolationLevel aislamiento = IsolationLevel.RepeatableRead)
     {
         var estrategia = dbContext.Database.CreateExecutionStrategy();
         return estrategia.ExecuteAsync(async ct =>
         {
-            await using var transaccion = await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            await using var transaccion = await dbContext.Database.BeginTransactionAsync(aislamiento, ct);
             await dbContext.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
             var resultado = await lectura(ct);
             await transaccion.CommitAsync(ct);

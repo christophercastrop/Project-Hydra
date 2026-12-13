@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,8 +26,7 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return null;
 
-        var hoy = DiaDeNegocio.Hoy(reloj);
-        if (request.Fecha > hoy || request.TrabajadorOrigenId == Guid.Empty
+        if (request.TrabajadorOrigenId == Guid.Empty
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return null;
 
@@ -40,34 +40,51 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
             contratos = contratos.Where(c => centros.Contains(c.CentroId));
         contratos = await ContratoAccesoAutorizacion.VisiblesAsync(contratos, alcanceDatos, cancellationToken);
 
-        var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
-        // La retirada escribe su propia transición sin estado (B-3), fechada el día en que se observa. Ese día puede ser
-        // posterior al último día de derecho, así que además no hay estado fuera del fin pactado, del cierre real ni desde
-        // el día de la retirada de la Participación (las cotas superiores de VigenteEn; las inferiores no se aplican aquí).
-        var estados = from contrato in contratos
-                      join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId
-                      where estado.ParticipacionId == request.ParticipacionId && estado.TrabajadorOrigenId == trabajador
-                          && estado.TipoDocumentoId == request.TipoDocumentoId
-                          && (contrato.FechaFin == null || request.Fecha <= contrato.FechaFin)
-                          && (contrato.FechaCierreReal == null || request.Fecha <= contrato.FechaCierreReal)
-                          && !contrato.Participaciones.Any(p => p.Id == estado.ParticipacionId && p.FechaRetirada <= request.Fecha)
-                      select estado;
-        var historial = from estado in estados
-                        join cambio in contexto.CambiosCumplimientoInbound on estado.Id equals cambio.EstadoCumplimientoId
-                        where !estado.SoloEstadoActual && cambio.FechaEfecto <= request.Fecha
-                        select new { cambio.Estado, cambio.Causa, cambio.Vencimiento, cambio.FechaEfecto, cambio.Revision };
+        if (!await contratos.AnyAsync(cancellationToken))
+            return null;
 
-        // shortcut: historial de requisitos de salud pendiente de decisión de producto (DN salud), sin historial fechado hasta entonces
-        var resultados = request.Fecha == hoy
-            ? historial.Concat(estados.Where(e => e.SoloEstadoActual)
-                .Select(e => new { e.Estado, e.Causa, e.Vencimiento, FechaEfecto = hoy, e.Revision }))
-            : historial;
-        var ultimo = await resultados.OrderByDescending(c => c.FechaEfecto).ThenByDescending(c => c.Revision)
-            .FirstOrDefaultAsync(cancellationToken);
+        return await contexto.EnLecturaConfirmadaAsync<CumplimientoInboundAFechaDto?>(async ct =>
+        {
+            await contexto.EsperarRecalculoAsync(request.ContratoAccesoId);
+            var hoy = DiaDeNegocio.Hoy(reloj);
+            if (request.Fecha > hoy)
+                return null;
 
-        return ultimo?.Estado is { } estadoGuardado
-            ? new(Enum.Parse<EstadoAptitudInbound>(estadoGuardado),
-                ultimo.Causa is { } causa ? Enum.Parse<CausaNoAptitudInbound>(causa) : null, ultimo.Vencimiento)
-            : null;
+            // Una retirada o un cierre solo surten efecto en el historial al procesar la baja.
+            var visibles = contratos.Where(c => !c.EstaEliminado && c.FechaInicio <= request.Fecha
+                && c.Participaciones.Any(p => p.Id == request.ParticipacionId && !p.EstaEliminado
+                    && p.TenantContratistaId != null && p.FechaAlta <= request.Fecha
+                    && (p.Estado == EstadoParticipacionContrato.Activa || p.Estado == EstadoParticipacionContrato.Retirada)));
+
+            var vigencia = await contexto.VigenciasCumplimientoInbound.AsNoTracking()
+                .Where(v => v.ContratoAccesoId == request.ContratoAccesoId && v.FechaEfecto <= request.Fecha)
+                .OrderByDescending(v => v.FechaEfecto).ThenByDescending(v => v.Revision).FirstOrDefaultAsync(ct);
+            if (vigencia is null || !vigencia.Cubre(request.Fecha))
+                return null;
+
+            var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
+            var estados = from contrato in visibles
+                          join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId
+                          where estado.ParticipacionId == request.ParticipacionId && estado.TrabajadorOrigenId == trabajador
+                              && estado.TipoDocumentoId == request.TipoDocumentoId
+                          select estado;
+            var historial = from estado in estados
+                            join cambio in contexto.CambiosCumplimientoInbound on estado.Id equals cambio.EstadoCumplimientoId
+                            where !estado.SoloEstadoActual && cambio.FechaEfecto >= vigencia.InicioCobertura
+                                && cambio.FechaEfecto <= request.Fecha
+                            select new { cambio.Estado, cambio.Causa, cambio.Vencimiento, cambio.FechaEfecto, cambio.Revision };
+
+            var resultados = request.Fecha == hoy
+                ? historial.Concat(estados.Where(e => e.SoloEstadoActual)
+                    .Select(e => new { e.Estado, e.Causa, e.Vencimiento, FechaEfecto = hoy, e.Revision }))
+                : historial;
+            var ultimo = await resultados.OrderByDescending(c => c.FechaEfecto).ThenByDescending(c => c.Revision)
+                .FirstOrDefaultAsync(ct);
+
+            return ultimo?.Estado is { } estadoGuardado
+                ? new CumplimientoInboundAFechaDto(Enum.Parse<EstadoAptitudInbound>(estadoGuardado),
+                    ultimo.Causa is { } causa ? Enum.Parse<CausaNoAptitudInbound>(causa) : null, ultimo.Vencimiento)
+                : null;
+        }, cancellationToken);
     }
 }
