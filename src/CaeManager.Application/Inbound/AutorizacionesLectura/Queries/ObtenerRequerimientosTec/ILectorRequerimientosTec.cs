@@ -1,4 +1,12 @@
+using CaeManager.Application.Inbound.ConsentimientoLectura;
+
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+
+public delegate Task<T> LecturaRequerimientosTec<T>(
+    IReadOnlyList<RequisitoTecDto> requisitos,
+    IReadOnlyDictionary<Guid, Guid> tenantTcePorContrato,
+    IConsentimientoLecturaQueryContext contexto,
+    CancellationToken cancellationToken);
 
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound: los requisitos que los Tenants TCE piden al Tenant TEC activo por sus contratos de
@@ -40,6 +48,16 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 public interface ILectorRequerimientosTec
 {
     Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lee X-2, el Tenant TCE de cada contrato vinculado y las asignaciones del Tenant TEC en una sola
+    /// instantánea REPEATABLE READ o superior. La consulta materializa las asignaciones con el contexto que
+    /// recibe en la llamada, que durante la subida puede ser distinto del que mantiene el bloqueo.
+    /// </summary>
+    Task<T> ConRequisitosEnInstantaneaAsync<T>(
+        IConsentimientoLecturaQueryContext contexto,
+        LecturaRequerimientosTec<T> lectura,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -72,7 +90,8 @@ public interface ILectorRequerimientosTec
 /// <paramref name="ModoVigencia"/> (la del requisito); cada evidencia se valora con la que peor la deja. Nulo en los demás.
 /// </param>
 /// <param name="NoAplicaSujetoIds">
-/// Trabajadores del Tenant TEC a los que un «No aplica» vigente quita este nivel en el contrato; a ellos no se les pide. Vacío
+/// Trabajadores no eliminados ni anonimizados del Tenant TEC a los que un «No aplica» vigente quita este nivel
+/// en el contrato, con independencia de su asignación. Vacío
 /// en los requisitos que no son de Trabajador, en los N1 y en los niveles incluidos. Nunca trae el motivo ni quién lo autorizó.
 /// </param>
 /// <param name="TiposEquivalentesNombres">
