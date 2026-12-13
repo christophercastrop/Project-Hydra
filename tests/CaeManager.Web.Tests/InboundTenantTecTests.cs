@@ -1107,17 +1107,54 @@ public sealed class InboundTenantTecTests : BunitContext
             new CentroAvisoTec("Planta Zaragoza Norte", "Polígono Malpica, Zaragoza", 12, 17, ["Trabajos en caliente", "Trabajos en altura"]),
             new CentroAvisoTec("Almacén Plaza", "Plataforma Logística Plaza, Zaragoza", 12, 16, ["Convivencia con carretillas"]),
         ],
-        5, 7);
+        5, 7, TienePendientes: true);
 
     private static List<string> BotonesDelAviso(IRenderedComponent<IComponent> cut) =>
         cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
 
     // El aviso es el único diálogo con esta nota: la lista de Requerimientos tiene sus propios drawers.
     private static IEnumerable<IElement> DialogosDelAviso(IRenderedComponent<IComponent> cut) =>
-        cut.FindAll("[role=dialog]").Where(d => d.TextContent.Contains("Confirma que trabajas para él"));
+        cut.FindAll("[role=dialog]").Where(d => d.QuerySelector(".av-nota") is not null);
+
+    [Theory]
+    [InlineData("es-ES", true, "Cliente nuevo: sin confirmar", "Confirma al Cliente si trabajas para él.", "Mis contratos de acceso")]
+    [InlineData("ca-ES", true, "Client nou: sense confirmar", "Confirma el Client si treballes per a ell.", "Els meus contractes d'accés")]
+    [InlineData("es-ES", false, null, "Puedes confirmar al Cliente", "Mis contratos de acceso")]
+    [InlineData("ca-ES", false, null, "Pots confirmar el Client", "Els meus contractes d'accés")]
+    public void El_Inicio_solo_abre_el_dialogo_con_pendientes_y_en_ambos_casos_enlaza_a_Mis_contratos(
+        string idioma, bool tienePendientes, string? estado, string accion, string destino)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var avisos = new AvisosDoble([Aviso() with { TienePendientes = tienePendientes }]);
+            Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+
+            var cut = Render<AvisoContratoNuevoAlInicio>();
+
+            var aviso = cut.Find(tienePendientes ? "[role=dialog]" : "[data-pieza=banda]");
+            aviso.TextContent.Should().Contain(accion).And.Contain("Logística Delta Sur S.A.");
+            aviso.QuerySelector("a[href='/inbound/mis-contratos-acceso']")!.TextContent.Should().Be(destino);
+            if (tienePendientes)
+            {
+                aviso.QuerySelector(".av-insignia")!.TextContent.Should().Contain(estado!);
+                cut.FindAll("[data-pieza=banda]").Should().BeEmpty();
+            }
+            else
+            {
+                cut.FindAll("[role=dialog], button").Should().BeEmpty();
+            }
+            avisos.Llamadas.Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
 
     [Fact]
-    public void AvisoContratoNuevo_ofrece_Mas_tarde_y_Confirmar_sin_Rechazar_y_Confirmar_llama_al_servicio()
+    public async Task AvisoContratoNuevo_ofrece_Mas_tarde_y_Confirmar_sin_Rechazar_y_Confirmar_llama_al_servicio()
     {
         var avisos = new AvisosDoble();
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
@@ -1129,14 +1166,13 @@ public sealed class InboundTenantTecTests : BunitContext
 
         var texto = cut.Find("[role=dialog]").TextContent;
         texto.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
-        texto.Should().Contain("Pendiente de confirmar");
-        texto.Should().Contain("Confirma que trabajas para él antes de que reciba tus documentos.");
+        texto.Should().Contain("Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos.");
         texto.Should().Contain("Planta Zaragoza Norte");
         texto.Should().Contain("Ya tienes 5 de 7 documentos de la Empresa que pide.");
         BotonesDelAviso(cut).Should().Contain(["Más tarde", "Confirmar"]);
         BotonesDelAviso(cut).Should().NotContain("Rechazar", "el rechazo del par no se puede deshacer todavía desde la UI");
 
-        BotonDelDialogo(cut, "Confirmar").Click();
+        await BotonDelDialogo(cut, "Confirmar").ClickAsync(new MouseEventArgs());
 
         avisos.Llamadas.Should().Equal($"confirmar:{OtroClienteEmpresarialId}");
         confirmados.Should().Be(1);
@@ -1166,12 +1202,12 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void AvisoContratoNuevo_sin_backend_no_inventa_la_confirmacion_y_avisa_del_error()
+    public async Task AvisoContratoNuevo_sin_backend_no_inventa_la_confirmacion_y_avisa_del_error()
     {
         UsarSinBackend();
         var cut = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso()).Add(x => x.Visible, true));
 
-        Boton(cut, "Confirmar").Click();
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("No se ha podido registrar tu respuesta.");
     }

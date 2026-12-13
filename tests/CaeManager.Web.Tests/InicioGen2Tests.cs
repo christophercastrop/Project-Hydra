@@ -142,7 +142,7 @@ public partial class InicioGen2Tests : BunitContext
     }
 
     private static AvisoContratoTec AvisoPendiente() =>
-        new(Guid.NewGuid(), "Logística Delta Sur S.A.", "LD", null, null, 2, null, "Desde el 01/12/2026", null, null, [], null, null);
+        new(Guid.NewGuid(), "Logística Delta Sur S.A.", "LD", null, null, 2, null, "Desde el 01/12/2026", null, null, [], null, null, TienePendientes: true);
 
     private void RegistrarAviso(params AvisoContratoTec[] avisos)
     {
