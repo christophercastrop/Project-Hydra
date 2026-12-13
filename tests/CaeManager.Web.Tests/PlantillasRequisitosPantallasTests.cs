@@ -317,16 +317,30 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
     // ------------------------------------------------------------ Escritura: errores, versión y opciones que admite el dominio
 
-    private IRenderedComponent<RequisitosPlantilla> AbrirEdicionDeEpi(bool cambiarTolerancia = true)
+    private IRenderedComponent<RequisitosPlantilla> AbrirEdicion(string nombre)
     {
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.Find("button[aria-label='Editar requisito Registro de entrega de EPI']").Click();
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tolerancia tras el vencimiento"));
-        if (cambiarTolerancia)
-            cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(nombre));
+        cut.Find($"button[aria-label='Editar requisito {nombre}']").Click();
+        // Los campos ya se ven durante la lectura de equivalencias. Esperamos al repintado antes de interactuar con ellos.
+        cut.WaitForAssertion(() => cut.Find(Documentales).QuerySelector("[aria-busy='true']").Should().BeNull());
         return cut;
     }
+
+    private IRenderedComponent<RequisitosPlantilla> AbrirEdicionDeEpi(bool cambiarTolerancia = true)
+    {
+        var cut = AbrirEdicion("Registro de entrega de EPI");
+        if (cambiarTolerancia)
+        {
+            cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
+            cut.WaitForAssertion(() => cut.FindAll("button[aria-pressed]").Should().Contain(b => b.TextContent.Trim() == "7 días"));
+        }
+        return cut;
+    }
+
+    private static Task EscribirEquivalenciasAsync(IRenderedComponent<RequisitosPlantilla> cut, string texto) =>
+        cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
+            .ParentElement!.QuerySelector("textarea")!.InputAsync(new ChangeEventArgs { Value = texto });
 
     private static void Guardar(IRenderedComponent<RequisitosPlantilla> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
@@ -379,8 +393,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Documentales = new([fila], true, true);
         var cut = AbrirEdicionDeEpi();
         cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
-        cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
-            .ParentElement!.QuerySelector("textarea")!.Input("Texto en edición");
+        await EscribirEquivalenciasAsync(cut, "Texto en edición");
         var actualizada = fila with { Version = Guid.NewGuid() };
         if (conflicto)
         {
@@ -864,7 +877,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_requisito_Nacionales_al_que_se_anade_el_Extranjero_con_equivalencias_se_envia_en_Todos()
+    public async Task Un_requisito_Nacionales_al_que_se_anade_el_Extranjero_con_equivalencias_se_envia_en_Todos()
     {
         // El dominio rechaza Nacionales con equivalencias: si la máscara ya incluye al Extranjero y lleva equivalencias,
         // el drawer envía Todos para que el Command no falle.
@@ -875,8 +888,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Extranjero").Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Equivalencias para extranjeros"));
-        cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
-            .ParentElement!.QuerySelector("textarea")!.Input("Permiso de residencia");
+        await EscribirEquivalenciasAsync(cut, "Permiso de residencia");
         Guardar(cut);
 
         var atributos = EdicionEnviada(cut, mediador).Atributos;
@@ -952,21 +964,19 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Cambiar_a_nacionales_no_borra_el_texto_para_extranjeros_sin_confirmacion()
+    public async Task Cambiar_a_nacionales_no_borra_el_texto_para_extranjeros_sin_confirmacion()
     {
         var mediador = Preparar();
         ConRequisitoDeEmpresa(mediador, DestinatarioRequisito.Extranjeros);
-        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain(NombreTipoEmpresa));
-        cut.Find($"button[aria-label='Editar requisito {NombreTipoEmpresa}']").Click();
-        cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
-            .ParentElement!.QuerySelector("textarea")!.Input("Texto de la Empresa");
-        cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Nacionales").Click();
+        var cut = AbrirEdicion(NombreTipoEmpresa);
+        await EscribirEquivalenciasAsync(cut, "Texto de la Empresa");
+        await cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Nacionales").ClickAsync(new());
+        cut.Find("button[role='radio'][aria-checked]").TextContent.Trim().Should().Be("Nacionales");
         Guardar(cut);
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("elimina el texto para extranjeros"));
         mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().BeEmpty();
-        cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros").Click();
+        await cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros").ClickAsync(new());
         Guardar(cut);
         EdicionEnviada(cut, mediador).Atributos.Equivalencias.Should().Equal("Texto de la Empresa");
     }
@@ -976,10 +986,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         ConRequisitoDeEmpresa(mediador, DestinatarioRequisito.Extranjeros);
-        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain(NombreTipoEmpresa));
-
-        cut.Find($"button[aria-label='Editar requisito {NombreTipoEmpresa}']").Click();
+        var cut = AbrirEdicion(NombreTipoEmpresa);
 
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Should().HaveCount(3));
         cut.FindAll("button[role='radio']").Single(b => b.HasAttribute("aria-checked")).TextContent.Trim()
