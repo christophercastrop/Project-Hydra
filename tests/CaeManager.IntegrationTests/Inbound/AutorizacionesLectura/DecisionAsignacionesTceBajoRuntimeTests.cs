@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.AltaAutonoma;
@@ -13,6 +14,8 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
@@ -272,6 +275,114 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await EstadoAsync(_ana)).Estado.Should().Be("Rechazada");
         if (caso == "Finalizado")
             await LeeAsync([_deEmpresa, _deLuis]);
+    }
+
+    [Fact]
+    public async Task Informe_y_reclamacion_siguen_la_asignacion_del_contrato_incluso_tras_la_reincorporacion()
+    {
+        var centro = await CentroDelContratoAsync(_contrato);
+        var otro = ContratoAcceso.Crear(_propiaTce, centro, _contratistaEnTce, _hoy.AddDays(-5), null, null);
+        otro.VincularTenantContratista(_tec.Id);
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            contexto.ContratosAcceso.Add(otro);
+            await contexto.SaveChangesAsync();
+        }
+
+        Guid ana;
+        var luisEnOtro = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tce.Id, otro.Id, centro, _trabajadorLuis, _adminTec, DateTime.UtcNow);
+        await using (var tec = Contexto(_tec.Id, _adminTec))
+        {
+            ana = (await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _ana)).TrabajadorId;
+            tec.AsignacionesTrabajadorContratoAcceso.Add(luisEnOtro);
+            await tec.SaveChangesAsync();
+        }
+
+        await SembrarEvidenciasRechazadasAsync(centro, ana, otro.Id);
+        (await DecidirAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, _anaEnOtroTce, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: false)).Should().Be("Rechazada");
+        (await DecidirAsync(_tce.Id, _gestorTce, otro.Id, luisEnOtro.Id, confirmar: true)).Should().Be("Confirmada");
+
+        // Ana solo está confirmada en otro Tenant TCE. En el primer contrato Luis está pendiente y Eva rechazada.
+        await ComprobarAsync(otro.Id);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        await ComprobarAsync(otro.Id, _contrato);
+
+        await using (var tec = Contexto(_tec.Id, _adminTec))
+        {
+            var luis = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _luis);
+            luis.Retirar(_adminTec, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+        await ComprobarAsync(otro.Id);
+
+        var nueva = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tce.Id, _contrato, centro, _trabajadorLuis, _adminTec, DateTime.UtcNow);
+        await using (var tec = Contexto(_tec.Id, _adminTec))
+        {
+            tec.AsignacionesTrabajadorContratoAcceso.Add(nueva);
+            await tec.SaveChangesAsync();
+        }
+        await ComprobarAsync(otro.Id);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, nueva.Id, confirmar: true)).Should().Be("Confirmada");
+        await ComprobarAsync(otro.Id, _contrato);
+
+        async Task ComprobarAsync(params Guid[] contratosDeLuis)
+        {
+            await using var contexto = Contexto(_tce.Id, _gestorTce);
+            var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
+            var alcance = new AlcanceDatosServiceFalso();
+            var puerta = new PuertaQuePermite();
+            using var servicios = new ServiceCollection()
+                .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                    contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+                .BuildServiceProvider();
+            var mediador = new Mediator(servicios);
+            var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
+            informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, contratosDeLuis.Length));
+
+            var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
+            var pendientes = reclamacion.EmpresasContratistas.Single().Pendientes;
+            pendientes.Should().OnlyContain(p => p.TrabajadorOrigenId == _trabajadorLuis);
+            pendientes.Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(contratosDeLuis);
+        }
+    }
+
+    private async Task SembrarEvidenciasRechazadasAsync(Guid centro, Guid ana, Guid otroContrato)
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var tipo = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+        var plantilla = PlantillaRequisitos.ParaCentro(centro);
+        plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        contexto.PlantillasRequisitos.Add(plantilla);
+        Rechazar(_contrato, ana, "Ana", "12345678Z");
+        Rechazar(_contrato, _trabajadorEva, "Eva", "00000001R");
+        Rechazar(_contrato, _trabajadorLuis, "Luis", "00000000T");
+        Rechazar(otroContrato, _trabajadorLuis, "Luis", "00000000T");
+        await contexto.SaveChangesAsync();
+
+        void Rechazar(Guid contrato, Guid trabajador, string nombre, string documento)
+        {
+            var evidencia = EvidenciaInbound.Registrar(
+                new EvidenciaInbound.Procedencia(contrato, _tec.Id, Guid.NewGuid(), Guid.NewGuid()),
+                tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, documento), _hoy.AddDays(-2), _hoy.AddMonths(1),
+                false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+                _gestorTce, DateTime.UtcNow);
+            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _gestorTce, DateTime.UtcNow);
+            contexto.EvidenciasInbound.Add(evidencia);
+        }
     }
 
     [Fact]

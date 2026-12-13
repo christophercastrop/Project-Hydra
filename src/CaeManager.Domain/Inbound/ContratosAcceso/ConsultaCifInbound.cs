@@ -3,13 +3,13 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Traza del cotejo de CIF del alta de una Empresa contratista (B-07, Q-2, cruce X-5). La escribe solo la función
-/// <c>app_inbound_empresa_por_cif(p_cif)</c>, con el propietario de las migraciones: el runtime solo puede leerla, y la
-/// aplicación nunca crea filas, por eso la entidad no tiene constructor público ni fábrica.
+/// Traza del cotejo de CIF del alta de una Empresa contratista (B-07, Q-2, cruce X-5). La escriben las funciones
+/// de cotejo y de vínculo del contrato por CIF. El runtime solo puede leer la tabla. La purga diaria
+/// <c>app_purgar_cotejos_cif_inbound()</c> borra las filas de ambos papeles con más de 12 meses.
 /// <para>
 /// Cada cotejo deja una fila <see cref="PapelConsultaCifInbound.Consultante"/> en el Tenant TCE que pregunta (su
 /// Tenant propietario), con el Usuario que preguntó, el CIF tecleado y si hubo coincidencia; esas filas son también el
-/// contador del límite de frecuencia. Si el CIF es de un Tenant TEC, deja además una fila
+/// contador del límite de frecuencia. Solo si hay coincidencia (nunca para un DNI o NIE) deja además una fila
 /// <see cref="PapelConsultaCifInbound.Consultado"/> en ese Tenant TEC, que es la traza en el Tenant TEC que pide el plan:
 /// qué Tenant TCE cotejó su CIF y cuándo, sin el Usuario que lo hizo (ninguna columna identifica a una persona del
 /// Tenant TCE ante el Tenant TEC). La RLS <c>aislamiento_tenant</c> hace que cada Tenant vea solo las suyas.

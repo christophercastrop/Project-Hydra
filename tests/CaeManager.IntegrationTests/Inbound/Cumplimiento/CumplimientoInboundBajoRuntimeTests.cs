@@ -63,7 +63,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         filas.Should().OnlyContain(f => f.TenantId == tce.Id && f.ParticipacionId == contrato.Participaciones.Single().Id);
         var alcance = new AlcanceDatosServiceFalso();
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(contexto, contexto, contexto, contexto,
-            alcance, contrato.CentroId, hoy, CancellationToken.None)).Single().Requisitos;
+            alcance, contrato.CentroId, hoy, soloTrabajadoresConfirmados: false, CancellationToken.None)).Single().Requisitos;
         alVuelo.Should().HaveCount(5);
         foreach (var requisito in alVuelo)
         {
@@ -162,6 +162,50 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Archivar_el_tipo_equivalente_cambia_la_siguiente_valoracion_y_conserva_el_dia_cerrado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy);
+        var tce = new Tenant("Tenant TCE de cumplimiento");
+        var tec = new Tenant("Tenant TEC de cumplimiento");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, hoy, reloj, conEvidencias: false);
+        var poliza = tipos[1];
+        var seguro = await contexto.RequisitosPlantilla.SingleAsync(r => r.TipoDocumentoId == tipos[0].Id);
+        contexto.EquivalenciasDocumentales.Add(EquivalenciaDocumental.Crear(poliza, seguro));
+        var vence = hoy.AddDays(15);
+        await new EvidenciaInboundRepository(contexto, reloj).AgregarAsync(EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), poliza.Id,
+            new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), hoy, vence, false, null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime), CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(
+            contrato.Id, contrato.Participaciones.Single().Id, null, seguro.TipoDocumentoId, hoy);
+        var acreditado = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, vence);
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(acreditado);
+
+        var siguiente = hoy.AddDays(1);
+        reloj.FijarDia(siguiente);
+        poliza.Archivar(sustituto: null);
+        await contexto.SaveChangesAsync();
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, siguiente);
+
+        (await handler.Handle(consulta with { Fecha = siguiente }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null));
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(acreditado);
+    }
+
+    [Fact]
     public async Task Un_no_apto_de_otro_contrato_del_Centro_invalida_la_proyeccion_como_en_la_valoracion_al_vuelo()
     {
         var hoy = DiaDeNegocio.Hoy();
@@ -208,7 +252,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         var alcance = new AlcanceDatosServiceFalso(clienteIds: [contratoA.ClienteEmpresarialId]);
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(contexto, contexto, contexto, contexto, alcance,
-            contratoA.CentroId, hoy, CancellationToken.None)).Single(c => c.Contrato.Id == contratoB.Id)
+            contratoA.CentroId, hoy, soloTrabajadoresConfirmados: false, CancellationToken.None)).Single(c => c.Contrato.Id == contratoB.Id)
             .Requisitos.Single(r => r.TipoDocumentoId == tipo.Id).Valorado.Resultado;
         alVuelo.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         var fila = await FilaBAsync();
@@ -526,7 +570,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var ayer = fecha.AddDays(-1);
         if (ampliar)
         {
-            contrato.Actualizar(ayer, null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+            contrato.Actualizar(ayer, CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             await escritor.SaveChangesAsync();
             (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
         }
@@ -541,7 +585,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             if (ampliar)
                 contrato.Renovar(fecha.AddDays(10), Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             else
-                contrato.Actualizar(ayer, null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+                contrato.Actualizar(ayer, CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             await escritor.SaveChangesAsync();
             (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(0);
             reloj.FijarInstante(medianoche.AddMinutes(1));
@@ -578,7 +622,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
-            contrato.Actualizar(fecha.AddDays(-1), null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+            contrato.Actualizar(fecha.AddDays(-1), CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
             await db.SaveChangesAsync();
             (await pendientes.CountAsync()).Should().Be(1);
             await tx.RollbackAsync();
@@ -587,7 +631,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await pendientes.AnyAsync()).Should().BeFalse();
         var actual = await db.ContratosAcceso.AsTracking().Include(c => c.Participaciones).SingleAsync();
         actual.FechaFin.Should().BeNull();
-        actual.Actualizar(fecha.AddDays(-1), null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        actual.Actualizar(fecha.AddDays(-1), CambioNotasContrato.Conservar, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync();
         var primero = await pendientes.SingleAsync();
         primero.Tipo.Should().Be(RecalcularCumplimientoInbound.TipoVigencia);

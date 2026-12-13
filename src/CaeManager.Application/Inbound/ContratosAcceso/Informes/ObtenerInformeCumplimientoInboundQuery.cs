@@ -2,6 +2,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
@@ -16,7 +17,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 /// <summary>
 /// Cuántos requisitos están al día y cuántos no, de la Empresa contratista y de sus Trabajadores. La unidad es un requisito
 /// exigido a un sujeto en una participación vigente del contrato de acceso. Un requisito de Empresa cuenta incluso sin
-/// evidencias, y uno de Trabajador cuenta por cada Trabajador con alguna evidencia de ese Tenant TEC en el contrato.
+/// evidencias, y uno de Trabajador cuenta si tiene alguna evidencia de ese Tenant TEC y una asignación confirmada y vigente
+/// en el contrato de acceso.
 /// </summary>
 public record RecuentoCumplimientoInbound(
     int RequisitosEmpresaAlDia, int RequisitosEmpresaNoAlDia, int RequisitosTrabajadorAlDia, int RequisitosTrabajadorNoAlDia)
@@ -49,9 +51,10 @@ public record InformeCumplimientoInboundDto(IReadOnlyList<CumplimientoCentroDto>
 /// Informe de cumplimiento documental del Tenant TCE del Gestor CAE (IN-53a): por Centro y por Empresa contratista, cuántos
 /// requisitos de la Empresa y de sus Trabajadores están al día y cuántos no, con totales. Sin parámetros: lo que lee lo acota
 /// el Tenant del contexto y su RLS y la Asignación de Cartera del actor, nunca una coordenada que llegue en la petición.
+/// Sin línea Inbound vigente devuelve <c>null</c> porque no se pueden consultar las asignaciones confirmadas.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimientoInboundDto>;
+public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimientoInboundDto?>;
 
 /// <summary>
 /// <b>Qué es «al día».</b> No hay un segundo criterio: usa <see cref="ValoradorRequisitoInbound"/>, el mismo que «Aptos hoy» y
@@ -98,29 +101,34 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
-    ICurrentUserService usuario)
-    : IRequestHandler<ObtenerInformeCumplimientoInboundQuery, InformeCumplimientoInboundDto>
+    ICurrentUserService usuario,
+    ISender mediador)
+    : IRequestHandler<ObtenerInformeCumplimientoInboundQuery, InformeCumplimientoInboundDto?>
 {
-    public async Task<InformeCumplimientoInboundDto> Handle(
+    public async Task<InformeCumplimientoInboundDto?> Handle(
         ObtenerInformeCumplimientoInboundQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return InformeCumplimientoInboundDto.Vacio;
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return InformeCumplimientoInboundDto.Vacio;
+        if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
+            return null;
 
         var hoy = DiaDeNegocio.Hoy();
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
-        if (centroIds.Count == 0)
-            return InformeCumplimientoInboundDto.Vacio;
+        var datos = await ValoracionCumplimientoInbound.CargarCentrosAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
+            soloTrabajadoresConfirmados: true, cancellationToken);
 
         var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa)>();
-        foreach (var centroId in centroIds)
+        foreach (var centro in datos)
         {
-            var porEmpresa = await RecontarCentroAsync(centroId, hoy, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var porEmpresa = RecontarCentro(centro, hoy);
             // Un Centro sin ningún contrato visible para el actor no aparece (ni su nombre).
             if (porEmpresa.Count > 0)
-                porCentro.Add((centroId, porEmpresa));
+                porCentro.Add((centro.CentroId, porEmpresa));
         }
 
         if (porCentro.Count == 0)
@@ -159,11 +167,10 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     /// El recuento por Empresa contratista de los contratos que cuentan en el Centro y que el actor ve. Qué es al día lo decide el
     /// valorador (<see cref="ValoracionCumplimientoInbound.AlDia"/>); aquí solo se cuenta.
     /// </summary>
-    private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
-        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    private static Dictionary<Guid, RecuentoCumplimientoInbound> RecontarCentro(
+        ValoracionCumplimientoInbound.DatosCentro centro, DateOnly hoy)
     {
-        var participaciones = await ValoracionCumplimientoInbound.ValorarPorParticipacionAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+        var participaciones = ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
         foreach (var (empresaContratistaId, requisitos) in participaciones)
         {

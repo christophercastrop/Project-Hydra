@@ -532,7 +532,8 @@ internal sealed class MediadorPorFuncion(Func<object, object?> responder) : IMed
         Enviadas.Add(request);
         try
         {
-            return Task.FromResult((TResponse)responder(request)!);
+            var respuesta = responder(request);
+            return respuesta is Task<TResponse> pendiente ? pendiente : Task.FromResult((TResponse)respuesta!);
         }
         catch (Exception ex) when (ex is not InvalidCastException)
         {

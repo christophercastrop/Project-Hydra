@@ -4,11 +4,14 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
@@ -53,6 +56,10 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tceX = new("Tenant TCE X");
     private readonly Tenant _tceY = new("Tenant TCE Y");
+    private readonly Tenant _tec = new("Tenant TEC");
+    private readonly Guid _usuarioTec = Guid.NewGuid();
+    private Guid _trabajador;
+    private Guid _sinAsignar;
     private readonly Guid _usuarioX = Guid.NewGuid();
     private readonly Guid _usuarioY = Guid.NewGuid();
     private Guid _contrato;
@@ -65,10 +72,11 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await using var contexto = Contexto(_tceX.Id);
-        contexto.Tenants.AddRange(_tceX, _tceY);
+        contexto.Tenants.AddRange(_tceX, _tceY, _tec);
         var roles = await contexto.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
         Cuenta(contexto, _usuarioX, _tceX.Id, roles[Roles.GestorCae]);
         Cuenta(contexto, _usuarioY, _tceY.Id, roles[Roles.GestorCae]);
+        Cuenta(contexto, _usuarioTec, _tec.Id, roles[Roles.Administrador]);
         var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
         var contratista = new Empresa("Empresa contratista", "B10380194");
         contexto.Empresas.AddRange(cliente, contratista);
@@ -91,11 +99,34 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         contexto.PlantillasRequisitos.Add(plantilla);
         var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Hoy.AddDays(-10), null, null);
         var otroContrato = ContratoAcceso.Crear(cliente.Id, otroCentro.Id, contratista.Id, Hoy.AddDays(-5), null, null);
+        contrato.VincularTenantContratista(_tec.Id);
+        otroContrato.VincularTenantContratista(_tec.Id);
+        contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+            "cus_NoAplica", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow));
         contexto.ContratosAcceso.AddRange(contrato, otroContrato);
         var respaldo = Documento.DeEmpresa(cliente.Id, tipoRespaldo.Id, Hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
         contexto.Documentos.Add(respaldo);
         await contexto.SaveChangesAsync();
         (_contrato, _otroContrato, _requisitoN2, _requisitoN1, _respaldo) = (contrato.Id, otroContrato.Id, n2.Id, n1.Id, respaldo.Id);
+
+        await using (var tec = Contexto(_tec.Id))
+        {
+            var propia = new Empresa("Empresa contratista", "B10380194");
+            tec.Empresas.Add(propia);
+            await tec.SaveChangesAsync();
+            var ana = Trabajador.DeEmpresa(propia.Id, "Ana", "Pérez", "12345678Z");
+            var luis = Trabajador.DeEmpresa(propia.Id, "Luis", "Ruiz", "00000000T");
+            tec.Trabajadores.AddRange(ana, luis);
+            await tec.SaveChangesAsync();
+            (_trabajador, _sinAsignar) = (ana.Id, luis.Id);
+        }
+
+        await using var runtime = Contexto(_tec.Id, _usuarioTec);
+        runtime.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v1", DateTime.UtcNow));
+        runtime.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_tceX.Id, _usuarioTec, DateTime.UtcNow));
+        runtime.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tceX.Id, _contrato, centro.Id, _trabajador, _usuarioTec, DateTime.UtcNow));
+        await runtime.SaveChangesAsync();
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -103,7 +134,7 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Marcar_editar_y_retirar_bajo_el_runtime_escriben_la_fila_y_otro_Tenant_no_la_ve()
     {
-        var trabajador = Guid.NewGuid();
+        var trabajador = _trabajador;
         Guid excepcionId;
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
@@ -114,6 +145,13 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
                 CancellationToken.None);
             marcado.EsExitoso.Should().BeTrue(marcado.Error.Mensaje);
             excepcionId = marcado.Valor;
+        }
+
+        // La retirada posterior no impide editar, acortar ni retirar la excepción ya registrada.
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            (await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Retirar(_usuarioTec, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
         }
 
         ExcepcionRequisito guardada;
@@ -264,7 +302,7 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Dos_Marcar_simultaneos_del_mismo_requisito_y_sujeto_el_segundo_choca_con_la_exclusion_y_responde_el_duplicado()
     {
-        var trabajador = Guid.NewGuid();
+        var trabajador = _trabajador;
         var peticion = new MarcarNoAplicaRequisitoCommand(_contrato, _requisitoN2, trabajador, "No usará la máquina", "Ana Ruiz",
             "Directora de PRL", _respaldo);
 

@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
@@ -21,14 +22,34 @@ public partial class ValidacionDocumento
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService Toast { get; set; } = default!;
 
-    private static readonly string[] MotivosRechazo =
-        ["Documento ilegible", "Documento equivocado", "Datos erróneos", "Fuera de vigencia", "Firma o sello ausente", "Formato no admitido", "Otro"];
+    // El servicio y las sugerencias usan el valor en castellano. Solo se traduce la etiqueta visible.
+    private static readonly (string Valor, string Etiqueta)[] MotivosRechazo =
+    [
+        ("Documento ilegible", "MotivoIlegible"),
+        ("Documento equivocado", "MotivoEquivocado"),
+        ("Datos erróneos", "MotivoDatos"),
+        ("Fuera de vigencia", "MotivoFueraVigencia"),
+        ("Firma o sello ausente", "MotivoFirma"),
+        ("Formato no admitido", "MotivoFormato"),
+        ("Otro", "Otro"),
+    ];
 
-    private static readonly string[] Faltas =
-        ["Falta una página", "Falta la firma o el sello", "Falta un anexo", "Falta la otra cara", "Otro"];
+    private static readonly (string Valor, string Etiqueta)[] Faltas =
+    [
+        ("Falta una página", "FaltaPagina"),
+        ("Falta la firma o el sello", "FaltaFirma"),
+        ("Falta un anexo", "FaltaAnexo"),
+        ("Falta la otra cara", "FaltaCara"),
+        ("Otro", "Otro"),
+    ];
 
-    private static readonly (string Clave, string Texto)[] FiltrosEntidad =
-        [("", "Todos"), (nameof(EntidadValidable.Empresa), "Empresa"), (nameof(EntidadValidable.Trabajador), "Trabajadores"), (nameof(EntidadValidable.Vehiculo), "Vehículos")];
+    private static readonly (string Clave, string Etiqueta)[] FiltrosEntidad =
+    [
+        ("", "Todos"),
+        (nameof(EntidadValidable.Empresa), "EtiquetaEmpresa"),
+        (nameof(EntidadValidable.Trabajador), "Trabajadores"),
+        (nameof(EntidadValidable.Vehiculo), "Vehiculos")
+    ];
 
     private readonly HashSet<Guid> _resueltos = [];
     private readonly HashSet<Guid> _destinos = [];
@@ -49,8 +70,8 @@ public partial class ValidacionDocumento
     private bool _vencimientoNoValido;
 
     private ModoVeredicto _modo;
-    private string _motivo = MotivosRechazo[0];
-    private string _falta = Faltas[0];
+    private string _motivo = MotivosRechazo[0].Valor;
+    private string _falta = Faltas[0].Valor;
     private string _explicacion = string.Empty;
 
     private bool _confirmandoValidar;
@@ -95,12 +116,32 @@ public partial class ValidacionDocumento
     private IReadOnlyList<(string Etiqueta, string Nota, ResultadoLectura Resultado)> Problemas =>
         _doc is null
             ? []
-            : [.. _doc.DatosAVerificar.Where(d => d.Resultado != ResultadoLectura.Correcto).Select(d => (d.Etiqueta, d.Nota ?? LogicaValidacionInbound.TextoIa(d.Resultado), d.Resultado)),
-               .. _doc.Chequeos.Where(c => c.Resultado != ResultadoLectura.Correcto).Select(c => (c.Etiqueta, c.Detalle ?? LogicaValidacionInbound.TextoIa(c.Resultado), c.Resultado))];
+            : [.. _doc.DatosAVerificar.Where(d => d.Resultado != ResultadoLectura.Correcto).Select(d => (d.Etiqueta, d.Nota ?? TextoIa(d.Resultado), d.Resultado)),
+               .. _doc.Chequeos.Where(c => c.Resultado != ResultadoLectura.Correcto).Select(c => (c.Etiqueta, c.Detalle ?? TextoIa(c.Resultado), c.Resultado))];
+
+    private string TituloPagina => $"{TextosValidacion["Validacion"]} — {Marca.Nombre}";
+    private string TextoBotonCriterio => _criterioExpandido ? TextosValidacion["VerMenos"] : TextosValidacion["VerTodo"];
+
+    private string TextoEntidad(EntidadValidable entidad) => LogicaValidacionInbound.Texto(entidad, TextosValidacion);
+
+    private string TextoProcedencia(string texto) =>
+        texto == "Empresa contratista" ? TextosValidacion["EmpresaContratista"] : texto;
+
+    private string TextoIa(ResultadoLectura resultado) => LogicaValidacionInbound.TextoIa(resultado, TextosValidacion);
+
+    private string TextoCentros(IReadOnlyList<string> centros) => centros.Count > 1
+        ? TextosValidacion["VariosCentros", centros.Count]
+        : LogicaValidacionInbound.TextoCentros(centros);
+
+    private string TextoCentrosLargo(IReadOnlyList<string> centros) => centros.Count > 1
+        ? TextosValidacion["UltimoCentro", string.Join(", ", centros.Take(centros.Count - 1)), centros[^1]]
+        : LogicaValidacionInbound.TextoCentrosLargo(centros);
+
+    private string TextoVigencia(int meses) => LogicaValidacionInbound.TextoVigencia(meses, TextosValidacion);
 
     private string TituloConfirmacion => Lectura == ResultadoLectura.ConError
-        ? "Se han detectado errores en el documento"
-        : "Hay datos sin detectar en el documento";
+        ? TextosValidacion["ErroresDocumento"]
+        : TextosValidacion["DatosSinDetectar"];
 
     private int Recuento(ResultadoLectura resultado) =>
         _doc is null ? 0 : _doc.DatosAVerificar.Count(d => d.Resultado == resultado) + _doc.Chequeos.Count(c => c.Resultado == resultado);
@@ -111,9 +152,9 @@ public partial class ValidacionDocumento
     {
         get
         {
-            if (_emisionNoValida || _vencimientoNoValido) return "Escribe la fecha como dd/mm/aaaa.";
-            if (_emision is { } emision && emision > DiaDeNegocio.Hoy()) return "La fecha de emisión no puede ser futura.";
-            if (_emision is { } e && _vencimiento is { } v && v < e) return "El vencimiento no puede ser anterior a la emisión.";
+            if (_emisionNoValida || _vencimientoNoValido) return TextosValidacion["FormatoFecha"];
+            if (_emision is { } emision && emision > DiaDeNegocio.Hoy()) return TextosValidacion["EmisionFutura"];
+            if (_emision is { } e && _vencimiento is { } v && v < e) return TextosValidacion["VencimientoAnterior"];
             return null;
         }
     }
@@ -129,15 +170,15 @@ public partial class ValidacionDocumento
     {
         get
         {
-            if (_modo == ModoVeredicto.Rechazando) return "Revisa el motivo y pulsa Rechazar otra vez (R) para confirmar.";
-            if (_modo == ModoVeredicto.Incompleto) return "Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.";
+            if (_modo == ModoVeredicto.Rechazando) return TextosValidacion["AyudaRechazar"];
+            if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
-            if (FechaMala) return "Corrige la fecha para poder validar.";
+            if (FechaMala) return TextosValidacion["AyudaFecha"];
             return Lectura switch
             {
-                ResultadoLectura.Correcto => "Todo correcto: pulsa Espacio para validar.",
-                ResultadoLectura.ConError => "Hay datos con error: no se puede validar sin confirmarlo. Recházalo o márcalo como incompleto.",
-                _ => "Hay datos sin detectar: revísalos antes de validar."
+                ResultadoLectura.Correcto => TextosValidacion["AyudaCorrecto"],
+                ResultadoLectura.ConError => TextosValidacion["AyudaErrores"],
+                _ => TextosValidacion["AyudaSinDetectar"]
             };
         }
     }
@@ -148,7 +189,7 @@ public partial class ValidacionDocumento
         {
             if (SiguienteId is not { } siguiente) return null;
             var resumen = _cola?.Documentos.FirstOrDefault(d => d.Id == siguiente);
-            return resumen is null ? "siguiente documento" : $"{resumen.Titular} · {resumen.Requerimiento}";
+            return resumen is null ? TextosValidacion["SiguienteDocumento"] : $"{resumen.Titular} · {resumen.Requerimiento}";
         }
     }
 
@@ -193,8 +234,8 @@ public partial class ValidacionDocumento
             {
                 _emision = _doc.Emision;
                 _vencimiento = _doc.Vencimiento;
-                _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0];
-                _falta = Contiene(Faltas, _doc.FaltaSugerida) ?? Faltas[0];
+                _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
+                _falta = Contiene(Faltas, _doc.FaltaSugerida) ?? Faltas[0].Valor;
             }
         }
         catch (Exception)
@@ -207,7 +248,8 @@ public partial class ValidacionDocumento
         }
     }
 
-    private static string? Contiene(string[] opciones, string valor) => opciones.FirstOrDefault(o => o == valor);
+    private static string? Contiene((string Valor, string Etiqueta)[] opciones, string valor) =>
+        opciones.FirstOrDefault(o => o.Valor == valor).Valor;
 
     private void ReiniciarFormulario()
     {
@@ -277,11 +319,11 @@ public partial class ValidacionDocumento
     private static string EstiloCaja(CajaDato caja) =>
         string.Create(CultureInfo.InvariantCulture, $"left:{caja.X * 100:0.##}%;top:{caja.Y * 100:0.##}%;width:{caja.Ancho * 100:0.##}%;height:{caja.Alto * 100:0.##}%");
 
-    private static string TextoVeredicto(VeredictoRegistrado veredicto) => veredicto.Veredicto switch
+    private string TextoVeredicto(VeredictoRegistrado veredicto) => veredicto.Veredicto switch
     {
-        VeredictoValidacion.Validado => "Validado",
-        VeredictoValidacion.Rechazado => "Rechazado, vuelve a la Empresa contratista",
-        _ => "Marcado como incompleto, vuelve a la Empresa contratista"
+        VeredictoValidacion.Validado => TextosValidacion["Validado"],
+        VeredictoValidacion.Rechazado => TextosValidacion["Rechazado"],
+        _ => TextosValidacion["MarcadoIncompleto"]
     };
 
     // Validar: con errores o datos sin detectar pide confirmarlo; con todo correcto, valida directamente.
@@ -304,7 +346,7 @@ public partial class ValidacionDocumento
         if (_doc is null || _enviando) return;
         await Registrar(
             () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _emision, _vencimiento, confirmado, [.. _destinos])),
-            confirmado ? "Validado tras confirmarlo" : null);
+            confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
         _confirmandoValidar = false;
     }
 
@@ -321,7 +363,7 @@ public partial class ValidacionDocumento
 
         if (string.IsNullOrWhiteSpace(_explicacion))
         {
-            Toast.Mostrar("Explica qué tiene que corregir la Empresa contratista.");
+            Toast.Mostrar(TextosValidacion["ExplicaCorreccion"]);
             return;
         }
 
@@ -348,7 +390,7 @@ public partial class ValidacionDocumento
 
         if (string.IsNullOrWhiteSpace(_explicacion))
         {
-            Toast.Mostrar("Explica qué tiene que completar la Empresa contratista.");
+            Toast.Mostrar(TextosValidacion["ExplicaFalta"]);
             return;
         }
 
@@ -373,13 +415,13 @@ public partial class ValidacionDocumento
             var respuesta = await enviar();
             if (!respuesta.Disponible)
             {
-                Toast.Mostrar("El veredicto no se puede registrar todavía: la validación no está disponible.");
+                Toast.Mostrar(TextosValidacion["ValidacionNoDisponible"]);
                 return;
             }
 
             if (respuesta.Valor is not { } registrado)
             {
-                Toast.Mostrar(respuesta.Mensaje ?? "No se pudo registrar el veredicto.");
+                Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
 
@@ -428,7 +470,7 @@ public partial class ValidacionDocumento
         var respuesta = await Servicio.DeshacerAsync(veredicto.VeredictoId);
         if (!respuesta.Aceptada)
         {
-            Toast.Mostrar(respuesta.Mensaje ?? "No se pudo deshacer: ya ha pasado el plazo.");
+            Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorDeshacer"]);
             if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
             return;
         }

@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 /// <summary>
-/// Traza y contador del cotejo de CIF (B-07). Solo la escribe <c>app_inbound_empresa_por_cif(p_cif)</c>; el runtime solo
-/// la lee (sin INSERT, UPDATE ni DELETE), y la RLS <c>aislamiento_tenant</c> y esos privilegios van en la migración que la
-/// crea.
+/// Traza y contador del cotejo de CIF (B-07). Las funciones de cotejo y vínculo insertan las filas y la purga
+/// diaria borra las vencidas. La migración de creación fija la RLS <c>aislamiento_tenant</c> y solo concede
+/// SELECT al runtime.
 /// </summary>
 public class ConsultaCifInboundConfiguration : IEntityTypeConfiguration<ConsultaCifInbound>
 {

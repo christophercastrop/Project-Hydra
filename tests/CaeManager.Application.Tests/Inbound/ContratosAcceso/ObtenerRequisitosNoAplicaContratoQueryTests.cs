@@ -121,7 +121,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
             orden: 3, AmbitoAplicacion.Vehiculo);
         _tipos.ListaTiposDocumento.AddRange([legal, plataforma]);
         var n1 = plantilla.AnadirRequisito(legal, new RequisitoBase("b11l-n1", "Base N1", "Norma", NivelExigencia.N1),
-            Atributos(OrigenRequisito.LegalN1));
+            Atributos(OrigenRequisito.LegalN1) with { TiposContratacion = TiposContratacion.CuentaAjena });
         var vehiculo = plantilla.AnadirRequisito(plataforma, new RequisitoBase("b11l-vehiculo", "Base vehículo", "Convenio", NivelExigencia.N2),
             Atributos(OrigenRequisito.Convenio));
         _plantillas.Plantillas.Add(plantilla);
@@ -131,9 +131,12 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         var filaN1 = lectura!.Requisitos.Should().ContainSingle(r => r.RequisitoId == n1.Id).Subject;
         filaN1.NivelOrigen.Should().Be(NivelExigencia.N1);
         filaN1.Origen.Should().Be(OrigenRequisito.LegalN1);
+        filaN1.TiposContratacion.Should().Be(TiposContratacion.CuentaAjena);
+        filaN1.NivelHoy.Should().NotBeNull("la consulta resuelve el nivel sin un Trabajador concreto");
         filaN1.AdmiteNoAplica.Should().BeFalse("un requisito legal nunca admite «No aplica» (Q-9)");
         var filaVehiculo = lectura.Requisitos.Should().ContainSingle(r => r.RequisitoId == vehiculo.Id).Subject;
         filaVehiculo.Entidad.Should().Be(EntidadRequisito.VehiculoOMaquina);
+        filaVehiculo.TiposContratacion.Should().Be(TiposContratacion.Todos);
         filaVehiculo.AdmiteNoAplica.Should().BeTrue();
     }
 
@@ -144,7 +147,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     {
         var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
         var sinNoAplica = Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente));
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         var marcado = await Marcar().Handle(Peticion(requisito.Id) with { SujetoId = trabajador, VigenteHasta = Hoy.AddDays(30) },
             CancellationToken.None);
         marcado.EsExitoso.Should().BeTrue(marcado.Error.Mensaje);
@@ -180,7 +183,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     public async Task El_de_todo_el_contrato_sale_primero_y_despues_los_de_un_sujeto_concreto()
     {
         var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         (await Marcar().Handle(Peticion(requisito.Id) with { SujetoId = trabajador }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await Marcar().Handle(Peticion(requisito.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
