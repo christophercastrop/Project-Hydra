@@ -14,8 +14,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 /// El valor de un requisito obligatorio para un sujeto de un contrato de acceso: la Empresa contratista
 /// (<see cref="TrabajadorOrigenId"/> nulo) o uno de sus Trabajadores. <see cref="TipoDocumentoId"/> es el tipo por el que el
 /// valorador lo exige (uno por tipo, B-15a); <see cref="TiposPorNivel"/>, por cada nivel que lo exige y en su orden, los tipos con
-/// los que el valorador acepta una evidencia para ese nivel: el del requisito y las equivalencias activas que apuntan a ese nivel
-/// (<see cref="ResolucionRequisitosPorCapas"/>). Los tipos no se juntan entre niveles: el valorador valora cada nivel con los suyos
+/// los que se acredita ese nivel, el propio y los de las equivalencias activas sin tipos archivados. Un equivalente que solo
+/// bloquea por «No apto» vigente no evita reclamar el tipo propio. El valorador valora cada nivel con sus tipos
 /// y se queda con el peor, así que un tipo equivalente de un nivel no acredita otro nivel que no lo admite.
 /// </summary>
 internal sealed record RequisitoDeSujetoInbound(

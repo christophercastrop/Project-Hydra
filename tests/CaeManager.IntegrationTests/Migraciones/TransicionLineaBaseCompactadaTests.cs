@@ -14,9 +14,9 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// <summary>
 /// P1-M3: el migrador pasa una base con las 185 migraciones previas a la línea
 /// base compactada reescribiendo solo <c>__EFMigrationsHistory</c>, y en
-/// cualquier otro estado no toca nada. Cada caso ejecuta lo mismo que
-/// <c>MigrarBaseDeDatosAsync</c> (Program.cs): la transición y después
-/// <c>MigrateAsync</c>, contra PostgreSQL real.
+/// cualquier otro estado no toca nada. Los casos de migración reproducen
+/// la transición y la aplicación de migraciones de <c>MigrarBaseDeDatosAsync</c>
+/// contra PostgreSQL real.
 ///
 /// <para>
 /// La base «previa» se fabrica migrando con la línea base y sustituyendo su
@@ -289,7 +289,7 @@ public class TransicionLineaBaseCompactadaTests : IAsyncLifetime
         (await transicion).Should().Be(ResultadoTransicionLineaBase.Aplicada);
     }
 
-    /// <summary>Lo mismo que <c>MigrarBaseDeDatosAsync</c>: transición y después MigrateAsync.</summary>
+    /// <summary>La transición recibe la cadena original y solo EF limita la espera de cerrojos.</summary>
     private async Task<ResultadoTransicionLineaBase> MigrarComoElMigradorAsync()
     {
         var resultado = await TransicionLineaBaseCompactada.AplicarAsync(
@@ -301,9 +301,7 @@ public class TransicionLineaBaseCompactadaTests : IAsyncLifetime
 
     private CaeManagerDbContext NuevoContexto(string? cadena = null)
     {
-        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(cadena ?? _cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .Options;
+        var opciones = ConexionMigracionesEf.CrearOpciones(cadena ?? _cadena);
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
     }
 

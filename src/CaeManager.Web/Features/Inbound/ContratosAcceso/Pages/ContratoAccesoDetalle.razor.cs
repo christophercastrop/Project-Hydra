@@ -20,10 +20,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
 /// Detalle de un contrato de acceso (tarjeta 11 de Inbound). Una lectura (<see cref="ObtenerContratoAccesoPorIdQuery"/>) y las
-/// acciones de B-05: renovar, fijar condiciones, finalizar y eliminar, más vincular con la Empresa contratista e invitarla al alta.
-/// Cada acción lleva la <c>Version</c> leída, así
-/// que un cambio concurrente la rechaza el backend y la pantalla enseña su mensaje. La autoridad es la de cada Command; los
-/// botones solo se ofrecen en los estados donde la transición tiene sentido (el dominio sigue siendo quien la decide).
+/// acciones de B-05 permiten editar fin y notas, renovar, fijar condiciones, finalizar, eliminar, vincular con la Empresa
+/// contratista e invitarla al alta. Cada acción lleva la <c>Version</c> leída para detectar cambios concurrentes.
+/// Los botones se ofrecen según el estado efectivo del contrato. La autoridad es la de cada Command.
 /// </summary>
 public partial class ContratoAccesoDetalle
 {
@@ -85,12 +84,15 @@ public partial class ContratoAccesoDetalle
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
     private bool _editandoCondiciones;
+    private bool _editandoFinYNotas;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
+    // La visita sobrevive a las relecturas del mismo contrato, pero no a salir de su ficha y volver.
+    private int _visita;
 
     private const string PestanaSolicitudes = "Solicitudes";
     private const string PestanaTrabajadores = "Trabajadores";
@@ -103,7 +105,7 @@ public partial class ContratoAccesoDetalle
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
-    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones;
+    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
     private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
@@ -136,6 +138,13 @@ public partial class ContratoAccesoDetalle
     };
 
     private bool PuedeRenovar => Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
+
+    private bool PuedeEditarFinONotas => _puedeEscribir && _fila?.Contrato is { EstaAbierto: true } c
+        && (c.Estado == EstadoContratoAcceso.Activo
+            || (c.NotasVisibles && c.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Suspendido));
+
+    private string ClaveEditarFinYNotas => Estado != EstadoContratoAcceso.Activo ? "EditarNotas"
+        : _fila!.Contrato.NotasVisibles ? "EditarFinYNotas" : "EditarFin";
 
     // FijarCondiciones solo en un contrato Pendiente de confirmar o Activo (comentario de FijarCondicionesContratoAccesoCommand).
     private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
@@ -230,12 +239,31 @@ public partial class ContratoAccesoDetalle
             ];
         }
 
+        var visita = _visita;
         if (_idCargado != Id || (_puedeEscribir && !await PuedeEscribirAsync()))
         {
-            _idCargado = Id;
-            _resultadoAsignaciones = null;
+            if (visita != _visita) return;
+            ReiniciarFicha();
             await CargarAsync();
         }
+    }
+
+    // Desmontar también los diálogos que viven fuera del esqueleto antes de esperar la nueva ficha.
+    private void ReiniciarFicha()
+    {
+        if (_idCargado != Id) _editarYaAbierto = false;
+        _idCargado = Id;
+        _visita++;
+        _fila = null;
+        _participaciones = null;
+        _renovando = false;
+        _vinculando = false;
+        _editandoCondiciones = false;
+        _editandoFinYNotas = false;
+        _accion = AccionContrato.Ninguna;
+        _enProgreso = false;
+        _errorAccion = null;
+        _resultadoAsignaciones = null;
     }
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
@@ -276,6 +304,7 @@ public partial class ContratoAccesoDetalle
             {
                 // Fuera de alcance o inexistente: la Query devuelve null y la página no distingue una cosa de la otra.
                 _noEncontrado = true;
+                _editandoFinYNotas = false;
                 _fila = null;
                 _nombresPorParticipacion = null;
                 return;
@@ -323,6 +352,11 @@ public partial class ContratoAccesoDetalle
             _nombresPorParticipacion = nombresPorParticipacion;
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
+            if (_editandoFinYNotas && !PuedeEditarFinONotas)
+            {
+                _editandoFinYNotas = false;
+                ToastService.Mostrar(Textos["EdicionNoDisponible"], TonoToast.Advertencia);
+            }
             _asignaciones = asignaciones;
             _asignacionesReleidas = asignaciones is { Count: > 0 };
             _errorAsignaciones = errorAsignaciones;
@@ -362,11 +396,13 @@ public partial class ContratoAccesoDetalle
     /// </summary>
     private async Task RefrescarTrasFalloAsync()
     {
+        var lectura = _lecturaFicha;
         try
         {
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
-            if (contrato is null) return;
-            (_fila, _nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
+            if (contrato is null || lectura != _lecturaFicha) return;
+            var ficha = await Resolutor.ResolverFichaAsync(contrato);
+            if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
         }
         catch (Exception)
         {
@@ -430,6 +466,16 @@ public partial class ContratoAccesoDetalle
         ToastService.Mostrar(texto, TonoToast.Exito);
         await CargarAsync();
     }
+    private Task RecargarEdicionAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
+
+    private async Task FinYNotasGuardadosAsync(Guid contratoId)
+    {
+        if (Id != contratoId) return;
+        _editandoFinYNotas = false;
+        ToastService.Mostrar(Textos["CambiosGuardados"], TonoToast.Exito);
+        await CargarAsync();
+    }
+
     private async Task CondicionesGuardadasAsync()
     {
         _editandoCondiciones = false;
@@ -512,6 +558,7 @@ public partial class ContratoAccesoDetalle
             return;
         }
 
+        var visita = _visita;
         _enProgreso = true;
         _errorAccion = null;
         try
@@ -522,6 +569,7 @@ public partial class ContratoAccesoDetalle
                 _ => await Mediator.Send(new EliminarContratoAccesoCommand(contrato.Id, contrato.Version)),
             };
 
+            if (visita != _visita) return;
             if (!resultado.EsExitoso)
             {
                 _errorAccion = resultado.Error.Mensaje;
@@ -543,11 +591,11 @@ public partial class ContratoAccesoDetalle
         }
         catch (Exception)
         {
-            _errorAccion = Textos["ErrorAccion"];
+            if (visita == _visita) _errorAccion = Textos["ErrorAccion"];
         }
         finally
         {
-            _enProgreso = false;
+            if (visita == _visita) _enProgreso = false;
         }
     }
 }
