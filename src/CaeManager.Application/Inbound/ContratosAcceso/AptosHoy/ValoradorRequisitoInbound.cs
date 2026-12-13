@@ -198,7 +198,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     /// <param name="ignorarInicioDelContrato">
     /// Falso en la aptitud, la portería, el informe de cumplimiento, la reclamación de requisitos (IN-52a) y las caducidades
-    /// (IN-42), estas tres por <c>ValoracionCumplimientoInbound.ValorarCentroAsync</c>: no cuenta una Actividad que aún no vale en
+    /// (IN-42), estas tres por <c>ValoracionCumplimientoInbound</c>: no cuenta una Actividad que aún no vale en
     /// el día valorado (<paramref name="hoy"/>; anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
     /// empezado), igual que un ajuste que aún no ha empezado; con un día futuro cuentan las Actividades vigentes ese día. Cierto
     /// solo en el simulador «qué se le pedirá» (IN-08): las Actividades de un contrato que aún no ha empezado se valoran en su
