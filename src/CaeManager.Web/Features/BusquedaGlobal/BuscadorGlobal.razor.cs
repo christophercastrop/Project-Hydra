@@ -5,6 +5,7 @@ using CaeManager.Application.BusquedaGlobal.Queries.ContarVencenEstaSemana;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Documentos;
 using Microsoft.AspNetCore.Components.Authorization;
 using CaeManager.Application.BusquedaGlobal.Queries.ObtenerRecientes;
@@ -138,6 +139,7 @@ public partial class BuscadorGlobal
     /// cada apertura; el alta sigue autorizándose en servidor.
     /// </summary>
     private bool _puedeEscribir;
+    private bool _admiteGestion;
 
     /// <summary>Recuento «vencen esta semana» de cada Empresa sujeto de «Reclamar a…», pedido una vez por apertura; null = no calculado (fuera de cartera o fallo).</summary>
     private readonly Dictionary<Guid, int?> _vencenEstaSemana = [];
@@ -179,14 +181,20 @@ public partial class BuscadorGlobal
         };
 
     /// <summary>Grupo "Acciones" del palette — verbos que crean algo, nunca navegación pura.</summary>
-    private static readonly IReadOnlyList<(string Nombre, string Ruta)> AccionesFijas =
-    [
-        ("Crear Cliente", "/clientes?accion=crear"),
-        ("Alta guiada de Cliente", "/clientes/alta-guiada"),
-        ("Crear documento", "/documentos?accion=crear"),
-        ("Reclamar…", "/comunicaciones"),
-        ("Subir…", "/documentos?accion=crear"),
-    ];
+    private IEnumerable<(string Nombre, string Ruta)> AccionesFijas
+    {
+        get
+        {
+            if (_admiteGestion)
+            {
+                yield return ("Crear Cliente", "/clientes?accion=crear");
+                yield return ("Alta guiada de Cliente", "/clientes/alta-guiada");
+            }
+            if (_puedeEscribir) yield return ("Crear documento", "/documentos?accion=crear");
+            if (_admiteGestion) yield return ("Reclamar…", "/comunicaciones");
+            if (_puedeEscribir) yield return ("Subir…", "/documentos?accion=crear");
+        }
+    }
 
     [Inject] private IServiceProvider Servicios { get; set; } = default!;
 
@@ -227,10 +235,14 @@ public partial class BuscadorGlobal
     private async Task ResolverDestinosAdmitidosAsync(int apertura, CancellationToken token)
     {
         Func<string, bool> admite;
+        var admiteGestion = false;
+        var puedeEscribir = false;
         try
         {
             var contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: true, token);
             admite = AdmisionDeDestinos.Predicado(contexto);
+            admiteGestion = contexto?.TieneAlgunRol(RolesComunicaciones.Gestion) == true;
+            puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         }
         catch (OperationCanceledException)
         {
@@ -244,6 +256,8 @@ public partial class BuscadorGlobal
         if (apertura != _generacionApertura) return;
 
         _admiteDestino = admite;
+        _admiteGestion = admiteGestion;
+        _puedeEscribir = puedeEscribir;
         StateHasChanged();
     }
 
@@ -372,7 +386,7 @@ public partial class BuscadorGlobal
 
     /// <summary>La Empresa reciente que casa con lo escrito tras el verbo: el sujeto de «Reclamar a…».</summary>
     private ItemRecienteDto? EmpresaSujeto(string filtro) =>
-        _recientes.FirstOrDefault(r => r.Tipo == "Empresa" &&
+        !_admiteGestion ? null : _recientes.FirstOrDefault(r => r.Tipo == "Empresa" &&
             (filtro.Length == 0 || r.Titulo.Contains(filtro, StringComparison.OrdinalIgnoreCase)));
 
     private string TextoVencenEstaSemana(Guid? empresaId) =>
@@ -676,7 +690,7 @@ public partial class BuscadorGlobal
             acciones.Add(new(new ItemBusquedaDto(Guid.Empty, Texto("SubirDocumentoPara", primero.Titulo), null, RutaSubirDocumentoDeTrabajador(primero.Id)),
                 null, "importar", Texto("SubirDocumentoParaSub"), "Subir"));
         // La organización empleadora es el subtítulo del Trabajador; sin ella no hay a quién reclamar.
-        if (!string.IsNullOrWhiteSpace(primero.Subtitulo))
+        if (_admiteGestion && !string.IsNullOrWhiteSpace(primero.Subtitulo))
             acciones.Add(new(new ItemBusquedaDto(Guid.Empty, Texto("ReclamarA", primero.Subtitulo), null, "/comunicaciones"),
                 null, "enviar", Texto("ReclamarASub", primero.Titulo), "Reclamar"));
         if (acciones.Count > 0)
@@ -953,6 +967,8 @@ public partial class BuscadorGlobal
         _navegando = false;
         _recientes = [];
         _admiteDestino = null;
+        _admiteGestion = false;
+        _puedeEscribir = false;
         _vencenEstaSemana.Clear();
 
         // Una sola vez por apertura, no en cada tecla (a diferencia de la
@@ -1002,9 +1018,6 @@ public partial class BuscadorGlobal
         if (apertura != _generacionApertura) return;
 
         await ResolverExportacionDeTrabajadoresAsync(apertura, token.Value);
-        if (apertura != _generacionApertura) return;
-
-        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         if (apertura != _generacionApertura) return;
 
         try

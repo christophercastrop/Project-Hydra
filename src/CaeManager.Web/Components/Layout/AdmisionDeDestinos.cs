@@ -72,6 +72,7 @@ public static class AdmisionDeDestinos
 
         // Sin entrada en el menú con esta ruta: los roles que exige la página (los vigila el test de paridad).
         ["usuarios"] = new(Roles: CatalogoSeccionesMenu.RolesDeUsuarios),
+        ["documentos/subida-masiva"] = new(Roles: $"{Roles.ConEscrituraCsv},{Roles.Consulta}"),
         ["configuracion/claves-api"] = new(Roles: Roles.Administrador),
         ["tipos-documento"] = new(Roles: Roles.Administrador),
         ["importacion"] = new(Roles: Roles.ConCargaMasivaCsv),

@@ -407,8 +407,24 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.FindAll("[data-pieza=insignia-proximamente]").Should().HaveCount(2);
         cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Requerimientos"))
             .QuerySelector("[data-pieza=insignia-proximamente]").Should().BeNull();
-        cut.Markup.Should().Contain("Aún no se muestran las solicitudes");
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
         cut.Markup.Should().Contain("Renovar").And.Contain("Finalizar").And.Contain("Editar");
+    }
+
+    [Theory]
+    [InlineData("solicitudes", "Solicitudes")]
+    [InlineData("Empresas", "Empresas")]
+    [InlineData("desconocida", "Trabajadores")]
+    public void El_detalle_respeta_la_pestaña_de_la_direccion_si_existe(string pestana, string esperada)
+    {
+        Preparar(Contrato());
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?pestana={pestana}");
+
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain(esperada);
+        if (esperada == "Solicitudes")
+            cut.Markup.Should().Contain("Aún no se muestran las solicitudes");
     }
 
     [Fact]

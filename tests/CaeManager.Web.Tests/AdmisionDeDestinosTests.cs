@@ -36,7 +36,7 @@ public class AdmisionDeDestinosTests
 
     private static IEnumerable<string> RutasDeLaPaleta => CoberturaDePaleta.DestinosNavegacion.Select(d => d.Ruta);
 
-    private static IEnumerable<string> RutasDeLosAtajos => CatalogoAtajos.DestinosNavegacion.Values;
+    private static IEnumerable<string> RutasDeLosAtajos => CatalogoAtajos.DestinosNavegacion.Values.Append(CatalogoAtajos.RutaSubida);
 
     // ---------------------------------------------------------------- cobertura
 
@@ -99,6 +99,16 @@ public class AdmisionDeDestinosTests
         return (true, roles.Length == 0 ? null : roles);
     }
     public static TheoryData<string> RutasOfrecidas => [.. RutasDeLaPaleta.Concat(RutasDeLosAtajos).Distinct()];
+
+    [Fact]
+    public void La_subida_masiva_se_ofrece_exactamente_a_los_roles_de_su_pagina()
+    {
+        var (_, roles) = RolesDeLaPagina(CatalogoAtajos.RutaSubida);
+        roles.Should().NotBeNullOrEmpty();
+        var ofrecidos = Roles.Todos.Where(rol => AdmisionDeDestinos.Predicado(ContextoDe(rol))(CatalogoAtajos.RutaSubida));
+
+        ofrecidos.Should().BeEquivalentTo(roles!.Split(',', StringSplitOptions.TrimEntries));
+    }
 
     [Theory]
     [MemberData(nameof(RutasOfrecidas))]

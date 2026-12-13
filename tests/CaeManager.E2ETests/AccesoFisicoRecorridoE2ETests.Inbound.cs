@@ -279,7 +279,8 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task AbrirTrabajadoresAsync(IPage gestora, string contrato)
     {
         await AbrirAsync(gestora, $"contratos/{contrato}");
-        await gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }).ClickAsync();
+        await Expect(gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }))
+            .ToHaveAttributeAsync("aria-selected", "true", new() { Timeout = EsperaMs });
     }
 
     private async Task<ILocator> RequerimientoDeMarinaAsync(IPage moncayo)

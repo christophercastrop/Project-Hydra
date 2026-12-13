@@ -125,6 +125,26 @@ public class AtajosGlobalesPorRolTests : BunitContext
     }
 
     [Theory]
+    [InlineData(Roles.ControlAcceso, false)]
+    [InlineData(Roles.Cliente, false)]
+    [InlineData(Roles.Consulta, true)]
+    [InlineData(Roles.GestorCae, true)]
+    public async Task La_tecla_u_y_la_ayuda_respetan_la_entrada_a_subida_masiva(string rol, bool admite)
+    {
+        var (cut, navegacion) = Con(rol);
+        var uriInicial = navegacion.Uri;
+
+        await cut.InvokeAsync(cut.Instance.AlternarAyuda);
+        var teclas = cut.FindAll("kbd").Select(k => k.TextContent).ToList();
+        teclas.Should().Contain("n");
+        teclas.Contains("u").Should().Be(admite);
+        await cut.InvokeAsync(cut.Instance.AlternarAyuda);
+
+        await cut.InvokeAsync(cut.Instance.IrASubir);
+        navegacion.Uri.Should().Be(admite ? navegacion.ToAbsoluteUri(CatalogoAtajos.RutaSubida).AbsoluteUri : uriInicial);
+    }
+
+    [Theory]
     [InlineData("b")]
     [InlineData("m")]
     public async Task Consulta_no_navega_a_Mi_trabajo_que_su_pantalla_le_deniega(string tecla)

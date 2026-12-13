@@ -78,10 +78,12 @@ public partial class AtajosGlobales : IAsyncDisposable
         }
     }
 
-    // Lo que pinta la chuleta: se resuelve al iniciar; mientras tanto (y si no hay sesión que evaluar) es la lista completa.
-    private Func<string, bool> _admiteDestinoChuleta = _ => true;
+    private Func<string, bool> _admiteDestinoChuleta = _ => false;
 
-    protected override async Task OnInitializedAsync() => _admiteDestinoChuleta = await AdmiteDestinoAsync();
+    protected override async Task OnParametersSetAsync() => _admiteDestinoChuleta = await AdmiteDestinoAsync();
+
+    private IEnumerable<DefinicionAtajo> AccionesOfrecidas =>
+        CatalogoAtajos.Acciones.Where(a => a.Tecla != "u" || _admiteDestinoChuleta(CatalogoAtajos.RutaSubida));
 
     private IEnumerable<DefinicionAtajo> AtajosDeNavegacionOfrecidos =>
         CatalogoAtajos.Navegacion.Where(a =>
@@ -123,7 +125,11 @@ public partial class AtajosGlobales : IAsyncDisposable
     }
 
     [JSInvokable]
-    public void IrASubir() => NavigationManager.NavigateTo(CatalogoAtajos.RutaSubida);
+    public async Task IrASubir()
+    {
+        if ((await AdmiteDestinoAsync())(CatalogoAtajos.RutaSubida))
+            NavigationManager.NavigateTo(CatalogoAtajos.RutaSubida);
+    }
 
     [JSInvokable]
     public void AlternarAyuda()

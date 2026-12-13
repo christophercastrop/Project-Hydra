@@ -7,6 +7,7 @@ using CaeManager.Application.BusquedaGlobal.Queries.ContarVencenEstaSemana;
 using CaeManager.Domain.Documentos;
 using CaeManager.Application.BusquedaGlobal.Queries.ObtenerRecientes;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.BusquedaGlobal;
 using FluentAssertions;
 using MediatR;
@@ -97,7 +98,7 @@ public class BuscadorGlobalGen2Tests : BunitContext
     [Fact]
     public async Task Guardar_filtro_actual_navega_a_una_ruta_local_con_la_consulta_y_la_accion()
     {
-        var cut = Renderizar(new MediadorControlado(), conEscritura: true);
+        var cut = Renderizar(new MediadorControlado());
         var navegacion = Services.GetRequiredService<NavigationManager>();
         navegacion.NavigateTo("documentos?estado=vencido");
         await cut.InvokeAsync(() => cut.Instance.AbrirDesdeJs());
@@ -172,6 +173,36 @@ public class BuscadorGlobalGen2Tests : BunitContext
         await Input(cut).EscribirAsync(termino);
         cut.FindAll("a.buscador-item").Should().Contain(a => a.GetAttribute("href") == destino);
         cut.Find("input").GetAttribute("placeholder").Should().Be("Nombre, DNI, NIE, CIF o acción (reclamar, subir, ir a…)");
+    }
+
+    [Theory]
+    [InlineData(Roles.ControlAcceso, false, false)]
+    [InlineData(Roles.Consulta, true, false)]
+    [InlineData(Roles.GestorCae, true, true)]
+    public async Task Las_acciones_fijas_respetan_la_entrada_a_gestion_y_la_escritura_documental(
+        string rol, bool gestion, bool escritura)
+    {
+        var cut = await RenderizarYAbrir(new MediadorControlado(), rol);
+
+        await Input(cut).EscribirAsync("crear");
+        Filas(cut).Any(f => f.Titulo == "Crear Cliente").Should().Be(gestion);
+        Filas(cut).Any(f => f.Titulo == "Crear documento").Should().Be(escritura);
+        await Input(cut).EscribirAsync("alta guiada");
+        Filas(cut).Any(f => f.Titulo == "Alta guiada de Cliente").Should().Be(gestion);
+        await Input(cut).EscribirAsync("reclamar");
+        Filas(cut).Any(f => f.Titulo == "Reclamar…").Should().Be(gestion);
+        await Input(cut).EscribirAsync("subir");
+        Filas(cut).Any(f => f.Titulo == "Subir…").Should().Be(escritura);
+    }
+
+    [Fact]
+    public async Task Control_de_acceso_tampoco_recibe_reclamaciones_con_sujeto()
+    {
+        var cut = await RenderizarYAbrir(new MediadorControlado { Resultado = UnTrabajador, Recientes = RecientesConSujeto }, Roles.ControlAcceso);
+        await Input(cut).EscribirAsync("reclamar");
+        Filas(cut).Should().NotContain(f => f.Href == "/comunicaciones");
+        await Input(cut).EscribirAsync("12345678Z");
+        Filas(cut).Should().Contain(f => f.Titulo == "Juan Pérez").And.NotContain(f => f.Href == "/comunicaciones");
     }
 
     // ---------------------------------------------------------------------
@@ -299,7 +330,7 @@ public class BuscadorGlobalGen2Tests : BunitContext
     [Fact]
     public async Task Sin_escritura_no_se_ofrece_subir_documento_para_el_trabajador()
     {
-        var cut = await RenderizarYAbrir(new MediadorControlado { Resultado = UnTrabajador, Recientes = RecientesConSujeto }, conEscritura: false);
+        var cut = await RenderizarYAbrir(new MediadorControlado { Resultado = UnTrabajador, Recientes = RecientesConSujeto }, Roles.Consulta);
         await Input(cut).EscribirAsync("12345678Z");
         Filas(cut).Should().NotContain(f => f.Titulo.StartsWith("Subir documento para "));
         Filas(cut).Should().Contain(f => f.Titulo == "Reclamar a Montajes Ebro S.L.");
@@ -633,10 +664,10 @@ public class BuscadorGlobalGen2Tests : BunitContext
             where TNotification : INotification => Task.CompletedTask;
     }
 
-    private IRenderedComponent<BuscadorGlobal> Renderizar(MediadorControlado mediador, bool conEscritura = true, TimeSpan? tiempoMaximoBusqueda = null)
+    private IRenderedComponent<BuscadorGlobal> Renderizar(MediadorControlado mediador, string rol = Roles.GestorCae, TimeSpan? tiempoMaximoBusqueda = null)
     {
         // «Subir documento para…» solo se ofrece con escritura (SoloConEscritura): por defecto, un rol que escribe.
-        if (conEscritura) this.ConRolDeEscritura(); else this.ConRolDeEscritura(CaeManager.Infrastructure.Identity.Roles.Consulta);
+        this.ConRolDeEscritura(rol);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<BusquedaGlobalService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual, TenantActualDePaletaFalso>();
@@ -646,9 +677,9 @@ public class BuscadorGlobalGen2Tests : BunitContext
         });
     }
 
-    private async Task<IRenderedComponent<BuscadorGlobal>> RenderizarYAbrir(MediadorControlado mediador, bool conEscritura = true, TimeSpan? tiempoMaximoBusqueda = null)
+    private async Task<IRenderedComponent<BuscadorGlobal>> RenderizarYAbrir(MediadorControlado mediador, string rol = Roles.GestorCae, TimeSpan? tiempoMaximoBusqueda = null)
     {
-        var cut = Renderizar(mediador, conEscritura, tiempoMaximoBusqueda);
+        var cut = Renderizar(mediador, rol, tiempoMaximoBusqueda);
         await cut.InvokeAsync(() => cut.Instance.AbrirDesdeJs());
         return cut;
     }
@@ -717,7 +748,7 @@ public class BuscadorGlobalGen2Tests : BunitContext
     [Fact]
     public async Task En_esta_pantalla_cada_accion_lleva_su_icono_y_la_pantalla_de_subtitulo()
     {
-        var cut = Renderizar(new MediadorControlado(), conEscritura: true);
+        var cut = Renderizar(new MediadorControlado());
         Services.GetRequiredService<NavigationManager>().NavigateTo("documentos");
         await cut.InvokeAsync(() => cut.Instance.AbrirDesdeJs());
 
