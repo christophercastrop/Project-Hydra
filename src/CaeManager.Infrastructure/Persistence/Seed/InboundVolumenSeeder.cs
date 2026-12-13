@@ -348,7 +348,7 @@ public static class InboundVolumenSeeder
             || BuscarTipo(tipos, PerfilVolumenInbound.TipoFormacion) is not { Archivado: false } formacion
             || BuscarTipo(tipos, PerfilVolumenInbound.TipoEpi) is not { Archivado: false } epi)
         {
-            logger.LogWarning("La siembra de volumen Inbound omite «No aplica» y equivalencias: faltan contratos o tipos del Centro mayor.");
+            logger.LogWarning("La siembra de volumen Inbound omite «No aplica» y equivalencias: faltan contratos o tipos del Centro mayor o son ambiguos.");
             return;
         }
 
@@ -357,10 +357,12 @@ public static class InboundVolumenSeeder
         var capas = await db.PlantillasRequisitos.AsNoTracking().Include(p => p.Requisitos)
             .Where(p => p.Activa && (p.CentroId == centroId || p.ClienteEmpresarialId == clienteEmpresarialId))
             .ToListAsync(ct);
-        var entrega = capas.Where(p => p.CentroId == centroId).SelectMany(p => p.Requisitos)
-            .SingleOrDefault(r => r.Activo && r.TipoDocumentoId == epi.Id);
+        var entrega = BuscarEntregaEpi(capas, centroId, epi.Id, logger);
+        if (entrega is null)
+            return;
+
         var cursos = capas.SelectMany(p => p.Requisitos).Where(r => r.Activo && r.TipoDocumentoId == formacion.Id).ToList();
-        if (entrega is null || !ReglaNoAplicaRequisito.AdmiteNoAplica(entrega)
+        if (!ReglaNoAplicaRequisito.AdmiteNoAplica(entrega)
             || cursos.Count != 2 || !cursos.All(EquivalenciaDocumental.AdmiteEquivalencias))
         {
             logger.LogWarning("La siembra de volumen Inbound omite «No aplica» y equivalencias: cambiaron los requisitos del Centro mayor.");
@@ -455,11 +457,26 @@ public static class InboundVolumenSeeder
         }
     }
 
+    internal static RequisitoPlantilla? BuscarEntregaEpi(
+        IEnumerable<PlantillaRequisitos> capas, Guid centroId, Guid tipoEpiId, ILogger logger)
+    {
+        var entregas = capas.Where(p => p.CentroId == centroId).SelectMany(p => p.Requisitos)
+            .Where(r => r.Activo && r.TipoDocumentoId == tipoEpiId).Take(2).ToList();
+        if (entregas.Count == 1)
+            return entregas[0];
+
+        logger.LogWarning("La siembra de volumen Inbound omite «No aplica» y equivalencias: se necesita un único requisito activo de EPI del Centro mayor.");
+        return null;
+    }
+
     private static async Task<Dictionary<string, TipoDocumento>> TiposAsync(CaeManagerDbContext db, CancellationToken cancellationToken) =>
-        await db.TiposDocumento.ToDictionaryAsync(t => t.Nombre, cancellationToken);
+        TiposConNombreUnico(await db.TiposDocumento.ToListAsync(cancellationToken));
+
+    internal static Dictionary<string, TipoDocumento> TiposConNombreUnico(IEnumerable<TipoDocumento> tipos) =>
+        tipos.GroupBy(t => t.Nombre).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
 
     /// <summary>
-    /// El Tipo de documento por su nombre, o nulo si el catálogo del Tenant ya no lo tiene (se pudo dar de baja a mano): quien lo
+    /// El Tipo de documento por su nombre, o nulo si falta o hay varios con ese nombre en el catálogo del Tenant. Quien lo
     /// pide omite lo que lo usa y avisa, en vez de tumbar el arranque de Development.
     /// </summary>
     private static TipoDocumento? BuscarTipo(Dictionary<string, TipoDocumento> tipos, string nombre) =>
@@ -581,7 +598,7 @@ public static class InboundVolumenSeeder
 
             if (omitidos.Count > 0)
                 logger.LogWarning(
-                    "La siembra de volumen Inbound omite los requisitos de los Tipos de documento {Tipos}: el catálogo del Tenant no los tiene.",
+                    "La siembra de volumen Inbound omite los requisitos de los Tipos de documento {Tipos}: faltan o son ambiguos en el catálogo del Tenant.",
                     string.Join(", ", omitidos));
         }
     }
@@ -651,7 +668,7 @@ public static class InboundVolumenSeeder
 
             if (tiposOmitidos.Count > 0)
                 logger.LogWarning(
-                    "La siembra de volumen Inbound omite en {Tec} los documentos de los Tipos {Tipos}: el catálogo del Tenant no los tiene.",
+                    "La siembra de volumen Inbound omite en {Tec} los documentos de los Tipos {Tipos}: faltan o son ambiguos en el catálogo del Tenant.",
                     tec.RazonSocial, string.Join(", ", tiposOmitidos));
 
             await db.SaveChangesAsync(cancellationToken);

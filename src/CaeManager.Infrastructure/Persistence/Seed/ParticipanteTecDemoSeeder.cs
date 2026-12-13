@@ -25,15 +25,15 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// </para>
 ///
 /// <para>
-/// <b>Lo que acota esta excepción al escritor único.</b> En el arranque, solo en Development y con las mismas claves que
-/// <see cref="InboundDemoSeeder"/>; en staging, solo por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/>,
-/// con el servicio <c>migrador</c> (<see cref="MarcarTenantsTecAsync"/>). En los dos casos, solo sobre los tres Tenants TEC de
-/// esa siembra, localizados por su nombre y con el marcador de datos de demo (un Tenant real que se llamara igual no se
-/// toca); una sola columna, <c>EsParticipanteTec</c>, por <see cref="Domain.Tenants.Tenant.MarcarComoParticipanteTec"/>,
+/// <b>Lo que acota esta excepción al escritor único.</b> En el arranque, solo en Development y con las claves de cada
+/// siembra, se completan los tres Tenants TEC de <see cref="InboundDemoSeeder"/> o los siete de <see cref="InboundVolumenSeeder"/>.
+/// En staging, solo los tres de demostración por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/>
+/// con el servicio <c>migrador</c>. Cada lote exige nombres únicos y el marcador de datos de demo en todos sus Tenants TEC.
+/// Se marca una sola columna, <c>EsParticipanteTec</c>, por <see cref="Domain.Tenants.Tenant.MarcarComoParticipanteTec"/>,
 /// dentro del <see cref="AmbitoTenantExplicito"/> de cada Tenant (el registro de auditoría que el interceptor añade queda en
-/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. La otra escritura, por los
-/// mismos dos caminos y con el mismo acotamiento, es el CIF del Tenant propietario de esos tres Tenants
-/// (<see cref="DeclararCifsTenantsTecAsync"/>, DN-1; en staging, decisión de Chris del 2026-12-05); no escribe ninguna otra
+/// ese Tenant). Un Tenant ya marcado no se vuelve a escribir y nada lo desmarca. La otra escritura, con los mismos
+/// límites, es el CIF del Tenant propietario de cada Tenant TEC del lote
+/// (DN-1, en staging por decisión de Chris del 2026-12-05). No escribe ninguna otra
 /// tabla ni ningún otro Tenant. Las únicas lecturas más son para la autoverificación de la vía administrativa:
 /// <see cref="NombresMarcadosAsync"/>, la columna de los cuatro Tenants del lote, Tenant TCE incluido, con el contexto de
 /// tráfico; y <see cref="CifsDelLoteAsync"/>, si esos cuatro Tenants tienen CIF declarado y si es el de la siembra, con la
@@ -92,8 +92,9 @@ public static class ParticipanteTecDemoSeeder
         var nombres = InboundVolumenSeeder.NombresTenantsTec;
         var cifs = nombres.Select((nombre, indice) => (nombre, indice))
             .ToDictionary(t => t.nombre, t => InboundVolumenSeeder.CifDeTec(t.indice));
-        await MarcarLoteAsync(dbContextBootstrap, nombres, logger, cancellationToken);
+        // La declaración valida todos los CIF antes del primer guardado, incluso si ya estaban declarados.
         await DeclararCifsDelLoteAsync(dbContextBootstrap, nombres, nombre => cifs[nombre], logger, cancellationToken);
+        await MarcarLoteAsync(dbContextBootstrap, nombres, logger, cancellationToken);
     }
 
     /// <summary>
