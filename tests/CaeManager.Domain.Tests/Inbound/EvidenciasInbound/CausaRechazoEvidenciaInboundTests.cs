@@ -1,55 +1,54 @@
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using Xunit;
 
 namespace CaeManager.Domain.Tests.Inbound.EvidenciasInbound;
 
-/// <summary>
-/// La causa propia de Inbound (ADR-013 P-6) se guarda en la columna de la causa de acreditación (K-5) hasta B-22. Los
-/// dos enums tienen que casar en nombre y ordinal en los dos sentidos: si Outbound añade, quita o renumera un valor, o
-/// Inbound lo hace, esto da rojo en vez de guardar en silencio una causa por otra.
-/// </summary>
 public class CausaRechazoEvidenciaInboundTests
 {
     private static IEnumerable<(string Nombre, int Ordinal)> Valores<T>() where T : struct, Enum =>
         Enum.GetValues<T>().Select(v => (v.ToString(), Convert.ToInt32(v, System.Globalization.CultureInfo.InvariantCulture)));
 
     [Fact]
-    public void Cada_causa_de_Inbound_tiene_la_de_acreditacion_con_el_mismo_nombre_y_ordinal()
+    public void Los_estados_conservan_sus_nombres_y_ordinales_historicos()
     {
-        Valores<CausaRechazoEvidenciaInbound>().Should().BeSubsetOf(Valores<CausaRechazoAcreditacion>());
+        Valores<EstadoEvidenciaInbound>().Should().Equal(("Aceptada", 2), ("Rechazada", 3));
     }
 
     [Fact]
-    public void Cada_causa_de_acreditacion_tiene_la_de_Inbound_con_el_mismo_nombre_y_ordinal()
+    public void Las_causas_conservan_sus_nombres_y_ordinales_y_anaden_Incompleto()
     {
-        Valores<CausaRechazoAcreditacion>().Should().BeSubsetOf(Valores<CausaRechazoEvidenciaInbound>());
+        Valores<CausaRechazoEvidenciaInbound>().Should().Equal(
+            ("Ilegible", 0), ("DocumentoEquivocado", 1), ("DatosErroneos", 2), ("CaducadoAlPresentar", 3),
+            ("FaltaFirmaOSello", 4), ("FormatoNoAdmitido", 5), ("Otro", 6), ("Incompleto", 7));
     }
 
     [Theory]
-    [InlineData(CausaRechazoEvidenciaInbound.Ilegible, CausaRechazoAcreditacion.Ilegible)]
-    [InlineData(CausaRechazoEvidenciaInbound.CaducadoAlPresentar, CausaRechazoAcreditacion.CaducadoAlPresentar)]
-    [InlineData(CausaRechazoEvidenciaInbound.Otro, CausaRechazoAcreditacion.Otro)]
-    public void Rechazar_con_la_causa_de_Inbound_guarda_su_equivalente(CausaRechazoEvidenciaInbound causa, CausaRechazoAcreditacion guardada)
+    [InlineData(CausaRechazoEvidenciaInbound.Ilegible)]
+    [InlineData(CausaRechazoEvidenciaInbound.CaducadoAlPresentar)]
+    [InlineData(CausaRechazoEvidenciaInbound.Otro)]
+    public void Rechazar_guarda_la_causa_propia_de_Inbound(CausaRechazoEvidenciaInbound causa)
     {
         var evidencia = Aceptada();
 
         evidencia.Rechazar(causa, "No se lee.", Guid.NewGuid(), DateTime.UtcNow);
 
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
-        evidencia.CausaRechazo.Should().Be(guardada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
+        evidencia.CausaRechazo.Should().Be(causa);
     }
 
-    [Fact]
-    public void Una_causa_de_Inbound_fuera_del_enum_no_se_guarda()
+    [Theory]
+    [InlineData((CausaRechazoEvidenciaInbound)99)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public void Ni_una_causa_desconocida_ni_Incompleto_se_escriben_en_la_evidencia(CausaRechazoEvidenciaInbound causa)
     {
         var evidencia = Aceptada();
 
-        var accion = () => evidencia.Rechazar((CausaRechazoEvidenciaInbound)99, "No se lee.", Guid.NewGuid(), DateTime.UtcNow);
+        var accion = () => evidencia.Rechazar(causa, "No se lee.", Guid.NewGuid(), DateTime.UtcNow);
 
-        accion.Should().Throw<ArgumentException>();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        accion.Should().Throw<ArgumentException>().WithParameterName("causa");
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
+        evidencia.CausaRechazo.Should().BeNull();
     }
 
     private static EvidenciaInbound Aceptada()

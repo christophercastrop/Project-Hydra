@@ -198,7 +198,7 @@ public class CredencialesAccesoTests
     public async Task Una_evidencia_rechazada_no_acredita_ni_da_la_instantanea()
     {
         // La rechazada es la más reciente: sin el filtro por Aceptada, el orden por fecha la elegiría y no el azar de un Guid.
-        _evidencias[0].Rechazar(CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime.AddHours(1));
+        _evidencias[0].Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime.AddHours(1));
 
         var sinOtra = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez Correcta", "99999999R"));
@@ -535,7 +535,7 @@ public class CredencialesAccesoTests
         {
             case "evidencia rechazada":
                 _evidencias.Single(e => e.ContratoAccesoId == _contrato.Id).Rechazar(
-                    CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
+                    CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
                 break;
             case "contrato finalizado":
                 _contrato.Finalizar(new DateOnly(2026, 11, 1));
@@ -673,7 +673,7 @@ public class CredencialesAccesoTests
         var clienteZ = Guid.NewGuid();
         var c3 = ContratoDe(clienteZ);
         var rechazada = Evidencia(c3.Id, _trabajador, "Ana Pérez", "12345678Z");
-        rechazada.Rechazar(CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
+        rechazada.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
         _evidencias.Add(rechazada);
         var guardadosAntes = _unidad.Guardados;
 
