@@ -154,6 +154,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             var deSalud = new Dictionary<string, EvidenciaInbound>
             {
                 ["tipo de solo conclusión"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, asignado, soloConclusion: true),
+                ["tipo de solo conclusión con Apto"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, asignado, soloConclusion: true,
+                    conclusion: ConclusionAptitud.Apto),
                 ["tipo de salud sin la marca"] = Evidencia(activo.Id, _tec.Id, saludSinMarca.Id, asignado),
                 ["llegó como solo conclusión"] = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado, soloConclusion: true),
             };
@@ -309,6 +311,34 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         // Control: la base sí guarda la causa y el motivo de esas evidencias; lo que los calla es la función.
         foreach (var (caso, documento) in _deSalud)
             (await CausaYMotivoGuardadosAsync(documento)).Should().Be(("Incompleto", "Motivo clínico ficticio que no debe salir."), caso);
+    }
+
+    [Fact]
+    public async Task El_corte_oculta_por_igual_los_rechazos_sin_fecha_de_Apto_y_No_apto_para_no_revelar_la_conclusion()
+    {
+        var antes = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        foreach (var caso in new[] { "tipo de solo conclusión", "tipo de solo conclusión con Apto" })
+        {
+            var fila = antes.Single(f => f.DocumentoOrigenId == _deSalud[caso]);
+            (fila.Estado, fila.CausaRechazo, fila.MotivoRechazo).Should().Be(("Rechazada", null, null), caso);
+        }
+
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _activo);
+            var segunda = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380228");
+            contexto.Empresas.Add(segunda);
+            contrato.AnadirParticipacion(segunda.Id, _hoy.AddDays(-6));
+            await contexto.SaveChangesAsync();
+            var corte = DateTime.UtcNow;
+            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-1), _gestorTce, corte.AddDays(-1));
+            await contexto.SaveChangesAsync();
+            contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy, TratamientoRequisitosReingreso.Limpiar, _gestorTce, corte);
+            await contexto.SaveChangesAsync();
+        }
+
+        var despues = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        despues.Should().BeEmpty("mantener visible solo el rechazo de un «No apto» revelaría la conclusión de salud");
     }
 
     [Fact]

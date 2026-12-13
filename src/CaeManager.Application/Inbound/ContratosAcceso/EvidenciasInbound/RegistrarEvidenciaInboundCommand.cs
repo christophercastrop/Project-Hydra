@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -27,10 +28,11 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
     {
         var registros = await evidencias.EvidenciasInbound
             .Where(e => e.ContratoAccesoId == contratoId && e.DocumentoOrigenId == documentoId)
-            .Select(e => new { e.TenantOrigenId, e.SubidoEnUtc }).ToListAsync(ct);
+            .Select(ValoradorRequisitoInbound.ConNoApto((e, noApto) => new { e.TenantOrigenId, e.SubidoEnUtc, NoApto = noApto }))
+            .ToListAsync(ct);
         if (registros.Count == 0)
             return default;
-        if (registros is not [{ SubidoEnUtc: null } anterior])
+        if (registros is not [{ SubidoEnUtc: null, NoApto: false } anterior])
             return new(true, null);
 
         var participaciones = await contratos.ContratosAcceso.AsNoTracking()
@@ -106,8 +108,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <list type="number">
 /// <item>Autoridad de <see cref="LecturaInboundAutoridad"/> (rol que valida y cartera sobre el Cliente empresarial del
 /// contrato); lo que no pasa, o no se ve, responde «no encontrado».</item>
-/// <item>Un registro por original y contrato. Solo una evidencia sin fecha admite otro registro si el original
-/// supera el corte vigente. Se vuelve a comprobar bajo bloqueo antes de guardar.</item>
+/// <item>Un registro por original y contrato. Solo se recupera una evidencia sin fecha de subida si el original
+/// supera el corte vigente y la conclusión no es «No apto». Se vuelve a comprobar bajo bloqueo antes de guardar.</item>
 /// <item>B-22: sin <see cref="RegistrarEvidenciaInboundCommand.VeredictoId"/>, un par con un veredicto previo en ventana
 /// responde <see cref="VeredictoInboundErrores.EnVentana"/>, antes de leer y otra vez con el Documento original bloqueado.
 /// Con él, el veredicto tiene que ser materializable (vencido y con los mismos datos, de quien llama o de otro Gestor CAE),

@@ -420,7 +420,15 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contrato.AnadirParticipacion(contrato.EmpresaContratistaId, alta, TratamientoRequisitosReingreso.Rechazar, _usuarioLector, corte);
             await db.SaveChangesAsync();
 
-            // La versión anterior registró la validación después del corte, sin la fecha del original.
+            // Con ambos originales posteriores al corte, solo la conclusión «No apto» impide recuperar el certificado.
+            if (posterior)
+                (await EnCola()).Should().Contain(_aptitudMarcada);
+
+            // La versión anterior registró las validaciones después del corte, sin la fecha del original.
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                new(_contrato.Id, _contratista.Id, _aptitudMarcada, _autorizacion), _tipoAptitudX,
+                new(_ana, "Ana Pérez", "12345678Z"), Vistas(_aptitudMarcada).Emision, Vistas(_aptitudMarcada).Vencimiento,
+                true, ConclusionAptitud.NoApto, null, _usuarioLector, DateTime.UtcNow));
             db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
                 new(_contrato.Id, _contratista.Id, _formacion, _autorizacion), _tipoFormacionX,
                 new(_ana, "Ana Pérez", "12345678Z"), Vistas(_formacion).Emision, Vistas(_formacion).Vencimiento,
@@ -429,12 +437,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        async Task<bool> EnCola()
+        async Task<Guid[]> EnCola()
         {
             await using var db = Contexto(_lector.Id, _usuarioLector);
             var cola = new ObtenerColaValidacionInboundQueryHandler(db, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(db),
                 db, db, db, db, new AutorizacionInboundQuePermite(), db);
-            return (await cola.Handle(new(), CancellationToken.None)).Any(p => p.DocumentoOrigenId == _formacion);
+            return (await cola.Handle(new(), CancellationToken.None)).Select(p => p.DocumentoOrigenId).ToArray();
         }
 
         async Task<int> VeredictosVisibles()
@@ -444,11 +452,15 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         (await VeredictosVisibles()).Should().Be(0);
-        (await EnCola()).Should().Be(posterior);
+        var pendientes = await EnCola();
+        pendientes.Should().NotContain(_aptitudMarcada);
+        pendientes.Contains(_formacion).Should().Be(posterior);
         var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion));
         Guid id;
         await using (var db = Contexto(_lector.Id, _usuarioLector))
         {
+            var certificado = new RegistrarVeredictoInboundCommand(_contrato.Id, _aptitudMarcada, _tipoAptitudX, Vistas(_aptitudMarcada));
+            (await RegistroPrevio(db, Alcance()).Handle(certificado, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
             var previo = await RegistroPrevio(db, Alcance()).Handle(comando, CancellationToken.None);
             if (!posterior)
             {
@@ -459,7 +471,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             id = previo.Valor;
         }
 
-        (await EnCola()).Should().BeFalse();
+        (await EnCola()).Should().BeEmpty();
         (await VeredictosVisibles()).Should().Be(0);
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
         await using (var db = Contexto(_lector.Id, _usuarioLector))
@@ -475,7 +487,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             (await db.VeredictosInbound.AsNoTracking().SingleAsync(v => v.Id == id)).EvidenciaId.Should().Be(nueva.Id);
         }
         (await VeredictosVisibles()).Should().Be(1);
-        (await EnCola()).Should().BeFalse();
+        (await EnCola()).Should().BeEmpty();
     }
 
     [Fact]

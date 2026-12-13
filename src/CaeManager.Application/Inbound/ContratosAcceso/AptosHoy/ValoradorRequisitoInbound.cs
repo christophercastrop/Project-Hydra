@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
@@ -623,7 +624,7 @@ internal static class ValoradorRequisitoInbound
     {
         // Una conclusión «No apto» transcrita no acredita nada, aunque la evidencia esté Aceptada y en plazo: solo se sabe
         // que no acredita, no por qué.
-        if (evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto)
+        if (EsNoApto(evidencia))
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null);
 
         // Con varias vigencias (un N1 con un «Modificar» que solo puede endurecerlo, B-15b), la que peor deja la evidencia; a
@@ -676,8 +677,19 @@ internal static class ValoradorRequisitoInbound
         && exigido.Vigencias.Any(v => VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento) is not { } dia
                                       || hoy.DayNumber <= dia.DayNumber);
 
-    public static bool EsNoApto(EvidenciaInbound evidencia) =>
-        evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto;
+    private static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
+        e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
+    private static readonly Func<EvidenciaInbound, bool> NoAptoEnMemoria = NoAptoEnConsulta.Compile();
+
+    public static bool EsNoApto(EvidenciaInbound evidencia) => NoAptoEnMemoria(evidencia);
+
+    // EF expande la lambda antes de traducir la proyección. La cola y el registro solo leen el booleano.
+    public static Expression<Func<EvidenciaInbound, T>> ConNoApto<T>(Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
+    {
+        var evidencia = NoAptoEnConsulta.Parameters[0];
+        return Expression.Lambda<Func<EvidenciaInbound, T>>(
+            Expression.Invoke(proyeccion, evidencia, NoAptoEnConsulta.Body), evidencia);
+    }
 
     private static DateOnly? MasTemprana(DateOnly? a, DateOnly? b) =>
         a is null ? b : b is null ? a : a < b ? a : b;

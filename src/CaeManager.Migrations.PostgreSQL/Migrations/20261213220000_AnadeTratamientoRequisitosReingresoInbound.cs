@@ -80,11 +80,12 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
             CREATE TRIGGER "TR_EvidenciasInbound_RevalidacionPorCorte"
                 BEFORE INSERT ON public."EvidenciasInbound" FOR EACH ROW WHEN (NEW."EsRevalidacionPorCorte")
                 EXECUTE FUNCTION public.evidencia_inbound_revalidacion_por_corte();
-            """);
+            """.ReplaceLineEndings("\n"));
         migrationBuilder.Sql(Requerimientos(conReingreso: true));
 
         // La fecha de validación puede cambiar. Un documento anterior, incluso si se validó después
         // de salir de la cola, no acredita. La función sigue ocultando toda conclusión de salud aceptada.
+        // Exceptuar el «No apto» permitiría deducir la conclusión de salud al ver qué rechazo sigue visible tras el corte.
         const string tenantTec = """pa."TenantContratistaId" = v_tec""";
         migrationBuilder.Sql(UnaSolaVez(VeredictosAnteriores, tenantTec, tenantTec + """
 
@@ -94,7 +95,7 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
                                            WHERE r."TenantId" = e."TenantId" AND r."ContratoAccesoId" = e."ContratoAccesoId"
                                              AND r."TenantOrigenId" = e."TenantOrigenId" AND r."DocumentoOrigenId" = e."DocumentoOrigenId"
                                              AND r."EsRevalidacionPorCorte"))
-            """));
+            """.ReplaceLineEndings("\n")));
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
@@ -104,7 +105,7 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
         migrationBuilder.Sql("""
             DROP TRIGGER "TR_EvidenciasInbound_RevalidacionPorCorte" ON public."EvidenciasInbound";
             DROP FUNCTION public.evidencia_inbound_revalidacion_por_corte();
-            """);
+            """.ReplaceLineEndings("\n"));
         // Si ya hay revalidaciones, el índice anterior impide revertir sin perder evidencia.
         migrationBuilder.DropIndex(IndiceOriginal, "EvidenciasInbound");
         migrationBuilder.CreateIndex(IndiceOriginal, "EvidenciasInbound",
