@@ -1,0 +1,35 @@
+﻿OK  La rama contiene el ultimo origin/main.
+Sin salto a la Dell: hay cambios sin commitear (la Dell compila lo empujado).
+ESPERANDO-PLAZA-COMPILACION (4 plazas ocupadas)
+PLAZA-COMPILACION 4/4 (recuperada de un proceso que murio sin soltarla)
+>>> Restaurar dependencias
+OK  Restaurar dependencias (2 s)
+>>> Compilar (warnings como errores)
+OK  Compilar (warnings como errores) (109 s)
+>>> Formato (verify-no-changes)
+OK  Formato (verify-no-changes) (244 s)
+>>> Tests de Domain
+OK  Tests de Domain [3307 pruebas] (11 s)
+>>> Tests de Application
+OK  Tests de Application [11790 pruebas] (199 s)
+>>> Tests de Architecture (ratchets)
+OK  Tests de Architecture (ratchets) [2895 pruebas] (864 s)
+>>> Tests de Web (bUnit)
+OK  Tests de Web (bUnit) [16280 pruebas] (292 s)
+Sin -CuerpoPr: la gobernanza del cuerpo no se ha comprobado.
+
+=== Resumen preflight-pr ===
+Restaurar dependencias                   PASA            2 s
+Compilar (warnings como errores)         PASA          109 s
+Formato (verify-no-changes)              PASA          244 s
+Tests de Domain [3307 pruebas]           PASA           11 s
+Tests de Application [11790 pruebas]     PASA          199 s
+Tests de Architecture (ratchets) [2895 pruebas] PASA          864 s
+Tests de Web (bUnit) [16280 pruebas]     PASA          292 s
+Gobernanza del cuerpo de la PR           OMITIDO         0 s
+Tiempo total: 37:06 (2226 s)
+Logs de esta ejecucion: C:\Users\chris\AppData\Local\Temp\preflight-pr\api-condiciones-20261208-200717-18360
+AVISO: hay 1 fichero/s sin commitear: el preflight ha validado el arbol de trabajo, pero la PR solo lleva lo 
+commiteado.
+
+PREFLIGHT-PR: PASA
