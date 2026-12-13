@@ -22,7 +22,19 @@
     <value>No apto</value>
   </data>
   <data name="AyudaTranscripcion" xml:space="preserve">
-    <value>Transcribe solo la conclusión del certificado. No incluyas datos médicos en el motivo del rechazo. La decisión se registra al instante y no se puede deshacer.</value>
+    <value>Al validar, la conclusión se registra al instante y la validación no se puede deshacer.</value>
+  </data>
+  <data name="AyudaValidarCertificado" xml:space="preserve">
+    <value>Para validar, confirma la conclusión del certificado.</value>
+  </data>
+  <data name="ValidarConConclusion" xml:space="preserve">
+    <value>Validar con la conclusión «{0}»</value>
+  </data>
+  <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
+    <value>No se puede rechazar este certificado porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+  </data>
+  <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
+    <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
     <value>Descargar</value>

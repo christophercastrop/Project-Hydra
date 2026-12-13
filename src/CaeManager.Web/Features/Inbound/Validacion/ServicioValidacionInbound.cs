@@ -61,7 +61,7 @@ public sealed class ColaEnCursoValidacion
 }
 
 /// <summary>
-/// Si la cola, el documento, Validar y Rechazar de Inbound funcionan. Apagado por defecto; lo enciende solo la clave
+/// Habilita la cola, el documento y los veredictos de Inbound. Apagado por defecto, lo enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> (<c>Inbound__Validacion__Habilitado</c> en el entorno), en cualquier entorno,
 /// sin mirar su nombre (DECISION_LOG 2026-11-17, entradas de los commits 2757bac y cc7e68e: «solo con la variable»; la
 /// opción de arrancar staging como entorno «Staging» quedó sin efecto). Apagado, todo responde «no disponible» y no se lee
@@ -74,8 +74,8 @@ public sealed class ColaEnCursoValidacion
 /// marca la versión que subió quien lee (usuario efectivo o Actor real del autor, D-12.2; un autor nulo se puede validar,
 /// D-12.1), y <c>RegistrarVeredictoInboundCommand</c>, <c>RegistrarEvidenciaInboundCommand</c> y
 /// <c>ValidarEvidenciaInboundCommand</c> rechazan Validar con esa marca o bajo impersonación (<c>GuardaD12</c>, provisional
-/// hasta que el contexto firmado lleve el Actor real). Los certificados de solo conclusión se transcriben sin copia
-/// ni plazo de Deshacer. Para los demás documentos, Validar y Rechazar
+/// hasta que el contexto firmado lleve el Actor real). Los certificados de solo conclusión solo admiten Validar,
+/// sin copia ni plazo de Deshacer. Para los demás documentos, Validar, Rechazar y Marcar incompleto
 /// dan un veredicto previo que se deshace en 10 s sin efectos; pasada la ventana, al materializarse, se registra la
 /// evidencia y se copia el binario al Tenant TCE en el mismo guardado (DN-12 (a)), y esa copia no se borra. Producción usa
 /// la misma imagen y queda protegida solo porque allí nunca se pone la clave: es una consecuencia
@@ -92,8 +92,7 @@ public sealed class OpcionesValidacionInbound
 public static class ValidacionInboundServiceCollectionExtensions
 {
     /// <summary>
-    /// Registra el puerto de la validación Inbound sobre el backend de la demo mínima: cola, y Validar y Rechazar uno a uno
-    /// detrás de <see cref="OpcionesValidacionInbound"/>. Lo demás sigue «no disponible» hasta B-21, B-22, B-24, B-26 y B-27.
+    /// Registra la cola y la validación individual de documentos detrás de <see cref="OpcionesValidacionInbound"/>.
     /// </summary>
     public static IServiceCollection AddValidacionInbound(
         this IServiceCollection services, IConfiguration configuration)
