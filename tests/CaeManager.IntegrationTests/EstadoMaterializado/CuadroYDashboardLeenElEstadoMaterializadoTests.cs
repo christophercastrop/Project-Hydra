@@ -28,7 +28,7 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     private static readonly Regex Instantes = new("\"(MedidoEnUtc|CorteUtc)\":\"[^\"]*\"", RegexOptions.Compiled);
 
@@ -241,7 +241,7 @@ public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoP
     [Fact]
     public async Task Ningun_importe_de_la_facturacion_cambia_con_el_estado_materializado()
     {
-        var (anyo, mes) = (DateTime.UtcNow.Year, DateTime.UtcNow.Month);
+        var (anyo, mes) = (fixture.Dia.Year, fixture.Dia.Month);
         Task<FacturacionOperadorCaeDto> FacturacionAsync() => ComoAdministradorOperadorAsync(sp =>
             sp.GetRequiredService<ISender>().Send(new ObtenerFacturacionOperadorCaeQuery(anyo, mes)));
 
@@ -280,10 +280,10 @@ public class CuadroYDashboardLeenElEstadoMaterializadoTests(EstadoMaterializadoP
     private static string Normalizar(object valor) => Instantes.Replace(JsonSerializer.Serialize(valor), string.Empty);
 
     private Task<CuadroDireccionDto> CuadroAsync() => ComoAdministradorOperadorAsync(sp =>
-        sp.GetRequiredService<ISender>().Send(new ObtenerCuadroDireccionQuery(DateTime.UtcNow.Year, DateTime.UtcNow.Month)));
+        sp.GetRequiredService<ISender>().Send(new ObtenerCuadroDireccionQuery(fixture.Dia.Year, fixture.Dia.Month)));
 
     private Task<DashboardEjecutivoDto> DashboardAsync() => ComoAdministradorOperadorAsync(sp =>
-        sp.GetRequiredService<ISender>().Send(new ObtenerDashboardEjecutivoQuery(PeriodoKpi.MesActual(DateTime.UtcNow))));
+        sp.GetRequiredService<ISender>().Send(new ObtenerDashboardEjecutivoQuery(PeriodoKpi.DeMeses(fixture.Dia, fixture.Dia))));
 
     private Task<T> ComoAdministradorOperadorAsync<T>(Func<IServiceProvider, Task<T>> lectura) =>
         fixture.Arnes.ComoCuentaAsync(

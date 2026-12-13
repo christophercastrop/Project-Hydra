@@ -270,7 +270,7 @@ public partial class LecturaInboundBajoRuntimeTests
             new FirmaValida(credencial, _vigente.CentroId), new CredencialAccesoRepository(db),
             new UsuarioControlAccesoCentroRepository(db), db, db, db, db,
             new AlcanceDatosServiceFalso(), usuario, new AutorizacionInboundQuePermite());
-        var comprobacion = await comprobador.ComprobarAsync("prueba", _vigente.CentroId, completa: true, CancellationToken.None);
+        var comprobacion = await comprobador.ComprobarAsync("prueba", _vigente.CentroId, completa: true, DiaDeNegocio.Hoy(), CancellationToken.None);
         comprobacion.Should().NotBeNull("la firma, la serie y el Centro de Trabajo son válidos");
         return comprobacion!.Resultado;
     }

@@ -38,8 +38,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// solo cuenta una participación vigente: empezada y Activa, o Retirada con hoy anterior a su retirada. Desde la parte 2c1
 /// deciden con el mismo criterio (<see cref="VigenteEn"/>) la aptitud («Aptos hoy») y la comprobación de credencial en la
 /// portería, que citan la Empresa contratista de la participación, y qué contratos entran en el informe de cumplimiento
-/// (los tres por <c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>; el recuento del informe aún no separa por Tenant
-/// TEC, #116); el registro de accesos sigue escribiendo la que le da esa comprobación. El vínculo con el Tenant TEC de cada participación, y lo que la base impone sobre él, están en
+/// (los tres por <c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>; el recuento del informe también separa por
+/// Tenant TEC); el registro de accesos sigue escribiendo la que le da esa comprobación. El vínculo con el Tenant TEC de cada participación, y lo que la base impone sobre él, están en
 /// <see cref="TenantContratistaId"/>.
 /// </para>
 /// </summary>
