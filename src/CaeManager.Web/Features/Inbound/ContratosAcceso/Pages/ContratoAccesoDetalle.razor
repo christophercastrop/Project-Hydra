@@ -48,7 +48,7 @@
     {
         var contrato = _fila.Contrato;
         var empresa = EmpresaDelContrato;
-        string? AvisoDeOtraFicha(string mensaje) => visita == _visita ? null : Textos["AvisoOtroContrato", empresa, mensaje].Value;
+        string? AvisoDeOtraFicha(string mensaje) { return visita == _visita ? null : Textos["AvisoOtroContrato", empresa, mensaje].Value; }
         <CabeceraIdentidad Titulo="@(_fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)" Kicker="@Textos["Kicker"]">
             <Datos>
                 <div class="inbound-datos-contrato" data-pieza="datos-contrato">
