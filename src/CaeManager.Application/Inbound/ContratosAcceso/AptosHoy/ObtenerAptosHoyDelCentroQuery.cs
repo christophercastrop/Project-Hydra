@@ -127,11 +127,12 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// las de sus riesgos Validados; en la Empresa contratista, <c>SePideA</c> con el país del contrato, y sin país se pide todo; los
 /// ajustes «Modificar», que sustituyen los valores de su nivel y en un N1 solo endurecen, e «Incluir», que añaden un nivel N3;
 /// un requisito por tipo de documento y sujeto, sin los niveles con «No aplica» vigente): hay una evidencia Aceptada del mismo
-/// tipo de documento o de uno equivalente (IN-07) y vigente hoy, Apto; vencida dentro de la tolerancia del nivel con R-6 sobre el
-/// tipo de hoy (como <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>), EnTolerancia (Q-10; sin tolerancia si la evidencia es
-/// de un equivalente que no la admite, R-6); si no, NoApto. Si cualquier tipo que cubre un nivel revela salud, el requisito entero es de salud:
-/// ningún nivel tiene tolerancia, tampoco con una evidencia del tipo propio que la admitiría (falla cerrado: entre bloquear de
-/// más y sacar la fecha de un requisito de salud en tolerancia, se bloquea). La regla completa vive en
+/// tipo de documento o de una equivalencia activa si ambos tipos siguen sin archivar (IN-07). Si está vigente, Apto.
+/// Si venció dentro de la tolerancia del nivel y la admiten tanto el tipo propio como el que acredita, EnTolerancia
+/// (Q-10, R-6, <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>). En otro caso, NoApto. Si un tipo que acredita revela
+/// salud, ningún nivel admite tolerancia. Al archivar cualquiera de los dos tipos, la equivalencia activa solo conserva
+/// el bloqueo por un «No apto» vigente. Si ese equivalente revela salud, se ocultan la causa concreta y la fecha de todo
+/// NoApto sin quitar la tolerancia ni la fecha al documento que acredita. La regla completa vive en
 /// <see cref="ValoradorRequisitoInbound"/>, que comparte con el informe de cumplimiento, de modo que los dos cuentan lo mismo.
 /// Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
 /// «Sin vencimiento» vale la fecha del documento si la trae y, si no, la evidencia no vence. En un requisito que revela salud
@@ -155,7 +156,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// una evidencia sin fecha no se da por vigente. (7) Una evidencia médica que transcribe «No apto» no acredita el requisito y,
 /// mientras esté Aceptada y vigente (su vencimiento, sin tolerancia; sin fecha que la caduque, se da por vigente), bloquea
 /// siempre, aunque haya otra evidencia mejor del mismo tipo (decisión del 2026-11-17, P3 punto 2); caducada, deja de bloquear,
-/// pero con él Aceptado, vigente o caducado, solo acredita un apto emitido después de la emisión del «No apto» (el anterior o
+/// pero si su tipo acredita, con el «No apto» Aceptado, vigente o caducado, solo acredita un apto emitido después (el anterior o
 /// el emitido el mismo día no revive). Esta última regla, la lectura de los «No apto» de todos los contratos del Centro y la
 /// proyección restringida de abajo son una lectura que falla cerrado de la regla de Chris «un No apto vigente bloquea
 /// siempre, con independencia de otras evidencias», decidida por la subcoordinadora de Inbound el 2026-11-17 tras la

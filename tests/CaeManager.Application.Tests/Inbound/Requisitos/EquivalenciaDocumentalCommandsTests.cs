@@ -154,8 +154,23 @@ public class EquivalenciaDocumentalCommandsTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task No_se_crea_la_equivalencia_si_cualquiera_de_los_dos_tipos_esta_archivado(bool archivarElQueCubre)
+    {
+        (archivarElQueCubre ? _certificado : _formacion).Archivar(sustituto: null);
+
+        var resultado = await CrearCertificado();
+
+        resultado.EsExitoso.Should().BeFalse();
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.Invalida");
+        resultado.Error.Mensaje.Should().Be("Un tipo de documento archivado no cubre requisitos.");
+        _equivalencias.Filas.Should().BeEmpty();
+        _equivalencias.AltasGuardadas.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData("requisito retirado")]
-    [InlineData("tipo archivado")]
     [InlineData("el propio tipo")]
     [InlineData("otro sujeto")]
     public async Task Las_guardas_del_dominio_dan_error_y_no_guardan(string caso)
@@ -165,9 +180,6 @@ public class EquivalenciaDocumentalCommandsTests
         {
             case "requisito retirado":
                 _plantilla.RetirarRequisito(_requisito.Id);
-                break;
-            case "tipo archivado":
-                _certificado.Archivar(sustituto: null);
                 break;
             case "el propio tipo":
                 tipo = _formacion;
