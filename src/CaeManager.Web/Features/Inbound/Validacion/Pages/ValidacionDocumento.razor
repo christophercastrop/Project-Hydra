@@ -51,8 +51,8 @@
     }
     else if (_terminado)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["ColaTerminada"]"
-                     Descripcion="@TextosValidacion["ColaTerminadaDetalle"]">
+        var (titulo, detalle) = FinDelRecorrido();
+        <EstadoVacio NombreIcono="vacio" Titulo="@titulo" Descripcion="@detalle">
             <Accion>
                 <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
             </Accion>
@@ -70,7 +70,7 @@
     else
     {
         var doc = _doc;
-        var totalPorValidar = _ids.Count == 0 ? 1 : _ids.Count;
+        var totalPorValidar = TotalPorValidar;
         <div class="vd-resumen">
             <Badge Tono="TonoBadge.Neutro">@TextosValidacion["PorValidar", totalPorValidar]</Badge>
             <Badge Tono="TonoBadge.Exito">@TextosValidacion["Correctos", Recuento(ResultadoLectura.Correcto)]</Badge>
@@ -78,21 +78,26 @@
             <Badge Tono="TonoBadge.Peligro">@TextosValidacion["ConErrores", Recuento(ResultadoLectura.ConError)]</Badge>
             <span class="vd-mut">@TextosValidacion["HechosHoy", HechosHoy]</span>
             <div class="vd-pendientes">
-                <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="() => _selectorAbierto = !_selectorAbierto">@TextosValidacion["Pendientes"]</button>
+                <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
                         <input class="vd-campo" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarPendientes"]" value="@_busquedaPendientes"
-                               @oninput="e => _busquedaPendientes = e.Value?.ToString() ?? string.Empty" />
+                               @oninput="BuscarPendientes" />
                         <div class="vd-filtros-entidad" role="group" aria-label="@TextosValidacion["EntidadPendientes"]">
                             @foreach (var (clave, etiqueta) in FiltrosEntidad)
                             {
                                 var actual = clave;
                                 <button type="button" class="@("vd-chip" + (_filtroEntidad == actual ? " vd-chip-activo" : ""))" aria-pressed="@(_filtroEntidad == actual ? "true" : "false")"
-                                        @onclick="() => _filtroEntidad = actual">@TextosValidacion[etiqueta]</button>
+                                        @onclick="() => CambiarEntidad(actual)">@TextosValidacion[etiqueta]</button>
                             }
                         </div>
-                        @if (Pendientes.Count == 0)
+                        @if (_errorSelector)
+                        {
+                            <p role="alert">@TextosValidacion["ErrorCargaPendientes"]</p>
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ReintentarSelectorAsync">@TextosValidacion["Reintentar"]</Boton>
+                        }
+                        else if (Pendientes.Count == 0)
                         {
                             <p class="vd-mut">@TextosValidacion["SinCoincidencias"]</p>
                         }
@@ -115,6 +120,9 @@
                                     }
                                 </tbody>
                             </table>
+                            <PaginadorSimple PresentacionMaqueta="false" MostrarEstadoPagina="true" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
+                                             TotalElementos="@(_cola!.Ids.Count)" ElementosEnPagina="Pendientes.Count" OpcionesTamanoPagina="SinOpcionesTamano"
+                                             Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync" />
                         }
                     </div>
                 }
