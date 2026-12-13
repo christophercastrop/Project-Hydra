@@ -22,8 +22,22 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
     internal IReadOnlyList<Guid> Tenants { get; private set; } = [];
     internal Dictionary<Guid, ResultadoRecalculoEstado> Relleno { get; } = [];
 
+    // xUnit comparte el fixture, pero el AsyncLocal de InitializeAsync no pasa al flujo de cada prueba.
+    internal DateOnly Dia { get; } = DiaDeNegocio.Hoy();
+
+    internal IDisposable FijarReloj() => FijarDia(Dia);
+
+    internal static IDisposable FijarDia(DateOnly dia) =>
+        DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(dia.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Utc)));
+
+    private sealed class RelojEn(DateTime utc) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(utc, TimeSpan.Zero);
+    }
+
     public async Task InitializeAsync()
     {
+        using var reloj = FijarReloj();
         Arnes = await ArnesPilotoOutbound.CrearAsync();
         await Arnes.SembrarAsync(ArnesPilotoOutbound.Configurar(ArnesPilotoOutbound.FechaDemostracion()));
         await Arnes.BackfillAsync();
@@ -36,6 +50,13 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
     public async Task DisposeAsync() => await Arnes.DisposeAsync();
 }
 
+// En xUnit 2.9.3 TestInvoker.RunAsync construye la instancia en el flujo que invoca la prueba
+// y llama a Dispose en el finally. Así el AsyncLocal cubre también los reinicios y la limpieza.
+public abstract class PruebaConRelojDelPiloto(IDisposable reloj) : IClassFixture<EstadoMaterializadoPilotoFixture>, IDisposable
+{
+    void IDisposable.Dispose() => reloj.Dispose();
+}
+
 /// <summary>
 /// Diseño del estado materializado, § 7.1 (primera parte): lo materializado coincide con el recálculo completo de hoy. El
 /// estado de cada Centro, derivado de sus dos columnas, es el de <c>ICalculoEstadoCentroService</c>; el de cada Trabajador
@@ -44,7 +65,7 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     [Fact]
     public async Task El_relleno_rellena_cada_Tenant_con_filas_y_su_version()
@@ -135,7 +156,7 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
                 {
                     var dia = hoy.AddDays(dias);
                     CalculoEstadoMaterializado deEseDia;
-                    using (DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(dia.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Utc))))
+                    using (EstadoMaterializadoPilotoFixture.FijarDia(dia))
                         deEseDia = await recalculo.CalcularAsync(raices, CancellationToken.None);
 
                     var entidades = deEseDia.Entidades.ToDictionary(e => (e.Ambito, e.EntidadId));
@@ -598,9 +619,4 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
 
     private static Task<long> VersionAsync(CaeManagerDbContext db) =>
         db.Set<VersionEstadoTenant>().AsNoTracking().Select(v => v.Version).SingleAsync();
-
-    private sealed class RelojEn(DateTime utc) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(utc, TimeSpan.Zero);
-    }
 }

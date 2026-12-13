@@ -41,12 +41,11 @@ namespace CaeManager.IntegrationTests.Visitas;
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixture fixture)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     [Fact]
     public async Task Sin_usuario_una_Visita_urgente_llega_a_los_destinatarios_de_su_Tenant_y_no_toca_a_otro()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var tenants = await TenantsConCentroAsync();
         var (tenant, destinatarios) = await TenantConDestinatariosAsync(tenants);
@@ -77,7 +76,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     [Fact]
     public async Task Desactivar_una_cuenta_retira_su_aviso_aunque_conserve_el_rol_de_direccion()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var (tenant, otrosDestinatarios) = await TenantConDestinatariosAsync(await TenantsConCentroAsync());
         var cuentaId = Guid.NewGuid();
@@ -109,7 +107,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     [Fact]
     public async Task Sin_leer_se_actualiza_la_misma_fila_y_leido_con_urgencias_se_reabre_en_el_ciclo_siguiente()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var (tenant, destinatarios) = await TenantConDestinatariosAsync(await TenantsConCentroAsync());
         var manana = DiaDeNegocio.Hoy().AddDays(1);
@@ -148,7 +145,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     [Fact]
     public async Task A_cero_se_retira_el_aviso_y_vuelve_en_la_misma_fila_si_reaparecen_urgencias()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var (tenant, _) = await TenantConDestinatariosAsync(await TenantsConCentroAsync());
         var manana = DiaDeNegocio.Hoy().AddDays(1);
@@ -275,7 +271,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     [Fact]
     public async Task La_consulta_de_las_sesiones_sigue_vacia_sin_usuario_aunque_haya_Visitas_urgentes()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var tenant = (await TenantsConCentroAsync())[0];
         var manana = DiaDeNegocio.Hoy().AddDays(1);
@@ -295,7 +290,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     [Fact]
     public async Task El_aviso_del_Administrador_cuenta_la_sugerencia_sin_Centro_del_buzon_compartido_y_excluye_la_personal()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var tenant = await fixture.Arnes.TenantIdAsync(CatalogoPilotoOutbound.NombreTenantC);
         var administradorId = (await fixture.Arnes.ComoCuentaAsync(
@@ -352,7 +346,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     [Fact]
     public async Task Cuenta_mas_de_una_pagina_de_Visitas_urgentes_aunque_haya_mas_de_una_en_curso()
     {
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         var tenant = (await TenantsConCentroAsync())[1];
         var hoy = DiaDeNegocio.Hoy();
@@ -448,10 +441,5 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     {
         protected override Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken) =>
             throw new IOException("No se pudo leer el archivo de persona@example.test.");
-    }
-
-    private sealed class RelojFijo(DateTimeOffset instante) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => instante;
     }
 }

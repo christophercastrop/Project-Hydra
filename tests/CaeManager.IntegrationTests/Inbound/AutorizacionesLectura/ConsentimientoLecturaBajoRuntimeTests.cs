@@ -192,6 +192,9 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
     {
         (await TenantsTecConLecturaAsync()).Should().Equal([_tec.Id], "control: el mismo contrato, antes de quitarle la pieza");
 
+        await using var lectura = Contexto(_tce.Id, _usuarioTce);
+        await using var transaccion = await lectura.Database.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lectura);
         await using (var contexto = Contexto(_tce.Id))
         {
             var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
@@ -207,14 +210,14 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
                     contrato.Suspender();
                     break;
                 case "finalizado ayer":
-                    contrato.Finalizar(_hoy.AddDays(-1));
+                    contrato.Finalizar(hoy.AddDays(-1));
                     break;
                 case "cierre real ayer en un Activo":
                     // Solo el cierre, con el Estado en Activo (lo que deja el Cerrar de la ranura anterior): fija el
                     // predicado del cierre real por sí solo, sin el filtro de estado.
                     (await contexto.Database.ExecuteSqlRawAsync(
                         """UPDATE public."ContratosAcceso" SET "FechaCierreReal" = @dia WHERE "Id" = @id AND "Estado" = 'Activo'""",
-                        new NpgsqlParameter("dia", _hoy.AddDays(-1)), new NpgsqlParameter("id", _contrato))).Should().Be(1);
+                        new NpgsqlParameter("dia", hoy.AddDays(-1)), new NpgsqlParameter("id", _contrato))).Should().Be(1);
                     break;
                 case "eliminado":
                     contrato.MarcarComoEliminado(_usuarioTce);
@@ -222,12 +225,12 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
                 case "empieza mañana":
                     await contexto.Database.ExecuteSqlRawAsync(
                         """UPDATE public."ContratosAcceso" SET "FechaInicio" = @dia WHERE "Id" = @id""",
-                        new NpgsqlParameter("dia", _hoy.AddDays(1)), new NpgsqlParameter("id", _contrato));
+                        new NpgsqlParameter("dia", hoy.AddDays(1)), new NpgsqlParameter("id", _contrato));
                     break;
                 case "terminó ayer":
                     await contexto.Database.ExecuteSqlRawAsync(
                         """UPDATE public."ContratosAcceso" SET "FechaFin" = @dia WHERE "Id" = @id""",
-                        new NpgsqlParameter("dia", _hoy.AddDays(-1)), new NpgsqlParameter("id", _contrato));
+                        new NpgsqlParameter("dia", hoy.AddDays(-1)), new NpgsqlParameter("id", _contrato));
                     break;
                 case "sin línea Inbound":
                     var linea = await contexto.ProductosContratados.SingleAsync(p => p.Id == _lineaInbound);
@@ -239,7 +242,7 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        (await TenantsTecConLecturaAsync()).Should().BeEmpty(
+        (await TenantsTecConLecturaAsync(lectura)).Should().BeEmpty(
             $"{caso}: con consentimiento y confirmación vigentes, el contrato que no pasa el D10 no da lectura");
     }
 
@@ -249,14 +252,18 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
     public async Task Un_contrato_Finalizado_con_cierre_real_de_hoy_o_futuro_da_lectura(int diasHastaElCierre)
     {
         // El mismo gate que la lectura de Documentos entre Tenants: el cierre real es inclusivo.
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
+        await using var lectura = Contexto(_tce.Id, _usuarioTce);
+        await using var transaccion = await lectura.Database.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lectura);
         await using (var contexto = Contexto(_tce.Id))
         {
             (await contexto.Database.ExecuteSqlRawAsync(
                 """UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = @dia WHERE "Id" = @id""",
-                new NpgsqlParameter("dia", _hoy.AddDays(diasHastaElCierre)), new NpgsqlParameter("id", _contrato))).Should().Be(1);
+                new NpgsqlParameter("dia", hoy.AddDays(diasHastaElCierre)), new NpgsqlParameter("id", _contrato))).Should().Be(1);
         }
 
-        (await TenantsTecConLecturaAsync()).Should().Equal([_tec.Id], $"Finalizado con cierre real dentro de {diasHastaElCierre} días");
+        (await TenantsTecConLecturaAsync(lectura)).Should().Equal([_tec.Id], $"Finalizado con cierre real dentro de {diasHastaElCierre} días");
     }
 
     [Fact]
@@ -476,9 +483,16 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
         if (conceder)
             await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
         await using var contexto = Contexto(_tce.Id, _usuarioTce);
-        return await contexto.Database.SqlQueryRaw<Guid>(
-            """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();
+        return await TenantsTecConLecturaAsync(contexto);
     }
+
+    // El now() de la función queda fijado al inicio de la transacción de lectura.
+    private static Task<DateOnly> DiaDeLecturaAsync(CaeManagerDbContext lectura) =>
+        lectura.Database.SqlQueryRaw<DateOnly>("SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"").SingleAsync();
+
+    private static Task<List<Guid>> TenantsTecConLecturaAsync(CaeManagerDbContext lectura) =>
+        lectura.Database.SqlQueryRaw<Guid>(
+            """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();
 
     private async Task<int> EjecutarComoAsync(Guid tenant, Guid usuario, string sql, params NpgsqlParameter[] parametros)
     {

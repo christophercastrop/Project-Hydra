@@ -31,6 +31,18 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         TipoDocumentoId = tipoDocumentoId;
     }
 
+    /// <summary>Tras un hueco, el valor anterior ya no es una observación de la cobertura actual.</summary>
+    public void InterrumpirCobertura()
+    {
+        if (Estado is null)
+            return;
+
+        Estado = null;
+        Causa = null;
+        Vencimiento = null;
+        Revision++;
+    }
+
     /// <summary>
     /// Devuelve la transición que hay que guardar, o nada si no cambia o el requisito solo conserva el estado actual. La
     /// retirada (<paramref name="estado"/> nulo, sin causa ni vencimiento) deja la proyección sin estado y también escribe
@@ -75,6 +87,9 @@ public sealed class CambioCumplimientoInbound : EntidadConTenant
     public string? Estado { get; private set; }
     public string? Causa { get; private set; }
     public DateOnly? Vencimiento { get; private set; }
+
+    // El escritor anterior omite esta marca. La base fecha entonces el cambio al insertarlo.
+    public bool FechadoAlProcesar { get; private set; } = true;
 
     private CambioCumplimientoInbound() { }
 

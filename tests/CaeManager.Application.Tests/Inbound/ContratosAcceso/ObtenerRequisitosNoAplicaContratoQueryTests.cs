@@ -354,7 +354,9 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
 
     private EditarNoAplicaRequisitoCommandHandler Editar() =>
         new(new ExcepcionesFalsas(_plantillasConsulta.Excepciones), _contratos, _documentos, new AlcanceDatosServiceFalso(),
-            new TransaccionDeComandoFalsa(), _unitOfWork, new RelojFijo(Ahora), new AutorizacionInboundQuePermite());
+            new TransaccionDeComandoFalsa(), _unitOfWork, new RelojFijo(Ahora), new AutorizacionInboundQuePermite(),
+            new EmisorRequisitosNoAplica(new(_contratosConsulta, _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(),
+                new RelojFijo(Ahora), new AutorizacionInboundQuePermite(), _documentos)));
 
     private MarcarNoAplicaRequisitoCommand Peticion(Guid requisitoId) =>
         new(_contrato.Id, requisitoId, null, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", _respaldo.Id);

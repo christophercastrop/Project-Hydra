@@ -574,13 +574,77 @@ public class CaducidadesInboundTests
         baja.FechaEfecto.Should().Be(Hoy);
     }
 
-    private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto) =>
-        new(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
-            _plantillasConsulta, _tipos, new RelojCumplimiento());
-
-    private sealed class RelojCumplimiento : TimeProvider
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(4, true)]
+    public async Task La_renovacion_solo_exige_otra_observacion_si_hubo_un_hueco(int demora, bool hayHueco)
     {
-        public override DateTimeOffset GetUtcNow() => new(AhoraUtc);
+        _contrato.Actualizar(Hoy.AddDays(2), null, _usuario, AhoraUtc);
+        var vencimiento = Hoy.AddDays(30);
+        Dar(_seguro, venc: vencimiento);
+        var contexto = new CumplimientoFalso();
+        var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc);
+        await CrearSuscriptor(contexto).ProcesarAsync(evento, CancellationToken.None);
+        var participacion = _contrato.Participaciones.Single().Id;
+        var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, vencimiento);
+        var renovacion = Hoy.AddDays(demora);
+        var instante = DiaDeNegocio.InicioEnUtc(renovacion).AddHours(9);
+        _contrato.Renovar(Hoy.AddDays(20), _usuario, instante);
+        var aviso = evento with { Id = Guid.NewGuid(), Tipo = RecalcularCumplimientoInbound.TipoVigencia };
+        await CrearSuscriptor(contexto, instante).ProcesarAsync(aviso, CancellationToken.None);
+        await CrearSuscriptor(contexto, instante).ProcesarAsync(aviso, CancellationToken.None);
+        contexto.Vigencias.Should().HaveCount(2);
+        contexto.Historial.Should().ContainSingle();
+        var consulta = Hoy.AddDays(4);
+        var siguiente = consulta.AddDays(1);
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, consulta, consulta)).Should().Be(hayHueco ? null : apto);
+
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(siguiente)).ProcesarAsync(evento, CancellationToken.None);
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, Hoy.AddDays(2), siguiente)).Should().Be(apto);
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, Hoy.AddDays(3), siguiente)).Should().Be(hayHueco ? null : apto);
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, consulta, siguiente)).Should().Be(hayHueco ? null : apto);
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, siguiente, siguiente)).Should().Be(apto);
+        contexto.Historial.Should().HaveCount(hayHueco ? 2 : 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_correccion_del_mismo_dia_respeta_una_baja_ya_materializada(bool conBaja)
+    {
+        Dar(_seguro, venc: Hoy.AddDays(10));
+        var contexto = new CumplimientoFalso();
+        var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc);
+        await CrearSuscriptor(contexto).ProcesarAsync(evento, CancellationToken.None);
+        var dia = Hoy.AddDays(2);
+        var ahora = DiaDeNegocio.InicioEnUtc(dia);
+        var suscriptor = CrearSuscriptor(contexto, ahora);
+        _contrato.Actualizar(Hoy, null, _usuario, ahora);
+        var aviso = evento with { Tipo = RecalcularCumplimientoInbound.TipoVigencia };
+        await suscriptor.ProcesarAsync(conBaja ? evento : aviso, CancellationToken.None);
+        _contrato.Actualizar(null, null, _usuario, ahora);
+        await suscriptor.ProcesarAsync(aviso, CancellationToken.None);
+        var participacion = _contrato.Participaciones.Single().Id;
+        var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, Hoy.AddDays(10));
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, Hoy, dia)).Should().Be(apto);
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, dia, dia)).Should().Be(conBaja ? null : apto);
+    }
+
+    private Task<CumplimientoInboundAFechaDto?> ConsultarAsync(
+        CumplimientoFalso contexto, Guid participacionId, Guid tipo, DateOnly dia, DateOnly hoy) =>
+        new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, _contratos, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new RelojCumplimiento(DiaDeNegocio.InicioEnUtc(hoy).AddHours(12)))
+            .Handle(new(_contrato.Id, participacionId, null, tipo, dia), CancellationToken.None);
+
+    private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto, DateTime? ahoraUtc = null) =>
+        new(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new RelojCumplimiento(ahoraUtc));
+
+    private sealed class RelojCumplimiento(DateTime? ahoraUtc = null) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(ahoraUtc ?? AhoraUtc);
     }
 
     private sealed class CumplimientoFalso : IEstadoCumplimientoInboundContext, IEstadoCumplimientoInboundQueryContext
@@ -589,6 +653,12 @@ public class CaducidadesInboundTests
         public List<CambioCumplimientoInbound> Historial { get; } = [];
         public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound => new TestAsyncQueryable<EstadoCumplimientoInbound>(Actuales.AsQueryable());
         public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound => new TestAsyncQueryable<CambioCumplimientoInbound>(Historial.AsQueryable());
+        public List<VigenciaCumplimientoInbound> Vigencias { get; } = [];
+        public IQueryable<VigenciaCumplimientoInbound> VigenciasCumplimientoInbound =>
+            new TestAsyncQueryable<VigenciaCumplimientoInbound>(Vigencias.AsQueryable());
+        public Task<T> EnLecturaConfirmadaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken ct) => lectura(ct);
+        public Task EsperarRecalculoAsync(Guid contratoId) => Task.CompletedTask;
+        public void Agregar(VigenciaCumplimientoInbound vigencia) => Vigencias.Add(vigencia);
         public Task SerializarRecalculoAsync(Guid contratoId) => Task.CompletedTask;
         public void Agregar(EstadoCumplimientoInbound estado) => Actuales.Add(estado);
         public void Agregar(CambioCumplimientoInbound cambio) => Historial.Add(cambio);
