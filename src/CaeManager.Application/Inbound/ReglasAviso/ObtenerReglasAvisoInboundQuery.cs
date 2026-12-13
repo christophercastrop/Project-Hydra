@@ -16,6 +16,7 @@ public sealed record CentroReglaAvisoDto
     public required Guid Id { get; init; }
     public required string Nombre { get; init; }
     public string? CodigoCentro { get; init; }
+    public string? Direccion { get; init; }
 }
 
 public sealed record CursorAvisos(DateTime FechaUtc, Guid Id);

@@ -335,6 +335,10 @@
 
             <div class="ra-campo">
                 <p class="ra-ayuda">@T["CorreoFijo"]</p>
+                @if (d.PorCorreo && !d.AlIniciarSesion)
+                {
+                    <p class="ra-ayuda" role="status">@T["SoloCorreo"]</p>
+                }
                 <CampoTexto Etiqueta="@T["Asunto"]" Valor="@d.Asunto" ValorChanged="v => Editado(() => d.Asunto = v)" />
                 <CampoTextarea Etiqueta="@T["Cuerpo"]" Valor="@d.Cuerpo" ValorChanged="v => Editado(() => d.Cuerpo = v)" Filas="6" />
                 <div class="ra-variables"><span class="ra-ayuda">@T["Variables"]</span>

@@ -184,11 +184,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 REVOKE ALL ON TABLE public."ReglasAvisoInbound", public."ReglasAvisoCentrosInbound",
                     public."GruposDestinoAvisoInbound", public."AvisosProgramados"
                     FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
-                REVOKE SELECT ON TABLE public."ReglasAvisoInbound" FROM cae_app_soporte;
-                GRANT SELECT ("Id", "TenantId", "Nombre", "DeSerie", "Activa", "ActivaDesde", "Disparador",
-                    "DiasUmbral", "RepetirCadaDias", "Estados", "DiaResumen", "TodosLosCentros", "PorCorreo",
-                    "AlIniciarSesion", "Asunto", "Retirada", "RevisionProgramacion", "Revision")
-                    ON TABLE public."ReglasAvisoInbound" TO cae_app_soporte;
                 GRANT SELECT, INSERT, DELETE ON TABLE public."ReglasAvisoCentrosInbound" TO cae_app_runtime;
                 GRANT SELECT, INSERT ON TABLE public."ReglasAvisoInbound", public."GruposDestinoAvisoInbound",
                     public."AvisosProgramados" TO cae_app_runtime;
@@ -215,7 +210,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         AND NEW."DeSerie" AND NEW."Activa" AND NOT NEW."Retirada" AND NEW."TodosLosCentros"
                         AND NEW."ActivaDesde" = (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date
                         AND NEW."Revision" = 1 AND NEW."RevisionProgramacion" = 1
-                        AND NEW."PorCorreo" AND NOT NEW."AlIniciarSesion" AND NEW."RepetirCadaDias" = 0
+                        AND NEW."PorCorreo" AND NEW."AlIniciarSesion" AND NEW."RepetirCadaDias" = 0
                         AND NEW."Asunto" = NEW."Nombre"
                         AND NEW."Cuerpo" = CASE WHEN NEW."Disparador" = 'ResumenPeriodico'
                             THEN 'Revisa el resumen semanal de requerimientos del Centro {Centro}.'

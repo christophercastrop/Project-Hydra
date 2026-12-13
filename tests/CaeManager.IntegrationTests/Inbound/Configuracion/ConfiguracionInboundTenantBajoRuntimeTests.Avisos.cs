@@ -181,7 +181,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Sistema_no_puede_personalizar_la_serie_ni_modificarla_ni_borrarla()
+    public async Task Sistema_puede_crear_la_serie_pero_no_modificarla_ni_borrarla()
     {
         using var sistema = AmbitoActorAuditoria.EstablecerSistema();
         using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
@@ -196,12 +196,44 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         var baja = await Assert.ThrowsAsync<PostgresException>(() => contexto.ReglasAvisoInbound
             .Where(r => r.Id == regla.Id).ExecuteDeleteAsync());
         baja.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
 
-        var alterada = ReglaAvisoTenantInbound.DeSerieIniciales(hoy).Single(r => r.DiasUmbral == 30);
-        contexto.Add(alterada);
-        contexto.Entry(alterada).Property(r => r.DiasUmbral).CurrentValue = 15;
-        var alta = await Assert.ThrowsAsync<DbUpdateException>(() => contexto.SaveChangesAsync());
-        Assert.IsType<PostgresException>(alta.InnerException).SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    [Theory]
+    [InlineData("ActivaDesde")]
+    [InlineData("Asunto")]
+    [InlineData("Cuerpo")]
+    [InlineData("TodosLosCentros")]
+    [InlineData("PorCorreo")]
+    [InlineData("AlIniciarSesion")]
+    [InlineData("Activa")]
+    [InlineData("Revision")]
+    [InlineData("DiasUmbral")]
+    [InlineData("TenantId")]
+    [InlineData("SinUsuarioNiAmbito")]
+    public async Task El_alta_sin_usuario_exige_la_serie_intacta_y_el_ambito_del_Tenant_propietario(string cambio)
+    {
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var tenant = cambio == "SinUsuarioNiAmbito" ? null : AmbitoTenantExplicito.Establecer(_tceX.Id);
+        await using var contexto = Contexto(_tceX.Id, sistema: true);
+        var hoy = DiaDeNegocio.De(DateTime.UtcNow);
+        var regla = ReglaAvisoTenantInbound.DeSerieIniciales(hoy).Single(r => r.DiasUmbral == 30);
+
+        // El INSERT directo evita que el interceptor de sellado sustituya el TenantId ajeno.
+        var alta = await Assert.ThrowsAsync<PostgresException>(() => contexto.Database.ExecuteSqlAsync($"""
+            INSERT INTO "ReglasAvisoInbound" ("Id", "TenantId", "Nombre", "DeSerie", "Activa", "ActivaDesde",
+                "Disparador", "DiasUmbral", "RepetirCadaDias", "Estados", "DiaResumen", "TodosLosCentros",
+                "PorCorreo", "AlIniciarSesion", "Asunto", "Cuerpo", "Retirada", "RevisionProgramacion", "Revision")
+            VALUES ({regla.Id}, {(cambio == "TenantId" ? _tceY.Id : _tceX.Id)}, {regla.Nombre}, true, {cambio != "Activa"},
+                (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date - {(cambio == "ActivaDesde" ? 1 : 0)},
+                'Vencimiento', {(cambio == "DiasUmbral" ? 15 : regla.DiasUmbral)}, 0, ARRAY[]::integer[], NULL,
+                {cambio != "TodosLosCentros"}, {cambio != "PorCorreo"}, {cambio != "AlIniciarSesion"},
+                {(cambio == "Asunto" ? "Otro" : regla.Asunto)}, {(cambio == "Cuerpo" ? "Otro" : regla.Cuerpo)},
+                false, 1, {(cambio == "Revision" ? 2 : 1)})
+            """));
+        alta.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        alta.MessageText.Should().Be(cambio == "TenantId"
+            ? "Se requiere el contexto firmado del Tenant TCE."
+            : "Sin usuario solo se admite el alta inicial de serie por Sistema.");
     }
 
     [Fact]

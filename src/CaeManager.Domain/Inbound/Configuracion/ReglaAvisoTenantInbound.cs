@@ -40,6 +40,7 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     {
         var fila = new ReglaAvisoTenantInbound { TodosLosCentros = true };
         fila.Aplicar(crear(fila.Id));
+        fila.AlIniciarSesion = fila.DeSerie;
         fila.Asunto = fila.Nombre;
         fila.Cuerpo = fila.Disparador == DisparadorAvisoInbound.ResumenPeriodico
             ? "Revisa el resumen semanal de requerimientos del Centro {Centro}."

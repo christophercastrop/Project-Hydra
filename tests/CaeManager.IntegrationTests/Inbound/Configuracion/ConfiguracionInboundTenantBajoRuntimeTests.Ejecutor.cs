@@ -406,6 +406,33 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Un_aviso_sin_destinos_pendientes_no_consume_la_cota_del_resumen_nuevo()
+    {
+        _relojAvisos.Ahora = DateTimeOffset.UtcNow;
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var regla = ReglaAvisoTenantInbound.Propia("Aviso", PautaAvisoInbound.Vencimiento(7), hoy, true);
+        regla.EditarMensaje(true, true, regla.Asunto, regla.Cuerpo);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+        var primero = new CanalDePrueba { AceptarCorreo = false };
+        (await EjecutarAvisosAsync(_tceX.Id, primero)).Entregados.Should().Be(1);
+
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var editable = await datos.ReglasAvisoInbound.SingleAsync(r => r.Id == regla.Id);
+        editable.EditarMensaje(false, true, editable.Asunto, editable.Cuerpo);
+        // Los resúmenes se programan después de los avisos individuales.
+        var resumen = ReglaAvisoTenantInbound.Propia("Resumen", PautaAvisoInbound.ResumenSemanal(hoy.DayOfWeek), hoy, true);
+        datos.ReglasAvisoInbound.Add(resumen);
+        await datos.SaveChangesAsync();
+
+        var segundo = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, segundo, limite: 1)).Programados.Should().Be(1);
+        segundo.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        (await datos.AvisosProgramados.SingleAsync(a => a.ReglaId == resumen.Id)).Estado
+            .Should().Be(EstadoEntregaAvisoInbound.Entregado);
+    }
+
+    [Fact]
     public async Task La_cota_limita_las_altas_y_los_intentos_y_la_siguiente_pasada_continua_sin_duplicar()
     {
         var local = await CrearGestorCaeAsync(_tceX.Id);
@@ -693,6 +720,33 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_correo_aceptado_se_reenvia_si_cambia_la_pauta_antes_de_confirmar()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var primero = new CanalDePrueba(async _ =>
+        {
+            await using var escritura = Contexto(_tceX.Id, _usuarioX);
+            var regla = await escritura.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
+            regla.Editar(regla.Nombre, PautaAvisoInbound.Vencimiento(7, 2), DiaDeNegocio.Hoy(_relojAvisos));
+            await escritura.SaveChangesAsync();
+            return true;
+        });
+
+        (await EjecutarAvisosAsync(_tceX.Id, primero)).Entregados.Should().Be(0);
+        primero.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        await using var lectura = Contexto(_tceX.Id);
+        (await lectura.EntregasAvisoInbound.SingleAsync()).MotivoDescarte
+            .Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
+
+        var segundo = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, segundo)).Entregados.Should().Be(1);
+        (await EjecutarAvisosAsync(_tceX.Id, segundo)).Programados.Should().Be(0);
+        segundo.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        segundo.Usuarios.Should().Equal(local);
+    }
+
+    [Fact]
     public async Task La_cancelacion_tras_aceptar_no_interrumpe_la_confirmacion()
     {
         var local = await CrearGestorCaeAsync(_tceX.Id);
@@ -708,6 +762,33 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         _relojAvisos.Plazos.Last().Plazo.Should().Be(TimeSpan.FromSeconds(30));
         await using var lectura = Contexto(_tceX.Id);
         (await lectura.EntregasAvisoInbound.SingleAsync()).Estado.Should().Be(EstadoEntregaAvisoInbound.Entregado);
+    }
+
+    [Fact]
+    public async Task La_pauta_editada_hoy_no_regenera_el_aviso_pendiente_de_ayer()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var ayer = DiaDeNegocio.Hoy(_relojAvisos);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var cerrado = new CanalDePrueba { AceptarCorreo = false };
+        (await EjecutarAvisosAsync(_tceX.Id, cerrado)).Fallidos.Should().Be(1);
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var regla = await datos.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
+        regla.Editar(regla.Nombre, PautaAvisoInbound.Vencimiento(7, 2), DiaDeNegocio.Hoy(_relojAvisos));
+        await datos.SaveChangesAsync();
+
+        var canal = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        canal.Canales.Should().BeEmpty();
+        var anterior = await datos.AvisosProgramados.SingleAsync();
+        anterior.DiaPrevisto.Should().Be(ayer);
+        anterior.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Entregados.Should().Be(1);
+        (await datos.AvisosProgramados.AnyAsync(a => a.DiaPrevisto == ayer.AddDays(2))).Should().BeTrue();
     }
 
     [Fact]

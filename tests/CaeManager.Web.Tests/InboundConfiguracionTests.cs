@@ -112,7 +112,8 @@ public class InboundConfiguracionTests : BunitContext
     private static ReglasAvisoDto ReglasEjemplo() => new(
         [Regla("Vencimiento a 30 días", serie: true), Regla("Rechazado o pendiente", serie: true),
          Regla("Almacén Huesca: aviso a 15 días", dias: 15, centro: CentroNorte), Regla("Incompleto: recordatorio", activa: false)],
-        [new() { Id = CentroNorte, Nombre = "Almacén Huesca" }, new() { Id = CentroSur, Nombre = "Almacén Huesca" }], [], null, true, DocumentoCaducadoActivo: true);
+        [new() { Id = CentroNorte, Nombre = "Almacén Huesca", CodigoCentro = "N01", Direccion = "Calle Norte, 1" },
+         new() { Id = CentroSur, Nombre = "Almacén Huesca", Direccion = "Calle Sur, 2" }], [], null, true, DocumentoCaducadoActivo: true);
 
     [Fact]
     public void Sin_acceso_no_se_pintan_reglas_ni_se_pueden_anadir()
@@ -165,6 +166,30 @@ public class InboundConfiguracionTests : BunitContext
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
         cut.FindAll("[aria-labelledby=ra-disp] button").Single(b => b.TextContent.Trim() == "Resumen periódico").Click();
         cut.Find("[role=dialog]").TextContent.Should().Contain("recordatorio sin detalles").And.Contain("enlaza al Inicio");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "el aviso no aparecerá en el Inicio")]
+    [InlineData("ca-ES", "l’avís no apareixerà a l’Inici")]
+    public void El_editor_advierte_solo_si_se_elige_el_correo_sin_aviso_al_iniciar_sesion(string cultura, string advertencia)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            _reglas.Datos = ReglasEjemplo() with { Reglas = [Regla("Aviso")] };
+            var cut = Render<ReglasAvisoInbound>();
+            cut.Find(".ra-acciones button").Click();
+            cut.Find("[role=dialog]").TextContent.Should().NotContain(advertencia);
+            cut.FindAll("[aria-labelledby=ra-canal] button")[1].Click();
+            cut.Find("[role=dialog]").TextContent.Should().Contain(advertencia);
+            cut.FindAll("[aria-labelledby=ra-canal] button")[1].Click();
+            cut.Find("[role=dialog]").TextContent.Should().NotContain(advertencia);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Theory]
@@ -387,18 +412,21 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.RechazoAlEscribir = ConfiguracionInboundErrores.Conflicto;
         var cut = Render<ReglasAvisoInbound>();
         cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
-        Escribir(cut, "input[aria-label='Días antes del vencimiento']", "12");
+        const string selector = "input[aria-label='Días antes del vencimiento']";
+        Escribir(cut, selector, "12");
         Guardar(cut).Click();
         await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Otra persona"));
         cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
         cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[0].GetAttribute("aria-checked").Should().Be("true");
         await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
-        _reglas.Comandos.Should().ContainSingle();
+        _reglas.Comandos.Should().ContainSingle().Which.Ajustes!.DiasUmbral.Should().Be(12);
         _reglas.Datos = ReglasEjemplo() with { Reglas = [Regla("Versión actual")] };
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").Click();
         cut.Markup.Should().Contain("perderás los cambios sin guardar");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Seguir editando la regla").Click();
-        cut.Find("input[aria-label='Días antes del vencimiento']").GetAttribute("value").Should().Be("12");
+        // CampoTexto conserva el atributo HTML inicial mientras el cambio procede del tecleo.
+        var campo = cut.FindComponents<CampoTexto>().Single(c => c.FindAll(selector).Count == 1);
+        campo.Instance.Valor.Should().Be("12");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios y recargar reglas").Click();
         await cut.WaitForAssertionAsync(() => cut.Find("tbody").TextContent.Should().Contain("Versión actual"));
@@ -642,7 +670,7 @@ public class InboundConfiguracionTests : BunitContext
         Escribir(cut, "[role=dialog] input[type=text]", "Aviso a 20 días");
         Guardar(cut).HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("[role=radio]").Should().OnlyContain(b => !b.HasAttribute("aria-pressed"));
-        cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal("Almacén Huesca (1)", "Almacén Huesca (2)");
+        cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal("Almacén Huesca (N01)", "Almacén Huesca (Calle Sur, 2)");
         cut.FindAll(".ra-centro")[1].Click();
         cut.FindAll(".ra-centro").Select(b => b.GetAttribute("aria-pressed")).Should().Equal("false", "true");
         cut.Find("[aria-labelledby=ra-canal] button").Click();

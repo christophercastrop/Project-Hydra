@@ -18,6 +18,8 @@ public class AvisosProgramadosInboundTests
             regla.Id.Version.Should().Be(7);
             regla.ParaMotor().Id.Should().Be(regla.Id);
             regla.DeSerie.Should().BeTrue();
+            regla.PorCorreo.Should().BeTrue();
+            regla.AlIniciarSesion.Should().BeTrue();
             Assert.Throws<InvalidOperationException>(() => regla.Editar("Otra", regla.ParaMotor().Pauta, Hoy));
             Assert.Throws<InvalidOperationException>(() => regla.Editar(regla.Nombre, PautaAvisoInbound.DocumentoNuevo(), Hoy));
             Assert.Throws<InvalidOperationException>(regla.Retirar);

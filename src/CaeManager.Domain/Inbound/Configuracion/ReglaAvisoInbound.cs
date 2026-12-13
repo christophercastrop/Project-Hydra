@@ -93,6 +93,8 @@ public sealed class ReglaAvisoInbound
     public bool TodosLosCentros { get; }
     private readonly FrozenDictionary<Guid, DateOnly> _altasPorCentro;
 
+    // Al cambiar la pauta, la edición rige desde hoy. No se regeneran los avisos pendientes
+    // de días anteriores que se descartaron al cambiar la revisión.
     // El día de alta del vínculo es inclusivo. No mueve ActivaDesde para los demás Centros.
     // Sin vínculos cargados, una selección parcial no cubre ningún Centro.
     public bool AplicaEl(Guid? centroId, DateOnly dia) =>

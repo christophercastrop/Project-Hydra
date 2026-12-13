@@ -13,14 +13,12 @@ public partial class ReglasAvisoInbound
         _nombresCentro.Clear();
         foreach (var grupo in centros.GroupBy(c => c.Nombre.Trim(), StringComparer.CurrentCultureIgnoreCase))
         {
-            var homonimos = grupo.ToList();
-            var conCodigo = homonimos.All(c => !string.IsNullOrWhiteSpace(c.CodigoCentro))
-                && homonimos.Select(c => c.CodigoCentro).Distinct(StringComparer.CurrentCultureIgnoreCase).Count() == homonimos.Count;
-            for (var i = 0; i < homonimos.Count; i++)
+            var hayHomonimos = grupo.Count() > 1;
+            foreach (var centro in grupo)
             {
-                var centro = homonimos[i];
-                _nombresCentro[centro.Id] = homonimos.Count == 1 ? centro.Nombre
-                    : conCodigo ? $"{centro.Nombre} ({centro.CodigoCentro})" : $"{centro.Nombre} ({i + 1})";
+                var detalle = string.IsNullOrWhiteSpace(centro.CodigoCentro) ? centro.Direccion : centro.CodigoCentro;
+                _nombresCentro[centro.Id] = hayHomonimos && !string.IsNullOrWhiteSpace(detalle)
+                    ? $"{centro.Nombre} ({detalle.Trim()})" : centro.Nombre;
             }
         }
     }

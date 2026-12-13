@@ -439,7 +439,7 @@
     <value>Resum setmanal de {Centro}</value>
   </data>
   <data name="CuerpoResumenPeriodico" xml:space="preserve">
-    <value>Consulta els avisos de {Centro} a l’Inici.</value>
+    <value>Revisa els requeriments de {Centro}.</value>
   </data>
   <data name="Historial" xml:space="preserve">
     <value>Historial de canvis</value>
@@ -479,6 +479,9 @@
   </data>
   <data name="LecturaIncompleta" xml:space="preserve">
     <value>Falten avisos d’alguns Centres de Treball que no s’han pogut consultar.</value>
+  </data>
+  <data name="SoloCorreo" xml:space="preserve">
+    <value>Si tries només el correu, l’avís no apareixerà a l’Inici.</value>
   </data>
   <data name="CorreoFijo" xml:space="preserve">
     <value>El correu fa servir un text fix i enllaça a l’Inici. L’assumpte i el cos que escriguis es desen, però encara no s’envien.</value>

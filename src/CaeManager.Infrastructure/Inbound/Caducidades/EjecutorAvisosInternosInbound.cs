@@ -362,7 +362,6 @@ internal sealed class EjecutorAvisosInternosInbound(
 
         async Task GuardarAsync(ClaveAvisoInbound clave, Candidato candidato)
         {
-            intentos++;
             var regla = candidato.Regla;
             var destinos = new HashSet<Destino>();
             var hayCartera = false;
@@ -392,6 +391,7 @@ internal sealed class EjecutorAvisosInternosInbound(
                         return;
                     }
                 }
+                intentos++;
                 // El bloqueo compartido con las ediciones de regla dura solo hasta el commit de esta alta.
                 var creado = await EnTransaccionAsync(async datos =>
                 {
@@ -517,6 +517,9 @@ internal sealed class EjecutorAvisosInternosInbound(
                 return Resultado.CanalCerrado;
         }
 
+        // La entrega es al menos una vez. Si cambia la revisión de programación tras la aceptación,
+        // el disparador descarta la entrega pendiente y no permite confirmarla. Al recuperar la clave
+        // solo se excluyen entregas confirmadas, por lo que el canal puede recibir el aviso otra vez.
         // Una vez aceptado por el canal, el apagado y el plazo de entrega no deben cortar la confirmación.
         using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30), reloj);
         var confirmar = motivo is null ? plazo.Token : ct;
