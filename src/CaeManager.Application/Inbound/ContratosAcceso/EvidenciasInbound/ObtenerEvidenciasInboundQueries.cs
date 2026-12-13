@@ -83,20 +83,17 @@ public class ObtenerEvidenciaInboundPorIdQueryHandler(
 /// </summary>
 internal static class EvidenciasInboundProyeccion
 {
-    /// <summary>
-    /// ¿La evidencia está Aceptada (y no Rechazada)? Quien solo necesita saberlo (p. ej. «Aptos hoy») lo pregunta aquí y no
-    /// nombra <c>EstadoAcreditacion</c>, que es del Núcleo compartido con Outbound (K-5, lista cerrada Inbound a Outbound).
-    /// </summary>
+    /// <summary>¿La evidencia está Aceptada?</summary>
     public static bool EstaAceptada(EvidenciaInbound evidencia) =>
-        evidencia.Estado == Domain.Documentos.EstadoAcreditacion.Aceptada;
+        evidencia.Estado == EstadoEvidenciaInbound.Aceptada;
 
     /// <summary>¿La evidencia está Rechazada? (la comprobación de credencial, AF-05b, distingue «rechazado» de «sin documento»).</summary>
     public static bool EstaRechazada(EvidenciaInbound evidencia) =>
-        evidencia.Estado == Domain.Documentos.EstadoAcreditacion.Rechazada;
+        evidencia.Estado == EstadoEvidenciaInbound.Rechazada;
 
     /// <summary>La misma pregunta que <see cref="EstaAceptada"/>, como expresión traducible a SQL para filtrar en consulta.</summary>
     public static System.Linq.Expressions.Expression<Func<EvidenciaInbound, bool>> AceptadaEnConsulta { get; } =
-        e => e.Estado == Domain.Documentos.EstadoAcreditacion.Aceptada;
+        e => e.Estado == EstadoEvidenciaInbound.Aceptada;
 
     /// <summary>
     /// A-2 (DECISION_LOG, 2026-12-12), como R1-06: los contratos de la lista cuya Empresa contratista queda fuera del ámbito
