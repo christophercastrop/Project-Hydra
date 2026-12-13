@@ -15,6 +15,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -124,6 +125,9 @@ public class DocumentacionPendientePantallaTests : BunitContext
         return mediador;
     }
 
+    // Tras el Task.Yield del mediador, WaitForState puede ver la lista mientras el Dispatcher aún termina
+    // de renderizarla. Click() descarta la tarea del evento y puede dejar el clic en cola. Por eso esperamos
+    // ClickAsync antes de leer el resultado.
     private IRenderedComponent<DocumentacionPendiente> Cargada()
     {
         var cut = Render<DocumentacionPendiente>();
@@ -250,7 +254,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     // ------------------------------------------------------------ Una Empresa agrupa sus pendientes
 
     [Fact]
-    public void Una_Empresa_contratista_agrupa_sus_pendientes_y_cada_documento_sale_una_vez_aunque_venga_de_dos_contratos()
+    public async Task Una_Empresa_contratista_agrupa_sus_pendientes_y_cada_documento_sale_una_vez_aunque_venga_de_dos_contratos()
     {
         var repetido = Pendiente("Certificado de estar al corriente con la TGSS", TgssId, causa: CausaNoAptitudInbound.Vencido, vencimiento: new DateOnly(2026, 10, 31));
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
@@ -264,7 +268,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Find("tbody[data-empresa] td[data-celda=pendientes]").TextContent.Should().Contain("3 documentos obligatorios");
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]");
         detalle.QuerySelectorAll("li").Should().HaveCount(3);
         detalle.TextContent.Should().Contain("Vencido el 31/10/2026").And.Contain("Trabajador: Ana Bielsa").And.Contain("Trabajador: Luis Ferrer");
@@ -284,7 +288,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Los_pendientes_en_tolerancia_y_sin_causa_se_dicen_sin_inventar_un_motivo()
+    public async Task Los_pendientes_en_tolerancia_y_sin_causa_se_dicen_sin_inventar_un_motivo()
     {
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
         [
@@ -295,13 +299,13 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("2 documentos obligatorios").And.Contain("1 en tolerancia");
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
         detalle.Should().Contain("Vencido el 20/11/2026, en tolerancia").And.Contain("Sin acreditar");
     }
 
     [Fact]
-    public void Un_pendiente_en_tolerancia_sin_fecha_no_dice_que_esta_vencido_ni_cuenta_como_tolerado()
+    public async Task Un_pendiente_en_tolerancia_sin_fecha_no_dice_que_esta_vencido_ni_cuenta_como_tolerado()
     {
         // Un tipo que revela salud llega sin causa ni vencimiento (art. 9 RGPD): la pantalla no lo da por vencido aunque venga marcado.
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
@@ -312,27 +316,27 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("1 documento obligatorio").And.NotContain("tolerancia");
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
         detalle.Should().Contain("Sin acreditar").And.NotContain("Vencido").And.NotContain("tolerancia");
     }
 
     [Fact]
-    public void Si_un_documento_repetido_oculta_la_causa_en_un_contrato_manda_esa_fila()
+    public async Task Si_un_documento_repetido_oculta_la_causa_en_un_contrato_manda_esa_fila()
     {
         var conCausa = Pendiente("Certificado de aptitud médica", AptitudId, SujetoDelRequisitoInbound.Trabajador, "Luis Ferrer", LuisId, causa: CausaNoAptitudInbound.Vencido, vencimiento: new DateOnly(2026, 10, 31));
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", [conCausa, conCausa with { ContratoAccesoId = Guid.NewGuid(), Causa = null, Vencimiento = null }]));
 
         var cut = Cargada();
 
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]");
         detalle.QuerySelectorAll("li").Should().ContainSingle();
         detalle.TextContent.Should().Contain("Sin acreditar").And.NotContain("Vencido");
     }
 
     [Fact]
-    public void Cada_causa_se_dice_con_su_texto_y_un_aviso_repetido_entre_contratos_sale_una_vez()
+    public async Task Cada_causa_se_dice_con_su_texto_y_un_aviso_repetido_entre_contratos_sale_una_vez()
     {
         var aviso = Aviso("Póliza de responsabilidad civil", PolizaId, Hoy.AddDays(7));
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
@@ -345,14 +349,14 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("1 en los próximos 30 días");
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]");
         detalle.TextContent.Should().Contain("Sin documento validado").And.Contain("Sin fecha de vencimiento");
         detalle.QuerySelectorAll("li").Where(li => li.TextContent.Contains("Póliza")).Should().ContainSingle();
     }
 
     [Fact]
-    public void Los_botones_de_cada_fila_dicen_de_que_Empresa_contratista_son_y_el_de_ver_documentos_dice_si_esta_abierto()
+    public async Task Los_botones_de_cada_fila_dicen_de_que_Empresa_contratista_son_y_el_de_ver_documentos_dice_si_esta_abierto()
     {
         Preparar(Moncayo());
 
@@ -361,7 +365,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var ver = cut.FindAll("tbody[data-empresa] button").First();
         ver.GetAttribute("aria-label").Should().Be("Ver documentos de Montajes Moncayo S.L.");
         ver.GetAttribute("aria-expanded").Should().Be("false");
-        ver.Click();
+        await ver.ClickAsync(new MouseEventArgs());
         var abierto = cut.FindAll("tbody[data-empresa] button").First();
         abierto.GetAttribute("aria-expanded").Should().Be("true");
         abierto.GetAttribute("aria-label").Should().Be("Ocultar documentos de Montajes Moncayo S.L.");
@@ -369,7 +373,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void La_tabla_nombra_cada_fila_por_su_Empresa_contratista_y_los_botones_dicen_que_controlan_y_por_que_no_se_puede_reclamar()
+    public async Task La_tabla_nombra_cada_fila_por_su_Empresa_contratista_y_los_botones_dicen_que_controlan_y_por_que_no_se_puede_reclamar()
     {
         Preparar(Moncayo());
 
@@ -381,7 +385,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var ver = cut.FindAll("tbody[data-empresa] button").First();
         var controla = ver.GetAttribute("aria-controls");
         controla.Should().NotBeNullOrWhiteSpace();
-        ver.Click();
+        await ver.ClickAsync(new MouseEventArgs());
         cut.Find("tr[data-detalle]").Id.Should().Be(controla, "el botón de desplegar controla la fila de detalle");
 
         var reclamar = cut.FindAll("tbody[data-empresa] button").Last();
@@ -395,7 +399,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     // ------------------------------------------------------------ Próximos a vencer (de hoy a 30 días)
 
     [Fact]
-    public void Los_proximos_a_vencer_cubren_todo_el_rango_de_30_dias_y_el_detalle_dice_cuando_vence_cada_uno()
+    public async Task Los_proximos_a_vencer_cubren_todo_el_rango_de_30_dias_y_el_detalle_dice_cuando_vence_cada_uno()
     {
         using var reloj = RelojDePrueba.FijarEn(Ahora);
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos:
@@ -410,7 +414,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
 
         cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("4 en los próximos 30 días");
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("Ninguno");
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
         detalle.Should().Contain($"Vence el {Fecha(Hoy.AddDays(30))} · En 30 días")
             .And.Contain($"Vence el {Fecha(Hoy.AddDays(20))} · En 20 días", "un vencimiento a 20 días no es una ola exacta y también sale")
@@ -419,7 +423,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Un_aviso_que_ya_no_vence_en_el_futuro_por_cruzar_la_medianoche_se_dice_vence_hoy_y_no_con_dias_negativos()
+    public async Task Un_aviso_que_ya_no_vence_en_el_futuro_por_cruzar_la_medianoche_se_dice_vence_hoy_y_no_con_dias_negativos()
     {
         // La consulta se resolvió el día anterior y la pantalla ya cuenta desde hoy: no pinta «En -1 días».
         using var reloj = RelojDePrueba.FijarEn(Ahora);
@@ -427,13 +431,13 @@ public class DocumentacionPendientePantallaTests : BunitContext
 
         var cut = Cargada();
 
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
         detalle.Should().Contain("Vence hoy").And.NotContain("-1");
     }
 
     [Fact]
-    public void Si_un_aviso_repetido_oculta_la_fecha_en_un_contrato_manda_esa_fila_y_no_se_pinta_la_fecha_del_otro()
+    public async Task Si_un_aviso_repetido_oculta_la_fecha_en_un_contrato_manda_esa_fila_y_no_se_pinta_la_fecha_del_otro()
     {
         // Un contrato recibió el certificado como solo conclusión de aptitud (sin fecha); otro, del mismo Trabajador, con fecha.
         using var reloj = RelojDePrueba.FijarEn(Ahora);
@@ -449,7 +453,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("1 en los próximos 30 días");
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]");
         detalle.QuerySelectorAll("li").Should().ContainSingle();
         detalle.TextContent.Should().Contain("Vence en los próximos 30 días").And.NotContain(Fecha(Hoy.AddDays(10))).And.NotContain("En 10 días");
@@ -464,14 +468,14 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Un_proximo_a_vencer_sin_fecha_dice_solo_que_vence_en_los_proximos_30_dias()
+    public async Task Un_proximo_a_vencer_sin_fecha_dice_solo_que_vence_en_los_proximos_30_dias()
     {
         // Un tipo que revela salud llega sin fecha (Chris, 2026-12-02): la pantalla no la inventa ni cuenta días.
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos: [Aviso("Certificado de aptitud médica", AptitudId, null)]));
 
         var cut = Cargada();
 
-        cut.Find("tbody[data-empresa] button").Click();
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
         detalle.Should().Contain("Vence en los próximos 30 días").And.NotContain("Vence el").And.NotContain("Vence hoy");
     }
@@ -495,7 +499,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Si_la_lectura_falla_o_falta_la_linea_no_muestra_cero_pendientes_y_permite_reintentar(bool sinLineaVigente)
+    public async Task Si_la_lectura_falla_o_falta_la_linea_no_muestra_cero_pendientes_y_permite_reintentar(bool sinLineaVigente)
     {
         var mediador = Preparar(Moncayo());
         mediador.Falla = !sinLineaVigente;
@@ -509,8 +513,8 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
         mediador.Falla = false;
         mediador.SinLineaVigente = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar la carga").Click();
-        cut.WaitForAssertion(() => cut.FindAll("tbody[data-empresa]").Should().HaveCount(1), TimeSpan.FromSeconds(5));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar la carga").ClickAsync(new MouseEventArgs());
+        cut.FindAll("tbody[data-empresa]").Should().HaveCount(1);
         mediador.Enviadas.Should().HaveCount(2);
     }
 
@@ -527,7 +531,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         await Buscar(cut, "zzz");
 
         cut.Markup.Should().Contain("Ninguna Empresa contratista coincide con el filtro");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar los filtros").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar los filtros").ClickAsync(new MouseEventArgs());
         cut.FindAll("tbody[data-empresa]").Should().HaveCount(2);
     }
 
@@ -548,7 +552,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     [Theory]
     [InlineData("es-ES")]
     [InlineData("ca-ES")]
-    public void Ni_el_texto_ni_las_etiquetas_llevan_jerga_ni_valores_en_crudo(string cultura)
+    public async Task Ni_el_texto_ni_las_etiquetas_llevan_jerga_ni_valores_en_crudo(string cultura)
     {
         var anterior = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
@@ -559,7 +563,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
             cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain(cultura == "ca-ES"
                 ? "2 Participacions d'Empreses contractistes sense valorar"
                 : "2 Participaciones de Empresas contratistas sin valorar");
-            cut.Find("tbody[data-empresa] button").Click();
+            await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
 
             var pagina = cut.Find(".contenedor-pagina");
             // Lo que se lee: el texto y lo que dicen los lectores de pantalla y las ayudas (aria-label, title y placeholder).

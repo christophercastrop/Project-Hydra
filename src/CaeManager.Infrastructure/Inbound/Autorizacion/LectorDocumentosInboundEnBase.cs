@@ -7,12 +7,13 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 
 /// <inheritdoc cref="ILectorDocumentosInbound" />
 /// <remarks>
-/// Por las funciones <c>SECURITY DEFINER</c> de la migración <c>AnadeLecturaInboundEntreTenants</c> y no por EF: los
+/// Por las funciones <c>SECURITY DEFINER</c> de la migración <c>AnadeLecturaInboundEntreTenants</c>: los
 /// Documentos son de otro Tenant y RLS los oculta, como debe, a la conexión del Tenant lector. Solo pasa el identificador
 /// del contrato (y del Documento), parametrizado por EF; el Tenant lector y el usuario los toma la función del contexto
 /// firmado. Mismo patrón que <see cref="TenantConAdministradorPropioEnBase"/>.
 /// </remarks>
-public class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext) : ILectorDocumentosInbound
+public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
+    : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound
 {
     public async Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
@@ -34,6 +35,25 @@ public class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext) : ILec
                 d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
                 d.SubidoPorQuienLee))
             .ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+        IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default)
+    {
+        ExigirFueraDeTransaccion();
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = contratoAccesoIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>>();
+
+        var vigentes = await dbContext.FromExpression(ContratosVigentes(ids)).ToArrayAsync(cancellationToken);
+        if (vigentes.Length == 0)
+            return new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>>();
+
+        // Una sola materialización: la función revalida el consentimiento y escribe el Listado aun sin originales.
+        var filas = await dbContext.FromExpression(Originales(vigentes)).ToListAsync(cancellationToken);
+        return filas.GroupBy(f => f.ContratoAccesoId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<DocumentoInboundDto>)g.Select(f => f.Documento).ToList());
     }
 
     public async Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default)

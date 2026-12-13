@@ -139,11 +139,8 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 /// </para>
 ///
 /// <para>
-/// <b>El umbral de la cola no bloquea todavía.</b> El plan declara el hueco H-5 (un N+1 en
-/// <c>ObtenerColaValidacionInboundQuery</c> y en el evaluador: consultas por contrato) y la cola no está paginada: la medida de
-/// esta clase es la línea base previa a cerrarlo. La aserción de 300 ms se evalúa y su fallo se publica como aviso, no rompe
-/// el test; al cerrar H-5 pasa a dura. Lo que sí es duro es lo que prueba que se mide lo que se dice medir: el recuento de
-/// documentos pendientes y de Trabajadores evaluados.
+/// La cola debe conservar la población del perfil en siete consultas EF. El umbral de 300 ms se sigue publicando
+/// como aviso hasta el cierre de H-5.
 /// </para>
 /// </summary>
 [Collection(MedidaDeRendimientoInboundCollection.Nombre)]
@@ -300,13 +297,17 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     [Fact]
     public async Task La_cola_de_validacion_lista_los_pendientes_del_perfil_y_se_mide_contra_300_ms()
     {
+        var consultas = new List<string>();
         var (tiempos, filas) = await MedirAsync(async db =>
         {
+            consultas.Clear();
             var handler = new ObtenerColaValidacionInboundQueryHandler(
                 db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db,
                 new AutorizacionInboundQuePermite(), db);
-            return (await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None)).Count;
-        });
+            var cola = await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+            consultas.Should().HaveCount(7);
+            return cola.Count;
+        }, consultas);
 
         // Duro: lo que prueba que se mide la cola del perfil y no una lista vacía o a medias.
         filas.Should().Be(PerfilVolumenInbound.PendientesEnLaCola,
@@ -316,12 +317,12 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var mediana = Mediana(tiempos);
         Publicar(
             $"MEDIDA cola de validación: {filas} documentos pendientes en {PerfilVolumenInbound.ContratosLeidos} contratos " +
-            $"leídos de {PerfilVolumenInbound.Contratos.Count}; mediana {mediana} ms (mínimo {tiempos.Min()}, máximo {tiempos.Max()}; {Repeticiones} medidas tras calentar); " +
+            $"leídos de {PerfilVolumenInbound.Contratos.Count}; {consultas.Count} consultas EF; mediana {mediana} ms (mínimo {tiempos.Min()}, máximo {tiempos.Max()}; {Repeticiones} medidas tras calentar); " +
             $"umbral de la § 2: {UmbralColaMilisegundos} ms.");
 
         try
         {
-            // shortcut: H-5 N+1 declarado, pasar a aserción dura al cerrar H-5
+            // shortcut: el umbral de tiempo solo avisa, pasar a aserción dura al cerrar H-5
             mediana.Should().BeLessThanOrEqualTo(UmbralColaMilisegundos, "la § 2 pide ≤ 300 ms para abrir la bandeja");
             Publicar("CUMPLE el umbral de la § 2 en esta medida.");
         }
@@ -430,17 +431,18 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             .Should().BeEquivalentTo(uno.Reclamacion.EmpresasContratistas, opciones => opciones.WithStrictOrdering());
     }
 
-    private async Task<(long[] Milisegundos, int Filas)> MedirAsync(Func<CaeManagerDbContext, Task<int>> ejecutar)
+    private async Task<(long[] Milisegundos, int Filas)> MedirAsync(Func<CaeManagerDbContext, Task<int>> ejecutar,
+        List<string>? consultas = null)
     {
         // Calentamiento: JIT, plan de consulta y conexión del pool; no cuenta.
-        await using (var calentamiento = ContextoTce())
+        await using (var calentamiento = ContextoTce(consultas))
             await ejecutar(calentamiento);
 
         var tiempos = new long[Repeticiones];
         var filas = 0;
         for (var i = 0; i < Repeticiones; i++)
         {
-            await using var db = ContextoTce();
+            await using var db = ContextoTce(consultas);
             var reloj = Stopwatch.StartNew();
             filas = await ejecutar(db);
             tiempos[i] = reloj.ElapsedMilliseconds;

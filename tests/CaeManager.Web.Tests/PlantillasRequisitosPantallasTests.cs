@@ -428,7 +428,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.FindAll($"{Documentales} option").Select(o => o.GetAttribute("value")).Should()
             .BeEquivalentTo(new[] { "", TipoLegalId.ToString(), TipoLibreId.ToString() },
                 "se excluyen el tipo propio, los archivados y los de otro sujeto");
-        cut.Find($"{Documentales} select").Change(TipoLibreId.ToString());
+        await cut.Find($"{Documentales} select").ChangeAsync(new ChangeEventArgs { Value = TipoLibreId.ToString() });
         mediador.Documentales = new([new(Guid.NewGuid(), TipoLibreId, Guid.NewGuid())], true, true);
         if (duplicada) mediador.Escritura = Result.Fallo(EquivalenciaDocumentalErrores.YaExiste);
         await cut.FindAll($"{Documentales} button").Single(b => b.TextContent.Trim() == "Añadir equivalencia").ClickAsync(new());
@@ -564,13 +564,14 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
         cut.WaitForAssertion(() => cut.FindAll($"{Documentales} select").Should().ContainSingle());
         if (alta)
-            cut.Find($"{Documentales} select").Change(TipoLibreId.ToString());
+            await cut.Find($"{Documentales} select").ChangeAsync(new ChangeEventArgs { Value = TipoLibreId.ToString() });
 
         var pausa = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (caso == "relectura") mediador.LecturaEquivalencias = pausa.Task;
         else mediador.EscrituraEquivalencia = pausa.Task;
         if (caso != "éxito")
             mediador.Escritura = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Conflicto en el registro de EPI"));
+        // El clic debe seguir pendiente al cerrar el panel. Lo esperamos después de liberar la pausa.
         var cambio = alta
             ? cut.FindAll($"{Documentales} button").Single(b => b.TextContent.Trim() == "Añadir equivalencia").ClickAsync(new())
             : cut.Find(RetirarEquivalencia).ClickAsync(new());
@@ -582,7 +583,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             await cut.Find(".drawer-cerrar").ClickAsync(new());
             cut.FindAll(Documentales).Should().BeEmpty();
             if (caso == "relectura")
-                cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+                await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
             Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
         }
         finally
@@ -1247,22 +1248,24 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void El_alta_sin_plantillas_distingue_la_cartera_acotada_de_la_cobertura_del_Tenant(bool completa)
+    public async Task El_alta_sin_plantillas_distingue_la_cartera_acotada_de_la_cobertura_del_Tenant(bool completa)
     {
         var mediador = Preparar(conDatos: false);
         var centro = Guid.NewGuid();
         mediador.Centros = [new(centro, "Planta Norte", "Delta", "Delta"), new(Guid.NewGuid(), "Almacén Sur", "Delta", "Delta")];
         mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, null);
         var cut = Cargada(Render<PlantillasRequisitos>());
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
 
         var niveles = cut.FindAll("input[name=alta-nivel]");
         var nombres = niveles.Select(n => n.ParentElement!.TextContent.Trim()).ToList();
         nombres.Contains("Actividad").Should().Be(completa);
         nombres.Contains("Riesgo").Should().Be(completa);
         var opcionCentro = niveles.Single(n => n.ParentElement!.TextContent.Trim() == "Centro");
-        if (completa) opcionCentro.Change(true);
-        else opcionCentro.HasAttribute("checked").Should().BeTrue();
+        if (completa)
+            await opcionCentro.ChangeAsync(new ChangeEventArgs { Value = true });
+        else
+            opcionCentro.HasAttribute("checked").Should().BeTrue();
         var selector = cut.Find("[role=dialog] select");
         selector.TextContent.Should().Contain("Planta Norte");
         selector.TextContent.Contains("Almacén Sur").Should().Be(completa);
@@ -1351,7 +1354,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void El_alta_de_exigencias_solo_ofrece_los_Clientes_empresariales_que_permite_la_Query(bool alguno)
+    public async Task El_alta_de_exigencias_solo_ofrece_los_Clientes_empresariales_que_permite_la_Query(bool alguno)
     {
         var mediador = Preparar(conDatos: false);
         var permitido = Guid.NewGuid();
@@ -1370,7 +1373,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             return;
         }
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
         cut.FindAll("input[name=alta-nivel]").Select(n => n.ParentElement!.TextContent.Trim()).Should().Equal("Exigencia del Cliente");
         var opciones = cut.Find("[role=dialog] select").TextContent;
         opciones.Should().Contain("Cliente Gamma");

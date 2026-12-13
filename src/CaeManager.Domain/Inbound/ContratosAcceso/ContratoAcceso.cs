@@ -83,7 +83,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,
     /// <c>AlcanceEmpresasContratistas</c> y el filtro por Empresa contratista de <c>ObtenerContratosAccesoQuery</c> leen las
     /// participaciones, y desde la parte 2c1 la aptitud y la comprobación de credencial citan la Empresa contratista de la
-    /// participación vigente. El resto de lectores de Application la leen todavía.
+    /// participación vigente. La cola de validación Inbound también resuelve la Empresa contratista por Participación
+    /// vigente del Tenant TEC autorizado. Otros lectores de Application aún usan esta columna.
     /// </summary>
     // shortcut: columna de compatibilidad hasta la parte 2 de IN-44, se retira cuando todos los lectores pasen por la participación
     public Guid EmpresaContratistaId { get; private set; }

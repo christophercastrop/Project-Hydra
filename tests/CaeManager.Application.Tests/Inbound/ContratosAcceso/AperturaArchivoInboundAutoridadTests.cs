@@ -53,6 +53,10 @@ public class AperturaArchivoInboundAutoridadTests
         public Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("La apertura no consulta la autorización por separado.");
 
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+            IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("La apertura no solicita el listado agrupado.");
+
         public Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("La apertura no solicita el listado.");
     }
