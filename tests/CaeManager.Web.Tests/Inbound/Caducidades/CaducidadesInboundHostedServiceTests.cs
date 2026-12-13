@@ -1,11 +1,14 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Inbound.Caducidades;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -110,6 +113,57 @@ public class CaducidadesInboundHostedServiceTests
 
         await servicio.ProcesarAsync(CancellationToken.None);
         registro.Errores.Should().Be(2, "cada Tenant falla por su cuenta y el segundo se intenta aunque el primero fallara");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    [InlineData("invalido")]
+    public async Task Apagado_no_resuelve_el_contexto_de_linea_ni_el_ejecutor(string? valor)
+    {
+        var configuracion = new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = valor };
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [new Tenant("Tenant TCE de prueba")];
+        var llamadas = 0;
+        using var proveedor = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ =>
+            {
+                llamadas++;
+                throw new InvalidOperationException();
+            })
+            .AddScoped<EjecutorAvisosInternosInbound>(_ =>
+            {
+                llamadas++;
+                throw new InvalidOperationException();
+            }).BuildServiceProvider();
+        var registro = new RegistroDeErrores();
+        using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, new RelojManual(Utc(2026, 12, 5, 10, 0)), registro, configuracion);
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        llamadas.Should().Be(0);
+        registro.Errores.Should().Be(1, "solo falla la resolución del emisor de caducidades, que sigue activo");
+    }
+
+    [Fact]
+    public async Task El_registro_del_fallo_de_avisos_conserva_el_tipo_sin_la_direccion()
+    {
+        const string correo = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<CaducidadesInboundHostedService>();
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [new Tenant("Tenant TCE de prueba")];
+        using var proveedor = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ => throw new IOException(correo))
+            .BuildServiceProvider();
+        using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, TimeProvider.System, registro,
+            new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" });
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Contenido.Contains("Tipo=IOException"));
     }
 
     private static CaducidadesInboundHostedService Servicio(RelojManual reloj, RegistroDeErrores registro, List<Tenant> tenants)
