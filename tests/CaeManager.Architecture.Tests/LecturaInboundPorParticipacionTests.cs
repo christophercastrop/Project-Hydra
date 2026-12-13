@@ -190,7 +190,8 @@ public class LecturaInboundPorParticipacionTests
             nameof(LecturaVeredictosTecPorAsignacion),
             // Posterior (SQL08): parte de EndureceFuncionesDefinerInbound.IngresosEndurecida (por participación) y solo añade
             // el tope de 92 días inclusivos y el descarte de fechas infinitas; lo fija la prueba de abajo.
-            nameof(AcotaLecturasYReferenciaInbound));
+            nameof(AcotaLecturasYReferenciaInbound),
+            nameof(ExcluyeCentrosDeBajaDelCarneTec));
     }
 
     [Fact]
