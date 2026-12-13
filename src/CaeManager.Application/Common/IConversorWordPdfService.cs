@@ -23,3 +23,18 @@ public sealed class ConversionWordPdfOcupadaException() : InvalidOperationExcept
     public const string MensajeUsuario =
         "La conversión de documentos Word está ocupada con otros archivos. Inténtalo de nuevo en un minuto o sube el documento ya convertido a PDF.";
 }
+
+public enum MotivoFalloConversionWordPdf
+{
+    Contenido,
+    TiempoAgotado,
+    EjecutableNoDisponible
+}
+
+/// <summary>Permite distinguir un rechazo del archivo de un fallo del servicio sin mostrar el diagnóstico.</summary>
+public sealed class FalloConversionWordPdfException(
+    MotivoFalloConversionWordPdf motivo, string mensaje, Exception? causa = null)
+    : InvalidOperationException(mensaje, causa)
+{
+    public MotivoFalloConversionWordPdf Motivo { get; } = motivo;
+}

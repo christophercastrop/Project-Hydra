@@ -212,6 +212,9 @@
     /// <summary>Tras «Salir y descartar» del aviso de navegación, además de cerrar el drawer.</summary>
     [Parameter] public EventCallback AlDescartarPorNavegacion { get; set; }
 
+    // Si cerrar cambia de ruta, al descartar solo el aviso debe reanudar la navegación pendiente.
+    [Parameter] public bool CierraNavegandoAOtraRuta { get; set; }
+
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     /// <summary>Contexto bajo el título (p. ej. «Empresa: Montajes Levante S.L.»). Opcional.</summary>
@@ -382,7 +385,8 @@
 
     private async Task DescartarPorNavegacionAsync()
     {
-        await VisibleChanged.InvokeAsync(false);
+        if (!CierraNavegandoAOtraRuta)
+            await VisibleChanged.InvokeAsync(false);
         await AlDescartarPorNavegacion.InvokeAsync();
     }
 
