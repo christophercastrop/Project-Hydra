@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
@@ -104,10 +105,12 @@ public class CrearOperadorCaeExternoCommandHandler(
     ICurrentUserService currentUserService,
     IAsignacionesOperativasWriter asignacionesWriter,
     IUnitOfWork unitOfWork,
+    IAltaEmpresaPropiaDeTenant altaEmpresa,
     IGestionCuentasUsuario cuentas,
     ITransaccionDeComando transaccion,
     ILogger<CrearOperadorCaeExternoCommandHandler> logger)
-    : IRequestHandler<CrearOperadorCaeExternoCommand, Result<OperadorCaeExternoCreado>>
+    : IRequestHandler<CrearOperadorCaeExternoCommand, Result<OperadorCaeExternoCreado>>,
+      IRequestHandler<CrearTenantPropietarioCommand, Result<TenantPropietarioCreado>>
 {
     /// <summary>
     /// Mismos valores por defecto que <c>CrearClienteDeleganteCommand</c> y
@@ -166,19 +169,48 @@ public class CrearOperadorCaeExternoCommandHandler(
         var tenantOperador = new Tenant(nombreNormalizado, PerfilVocabularioTenant.Consultora);
         tenantOperador.HabilitarComoOperadorCaeExterno();
 
-        // La cuenta nace en el Tenant NUEVO, con su TenantId explícito (a
-        // ApplicationUser no lo sella el interceptor de tenant): nunca en el Tenant
-        // de quien da el alta. Los tres últimos argumentos, en el orden del record: sin
-        // Coordinador CAE, sin Cliente empresarial vinculado (es un Administrador, no una
-        // cuenta de portal) y sin el permiso sensible, que solo concede un Administrador
-        // a otro.
-        var primerAdministrador = new NuevaCuentaUsuario(
-            request.EmailPrimerAdministrador.Trim(),
-            request.NombrePrimerAdministrador.Trim(),
-            tenantOperador.Id,
-            null,
-            null,
-            false);
+        var alta = await CrearRaizAsync(tenantOperador, null, request.EmailPrimerAdministrador,
+            request.NombrePrimerAdministrador, PrimerAdministradorNoCreado, cancellationToken);
+        return alta.EsFallido
+            ? Result.Fallo<OperadorCaeExternoCreado>(alta.Error)
+            : Result.Exito(new OperadorCaeExternoCreado(alta.Valor.TenantId,
+                alta.Valor.PrimerAdministradorUsuarioId, alta.Valor.TokenActivacion));
+    }
+
+    public async Task<Result<TenantPropietarioCreado>> Handle(CrearTenantPropietarioCommand request, CancellationToken cancellationToken)
+    {
+        var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
+        if (usuarioId is null)
+            return Result.Fallo<TenantPropietarioCreado>(Error.Crear(
+                "TenantPropietario.SinUsuario", "No pudimos identificarte. Vuelve a iniciar sesión."));
+
+        if (!await autorizacion.PuedeGlobalmenteAsync(usuarioId.Value, cancellationToken))
+            return Result.Fallo<TenantPropietarioCreado>(Error.Crear(
+                "TenantPropietario.SinPermiso", "Solo la administración de plataforma puede dar de alta una organización."));
+
+        if (!CrearTenantPropietarioCommandValidator.EsCifValido(request.Cif))
+            return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.CifNoValido);
+        if (string.IsNullOrWhiteSpace(request.EmailPrimerAdministrador) || string.IsNullOrWhiteSpace(request.NombrePrimerAdministrador))
+            return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
+
+        var nombre = request.NombreOrganizacion.Trim();
+        if (await tenantRepositorio.ExisteConNombreAsync(nombre, cancellationToken))
+            return Result.Fallo<TenantPropietarioCreado>(Error.Crear(
+                "TenantPropietario.NombreDuplicado", "Ya existe una organización con este nombre."));
+
+        var tenant = new Tenant(nombre, PerfilVocabularioTenant.ClienteDirecto);
+        var empresa = (request.RazonSocial, Cif: ValidadorIdentificacion.Normalizar(request.Cif)!);
+        return await CrearRaizAsync(tenant, empresa, request.EmailPrimerAdministrador,
+            request.NombrePrimerAdministrador, ErroresCrearTenantPropietario.PrimerAdministradorNoCreado, cancellationToken);
+    }
+
+    // Los dos comandos comparten una única frontera de escritura. La cuenta de Identity requiere
+    // el Id explícito del Tenant nuevo, sin Coordinador CAE, Cliente empresarial ni permiso sensible.
+    private async Task<Result<TenantPropietarioCreado>> CrearRaizAsync(
+        Tenant tenant, (string RazonSocial, string Cif)? empresaPropia, string correo, string nombre,
+        Error falloCuenta, CancellationToken cancellationToken)
+    {
+        var primerAdministrador = new NuevaCuentaUsuario(correo.Trim(), nombre.Trim(), tenant.Id, null, null, false);
 
         Guid primerAdministradorId = default;
         var tokenActivacion = string.Empty;
@@ -193,7 +225,7 @@ public class CrearOperadorCaeExternoCommandHandler(
         // abierta hasta el final. Abierta fuera, la cuenta se escribiría con el Tenant
         // de quien da el alta como Tenant activo y la política de alta de cuentas la
         // rechazaría.
-        using (AmbitoTenantExplicito.Establecer(tenantOperador.Id))
+        using (AmbitoTenantExplicito.Establecer(tenant.Id))
         {
             try
             {
@@ -204,42 +236,49 @@ public class CrearOperadorCaeExternoCommandHandler(
                     tokenActivacion = string.Empty;
                     escribiendoCuenta = false;
 
-                    tenantRepositorio.Agregar(tenantOperador);
+                    tenantRepositorio.Agregar(tenant);
 
                     // Todo tenant necesita esta fila: ObtenerKpisDashboardQuery la lee
                     // con SingleAsync() y falla si no existe.
                     parametroSistemaRepositorio.Agregar(new ParametroSistema(UmbralAmbarDiasPorDefecto, UmbralRojoDiasPorDefecto));
 
-                    // Todo tenant nace con su operación raíz — ancla de sus carteras
-                    // internas, igual que en CrearClienteDeleganteCommand. Aquí
-                    // además es la ÚNICA operación que este tenant tendrá hasta que
-                    // él mismo delegue Clientes hacia sí, porque no nace con ninguna
-                    // delegación entrante.
                     await asignacionesWriter.AsegurarOperacionRaizAsync(
-                        tenantOperador.Id, tenantOperador.CreadoEnUtc, ct);
+                        tenant.Id, tenant.CreadoEnUtc, ct);
 
                     await unitOfWork.SaveChangesAsync(ct);
+
+                    if (empresaPropia is { } empresa)
+                    {
+                        var guardada = await altaEmpresa.GuardarAsync(empresa.RazonSocial, empresa.Cif, ct);
+                        if (guardada.EsFallido)
+                            return guardada;
+                    }
 
                     escribiendoCuenta = true;
 
                     var creada = await cuentas.CrearAsync(primerAdministrador, ct);
                     if (creada.EsFallido)
-                        return Result.Fallo(PrimerAdministradorNoCreado);
+                        return Result.Fallo(falloCuenta);
                     primerAdministradorId = creada.Valor;
 
                     var rol = await cuentas.AsignarRolAsync(primerAdministradorId, AutoridadSobreCuentas.Administrador, ct);
                     if (rol.EsFallido)
-                        return Result.Fallo(PrimerAdministradorNoCreado);
+                        return Result.Fallo(falloCuenta);
 
                     var token = await cuentas.GenerarTokenActivacionAsync(primerAdministradorId, ct);
                     if (token.EsFallido)
-                        return Result.Fallo(PrimerAdministradorNoCreado);
+                        return Result.Fallo(falloCuenta);
                     tokenActivacion = token.Valor;
+                    // Tras volver del delegado puede perderse la confirmación. En el alta con Empresa
+                    // propia ese desenlace no se puede presentar como un rechazo de la cuenta.
+                    if (empresaPropia is not null)
+                        escribiendoCuenta = false;
 
                     return Result.Exito();
                 }, cancellationToken);
             }
-            catch (DbUpdateException ex) when (escribiendoCuenta)
+            catch (Exception ex) when (escribiendoCuenta
+                && (ex is DbUpdateException || (empresaPropia is not null && ex is not OperationCanceledException)))
             {
                 // El índice único del nombre de usuario, cuando el validador de Identity
                 // no llegó a ver la otra cuenta. La transacción ya se deshizo y el
@@ -247,19 +286,19 @@ public class CrearOperadorCaeExternoCommandHandler(
                 // Se captura fuera de la lambda a propósito: dentro le quitaría a la
                 // estrategia de ejecución los fallos transitorios que sí reintenta.
                 //
-                // Quien da el alta lee el mismo mensaje neutro sea cual sea la causa, para no
-                // revelar cuentas de otros Tenants; por eso la causa queda en el registro. Un
-                // rechazo de la RLS o de una clave foránea llega por aquí igual que el índice
-                // único, y sin esto nadie lo vería. Sin el correo: es un dato personal.
-                logger.LogError(
-                    ex, "El alta del Operador CAE externo no pudo escribir la cuenta de su primer Administrador; no se creó el Tenant.");
-                return Result.Fallo<OperadorCaeExternoCreado>(PrimerAdministradorNoCreado);
+                // El alta del Operador CAE externo conserva su diagnóstico. En el alta con Empresa
+                // propia solo se registra el tipo de excepción, sin datos de la cuenta ni token.
+                if (empresaPropia is null)
+                    logger.LogError(ex, "El alta del Operador CAE externo no pudo escribir la cuenta de su primer Administrador; no se creó el Tenant.");
+                else
+                    logger.LogError("No se pudo escribir la cuenta del primer Administrador del Tenant propietario ({TipoError}).", ex.GetType().Name);
+                return Result.Fallo<TenantPropietarioCreado>(falloCuenta);
             }
         }
 
         if (escrita.EsFallido)
-            return Result.Fallo<OperadorCaeExternoCreado>(escrita.Error);
+            return Result.Fallo<TenantPropietarioCreado>(escrita.Error);
 
-        return Result.Exito(new OperadorCaeExternoCreado(tenantOperador.Id, primerAdministradorId, tokenActivacion));
+        return Result.Exito(new TenantPropietarioCreado(tenant.Id, primerAdministradorId, tokenActivacion));
     }
 }

@@ -12,6 +12,7 @@
 @using CaeManager.Application.Plataforma.Queries.ObtenerSesionPrivilegiadaPorId
 @using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma
 @using CaeManager.Application.Plataforma.Queries.PuedeInicializarPlataforma
+@using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma
 @using CaeManager.Application.Usuarios
 @using CaeManager.Application.Usuarios.Commands.RestablecerSegundoFactor
 @using CaeManager.Application.Usuarios.Queries.ObtenerRestablecimientoPorSoporte
@@ -350,6 +351,16 @@
     <section class="administracion-global-seccion" aria-labelledby="otras-pantallas-globales">
         <h2 id="otras-pantallas-globales">Otras pantallas del plano global</h2>
         <div class="administracion-global-enlaces">
+            @if (_puedeDarDeAlta && _identidad is { CapacidadActiva: null, UsuarioSimuladoId: null })
+            {
+                <a href="/plataforma/alta-organizacion">
+                    <Icono Nombre="cartera" Tamano="TamanoIcono.Pequeno" />
+                    <span>
+                        <strong>@Textos["AltaTitulo"]</strong>
+                        <small>@Textos["AltaDescripcion"]</small>
+                    </span>
+                </a>
+            }
             <a href="/delegaciones">
                 <Icono Nombre="cartera" Tamano="TamanoIcono.Pequeno" />
                 <span>
@@ -440,6 +451,7 @@
     private bool _cargando = true;
     private bool _errorCarga;
     private bool _puedeInicializar;
+    private bool _puedeDarDeAlta;
     private bool _ejecutando;
     private bool _confirmacionVisible;
     private bool _confirmacionAceptada;
@@ -483,10 +495,11 @@
         try
         {
             var puedeInicializarTask = Mediator.Send(new PuedeInicializarPlataformaQuery(), cancellationToken);
+            var altaTask = Mediator.Send(new EsAdministradorPlataformaQuery(), cancellationToken);
             var identidadTask = Mediator.Send(new ObtenerIdentidadPlataformaQuery(), cancellationToken);
             var restablecimientoTask = Mediator.Send(new ObtenerRestablecimientoPorSoporteQuery(), cancellationToken);
             var ajusteTask = Mediator.Send(new ObtenerAjusteSegundoFactorPorPlataformaQuery(), cancellationToken);
-            await Task.WhenAll(puedeInicializarTask, identidadTask, restablecimientoTask, ajusteTask);
+            await Task.WhenAll(puedeInicializarTask, altaTask, identidadTask, restablecimientoTask, ajusteTask);
             var puedeInicializar = await puedeInicializarTask;
             var identidad = await identidadTask;
             var restablecimiento = await restablecimientoTask;
@@ -504,6 +517,7 @@
             }
 
             _puedeInicializar = puedeInicializar;
+            _puedeDarDeAlta = await altaTask;
             _identidad = identidad;
             _detalleSesion = detalle;
             _restablecimiento = restablecimiento;

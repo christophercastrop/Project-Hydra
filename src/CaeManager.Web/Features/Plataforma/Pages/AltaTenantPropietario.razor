@@ -1,0 +1,153 @@
+@page "/plataforma/alta-organizacion"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize]
+@using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma
+@using CaeManager.Application.Tenants.Commands.CrearTenantPropietario
+@using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma
+@using CaeManager.Web.Features.Plataforma.Recursos
+@using CaeManager.Web.Services
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosPlataforma> Textos
+@inject EnlacesPublicos Enlaces
+@inject NavigationManager Navegacion
+
+<LimiteDeErrores Pagina="this">
+    <PageTitle>@Textos["AltaTitulo"] — @Marca.Nombre</PageTitle>
+    <TituloDePaginaSinPrerender Titulo="@($"{Textos["AltaTitulo"]} — {Marca.Nombre}")" />
+    <div class="contenedor-pagina alta-organizacion">
+        <a href="/configuracion/plataforma">@Textos["AltaVolver"]</a>
+        <CabeceraPagina Titulo="@Textos["AltaTitulo"]" Kicker="@Textos["AltaPlataforma"]">
+            <Descripcion>@Textos["AltaDescripcion"]</Descripcion>
+        </CabeceraPagina>
+
+        @if (_permitido is null)
+        {
+            <EstadoCargando Filas="3" />
+        }
+        else if (!_permitido.Value)
+        {
+            <AvisoFormulario Mensaje="@Textos["AltaSinPermiso"]" />
+        }
+        else if (_incierta)
+        {
+            <AvisoFormulario Mensaje="@Textos["AltaIncierta"]" />
+        }
+        else if (_creada)
+        {
+            <Tarjeta Titulo="@Textos["AltaCreada", _nombre]">
+                <div class="alta-datos">
+                    @if (_enlace is not null)
+                    {
+                        <p>@Textos["AltaEntrega", _persona, _correo]</p>
+                        <p class="alta-enlace">@_enlace</p>
+                        <div class="alta-acciones">
+                            <BotonCopiar Valor="@_enlace" Texto="@Textos["AltaCopiar"]" Etiqueta="@Textos["AltaEtiqueta"]"
+                                         MensajeExito="@Textos["AltaCopiado"]" />
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => _enlace = null">@Textos["AltaOcultar"]</Boton>
+                        </div>
+                    }
+                    <p role="status">@Textos["AltaPendiente"]</p>
+                </div>
+            </Tarjeta>
+        }
+        else
+        {
+            <Tarjeta Titulo="@Textos["AltaEmpresa"]">
+                <div class="alta-datos">
+                    <CampoTexto Etiqueta="@Textos["AltaNombre"]" @bind-Valor="_nombre" Deshabilitado="_enCurso" />
+                    <CampoTexto Etiqueta="@Textos["AltaRazon"]" @bind-Valor="_razon" Deshabilitado="_enCurso" />
+                    <CampoTexto Etiqueta="@Textos["AltaCif"]" @bind-Valor="_cif" Deshabilitado="_enCurso" />
+                </div>
+            </Tarjeta>
+            <Tarjeta Titulo="@Textos["AltaAdministrador"]">
+                <div class="alta-datos">
+                    <CampoTexto Etiqueta="@Textos["AltaPersona"]" @bind-Valor="_persona" Deshabilitado="_enCurso" />
+                    <CampoTexto Etiqueta="@Textos["AltaCorreo"]" Type="email" @bind-Valor="_correo" Deshabilitado="_enCurso" />
+                    <p>@Textos["AltaManual"]</p>
+                </div>
+            </Tarjeta>
+            <label class="alta-confirmacion">
+                <input type="checkbox" @bind="_confirmada" disabled="@_enCurso" />
+                @Textos["AltaConfirmar"]
+            </label>
+            @if (_error is not null)
+            {
+                <AvisoFormulario Mensaje="@_error" />
+            }
+            <div class="alta-acciones">
+                <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeCrear)" Cargando="_enCurso"
+                       OnClick="CrearAsync">@Textos["AltaCrear"]</Boton>
+            </div>
+        }
+    </div>
+</LimiteDeErrores>
+
+@code {
+    private bool? _permitido;
+    private bool _enCurso;
+    private bool _confirmada;
+    private bool _creada;
+    private bool _incierta;
+    private string _nombre = "", _razon = "", _cif = "", _correo = "", _persona = "";
+    private string? _error;
+    private string? _enlace;
+
+    private bool PuedeCrear => _permitido == true && !_enCurso && !_creada && !_incierta && _confirmada
+        && !string.IsNullOrWhiteSpace(_nombre) && !string.IsNullOrWhiteSpace(_razon)
+        && !string.IsNullOrWhiteSpace(_cif) && !string.IsNullOrWhiteSpace(_correo) && !string.IsNullOrWhiteSpace(_persona);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _permitido = await Mediator.Send(new EsAdministradorPlataformaQuery(LecturaVigente: true))
+            && await Mediator.Send(new ObtenerIdentidadPlataformaQuery()) is { CapacidadActiva: null, UsuarioSimuladoId: null };
+    }
+
+    private async Task CrearAsync()
+    {
+        if (!PuedeCrear) return;
+        var basePublica = Enlaces.ObtenerBase(Navegacion.BaseUri);
+        if (basePublica is null)
+        {
+            _error = Textos["AltaSinBase"];
+            return;
+        }
+
+        _enCurso = true;
+        _error = null;
+        try
+        {
+            var resultado = await Mediator.Send(new CrearTenantPropietarioCommand(
+                _nombre.Trim(), _razon.Trim(), _cif.Trim(), _correo.Trim(), _persona.Trim()));
+            if (resultado.EsFallido)
+            {
+                _error = Textos[resultado.Error.Codigo switch
+                {
+                    "TenantPropietario.NombreDuplicado" => "AltaDuplicada",
+                    "TenantPropietario.PrimerAdministradorNoCreado" => "AltaCuenta",
+                    "TenantPropietario.CifNoValido" => "AltaCifInvalido",
+                    _ => "AltaRechazada",
+                }];
+                return;
+            }
+
+            _enlace = EnlacesPublicos.Activacion(basePublica, resultado.Valor.PrimerAdministradorUsuarioId, resultado.Valor.TokenActivacion);
+            _creada = true;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            _error = Textos[ex.Errors.Any(e => e.PropertyName == nameof(CrearTenantPropietarioCommand.Cif))
+                ? "AltaCifInvalido" : "AltaDatosInvalidos"];
+        }
+        catch
+        {
+            // Si se perdió la respuesta, repetir el envío podría duplicar el alta.
+            _incierta = true;
+        }
+        finally
+        {
+            _enCurso = false;
+        }
+    }
+}
