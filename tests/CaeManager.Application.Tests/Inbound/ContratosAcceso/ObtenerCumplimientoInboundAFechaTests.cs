@@ -30,6 +30,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var reloj = new RelojFijo(DiaDeNegocio.Hoy());
         var hoy = DiaDeNegocio.Hoy(reloj);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), hoy.AddDays(-1), null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var participacion = contrato.Participaciones.Single();
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
@@ -39,12 +40,14 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var alcance = new AlcancePorAsignacionDeCartera(tenantEntero, ladoGestion,
             enCartera ? contrato.ClienteEmpresarialId : Guid.NewGuid(),
             centroVisible ? contrato.CentroId : Guid.NewGuid());
+        var historial = new Historial(contrato, (estado, cambio));
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(
-            new Historial((estado, cambio)), contratos, alcance, new Autorizacion(concedida), reloj);
+            historial, contratos, alcance, new Autorizacion(concedida), reloj);
 
         var resultado = await handler.Handle(new(contrato.Id, participacion.Id, idVacio ? Guid.Empty : null,
             estado.TipoDocumentoId, fechaFutura ? hoy.AddDays(1) : hoy), CancellationToken.None);
 
+        historial.Esperas.Should().Be(devuelveEstado || fechaFutura ? 1 : 0);
         resultado.Should().Be(devuelveEstado ? new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy) : null);
     }
 
@@ -56,6 +59,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var inicio = hoy.AddDays(-3);
         var retiradaEl = hoy.AddDays(-1);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var participacion = contrato.Participaciones.Single();
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
@@ -81,6 +85,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var hoy = DiaDeNegocio.Hoy();
         var inicio = hoy.AddDays(-4);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var participacion = contrato.Participaciones.Single();
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
@@ -98,13 +103,15 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
     }
 
     [Fact]
-    public async Task Una_retirada_observada_tarde_no_alarga_el_estado_mas_alla_de_la_retirada_de_la_Participacion()
+    public async Task La_retirada_de_la_Participacion_no_borra_los_dias_cerrados_antes_de_procesarla()
     {
         var hoy = DiaDeNegocio.Hoy();
         var ayer = hoy.AddDays(-1);
         var inicio = ayer.AddDays(-1);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
         var participacion = contrato.AnadirParticipacion(Guid.NewGuid(), inicio);
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(participacion, Guid.NewGuid());
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
         var alta = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
@@ -114,7 +121,8 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, inicio);
 
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
-        (await handler.Handle(consulta with { Fecha = ayer }, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = ayer }, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = hoy }, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -124,6 +132,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var fin = hoy.AddDays(-3);
         var inicio = fin.AddDays(-2);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, fin, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var participacion = contrato.Participaciones.Single();
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
@@ -137,12 +146,13 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
     }
 
     [Fact]
-    public async Task Una_retirada_observada_tarde_no_alarga_el_estado_mas_alla_del_cierre_real()
+    public async Task El_cierre_real_retroactivo_respeta_los_dias_cerrados_hasta_la_baja()
     {
         var hoy = DiaDeNegocio.Hoy();
         var inicio = hoy.AddDays(-5);
         var cierre = hoy.AddDays(-3);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var participacion = contrato.Participaciones.Single();
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
@@ -153,7 +163,8 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, cierre);
 
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
-        (await handler.Handle(consulta with { Fecha = cierre.AddDays(1) }, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = cierre.AddDays(1) }, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = hoy }, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -170,7 +181,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var tipoDocumentoId = Guid.NewGuid();
         var apto = new EstadoCumplimientoInbound(contrato.Id, primera.Id, primera.EmpresaContratistaId, Guid.Empty, tipoDocumentoId);
         var noApto = new EstadoCumplimientoInbound(contrato.Id, segunda.Id, segunda.EmpresaContratistaId, Guid.Empty, tipoDocumentoId);
-        var historial = new Historial(
+        var historial = new Historial(contrato,
             (apto, apto.Aplicar(nameof(EstadoAptitudInbound.Apto), null, hoy, ayer)!),
             (noApto, noApto.Aplicar(nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.Vencido), ayer, hoy)!));
         var contratos = new ContratosAccesoQueryContextFalso();
@@ -188,12 +199,62 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         (await Consultar(Guid.NewGuid())).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Sin_vigencia_observada_o_sin_vinculo_de_la_Participacion_no_se_expone_el_cambio()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var ayer = hoy.AddDays(-1);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ayer, null, null);
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, hoy, ayer)!;
+        var historial = new Historial(contrato, (estado, cambio));
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(historial, contratos, new AlcanceDatosServiceFalso(),
+            new Autorizacion(CapacidadInbound.ValidarInbound), new RelojFijo(hoy));
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, ayer);
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        historial.Vigencias.Clear();
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
+        historial.Vigencias.Add(VigenciaCumplimientoInbound.Observar(contrato, hoy, null, null)!);
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = hoy }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
+    }
+
+    [Fact]
+    public async Task Una_edicion_posterior_no_cambia_estado_causa_ni_vencimiento_y_la_salud_oculta_el_historial()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var ayer = hoy.AddDays(-1);
+        var inicio = hoy.AddDays(-5);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.Vencido), inicio, ayer)!;
+        var handler = Handler(contrato, estado, hoy, cambio);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, ayer);
+        var esperado = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, inicio);
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(esperado);
+        contrato.Actualizar(inicio, null, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(hoy));
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(esperado);
+        estado.Aplicar(nameof(EstadoAptitudInbound.NoApto), null, null, hoy, revelaSalud: true).Should().BeNull();
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = hoy }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, null, null));
+    }
+
     private static ObtenerCumplimientoInboundAFechaQueryHandler Handler(
         ContratoAcceso contrato, EstadoCumplimientoInbound estado, DateOnly hoy, params CambioCumplimientoInbound[] cambios)
     {
         var contratos = new ContratosAccesoQueryContextFalso();
         contratos.ListaContratos.Add(contrato);
-        var historial = new Historial(cambios.Select(cambio => (estado, cambio)).ToArray());
+        var historial = new Historial(contrato, cambios.Select(cambio => (estado, cambio)).ToArray());
         return new ObtenerCumplimientoInboundAFechaQueryHandler(historial, contratos,
             new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId),
             new Autorizacion(CapacidadInbound.ValidarInbound), new RelojFijo(hoy));
@@ -207,9 +268,21 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
             Task.FromResult(tenantEntero);
     }
 
-    private sealed class Historial(params (EstadoCumplimientoInbound Estado, CambioCumplimientoInbound Cambio)[] entradas)
+    private sealed class Historial(ContratoAcceso contrato, params (EstadoCumplimientoInbound Estado, CambioCumplimientoInbound Cambio)[] entradas)
         : IEstadoCumplimientoInboundQueryContext
     {
+        public Task<T> EnLecturaConfirmadaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken ct) => lectura(ct);
+        public int Esperas { get; private set; }
+        public Task EsperarRecalculoAsync(Guid contratoId)
+        {
+            Esperas++;
+            return Task.CompletedTask;
+        }
+
+        public List<VigenciaCumplimientoInbound> Vigencias { get; } =
+            [VigenciaCumplimientoInbound.Observar(contrato, contrato.FechaInicio, null, null)!];
+        public IQueryable<VigenciaCumplimientoInbound> VigenciasCumplimientoInbound =>
+            new TestAsyncQueryable<VigenciaCumplimientoInbound>(Vigencias.AsQueryable());
         public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound =>
             new TestAsyncQueryable<EstadoCumplimientoInbound>(entradas.Select(e => e.Estado).DistinctBy(e => e.Id).AsQueryable());
         public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound =>

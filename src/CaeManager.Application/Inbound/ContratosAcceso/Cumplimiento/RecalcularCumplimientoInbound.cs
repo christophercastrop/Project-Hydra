@@ -7,6 +7,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [property: JsonIgnore] string Clave,
     [property: JsonIgnore] bool PorVeredicto = false) : IEventoDominio
 {
+    // Lo publica el disparador del contrato, también para sembradores y versiones anteriores.
+    public const string TipoVigencia = "Inbound.VigenciaContratoAcceso";
     public const string TipoEstable = "Inbound.RecalcularCumplimiento";
     public const string TipoPorVeredicto = "Inbound.RecalcularCumplimientoPorVeredicto";
     [JsonIgnore] public string Tipo => PorVeredicto ? TipoPorVeredicto : TipoEstable;
