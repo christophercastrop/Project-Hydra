@@ -13,22 +13,21 @@
 @inject IServicioValidacionInbound Validacion
 @inject ColaEnCursoValidacion ColaEnCurso
 @inject NavigationManager Navegacion
+@inject ILogger<TrabajoDeHoy> Registro
 
 @if (_visible)
 {
-    <section class="contenedor-pagina" aria-label="@Textos["Titulo"]">
-        <Tarjeta Titulo="@Textos["Titulo"]">
-            <div class="acciones-validacion">
-                <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
-                    <Icono Nombre="seleccion" /> @Textos["PorValidar"]
-                </Boton>
-                <Boton Variante="VarianteBoton.Primario" Cargando="_abriendo" OnClick="EmpezarAsync">
-                    @TextosValidacion["EmpezarValidacion"]
-                </Boton>
-                <span role="status">@_mensaje</span>
-            </div>
-        </Tarjeta>
-    </section>
+    <Tarjeta Titulo="@Textos["Titulo"]">
+        <div class="acciones-validacion">
+            <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
+                <Icono Nombre="seleccion" /> @Textos["PorValidar"]
+            </Boton>
+            <Boton Variante="VarianteBoton.Primario" Cargando="_abriendo" OnClick="EmpezarAsync">
+                @TextosValidacion["EmpezarValidacion"]
+            </Boton>
+            <span role="status">@_mensaje</span>
+        </div>
+    </Tarjeta>
 }
 
 @code {
@@ -57,28 +56,27 @@
         try
         {
             _visible = await PuedeValidarAsync(token);
-            if (!_visible)
+            if (!_visible || token.IsCancellationRequested)
                 return;
 
             // Solo al pulsar: leer la cola materializa veredictos y registra lecturas entre Tenants.
             var respuesta = await Validacion.ObtenerColaAsync(token);
-            token.ThrowIfCancellationRequested();
+            if (token.IsCancellationRequested)
+                return;
+
             if (!respuesta.Aceptada)
             {
                 _mensaje = respuesta.Disponible ? TextosValidacion["ErrorCargaCola"] : TextosValidacion["ColaNoDisponible"];
                 return;
             }
 
-            var documentos = respuesta.Valor!.Documentos;
-            if (documentos.Count == 0)
-            {
+            if (!ColaEnCurso.AbrirPrimero(respuesta.Valor!.Documentos, Navegacion))
                 _mensaje = TextosValidacion["ColaVacia"];
-                return;
-            }
-
-            var ordenados = LogicaValidacionInbound.Ordenar(documentos);
-            ColaEnCurso.Fijar(ordenados.Select(d => d.Id));
-            Navegacion.NavigateTo($"/inbound/validacion/{ordenados[0].Id}");
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Registro.LogError("No se pudo abrir la cola de validación Inbound desde el Inicio. Tipo de error: {TipoError}", error.GetType().Name);
+            _mensaje = TextosValidacion["ErrorCargaCola"];
         }
         finally
         {

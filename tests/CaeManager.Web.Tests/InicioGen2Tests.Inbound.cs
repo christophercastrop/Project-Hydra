@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
@@ -13,6 +14,7 @@ using CaeManager.Web.Features.Inbound.Validacion;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -21,8 +23,8 @@ namespace CaeManager.Web.Tests;
 public partial class InicioGen2Tests
 {
     [Theory]
-    [InlineData("es-ES", PapelActivo.Inbound, "Tu trabajo de hoy", "Por validar", "Empezar a validar")]
-    [InlineData("ca-ES", PapelActivo.TenantDeOrigen, "La teva feina d’avui", "Per validar", "Començar a validar")]
+    [InlineData("es-ES", PapelActivo.Inbound, "Tu trabajo de hoy", "Ver documentos por validar", "Empezar a validar")]
+    [InlineData("ca-ES", PapelActivo.TenantDeOrigen, "La teva feina d’avui", "Veure documents per validar", "Començar a validar")]
     public void El_Gestor_CAE_del_Tenant_TCE_abre_el_primer_documento_solo_al_pulsar(
         string cultura, PapelActivo papel, string titulo, string porValidar, string empezar)
     {
@@ -34,6 +36,8 @@ public partial class InicioGen2Tests
         var cut = Renderizar(mediador, cultura: cultura);
 
         var bloque = cut.FindComponent<TrabajoDeHoy>();
+        cut.FindAll(".contenedor-pagina > .cabecera-pagina + .tarjeta a[href='/inbound/validacion']").Should().ContainSingle();
+        cut.FindAll(".contenedor-pagina .contenedor-pagina").Should().BeEmpty();
         bloque.Find("h2").TextContent.Should().Be(titulo);
         bloque.Find("a[href='/inbound/validacion']").TextContent.Trim().Should().Be(porValidar);
         bloque.Find("button").TextContent.Trim().Should().Be(empezar);
@@ -108,6 +112,119 @@ public partial class InicioGen2Tests
     }
 
     [Fact]
+    public async Task Dos_clics_con_la_cola_pendiente_solo_materializan_y_consultan_una_vez()
+    {
+        var mediador = PrepararInicioInbound();
+        var pendiente = new TaskCompletionSource<IReadOnlyList<DocumentoPendienteInboundDto>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.RespuestaColaInbound = pendiente.Task;
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+        var empezar = bloque.FindComponents<Boton>().Single(b => b.Instance.OnClick.HasDelegate).Instance.OnClick;
+
+        var primero = bloque.Find("button").ClickAsync(new MouseEventArgs());
+        bloque.WaitForAssertion(() => bloque.Find("button").HasAttribute("disabled").Should().BeTrue());
+        // El segundo clic ya salió del navegador antes de que se deshabilitara el botón.
+        await bloque.InvokeAsync(() => empezar.InvokeAsync()).WaitAsync(TimeSpan.FromSeconds(10));
+        mediador.OperacionesValidacion.Should().Equal(typeof(MaterializarVeredictosInboundCommand), typeof(ObtenerColaValidacionInboundQuery));
+        NavegacionesDeInicio.Should().Be(0);
+
+        var documento = DocumentoPendiente("Formación");
+        pendiente.SetResult([documento]);
+        await primero;
+
+        NavegacionesDeInicio.Should().Be(1);
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/validacion/{IdFila(documento)}");
+    }
+
+    [Fact]
+    public async Task Salir_durante_la_carga_cancela_la_consulta_y_descarta_la_respuesta_tardia()
+    {
+        var mediador = PrepararInicioInbound();
+        var pendiente = new TaskCompletionSource<IReadOnlyList<DocumentoPendienteInboundDto>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.RespuestaColaInbound = pendiente.Task;
+        var cut = Renderizar(mediador);
+        var bloque = cut.FindComponent<TrabajoDeHoy>();
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var cola = Services.GetRequiredService<ColaEnCursoValidacion>();
+
+        var clic = bloque.Find("button").ClickAsync(new MouseEventArgs());
+        bloque.WaitForAssertion(() => mediador.TokenColaInbound.CanBeCanceled.Should().BeTrue());
+        await CierreDePagina.CerrarPaginaAsync(cut, this);
+        mediador.TokenColaInbound.IsCancellationRequested.Should().BeTrue();
+        pendiente.SetResult([DocumentoPendiente("Formación")]);
+        await clic;
+
+        cola.Ids.Should().BeEmpty();
+        navegacion.Uri.Should().Be(navegacion.BaseUri);
+        Renderer.UnhandledException.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Un_fallo_al_pulsar_se_anuncia_en_el_bloque_y_permite_reintentar()
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.RespuestaColaInbound = Task.FromException<IReadOnlyList<DocumentoPendienteInboundDto>>(
+            new InvalidOperationException("Fallo de la consulta"));
+        var cut = Renderizar(mediador);
+        var bloque = cut.FindComponent<TrabajoDeHoy>();
+
+        bloque.Find("button").Click();
+
+        cut.FindAll("[data-limite-errores]").Should().BeEmpty();
+        bloque.Find("[role=status]").TextContent.Should().Be("No se pudo cargar la cola");
+        bloque.Find("button").HasAttribute("disabled").Should().BeFalse();
+        NavegacionesDeInicio.Should().Be(0);
+        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().BeEmpty();
+
+        mediador.RespuestaColaInbound = null;
+        var documento = DocumentoPendiente("Formación");
+        mediador.ColaInbound.Add(documento);
+        bloque.Find("button").Click();
+
+        bloque.Find("[role=status]").TextContent.Should().BeEmpty();
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/validacion/{IdFila(documento)}");
+    }
+
+    [Fact]
+    public void Una_cola_no_disponible_se_distingue_de_una_cola_vacia()
+    {
+        var mediador = PrepararInicioInbound();
+        Services.AddScoped<IServicioValidacionInbound>(servicios =>
+            ActivatorUtilities.CreateInstance<ServicioValidacionInboundConBackend>(servicios,
+                Options.Create(new OpcionesValidacionInbound { Habilitado = false })));
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        bloque.Find("button").Click();
+
+        bloque.Find("[role=status]").TextContent.Should().Be("La cola de validación no está disponible");
+        bloque.Find("button").HasAttribute("disabled").Should().BeFalse();
+        NavegacionesDeInicio.Should().Be(0);
+        mediador.OperacionesValidacion.Should().BeEmpty();
+        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_se_pierde_la_capacidad_o_se_apaga_la_opcion_antes_del_clic_no_se_lee_la_cola(bool pierdeCapacidad)
+    {
+        var mediador = PrepararInicioInbound();
+        var usuario = new UsuarioInbound(Roles.GestorCae, PapelActivo.Inbound);
+        Services.AddSingleton<IAutorizacionInbound>(new AutorizacionInbound(usuario));
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        if (pierdeCapacidad)
+            usuario.RolEfectivo = Roles.Consulta;
+        else
+            Services.GetRequiredService<IOptions<OpcionesValidacionInbound>>().Value.Habilitado = false;
+        bloque.Find("button").Click();
+
+        bloque.Markup.Trim().Should().BeEmpty();
+        mediador.OperacionesValidacion.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Solo_se_anuncia_la_cola_vacia_tras_comprobarla_y_se_puede_volver_a_abrir()
     {
         var mediador = PrepararInicioInbound();
@@ -157,9 +274,12 @@ public partial class InicioGen2Tests
 
     private sealed class UsuarioInbound(string rol, PapelActivo papel) : ICurrentUserService
     {
+        private readonly string _rolOrigen = rol;
+        public string RolEfectivo { get; set; } = rol;
+
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
-        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
-        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(RolEfectivo);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(_rolOrigen);
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);

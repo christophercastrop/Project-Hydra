@@ -1731,6 +1731,8 @@ public partial class InicioGen2Tests : BunitContext
         public IReadOnlyList<CandidatoIncorporacionCarteraDto> Candidatos { get; init; } = [];
 
         public List<DocumentoPendienteInboundDto> ColaInbound { get; } = [];
+        public Task<IReadOnlyList<DocumentoPendienteInboundDto>>? RespuestaColaInbound { get; set; }
+        public CancellationToken TokenColaInbound { get; private set; }
         public List<Type> OperacionesValidacion { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -1744,7 +1746,10 @@ public partial class InicioGen2Tests : BunitContext
                     return Task.FromResult((TResponse)(object)Result.Exito(0));
                 case ObtenerColaValidacionInboundQuery:
                     OperacionesValidacion.Add(request.GetType());
-                    return Task.FromResult((TResponse)(object)ColaInbound);
+                    TokenColaInbound = cancellationToken;
+                    return RespuestaColaInbound is { } respuesta
+                        ? (Task<TResponse>)(object)respuesta
+                        : Task.FromResult((TResponse)(object)ColaInbound);
                 case ObtenerNombreCuentaQuery consulta:
                     IdNombreConsultado = consulta.UsuarioId;
                     if (NombreNoRegistrado)

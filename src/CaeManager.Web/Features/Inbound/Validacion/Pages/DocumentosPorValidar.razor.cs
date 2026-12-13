@@ -186,14 +186,10 @@ public partial class DocumentosPorValidar
         _marcados.RemoveWhere(id => !elegibles.Contains(id));
     }
 
-    private async Task EmpezarAsync(IReadOnlyList<DocumentoPorValidar> documentos)
+    private Task EmpezarAsync(IReadOnlyList<DocumentoPorValidar> documentos)
     {
-        if (documentos.Count == 0) return;
-        // La cola abierta lleva el orden en que el Gestor CAE los ve: por requerimiento, Empresa contratista y subida.
-        var ordenados = LogicaValidacionInbound.Ordenar(documentos);
-        ColaEnCurso.Fijar(ordenados.Select(d => d.Id));
-        Navegacion.NavigateTo($"/inbound/validacion/{ordenados[0].Id}");
-        await Task.CompletedTask;
+        ColaEnCurso.AbrirPrimero(documentos, Navegacion);
+        return Task.CompletedTask;
     }
 
     private Task AbrirAsync(Guid id)
