@@ -113,25 +113,22 @@ public class EntregasAvisoInboundTests
         Assert.Throws<InvalidOperationException>(() => aviso.Reservar(Ahora));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Una_revision_nueva_invalida_solo_lo_pendiente(bool parcial)
+    [Fact]
+    public void Solo_un_aviso_pendiente_sin_entregas_se_descarta_directamente()
     {
-        var (regla, aviso) = Preparar();
-        Assert.Throws<InvalidOperationException>(() => aviso.InvalidarPorRevision(regla, Ahora));
-        Assert.Throws<InvalidOperationException>(() => aviso.InvalidarPorRevision(Preparar().Regla, Ahora));
-        if (parcial)
-        {
-            aviso.Reservar(Ahora);
-            aviso.ConfirmarEntrega(aviso.Entregas.First().Id, 1, Ahora);
-        }
-        regla.EditarMensaje(true, true, "Otro asunto", "Cuerpo");
-        aviso.InvalidarPorRevision(regla, Ahora);
-        aviso.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
-        aviso.Entregas.Count(e => e.Estado == EstadoEntregaAvisoInbound.Entregado).Should().Be(parcial ? 1 : 0);
-        aviso.Entregas.Last().MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.RevisionCambiada);
-        Assert.Throws<InvalidOperationException>(() => aviso.InvalidarPorRevision(regla, Ahora));
-        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(aviso.Entregas.Last().Id, 1, Ahora));
+        var (regla, conEntregas) = Preparar();
+        Assert.Throws<InvalidOperationException>(conEntregas.DescartarSinDestinatarios);
+        var aviso = AvisoProgramadoInbound.Programar(conEntregas.GrupoDestinoId, regla, Guid.NewGuid(), Dia);
+        aviso.DescartarSinDestinatarios();
+        aviso.Estado.Should().Be(EstadoEntregaAvisoInbound.Descartado);
+        aviso.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.SinDestinatarios);
+        aviso.Intentos.Should().Be(0);
+        aviso.ReservadoEnUtc.Should().BeNull();
+        aviso.EntregadoEnUtc.Should().BeNull();
+        Assert.Throws<InvalidOperationException>(aviso.DescartarSinDestinatarios);
+        Assert.Throws<InvalidOperationException>(() => aviso.Reservar(Ahora));
+        var reservado = AvisoProgramadoInbound.Programar(conEntregas.GrupoDestinoId, regla, Guid.NewGuid(), Dia);
+        reservado.Reservar(Ahora);
+        Assert.Throws<InvalidOperationException>(reservado.DescartarSinDestinatarios);
     }
 }

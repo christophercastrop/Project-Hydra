@@ -158,18 +158,12 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
         EntregadoEnUtc = ahoraUtc;
     }
 
-    public void InvalidarPorRevision(ReglaAvisoTenantInbound regla, DateTime ahoraUtc)
+    public void DescartarSinDestinatarios()
     {
-        ArgumentNullException.ThrowIfNull(regla);
-        ExigirUtc(ahoraUtc);
-        if (regla.Id != ReglaId || regla.Revision <= RevisionProgramada
-            || Estado is EstadoEntregaAvisoInbound.Entregado or EstadoEntregaAvisoInbound.Descartado)
-            throw new InvalidOperationException("No hay una revisión posterior para este aviso pendiente.");
-        foreach (var entrega in _entregas.Where(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente))
-            entrega.Finalizar(Intentos, ahoraUtc, MotivoDescarteAvisoInbound.RevisionCambiada);
+        if (Estado != EstadoEntregaAvisoInbound.Pendiente || _entregas.Count != 0)
+            throw new InvalidOperationException("Solo se puede descartar un aviso pendiente sin entregas.");
         Estado = EstadoEntregaAvisoInbound.Descartado;
-        MotivoDescarte = MotivoDescarteAvisoInbound.RevisionCambiada;
-        ReservadoEnUtc = null;
+        MotivoDescarte = MotivoDescarteAvisoInbound.SinDestinatarios;
     }
 
     private static void ExigirUtc(DateTime ahoraUtc)

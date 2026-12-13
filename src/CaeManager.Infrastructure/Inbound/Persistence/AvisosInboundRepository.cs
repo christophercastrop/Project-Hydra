@@ -52,9 +52,10 @@ public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAv
         var corte = ahoraUtc - AvisoProgramadoInbound.LimiteReserva;
         return await dbContext.AvisosProgramados
             .Where(a => a.DiaPrevisto <= hoy && a.RevisionProgramada != null
-                && a.Entregas.Any(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente)
-                && (a.Estado == EstadoEntregaAvisoInbound.Pendiente
-                    || (a.Estado == EstadoEntregaAvisoInbound.EnCurso && a.ReservadoEnUtc <= corte)))
+                && ((a.Estado == EstadoEntregaAvisoInbound.Pendiente && !a.Entregas.Any())
+                    || (a.Entregas.Any(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente)
+                        && (a.Estado == EstadoEntregaAvisoInbound.Pendiente
+                            || (a.Estado == EstadoEntregaAvisoInbound.EnCurso && a.ReservadoEnUtc <= corte)))))
             .OrderBy(a => a.DiaPrevisto).ThenBy(a => a.Id)
             .Select(a => a.Id).Take(limite).ToListAsync(cancellationToken);
     }
