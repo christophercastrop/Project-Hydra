@@ -1,11 +1,11 @@
 @page "/inbound/gobierno"
 @* Pantalla 20 de la maqueta de Inbound, «Gobierno de Inbound»: los ajustes del Tenant TCE, solo para su Administrador (el rol Administrador tal
-   como lo comprueban las demás pantallas de configuración; no se crea ninguna capacidad nueva). Las cadenas y su historial se
-   consultan en solo lectura. La vista previa de la convalidación entre Tenants TCE (CA-21) sigue sin backend. *@
+   como lo comprueban las demás pantallas de configuración). La vista previa de la convalidación entre Tenants TCE (CA-21) sigue sin backend. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Domain.Common
+@using CaeManager.Domain.Inbound.Configuracion
 @using CaeManager.Web.Features.Inbound.Components
 @using CaeManager.Web.Features.Inbound.Configuracion
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
@@ -43,25 +43,60 @@
     else if (_cadenas is { } datos)
     {
         <section class="gb-sec" aria-labelledby="gb-t-cadenas" data-pieza="cadenas">
-            <h2 id="gb-t-cadenas">@Textos["Titulo"]</h2>
+            <h2 id="gb-t-cadenas">@(datos.PuedeCambiarModo ? Textos["Automatizaciones"] : Textos["Titulo"])</h2>
             <div class="gb-mut">
                 @Textos["VersionActual", datos.Version]
                 @(datos.EsPorOmision ? Textos["PorOmision"] : Textos["Guardada"])
             </div>
+            <p class="gb-mut">@Textos["BloqueosYRevocaciones"]</p>
             <div class="gb-desplazable">
                 <table class="tabla-datos" aria-labelledby="gb-t-cadenas">
                     <thead><tr>
                         <th scope="col">@Textos["Situacion"]</th>
                         <th scope="col">@Textos["Modo"]</th>
                         <th scope="col">@Textos["Funcionamiento"]</th>
+                        @if (datos.PuedeCambiarModo)
+                        {
+                            <th scope="col">@Textos["Acciones"]</th>
+                        }
                     </tr></thead>
                     <tbody>
                     @foreach (var cadena in datos.Cadenas)
                     {
                         <tr @key="cadena.Id">
                             <td>@cadena.Situacion</td>
-                            <td><span class="gb-b gb-b-sin">@cadena.Modo</span></td>
+                            <td>
+                                <span class="gb-b gb-b-sin">@cadena.RotuloModo</span>
+                                @if (_avisoCadena is { } aviso && aviso.Cadena == cadena.Id)
+                                {
+                                    <AvisoFormulario Mensaje="@aviso.Mensaje" />
+                                }
+                            </td>
                             <td>@cadena.Funcionamiento</td>
+                            @if (datos.PuedeCambiarModo)
+                            {
+                                <td>
+                                    @if (_editando == cadena.Id)
+                                    {
+                                        <CampoSelect Etiqueta="@Textos["NuevoModo"].Value" Valor="@_modo.ToString()" ValorChanged="ElegirModo" Deshabilitado="_guardandoCadena">
+                                            <option value="@ModoCadena.Apagada">@Textos["Apagada"]</option>
+                                            <option value="@ModoCadena.SoloProponer">@Textos["SoloProponer"]</option>
+                                            <option value="@ModoCadena.Activa">@Textos["Activa"]</option>
+                                        </CampoSelect>
+                                        <Boton Variante="VarianteBoton.Secundario" Cargando="_guardandoCadena" Deshabilitado="@(_modo == cadena.Modo)"
+                                               OnClick="() => GuardarModoAsync(datos, cadena)">
+                                            @(_modo == ModoCadena.Apagada ? Textos["Apagar"] : Textos["GuardarModo"])
+                                        </Boton>
+                                        <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_guardandoCadena" OnClick="CancelarEdicion">@Textos["CancelarEdicion"]</Boton>
+                                    }
+                                    else
+                                    {
+                                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_editando is not null || _cargandoCadenas || _guardandoCadena || _errorCadenas)"
+                                               aria-label="@Textos["CambiarModoCadena", cadena.Situacion].Value"
+                                               OnClick="() => EditarModo(datos, cadena)">@Textos["CambiarModo"]</Boton>
+                                    }
+                                </td>
+                            }
                         </tr>
                     }
                     </tbody>
@@ -104,16 +139,16 @@
             {
                 <AvisoFormulario Mensaje="@Textos["ErrorHistorial"].Value" />
             }
-            @if (MostrarRecientes || datos.AntesDeVersion is not null)
+            @if (!SeleccionObsoleta && (MostrarRecientes || datos.AntesDeVersion is not null))
             {
                 <div class="gb-barra">
                     @if (MostrarRecientes)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" Cargando="@(_cargandoCadenas && _antesDeVersion is null)" OnClick="UltimosCambiosAsync">@Textos["Recientes"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_editando is not null || _guardandoCadena)" Cargando="@(_cargandoCadenas && _antesDeVersion is null)" OnClick="UltimosCambiosAsync">@Textos["Recientes"]</Boton>
                     }
                     @if (datos.AntesDeVersion is { } version)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_cargandoCadenas" OnClick="() => CargarCadenasAsync(version)">@Textos["Anteriores"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_cargandoCadenas || _editando is not null || _guardandoCadena)" OnClick="() => CargarCadenasAsync(version)">@Textos["Anteriores"]</Boton>
                     }
                 </div>
             }
@@ -268,7 +303,7 @@
 
 @code {
     /// <summary>
-    /// Mientras el servicio no persista (B-36), la pantalla es una vista previa: avisa en la cabecera y deja deshabilitado lo que
+    /// La convalidación sigue en vista previa: avisa en la cabecera y deja deshabilitado lo que
     /// fingiría guardar. Solo los tests de los flujos de guardado lo apagan; al llegar el backend se borra el parámetro con el aviso.
     /// </summary>
     [Parameter] public bool VistaPrevia { get; set; } = true;
@@ -281,7 +316,15 @@
     private bool _errorCadenas;
     private int? _antesDeVersion;
     private int _solicitudCadenas;
-    private bool MostrarRecientes => _antesDeVersion is not null || _errorCadenas || _cargandoCadenas;
+    private CadenaInbound? _editando;
+    private ModoCadena _modo;
+    private bool _guardandoCadena;
+    private ResultadoCambioCadena? _denegacion;
+    private bool SeleccionObsoleta => _denegacion == ResultadoCambioCadena.SeleccionObsoleta;
+    private (CadenaInbound Cadena, string Mensaje)? _avisoCadena;
+    private bool MostrarRecientes => _antesDeVersion is not null || _errorCadenas || _cargandoCadenas
+        || _denegacion is ResultadoCambioCadena.SinPermiso or ResultadoCambioCadena.RolSoloLectura
+            or ResultadoCambioCadena.SesionPrivilegiadaSoloLectura or ResultadoCambioCadena.SinLineaInbound;
     private bool _cargando = true;
     private bool _error;
     private bool _reservada;
@@ -323,7 +366,86 @@
 
     private Task UltimosCambiosAsync() => CargarCadenasAsync(null);
 
-    private async Task CargarCadenasAsync(int? antesDeVersion)
+    private void EditarModo(ConfiguracionCadenasInbound datos, CadenaConfigurada cadena)
+    {
+        if (!ReferenceEquals(datos, _cadenas) || !datos.PuedeCambiarModo || _editando is not null
+            || _guardandoCadena || _cargandoCadenas || _errorCadenas) return;
+
+        _avisoCadena = null;
+        _editando = cadena.Id;
+        _modo = cadena.Modo;
+    }
+
+    private void ElegirModo(string valor)
+    {
+        if (!_guardandoCadena && Enum.TryParse<ModoCadena>(valor, out var modo) && Enum.IsDefined(modo))
+            _modo = modo;
+    }
+
+    private void CancelarEdicion()
+    {
+        if (!_guardandoCadena) _editando = null;
+    }
+
+    private async Task GuardarModoAsync(ConfiguracionCadenasInbound datos, CadenaConfigurada cadena)
+    {
+        if (!ReferenceEquals(datos, _cadenas) || !datos.PuedeCambiarModo || _editando != cadena.Id
+            || _guardandoCadena || _cargandoCadenas || _errorCadenas || _modo == cadena.Modo) return;
+
+        _guardandoCadena = true;
+        try
+        {
+            var resultado = await EnviarCambioAsync(cadena.Id, datos.Version);
+            if (resultado is ResultadoCambioCadena.SinPermiso or ResultadoCambioCadena.SeleccionObsoleta
+                or ResultadoCambioCadena.RolSoloLectura or ResultadoCambioCadena.SesionPrivilegiadaSoloLectura
+                or ResultadoCambioCadena.SinLineaInbound
+                or ResultadoCambioCadena.OrganizacionSuspendida or ResultadoCambioCadena.SoloLecturaComercial)
+            {
+                _denegacion = resultado;
+                _cadenas = datos with { PuedeCambiarModo = false };
+                _avisoCadena = (cadena.Id, Textos[resultado.Value.ToString()]);
+                return;
+            }
+
+            await ConsultarCadenasAsync(null);
+            if (_errorCadenas)
+                _avisoCadena = (cadena.Id, Textos["ErrorRecarga"]);
+            else if (resultado == ResultadoCambioCadena.Conflicto)
+                _avisoCadena = (cadena.Id, Textos["Conflicto", Textos[_modo.ToString()]]);
+            else if (resultado == ResultadoCambioCadena.Guardado)
+                ToastService.Mostrar(Textos["ModoGuardado"], TonoToast.Exito);
+            else
+                _avisoCadena = (cadena.Id, resultado is null ? Textos["SinRespuesta"] : Textos["Rechazado"]);
+        }
+        finally
+        {
+            _editando = null;
+            _guardandoCadena = false;
+        }
+    }
+
+    private async Task<ResultadoCambioCadena?> EnviarCambioAsync(CadenaInbound cadena, int version)
+    {
+        try
+        {
+            return await ServicioCadenas.CambiarModoAsync(cadena, _modo, version);
+        }
+        catch (Exception)
+        {
+            // La escritura pudo completarse. Consultar el estado antes de permitir otro cambio, sin repetir el comando.
+            return null;
+        }
+    }
+
+    private Task CargarCadenasAsync(int? antesDeVersion)
+    {
+        if (SeleccionObsoleta || _editando is not null || _guardandoCadena) return Task.CompletedTask;
+        _denegacion = null;
+        _avisoCadena = null;
+        return ConsultarCadenasAsync(antesDeVersion);
+    }
+
+    private async Task ConsultarCadenasAsync(int? antesDeVersion)
     {
         // Volver a los cambios recientes puede adelantar a una consulta de cambios anteriores.
         var solicitud = ++_solicitudCadenas;
