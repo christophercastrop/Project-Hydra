@@ -574,7 +574,7 @@ public class DirectorioUsuariosTenant(
 
     // Papel de origen, igual que AlcanceDatosService.ObtenerCarteraAsync. La operación interna
     // no depende de delegaciones. Una dimensión que todavía no se resuelve nunca concede acceso.
-    internal static Task<List<DestinatarioInbound>> DestinatariosInboundAsync(
+    internal static async Task<List<DestinatarioInbound>> DestinatariosInboundAsync(
         Persistence.CaeManagerDbContext datos, Guid tenantTceId, DateTimeOffset instante, Guid? usuarioId,
         CancellationToken cancellationToken)
     {
@@ -583,7 +583,7 @@ public class DirectorioUsuariosTenant(
         if (usuarioId is { } id)
             cuentas = cuentas.Where(u => u.Id == id);
         var suspendidos = ((IOperacionesQueryContext)datos).TenantsSuspendidosIds;
-        return (
+        var candidatas = await (
             from cartera in datos.AsignacionesCartera
             join operacion in datos.AsignacionesOperacion on cartera.AsignacionOperacionId equals operacion.Id
             join cuenta in CuentasConRolUnico(cuentas, datos) on cartera.UsuarioId equals cuenta.Id
@@ -597,9 +597,12 @@ public class DirectorioUsuariosTenant(
                 && cartera.AmbitoRelacionClienteId == null && cartera.AmbitoCentroId == null
                 && cartera.AmbitoTrabajadorId == null && cartera.AmbitoProyectoId == null
                 && operacion.AmbitoCentroId == null && operacion.AmbitoTrabajadorId == null && operacion.AmbitoProyectoId == null
-                && cuenta.Rol == Roles.GestorCae && (cuenta.FinBloqueo == null || cuenta.FinBloqueo <= instante)
-            select new DestinatarioInbound(cuenta.Id, operacion.AmbitoRelacionClienteId,
-                cuenta.CorreoConfirmado ? cuenta.Email : null)).Distinct().ToListAsync(cancellationToken);
+                && cuenta.Rol == Roles.GestorCae
+            select new { cuenta.Id, operacion.AmbitoRelacionClienteId, cuenta.FinBloqueo, cuenta.CorreoConfirmado, cuenta.Email })
+            .Distinct().ToListAsync(cancellationToken);
+        return candidatas.Where(c => !ApplicationUser.BloqueoDesactivaLaCuenta(c.FinBloqueo, instante))
+            .Select(c => new DestinatarioInbound(c.Id, c.AmbitoRelacionClienteId, c.CorreoConfirmado ? c.Email : null))
+            .ToList();
     }
 
     private IQueryable<CuentaConRol> CuentasConRolUnico(IQueryable<ApplicationUser> cuentas) =>

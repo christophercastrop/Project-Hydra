@@ -7,7 +7,7 @@ namespace CaeManager.Application.Inbound.Caducidades;
 /// <summary>
 /// Estado actual de un requisito aplicable, ya valorado. Las fechas son días de Madrid.
 /// HechoId debe ser determinista y estable mientras dure el hecho y cambiar con cada renovación,
-/// entrada en estado, documento nuevo o nuevo veredicto.
+/// documento nuevo o nuevo veredicto. Los estados de un mismo vencimiento conservan la clave.
 /// </summary>
 public sealed record HechoParaAvisoInbound(
     Guid HechoId, EstadoParaAvisoInbound Estado, DateOnly Desde, bool RevelaSalud,

@@ -48,7 +48,8 @@ public static class HechosAvisosInbound
     }
 
     public static async Task<List<HechoParaAvisoInbound>> LeerAsync<TContexto>(
-        TContexto datos, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken)
+        TContexto datos, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken,
+        Action<int>? contarSubidasAmbiguas = null)
         where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
             IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext
     {
@@ -78,6 +79,8 @@ public static class HechosAvisosInbound
         var hechos = new List<HechoParaAvisoInbound>();
         foreach (var contrato in contratos)
         {
+            if (contrato.Participaciones.Count > 1)
+                contarSubidasAmbiguas?.Invoke(pendientes.Count(p => p.ContratoAccesoId == contrato.Id));
             var requisitos = exigencias.De(contrato, EntidadRequisito.Empresa, null);
             foreach (var participacion in contrato.Participaciones)
             {
@@ -179,7 +182,10 @@ public static class HechosAvisosInbound
             EstadoAptitudInbound.EnTolerancia => EstadoParaAvisoInbound.EnTolerancia,
             _ => EstadoParaAvisoInbound.Vencido,
         };
-        var desde = DiaDeNegocio.De(evidencia.ValidadaEnUtc);
+        // La identidad es la de la validación original. Solo cambia la fecha de entrada en estado.
+        var validacion = DiaDeNegocio.De(evidencia.ValidadaEnUtc);
+        var clave = Clave(evidencia.Id, EstadoParaAvisoInbound.Vigente, evidencia.ValidadaEnUtc, validacion, vence);
+        var desde = validacion;
         if (estado != EstadoParaAvisoInbound.Vigente)
         {
             var entrada = vence.AddDays(estado == EstadoParaAvisoInbound.EnTolerancia ? 1 : tolerancia + 1);
@@ -187,7 +193,6 @@ public static class HechosAvisosInbound
                 desde = entrada;
         }
         DateOnly? hasta = estado == EstadoParaAvisoInbound.EnTolerancia ? vence.AddDays(tolerancia) : null;
-        yield return new(Clave(evidencia.Id, estado, evidencia.ValidadaEnUtc, desde, vence, hasta),
-            estado, desde, false, vence, hasta, CentroId: centroId);
+        yield return new(clave, estado, desde, false, vence, hasta, CentroId: centroId);
     }
 }

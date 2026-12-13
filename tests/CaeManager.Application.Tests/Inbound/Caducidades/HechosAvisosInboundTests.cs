@@ -11,8 +11,13 @@ namespace CaeManager.Application.Tests.Inbound.Caducidades;
 
 public class HechosAvisosInboundTests
 {
-    private static readonly DateTime Ahora = new(2026, 12, 13, 23, 30, 0, DateTimeKind.Utc);
-    private static readonly DateOnly Hoy = new(2026, 12, 14);
+    private sealed class RelojFijo : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 13, 23, 30, 0, TimeSpan.Zero);
+    }
+
+    private static readonly DateTime Ahora = new RelojFijo().GetUtcNow().UtcDateTime;
+    private static readonly DateOnly Hoy = DiaDeNegocio.De(Ahora);
     private readonly Guid _centro = Guid.NewGuid();
     private readonly Guid _contrato = Guid.NewGuid();
     private readonly Guid _participacion = Guid.NewGuid();
@@ -33,7 +38,7 @@ public class HechosAvisosInboundTests
     }
 
     [Fact]
-    public void La_tolerancia_incluye_el_ultimo_dia_y_al_salir_cambia_el_hecho()
+    public void El_mismo_vencimiento_conserva_la_clave_al_entrar_y_salir_de_tolerancia()
     {
         var evidencia = Evidencia(Hoy.AddDays(-2), Ahora.AddDays(-10));
         var ultimo = Hechos([evidencia]).Single();
@@ -44,7 +49,18 @@ public class HechosAvisosInboundTests
         siguiente.Estado.Should().Be(EstadoParaAvisoInbound.Vencido);
         siguiente.Desde.Should().Be(Hoy.AddDays(1));
         siguiente.ToleranciaHasta.Should().BeNull();
-        siguiente.HechoId.Should().NotBe(ultimo.HechoId);
+        var vigente = Hechos([evidencia], ahora: Ahora.AddDays(-2)).Single();
+        vigente.Estado.Should().Be(EstadoParaAvisoInbound.Vigente);
+        siguiente.HechoId.Should().Be(ultimo.HechoId).And.Be(vigente.HechoId);
+
+        var grupo = Guid.NewGuid();
+        var dia = Hoy.AddDays(-2);
+        var cero = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Vence", PautaAvisoInbound.Vencimiento(0), dia);
+        AvisoProgramableInbound Evaluar(DateOnly hoy, HechoParaAvisoInbound hecho) =>
+            AvisosInternosInbound.Evaluar(hoy, dia, grupo, [cero], hecho, true).Single();
+        var programado = Evaluar(dia, vigente);
+        Evaluar(Hoy, ultimo).Should().Be(programado);
+        Evaluar(Hoy.AddDays(1), siguiente).Should().Be(programado);
     }
 
     [Fact]
@@ -85,7 +101,7 @@ public class HechosAvisosInboundTests
     }
 
     [Fact]
-    public void Ni_la_activacion_ni_el_alta_del_Centro_recuperan_hechos_anteriores_aunque_toque_repetir()
+    public void La_repeticion_de_hoy_cuenta_desde_el_alta_del_Centro_la_activacion_y_la_reanudacion()
     {
         var pauta = PautaAvisoInbound.PorEstado(1, EstadoParaAvisoInbound.EnTolerancia);
         var regla = ReglaAvisoTenantInbound.Propia("Tolerancia", pauta, Hoy.AddDays(-7), true);
@@ -95,11 +111,61 @@ public class HechosAvisosInboundTests
             AvisosInternosInbound.Evaluar(Hoy, null, grupo, [regla.ParaMotor()], hecho, true);
         Evaluar().Should().ContainSingle();
         regla.EditarCentrosVisibles(false, [_centro], new HashSet<Guid> { _centro }, Hoy, true);
+        Evaluar().Single().Clave.DiaPrevisto.Should().Be(Hoy);
+        regla.CambiarEstado(false, Hoy);
         Evaluar().Should().BeEmpty();
+        regla.CambiarEstado(true, Hoy);
+        Evaluar().Single().Clave.DiaPrevisto.Should().Be(Hoy);
         regla = ReglaAvisoTenantInbound.Propia("Nueva", pauta, Hoy, true);
+        Evaluar().Single().Clave.DiaPrevisto.Should().Be(Hoy);
+    }
+
+    [Fact]
+    public void La_validacion_anterior_al_alta_cuenta_si_el_umbral_llega_despues()
+    {
+        var grupo = Guid.NewGuid();
+        var regla = ReglaAvisoTenantInbound.Propia("Vence", PautaAvisoInbound.Vencimiento(7), Hoy, true);
+        var hecho = Hechos([Evidencia(Hoy.AddDays(8), Ahora.AddDays(-20))]).Single();
+        var manana = Hoy.AddDays(1);
+        IEnumerable<AvisoProgramableInbound> Evaluar() =>
+            AvisosInternosInbound.Evaluar(manana, Hoy.AddDays(-1), grupo, [regla.ParaMotor()], hecho, true);
+        Evaluar().Single().Clave.DiaPrevisto.Should().Be(manana);
+        regla.EditarCentrosVisibles(false, [_centro], new HashSet<Guid> { _centro }, manana, true);
+        Evaluar().Single().Clave.DiaPrevisto.Should().Be(manana);
+        hecho = hecho with { Vencimiento = Hoy.AddDays(7) };
         Evaluar().Should().BeEmpty();
-        hecho = hecho with { Desde = Hoy };
-        Evaluar().Should().ContainSingle();
+        hecho = hecho with { Vencimiento = Hoy.AddDays(6) };
+        regla = ReglaAvisoTenantInbound.Propia("Nueva", PautaAvisoInbound.Vencimiento(7), Hoy, true);
+        Evaluar().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_pasada_siguiente_incluye_la_subida_y_el_rechazo_materializado_despues_de_la_primera()
+    {
+        var grupo = Guid.NewGuid();
+        var subida = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Subida", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        var rechazo = ReglaAvisoInbound.RechazoDeSerie(Guid.NewGuid(), Hoy);
+        var evidencia = Evidencia(Hoy, Ahora.AddHours(-2));
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuario, Ahora.AddMinutes(-1));
+        var firme = VeredictoInbound.Rechazar(
+            new(_contrato, _origen, evidencia.DocumentoOrigenId, null, _tipo, evidencia.FechaEmision, Hoy),
+            ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuario, Ahora.AddMinutes(-1));
+        firme.Materializar(evidencia.Id, Ahora);
+        var pendiente = Pendiente(null);
+        ClaveAvisoInbound[] Evaluar(DateTime instante, DateOnly? ultima)
+        {
+            var hechos = Hechos([], pendientes: [pendiente], ahora: instante)
+                .Concat(Hechos([evidencia], [firme], ahora: instante));
+            return hechos.SelectMany(h => AvisosInternosInbound.Evaluar(DiaDeNegocio.De(instante), ultima, grupo,
+                [subida, rechazo], h, true)).Select(a => a.Clave).ToArray();
+        }
+
+        Evaluar(Ahora.AddMinutes(-15), null).Should().BeEmpty();
+        var claves = Evaluar(Ahora.AddDays(1), Hoy);
+        claves.Select(c => c.ReglaId).Should().BeEquivalentTo(new[] { subida.Id, rechazo.Id });
+        claves.Should().OnlyContain(c => c.DiaPrevisto == Hoy);
+        Evaluar(Ahora, Hoy).Should().Equal(claves);
+        Evaluar(Ahora.AddDays(2), Hoy.AddDays(1)).Should().BeEmpty();
     }
 
     [Fact]
