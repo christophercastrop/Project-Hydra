@@ -388,8 +388,9 @@ public class PorteriaCentroTests : BunitContext
             _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
             var cut = await AbrirAsync();
 
-            cut.Find("[data-pieza=porteria-centro-cerrado]").TextContent.Should().Be(aviso);
-            cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle("el lector sigue disponible para las salidas");
+            cut.Find("[role=status] > [data-pieza=porteria-centro-cerrado]").TextContent.Should().Be(aviso);
+            cut.Find("[data-pieza=porteria-codigo]").GetAttribute("aria-describedby").Should().Be(
+                "porteria-centro-cerrado porteria-codigo-ayuda", "el campo recibe el foco al abrir y tiene que leer el aviso");
         }
         finally
         {
@@ -402,8 +403,49 @@ public class PorteriaCentroTests : BunitContext
     {
         var cut = await AbrirAsync();
 
-        cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle();
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("aria-describedby").Should().Be("porteria-codigo-ayuda");
         cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().BeEmpty();
+        cut.Find("[data-pieza=porteria-estado-centro]").GetAttribute("role").Should().Be("status", "la región existe antes del aviso");
+    }
+
+    // «Solo salida» llega igual con el Centro de baja y con una credencial caducada en un Centro vigente: el aviso sigue al Centro.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Tras_una_lectura_de_solo_salida_el_aviso_de_Centro_cerrado_sigue_al_estado_actual_del_Centro(
+        bool cerradoAlAbrir, bool cerradoAhora)
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = cerradoAlAbrir }];
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = cerradoAhora }];
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        var cut = await AbrirAsync();
+        cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().HaveCount(cerradoAlAbrir ? 1 : 0);
+
+        await LeerAsync(cut);
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().HaveCount(cerradoAhora ? 1 : 0), Plazo);
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+        cut.Find("[data-accion=registrar-salida]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle(), Plazo);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_relectura_del_Centro_la_salida_se_puede_registrar_igual()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        var cut = await AbrirAsync();
+        _mediador.TiempoDeEsperaEn = p => p is ObtenerMisCentrosDeControlAccesoQuery;
+
+        await LeerAsync(cut);
+
+        _mediador.TiempoDeEsperaEn.Should().BeNull("control: la relectura se hizo y falló");
+        cut.FindAll(".alerta-formulario").Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().ContainSingle();
+        cut.Find("[data-accion=registrar-salida]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle(), Plazo);
     }
 
     [Fact]
@@ -415,6 +457,8 @@ public class PorteriaCentroTests : BunitContext
 
         await LeerAsync(cut);
 
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("verde");
+        Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2);
         cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().BeEmpty();
     }
 
