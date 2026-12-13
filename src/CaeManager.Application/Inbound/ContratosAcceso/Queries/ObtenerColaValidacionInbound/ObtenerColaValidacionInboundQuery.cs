@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using MediatR;
@@ -84,8 +85,14 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // LecturaInboundAutoridad.PuedeLeerAsync resuelta en la consulta para todos los contratos a la vez (H-5).
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(
             contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null), alcanceDatos, currentUser, cancellationToken);
-        var contratos = await legibles
-            .Select(c => new { c.Id, c.TenantId, c.CentroId, c.EmpresaContratistaId })
+        var contratos = await legibles.AsNoTracking()
+            .Select(c => new
+            {
+                c.Id,
+                c.TenantId,
+                c.CentroId,
+                Participaciones = c.Participaciones.Where(p => p.TenantContratistaId == c.TenantContratistaId).ToList()
+            })
             .ToListAsync(cancellationToken);
         if (contratos.Count == 0)
             return [];
@@ -121,7 +128,16 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .ToListAsync(cancellationToken))
             .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
 
-        var empresaIds = contratos.Select(c => c.EmpresaContratistaId).Distinct().ToList();
+        // SQL autoriza por Tenant TEC distinto. Para presentar la Empresa contratista, todas sus Participaciones
+        // vigentes (D3) deben identificar la misma Empresa. Sin acuerdo se conserva cada original sin nombrarla.
+        var hoy = DiaDeNegocio.Hoy();
+        var empresaPorContrato = contratos.ToDictionary(c => c.Id, c =>
+        {
+            var vigentes = c.Participaciones.Where(p => p.VigenteEn(hoy))
+                .Select(p => p.EmpresaContratistaId).Distinct().ToArray();
+            return vigentes is [var unica] ? (Guid?)unica : null;
+        });
+        var empresaIds = empresaPorContrato.Values.OfType<Guid>().Distinct().ToList();
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, currentUser, cancellationToken);
         var empresas = (await presentables
@@ -150,7 +166,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 continue;
 
             var conVeredicto = conVeredictoPorContrato[contrato.Id].ToHashSet();
-            var empresa = empresas.GetValueOrDefault(contrato.EmpresaContratistaId);
+            var empresa = empresaPorContrato[contrato.Id] is { } id ? empresas.GetValueOrDefault(id) : null;
             var centro = centros.GetValueOrDefault(contrato.CentroId);
 
             foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))

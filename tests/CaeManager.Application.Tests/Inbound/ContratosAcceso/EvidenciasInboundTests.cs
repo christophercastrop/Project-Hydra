@@ -1003,6 +1003,75 @@ public partial class EvidenciasInboundTests
             empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cola_conserva_los_pares_y_solo_nombra_a_la_Empresa_de_la_Participacion_vigente_del_Tenant_TEC(
+        bool mismoTenantTec)
+    {
+        // En Madrid ya es el día 25. La primera Participación se retira hoy y la misma Empresa vuelve mañana.
+        var ahora = new DateTimeOffset(2026, 10, 24, 22, 30, 0, TimeSpan.Zero);
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(ahora));
+        var hoy = new DateOnly(2026, 10, 25);
+        var deEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false);
+        _lector.Documentos.Add(deEmpresa);
+        var antes = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+        antes.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_contrato.Id, _documento), (_contrato.Id, deEmpresa.DocumentoId)]);
+
+        var otra = new Empresa("Cimentaciones Cinca", "B10380202");
+        _empresas.ListaEmpresas.Add(otra);
+        var segunda = _contrato.AnadirParticipacion(otra.Id, hoy);
+        VincularEnMemoria(segunda, mismoTenantTec ? _tenantContratista : Guid.NewGuid());
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy, Guid.NewGuid(), ahora.UtcDateTime);
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(1));
+
+        var despues = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        despues.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            antes.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)));
+        var nombre = mismoTenantTec ? otra.RazonSocial : null;
+        var cif = mismoTenantTec ? otra.Cif : null;
+        despues.Should().OnlyContain(d => d.EmpresaContratista == nombre && d.CifEmpresaContratista == cif);
+        var sujeto = despues.Single(d => d.DocumentoOrigenId == deEmpresa.DocumentoId);
+        sujeto.Titular.Should().Be(nombre);
+        sujeto.Identificador.Should().Be(cif);
+        despues.Single(d => d.DocumentoOrigenId == _documento).Titular.Should().Be("Ana Pérez");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cola_con_varias_Participaciones_vigentes_del_mismo_Tenant_TEC_exige_acuerdo_sin_duplicar(
+        bool mismaEmpresa)
+    {
+        var deEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false);
+        _lector.Documentos.Add(deEmpresa);
+        var otra = new Empresa("Cimentaciones Cinca", "B10380202");
+        _empresas.ListaEmpresas.Add(otra);
+        var segunda = _contrato.AnadirParticipacion(otra.Id, _contrato.FechaInicio);
+        VincularEnMemoria(segunda, _tenantContratista);
+        if (mismaEmpresa)
+            typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.EmpresaContratistaId))!
+                .SetValue(segunda, _contrato.EmpresaContratistaId);
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_contrato.Id, _documento), (_contrato.Id, deEmpresa.DocumentoId)]);
+        var nombre = mismaEmpresa ? "Contratista de prueba" : null;
+        var cif = mismaEmpresa ? "B12345674" : null;
+        cola.Should().OnlyContain(d => d.EmpresaContratista == nombre && d.CifEmpresaContratista == cif);
+        var sujeto = cola.Single(d => d.DocumentoOrigenId == deEmpresa.DocumentoId);
+        sujeto.Titular.Should().Be(nombre);
+        sujeto.Identificador.Should().Be(cif);
+    }
+
+    // El disparador solo vincula hoy la Empresa contratista de compatibilidad. El segundo vínculo se simula solo aquí.
+    private static void VincularEnMemoria(ParticipacionContratoAcceso participacion, Guid tenantTecId) =>
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(participacion, tenantTecId);
+
+    [Theory]
     [InlineData(PapelActivo.TenantDeOrigen, false)]
     [InlineData(PapelActivo.Inbound, true)]
     public async Task La_cola_conserva_los_documentos_y_solo_nombra_a_la_Empresa_si_el_papel_lo_permite(

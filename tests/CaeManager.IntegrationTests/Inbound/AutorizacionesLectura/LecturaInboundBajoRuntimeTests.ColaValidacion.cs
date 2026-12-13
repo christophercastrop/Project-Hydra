@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
@@ -20,6 +23,101 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 {
+    [Fact]
+    public async Task La_cola_conserva_los_pares_con_otra_Participacion_sin_vinculo_y_no_anticipa_el_reingreso()
+    {
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id, _sinVinculo.Id];
+        var cartera = new AlcanceDatosServiceFalso(clienteIds: [_vigente.ClienteEmpresarialId]);
+        var antes = await ColaDeLaMuestraAsync(ids, cartera);
+        // La autorización M1 ya no decide. El consentimiento permite el mismo original de Empresa en dos contratos.
+        antes.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (_sinAutorizacion.Id, _deEmpresa)]);
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380202");
+        db.Empresas.Add(otra);
+        await db.SaveChangesAsync();
+        var contrato = await db.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _vigente.Id);
+        contrato.AnadirParticipacion(otra.Id, _hoy);
+        await db.SaveChangesAsync();
+
+        var despues = await ColaDeLaMuestraAsync(ids, cartera);
+
+        despues.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            antes.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)));
+        despues.Should().OnlyContain(d => d.EmpresaContratista == "Empresa contratista" && d.CifEmpresaContratista == "B10380194");
+
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy, _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(1));
+        await db.SaveChangesAsync();
+        var participaciones = await db.ParticipacionesContratoAcceso.AsNoTracking()
+            .Where(p => p.ContratoAccesoId == contrato.Id).ToListAsync();
+        participaciones.Single(p => p.EmpresaContratistaId == otra.Id).TenantContratistaId.Should().BeNull();
+        participaciones.Single(p => p.FechaAlta == _hoy.AddDays(1)).TenantContratistaId.Should().Be(_contratista.Id);
+
+        var trasRetirada = await ColaDeLaMuestraAsync(ids, cartera);
+        trasRetirada.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_sinAutorizacion.Id, _deEmpresa)], "hoy solo queda vigente en el primer contrato la Participación sin vínculo");
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
+            [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id, _sinAutorizacion.Id]);
+    }
+
+    [Fact]
+    public async Task La_cola_respeta_la_cartera_las_Asignaciones_confirmadas_y_la_revocacion_del_consentimiento()
+    {
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var centro = new Centro(otroCliente.Id, otroCliente.Id, "Otro Centro de Trabajo");
+        db.Empresas.Add(otroCliente);
+        db.Centros.Add(centro);
+        await db.SaveChangesAsync();
+        var ajeno = ContratoAcceso.Crear(otroCliente.Id, centro.Id, _vigente.EmpresaContratistaId, _hoy, null, null);
+        ajeno.VincularTenantContratista(_contratista.Id);
+        db.ContratosAcceso.Add(ajeno);
+        await db.SaveChangesAsync();
+        var autorizacion = await new LectorDocumentosInboundEnBase(db).AutorizacionDelContratoAsync(ajeno.Id);
+        (autorizacion?.VigenteHoy).Should().BeTrue("el contrato ajeno solo queda fuera por la cartera");
+
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _lector.Id, _sinAutorizacion.Id, _sinAutorizacion.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id, ajeno.Id];
+        var cartera = new AlcanceDatosServiceFalso(clienteIds: [_vigente.ClienteEmpresarialId]);
+        var cola = await ColaDeLaMuestraAsync(ids, cartera);
+        cola.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador), (_sinAutorizacion.Id, _deEmpresa)],
+            "la Asignación individual de Ana en el segundo contrato sigue pendiente");
+
+        var confirmada = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(
+            a => a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana);
+        confirmada.Retirar(_usuarioContratista, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        var trasRetirada = await ColaDeLaMuestraAsync(ids, cartera);
+        trasRetirada.Select(d => (d.ContratoAccesoId, d.DocumentoOrigenId)).Should().BeEquivalentTo(
+            [(_vigente.Id, _deEmpresa), (_sinAutorizacion.Id, _deEmpresa)]);
+
+        var consentimiento = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+        consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        (await ColaDeLaMuestraAsync(ids, cartera)).Should().BeEmpty();
+        (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
+            [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id],
+            "ni el contrato fuera de cartera ni la lectura tras la revocación dejan traza");
+    }
+
+    private async Task<IReadOnlyList<DocumentoPendienteInboundDto>> ColaDeLaMuestraAsync(Guid[] ids, AlcanceDatosServiceFalso cartera)
+    {
+        var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
+        await using var db = Contexto(_lector.Id, usuarioActual: usuario);
+        var handler = new ObtenerColaValidacionInboundQueryHandler(
+            new ContratosDeLaMuestra(db, ids), cartera, usuario, new LectorDocumentosInboundEnBase(db),
+            db, db, db, db, new AutorizacionInboundQuePermite(), db);
+        return await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+    }
+
     [Fact]
     public async Task H5_las_consultas_de_la_cola_no_superan_la_linea_base_del_N_mas_uno()
     {
