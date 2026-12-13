@@ -235,6 +235,53 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task Invertir_las_filas_al_refrescar_conserva_el_orden_de_las_pestanas_y_la_seleccion()
+    {
+        _datos.DosEmpresas = true;
+        _datos.InvertirOrden = true;
+        var vista = Render<Requerimientos>();
+        var botones = vista.FindAll("[role=tab]").Select(t => t.Id).ToArray();
+        vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
+
+        _datos.InvertirOrden = false;
+        _datos.Nombre = "Actualizado";
+        await Minuto(vista);
+
+        vista.Find(".req-nombre").TextContent.Should().Be("Actualizado");
+        vista.FindAll("[role=tab]").Select(t => t.Id).Should().Equal(botones);
+        vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_vuelve_a_todos_el_filtro_de_empresa_o_centro_cuyo_valor_desaparece(bool cambiaEmpresa)
+    {
+        _datos.DosEmpresas = true;
+        var vista = Render<Requerimientos>();
+        await vista.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
+        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
+        string[] valores = ["Empresa", nameof(EntidadRequerimientoTec.Empresa), "Nave", nameof(VigenciaRequerimientoTec.Vigente)];
+        foreach (var (filtro, valor) in vista.FindComponents<PastillaFiltro>().Zip(valores))
+            await vista.InvokeAsync(() => filtro.Instance.ValorChanged.InvokeAsync(valor));
+        await vista.Find("[data-estado=PendienteDeValidar]").ClickAsync(new MouseEventArgs());
+
+        vista.FindComponents<PastillaFiltro>().Select(f => f.Instance.Valor).Should().Equal(valores);
+
+        if (cambiaEmpresa) _datos.Empresa = "Otra empresa";
+        else _datos.Centro = "Patio";
+        await Minuto(vista);
+
+        valores[cambiaEmpresa ? 0 : 2] = string.Empty;
+        vista.FindComponents<PastillaFiltro>().Select(f => f.Instance.Valor).Should().Equal(valores);
+        vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
+        vista.Find("[data-estado=PendienteDeValidar]").GetAttribute("aria-pressed").Should().Be("true");
+        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.Find(".req-nombre").TextContent.Should().Be("Otro");
+    }
+
+    [Fact]
     public async Task Si_desaparece_el_cliente_empresarial_activo_la_primera_pestana_queda_sin_filtros()
     {
         _datos.DosEmpresas = true;
@@ -300,9 +347,10 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         public Guid Id { get; } = Guid.NewGuid();
         public Guid? TenantId { get; set; } = Guid.NewGuid();
         public bool Disponible => true;
-        public bool DosEmpresas, Fallar;
+        public bool DosEmpresas, InvertirOrden, Fallar;
         public bool Emitido = true;
         public string Nombre = "Inicial";
+        public string Empresa = "Empresa";
         public string Centro = "Nave";
         public EstadoRequerimientoTec Estado = EstadoRequerimientoTec.PendienteDeValidar;
         public int Lecturas, MaximoSimultaneas;
@@ -329,13 +377,15 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
 
         Task<IReadOnlyList<RequerimientoTec>> IRequerimientosTenantTec.ListarAsync(CancellationToken ct)
         {
-            var fila = new RequerimientoTec(Id, "Primera", Nombre, "Empresa", null, EntidadRequerimientoTec.Empresa,
+            var fila = new RequerimientoTec(Id, "Primera", Nombre, Empresa, null, EntidadRequerimientoTec.Empresa,
                 "Empresa", null, Centro, Estado, VigenciaRequerimientoTec.Vigente, null, 0, null, null, null,
                 AccionRequerimientoTec.Subir, true, false, false, [], [new("Legal")], []);
-            return LeerAsync<RequerimientoTec>(DosEmpresas
+            RequerimientoTec[] filas = DosEmpresas
                 ? [fila, fila with { Id = Guid.NewGuid(), ClienteEmpresarial = "Segunda" },
                     fila with { Id = Guid.NewGuid(), ClienteEmpresarial = "Segunda", Nombre = "Otro" }]
-                : [fila], ct);
+                : [fila];
+            if (InvertirOrden) Array.Reverse(filas);
+            return LeerAsync(filas, ct);
         }
 
         Task<IReadOnlyList<CarneTecDto>> ICarnesTenantTec.ListarAsync(CancellationToken ct) =>

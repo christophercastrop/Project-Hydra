@@ -7,10 +7,8 @@
 *@
 <div class="pestanas">
     <div class="@("pestanas-lista" + (Envolver ? " pestanas-lista-envuelta" : "") + (Pagina360 ? " pestanas-lista-pagina360" : ""))" role="tablist" aria-label="@EtiquetaGrupo">
-        @for (var i = 0; i < Definiciones.Count; i++)
+        @foreach (var definicion in Definiciones)
         {
-            var indice = i;
-            var definicion = Definiciones[i];
             var activa = definicion.Id == PestanaActiva;
             <button @key="definicion.Id" type="button"
                     role="tab"
@@ -22,7 +20,7 @@
                     data-keytip=""
                     @ref="_referencias[definicion.Id]"
                     @onclick="() => ActivarAsync(definicion.Id)"
-                    @onkeydown="e => ManejarTeclaAsync(e, indice)">
+                    @onkeydown="e => ManejarTeclaAsync(e, definicion.Id)">
                 @if (definicion.Icono is { } nombreIcono)
                 {
                     <Icono Nombre="@nombreIcono" Tamano="TamanoIcono.Pequeno" />
@@ -114,9 +112,10 @@
         await _ambito.EjecutarAbandonoAutorizadoAsync(() => PestanaActivaChanged.InvokeAsync(id));
     }
 
-    private async Task ManejarTeclaAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, int indiceActual)
+    private async Task ManejarTeclaAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, string id)
     {
-        if (Definiciones.Count == 0) return;
+        var indiceActual = Enumerable.Range(0, Definiciones.Count).FirstOrDefault(i => Definiciones[i].Id == id, -1);
+        if (indiceActual < 0) return;
 
         var nuevoIndice = e.Key switch
         {
@@ -134,6 +133,6 @@
         }
 
         if (e.Key is "Enter" or " ")
-            await ActivarAsync(Definiciones[indiceActual].Id);
+            await ActivarAsync(id);
     }
 }

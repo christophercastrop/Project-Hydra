@@ -68,6 +68,24 @@ public class PestanasTests : BunitContext
     }
 
     [Fact]
+    public async Task Enter_en_vuelo_se_ignora_si_otra_pestana_ocupa_ya_la_misma_posicion()
+    {
+        var definiciones = SinIconos.ToList();
+        var cambios = new List<string>();
+        var vista = Render<Pestanas>(p => p
+            .Add(x => x.Definiciones, definiciones)
+            .Add(x => x.PestanaActiva, "listado")
+            .Add(x => x.PestanaActivaChanged, id => cambios.Add(id)));
+        var boton = vista.FindAll("[role=tab]")[1];
+
+        // El navegador aún conserva el botón anterior cuando ya ha cambiado la lista.
+        definiciones[1] = new("historial", "Historial");
+        await boton.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        cambios.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Una_pestana_con_icono_pinta_su_svg_y_conserva_la_etiqueta_como_texto()
     {
         var cut = Render<Pestanas>(parametros => parametros

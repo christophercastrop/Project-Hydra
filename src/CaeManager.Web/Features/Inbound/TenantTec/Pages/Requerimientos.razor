@@ -269,7 +269,7 @@
 
     private void ActualizarOpciones(bool automatico)
     {
-        _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
+        _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct().Order().ThenBy(c => c, StringComparer.Ordinal)
             .Select(c => new PestanaDefinicion(c, c)
             {
                 Contador = new ContadorPestana(
@@ -278,7 +278,7 @@
             .ToList();
         if (_pestanas.All(p => p.Id != _cliente))
         {
-            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty);
+            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _todos.FirstOrDefault()?.ClienteEmpresarial ?? string.Empty);
         }
 
         var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
@@ -298,6 +298,10 @@
         _delCliente = _todos.Where(r => r.ClienteEmpresarial == _cliente).ToList();
         _opcionesEmpresa = _delCliente.Select(r => r.Empresa).Distinct().Order().Select(e => new OpcionEstado(e, e)).ToList();
         _opcionesCentro = _delCliente.Select(r => r.Centro).Distinct().Order().Select(c => new OpcionEstado(c, c)).ToList();
+        if (_filtroEmpresa.Length > 0 && _opcionesEmpresa.All(o => o.Valor != _filtroEmpresa))
+            _filtroEmpresa = string.Empty;
+        if (_filtroCentro.Length > 0 && _opcionesCentro.All(o => o.Valor != _filtroCentro))
+            _filtroCentro = string.Empty;
 
         var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
         _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
