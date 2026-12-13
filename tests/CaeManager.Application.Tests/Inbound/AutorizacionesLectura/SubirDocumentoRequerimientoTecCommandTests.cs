@@ -207,7 +207,15 @@ public class SubirDocumentoRequerimientoTecCommandTests
             Dentro = true;
             try
             {
-                var resultado = await operacion(cancellationToken);
+                var resultado = Result.Exito();
+                try
+                {
+                    resultado = await operacion(cancellationToken);
+                }
+                catch (FalloTransitorio) when (EntreIntentos is not null)
+                {
+                    // Como la estrategia de ejecución: el primer intento se pierde y la operación se repite.
+                }
                 if (EntreIntentos is { } preparar)
                 {
                     preparar();
@@ -751,6 +759,31 @@ public class SubirDocumentoRequerimientoTecCommandTests
         reservado.Should().NotBeEmpty();
         resultado.Valor.Should().Be(reservado);
         mediador.Enviados.Should().HaveCount(confirmado ? 1 : 2);
+        mediador.Publicados.Should().Equal([reservado]);
+        _senalizador.Senaladas.Should().Equal([reservado]);
+    }
+
+    [Fact]
+    public async Task Si_el_primer_intento_confirma_y_pierde_la_respuesta_el_reintento_devuelve_su_Documento()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var subida = Subida(requisito, _asignado.Id);
+        var (handler, mediador, _) = Montar();
+        Guid reservado = default;
+        mediador.AlEnviarComando = () =>
+        {
+            reservado = ((CrearDocumentoCommand)mediador.Enviados.Single()).DocumentoIdReservado!.Value;
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                _asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), subida.ArchivoUrl, idReservado: reservado));
+            throw new FalloTransitorio();
+        };
+        _bloqueo.EntreIntentos = () => mediador.AlEnviarComando = null;
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.Valor.Should().Be(reservado, "la clave en uso es la de su propio Documento, no la de otro");
+        mediador.Enviados.Should().ContainSingle();
         mediador.Publicados.Should().Equal([reservado]);
         _senalizador.Senaladas.Should().Equal([reservado]);
     }

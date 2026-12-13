@@ -289,7 +289,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
         // También cuentan el historial y los demás sujetos. Con la propia clave vigente, RenovarDocumento
-        // corregiría fechas en vez de crear una versión. El reintento ya comprobó antes el Id reservado.
+        // corregiría fechas en vez de crear una versión. Si la clave es la del Documento que confirmó un intento
+        // anterior sin respuesta, Handle reconoce su Id reservado al terminar y devuelve el éxito.
         if (await documentosContext.Documentos.AnyAsync(d => d.ArchivoUrl == request.ArchivoUrl, cancellationToken))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.ArchivoYaUtilizado);
 
