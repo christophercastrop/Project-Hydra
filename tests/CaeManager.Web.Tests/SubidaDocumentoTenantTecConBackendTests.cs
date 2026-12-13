@@ -216,6 +216,22 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_el_comando_rechaza_una_clave_ya_utilizada_conserva_el_PDF_y_devuelve_el_motivo()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var error = Error.Crear("RequerimientoTec.ArchivoYaUtilizado", "El PDF ya está en uso.");
+        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(error));
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Be(error.Mensaje);
+        almacen.Guardados.Should().ContainSingle();
+        almacen.Eliminados.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Si_el_comando_lanza_conserva_el_archivo_por_si_un_Documento_lo_adopto_y_deja_salir_la_excepcion()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");

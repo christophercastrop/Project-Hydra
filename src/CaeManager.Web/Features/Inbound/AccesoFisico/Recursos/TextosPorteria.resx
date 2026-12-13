@@ -36,6 +36,9 @@
   <data name="VolverAMisCentros" xml:space="preserve">
     <value>Volver a Mis Centros</value>
   </data>
+  <data name="CentroCerrado" xml:space="preserve">
+    <value>Centro cerrado. Solo se pueden registrar las salidas pendientes.</value>
+  </data>
   <data name="CodigoEtiqueta" xml:space="preserve">
     <value>Código de la credencial</value>
   </data>

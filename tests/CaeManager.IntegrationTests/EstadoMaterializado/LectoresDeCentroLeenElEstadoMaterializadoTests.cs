@@ -28,7 +28,7 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class LectoresDeCentroLeenElEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture fixture)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     private const short EstadoDeCentro = (short)AmbitoEstadoEntidad.Centro;
 

@@ -93,6 +93,10 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         var segunda = await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato));
         segunda.Valor.Should().Be("YaVinculado");
         (await ContarTrazaAsync(_tce.Id)).Should().Be(1, "un contrato ya vinculado no coteja ni cuenta");
+        (await EscalarAsync($"""
+            SELECT count(*)::text FROM "EventosBandejaSalida"
+             WHERE "TenantId" = '{_tce.Id}' AND "AgregadoId" = '{_contrato}' AND "Tipo" = 'Inbound.RecalcularCumplimiento'
+            """)).Should().Be("1", "repetir el vínculo por CIF no publica otro recálculo");
     }
 
     [Fact]
