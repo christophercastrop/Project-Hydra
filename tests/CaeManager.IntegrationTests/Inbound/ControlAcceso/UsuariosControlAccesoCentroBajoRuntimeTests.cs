@@ -226,8 +226,7 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
             datos.Empresas.Add(empresa);
             datos.Centros.Add(centro);
             var ahora = DateTime.UtcNow;
-            var operacion = AsignacionOperacion.Interna(_x.Id, ServicioCae.Outbound,
-                AmbitoAsignacion.Universal, ahora, null, ahora);
+            var operacion = AsignacionOperacion.Raiz(_x.Id, ServicioCae.Outbound, ahora, ahora);
             datos.AsignacionesOperacion.Add(operacion);
             datos.AsignacionesCartera.Add(AsignacionCartera.Interna(
                 operacion, _usuarioX, AmbitoAsignacion.Universal, ahora, null, ahora));

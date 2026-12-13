@@ -501,6 +501,27 @@ public class ControlAccesoCentrosTests
     }
 
     [Fact]
+    public async Task Si_al_releer_aparece_una_baja_sin_cerrojo_no_se_retira_ninguna_asignacion()
+    {
+        var (centros, a, b) = DosCentros();
+        centros.ListaCentros.Remove(b);
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, b.Id));
+        repo.AlBloquearVigencia = () => repo.DeBaja.Add(b.Id, (b.Nombre, b.ClienteId));
+        var guardado = new Guardado();
+        // Ambas listas de partida coinciden con la segunda lectura. Solo falta el cerrojo de B.
+        var retirar = new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id, b.Id]) { CentroIdsDeBajaDePartida = [b.Id] };
+        var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado)
+            .Handle(retirar, default);
+
+        repo.CentrosBloqueados.Should().Equal(a.Id);
+        resultado.Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
+        guardado.Guardados.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Desmarcar_los_Centros_visibles_conserva_las_asignaciones_invisibles_incluso_de_baja()
     {
         var (centros, a, b) = DosCentros();
