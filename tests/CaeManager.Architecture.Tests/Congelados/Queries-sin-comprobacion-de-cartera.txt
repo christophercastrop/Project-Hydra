@@ -238,6 +238,7 @@ Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant :: ObtenerOperadoresCaeDeMiTenan
 # la de su equipo y el Gestor CAE solo su cartera viva, con EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync (decision
 # del 2026-10-20; DECISION_LOG 2026-11-30), no con IAlcanceDatosService.
 Usuarios.Queries.ObtenerPersonasConCartera :: ObtenerPersonasConCarteraQueryHandler[Usuarios.Queries.ObtenerPersonasConCartera.ObtenerPersonasConCarteraQuery] = 1
+Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae :: ObtenerResponsabilidadesDeGestorCaeQueryHandler[Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae.ObtenerResponsabilidadesDeGestorCaeQuery] = 1
 Usuarios.Queries.ObtenerRestablecimientoPorSoporte :: ObtenerRestablecimientoPorSoporteQueryHandler[Usuarios.Queries.ObtenerRestablecimientoPorSoporte.ObtenerRestablecimientoPorSoporteQuery] = 1
 Usuarios.Queries.ObtenerRolesNoAsignables :: ObtenerRolesNoAsignablesQueryHandler[Usuarios.Queries.ObtenerRolesNoAsignables.ObtenerRolesNoAsignablesQuery] = 1
 VigilanciaNormativa.Queries.ObtenerAvisosRevisionNormativa :: ObtenerAvisosRevisionNormativaQueryHandler[VigilanciaNormativa.Queries.ObtenerAvisosRevisionNormativa.ObtenerAvisosRevisionNormativaQuery] = 1

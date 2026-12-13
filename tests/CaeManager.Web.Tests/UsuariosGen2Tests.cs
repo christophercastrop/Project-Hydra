@@ -18,6 +18,7 @@ using CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 using CaeManager.Application.Usuarios.Commands.DesignarGestorCaePrincipal;
 using CaeManager.Application.Usuarios.Queries.ObtenerCarteraDeGestorCae;
 using CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera;
+using CaeManager.Application.Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae;
 using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
 using CaeManager.Application.Usuarios.Queries.ObtenerEmpresasAsignablesEnAlta;
 using CaeManager.Application.Operaciones;
@@ -398,6 +399,7 @@ public partial class UsuariosGen2Tests : BunitContext
                     or CambiarActivacionUsuarioCommand or EliminarUsuarioPendienteCommand
                     or GenerarActivacionUsuarioCommand or CorregirCorreoCuentaPendienteCommand or ObtenerCuentaUsuarioQuery
                     or ObtenerEmpresasAsignablesEnAltaQuery or AsignarCarteraGestorCaeCommand or ObtenerCarteraDeGestorCaeQuery or ObtenerPersonasConCarteraQuery or DesignarGestorCaePrincipalCommand
+                    or ObtenerResponsabilidadesDeGestorCaeQuery or AsignarResponsabilidadInboundCommand or RetirarResponsabilidadInboundCommand
                     or ObtenerEquipoDeCoordinadorQuery)
                 return (TResponse)(await Despachar(request, cancellationToken))!;
 
@@ -816,6 +818,12 @@ public partial class UsuariosGen2Tests : BunitContext
                 usuarioActual, directorioCartera, directorioCartera, _catalogo, new TransaccionDirecta(), new SinBloqueoCartera(), new OutboundTenantTecAbiertoWeb()).Handle(c, ct),
             ObtenerEquipoDeCoordinadorQuery q => await new ObtenerEquipoDeCoordinadorQueryHandler(
                 usuarioActual, directorioCartera, directorioCartera).Handle(q, ct),
+            ObtenerResponsabilidadesDeGestorCaeQuery q => await new ObtenerResponsabilidadesDeGestorCaeQueryHandler(
+                usuarioActual, directorioCartera, directorioCartera, _responsabilidad).Handle(q, ct),
+            AsignarResponsabilidadInboundCommand c => await new AsignarResponsabilidadInboundCommandHandler(
+                usuarioActual, directorioCartera, directorioCartera, _responsabilidad, new TransaccionDirecta(), new SinBloqueoCartera()).Handle(c, ct),
+            RetirarResponsabilidadInboundCommand c => await new RetirarResponsabilidadInboundCommandHandler(
+                usuarioActual, directorioCartera, directorioCartera, _responsabilidad, new TransaccionDirecta(), new SinBloqueoCartera()).Handle(c, ct),
             ObtenerCarteraDeGestorCaeQuery q => await new ObtenerCarteraDeGestorCaeQueryHandler(
                 usuarioActual, directorioCartera, directorioCartera, _catalogo).Handle(q, ct),
             EditarUsuarioCommand c => await new EditarUsuarioCommandHandler(cuentas, usuarioActual, tenantActual, new TransaccionDirecta(), new AsignacionAutomaticaInerte(), new OtroAdministradorSiempre(), new SinBloqueoCartera()).Handle(c, ct),

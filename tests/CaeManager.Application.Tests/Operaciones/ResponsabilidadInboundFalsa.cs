@@ -39,6 +39,13 @@ public sealed class ResponsabilidadInboundFalsa : IResponsabilidadInbound
         return this;
     }
 
+    public Task<IReadOnlyList<TenantEnCarteraDeGestor>> ObtenerAsignablesAsync(
+        Guid operadorTenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TenantEnCarteraDeGestor>>(_operaciones
+            .Where(o => o.Operador == operadorTenantId)
+            .Select(o => new TenantEnCarteraDeGestor(o.TenantTce, _nombres[o.TenantTce]))
+            .ToList());
+
     public Task<bool> TieneOperacionVigenteAsync(Guid operadorTenantId, Guid propietarioTenantId, CancellationToken cancellationToken = default) =>
         Task.FromResult(_operaciones.Contains((operadorTenantId, propietarioTenantId)));
 

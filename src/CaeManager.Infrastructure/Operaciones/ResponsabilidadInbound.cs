@@ -60,12 +60,22 @@ public class ResponsabilidadInbound(CaeManagerDbContext dbContext) : IResponsabi
     /// del Tenant entero (Q25, PR-1) y amparada por la línea Inbound vigente del Tenant TCE (<see cref="FuncionAmparoInbound"/>).
     /// </summary>
     private IQueryable<AsignacionOperacion> OperacionesVigentes(Guid operadorTenantId, Guid propietarioTenantId, DateTime ahora) =>
+        OperacionesVigentes(operadorTenantId, ahora).Where(o => o.PropietarioTenantId == propietarioTenantId);
+
+    public async Task<IReadOnlyList<TenantEnCarteraDeGestor>> ObtenerAsignablesAsync(
+        Guid operadorTenantId, CancellationToken cancellationToken = default) =>
+        await (from t in dbContext.Tenants
+               join id in OperacionesVigentes(operadorTenantId, DateTime.UtcNow).Select(o => o.PropietarioTenantId).Distinct()
+                   on t.Id equals id
+               select new TenantEnCarteraDeGestor(t.Id, t.Nombre))
+            .ToListAsync(cancellationToken);
+
+    private IQueryable<AsignacionOperacion> OperacionesVigentes(Guid operadorTenantId, DateTime ahora) =>
         dbContext.AsignacionesOperacion
             .Where(o => o.Servicio == ServicioCae.Inbound
                         && FuncionAmparoInbound.Ampara(o.Id)
                         && !o.EsRaiz
                         && o.OperadorTenantId == operadorTenantId
-                        && o.PropietarioTenantId == propietarioTenantId
                         && o.PropietarioTenantId != operadorTenantId
                         && o.Estado == EstadoAsignacion.Vigente
                         && o.VigenciaDesde <= ahora

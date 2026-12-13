@@ -89,6 +89,8 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = ContextoRuntime(_operador.Id, _administrador))
         {
             var responsabilidad = new ResponsabilidadInbound(contexto);
+            (await responsabilidad.ObtenerAsignablesAsync(_operador.Id)).Select(t => t.PropietarioTenantId).Should().Equal(_tce.Id);
+            (await responsabilidad.ObtenerAsignablesAsync(_otroOperador.Id)).Should().BeEmpty();
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tce.Id)).Should().BeTrue();
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tceSinLinea.Id)).Should().BeFalse("sin línea Inbound no se ampara");
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tceOutbound.Id)).Should().BeFalse("una Outbound no cuenta");
