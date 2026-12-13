@@ -237,6 +237,15 @@
   <data name="EstadoPendienteSubir" xml:space="preserve">
     <value>Pendent de pujar</value>
   </data>
+  <data name="EstadoGuardado" xml:space="preserve">
+    <value>Desat</value>
+  </data>
+  <data name="AvisoSinEntrega" xml:space="preserve">
+    <value>Els documents que puges per a aquest contracte es desen a la teva organització. Ara mateix no es lliuren ni es validen.</value>
+  </data>
+  <data name="AvisoEntregaDesconocida" xml:space="preserve">
+    <value>Els documents que puges per a aquest contracte es desen a la teva organització. L’estat del lliurament i de la validació no està disponible.</value>
+  </data>
   <data name="EstadoPendienteValidar" xml:space="preserve">
     <value>Pendent de validar</value>
   </data>
@@ -991,7 +1000,7 @@
     <value>Seleccionar {0}</value>
   </data>
   <data name="AcAvisoPendientes" xml:space="preserve">
-    <value>Quedaran «Pendent de confirmar»: {0} confirma o rebutja l&apos;assignació. Els documents que ja tinguis s&apos;aporten sols al Centre com a «Pendent de validació»; el que falti ho puges després.</value>
+    <value>Quedaran «Pendent de confirmar»: {0} confirma o rebutja l&apos;assignació.</value>
   </data>
   <data name="AcAsignarN" xml:space="preserve">
     <value>Assignar {0} Treballadors</value>
@@ -1172,5 +1181,83 @@
   </data>
   <data name="RaMotivoImpagoSoloLectura" xml:space="preserve">
     <value>Aquest compte està en mode de només lectura per un impagament pendent. Contacta amb nosaltres per regularitzar-lo.</value>
+  </data>
+  <data name="PerfilTitulo" xml:space="preserve">
+    <value>Perfil del treballador</value>
+  </data>
+  <data name="PerfilDeclarar" xml:space="preserve">
+    <value>Declarar el perfil del treballador</value>
+  </data>
+  <data name="PerfilEditar" xml:space="preserve">
+    <value>Editar el perfil del treballador</value>
+  </data>
+  <data name="PerfilGuardar" xml:space="preserve">
+    <value>Desar el perfil del treballador</value>
+  </data>
+  <data name="PerfilRecargar" xml:space="preserve">
+    <value>Tornar a carregar el perfil del treballador</value>
+  </data>
+  <data name="PerfilSinDeclarar" xml:space="preserve">
+    <value>Encara no s’ha declarat el perfil del treballador.</value>
+  </data>
+  <data name="PerfilVigente" xml:space="preserve">
+    <value>Vigent des del {0}</value>
+  </data>
+  <data name="PerfilProxima" xml:space="preserve">
+    <value>Amb efecte des del {0}</value>
+  </data>
+  <data name="PerfilActualizada" xml:space="preserve">
+    <value>Última declaració desada, amb efecte des del {0}</value>
+  </data>
+  <data name="PerfilDesdeHoy" xml:space="preserve">
+    <value>La primera declaració entra en vigor avui.</value>
+  </data>
+  <data name="PerfilDesdeManana" xml:space="preserve">
+    <value>Els canvis entren en vigor demà. Si ja hi ha una declaració per a demà, la substituiràs.</value>
+  </data>
+  <data name="PerfilPuesto" xml:space="preserve">
+    <value>Codi del lloc de treball</value>
+  </data>
+  <data name="PerfilFormatoPuesto" xml:space="preserve">
+    <value>Indica el codi del lloc de treball amb lletres minúscules sense accents, números i guionets entre paraules. Màxim 50 caràcters.</value>
+  </data>
+  <data name="PerfilRiesgos" xml:space="preserve">
+    <value>Riscos</value>
+  </data>
+  <data name="PerfilSinOpciones" xml:space="preserve">
+    <value>No hi ha opcions actives.</value>
+  </data>
+  <data name="PerfilInactivo" xml:space="preserve">
+    <value>{0} (ja no està disponible)</value>
+  </data>
+  <data name="PerfilRetirar" xml:space="preserve">
+    <value>Desmarca les opcions que ja no estan disponibles abans de desar el perfil del treballador.</value>
+  </data>
+  <data name="PerfilConvenio" xml:space="preserve">
+    <value>Codi del conveni col·lectiu (14 dígits)</value>
+  </data>
+  <data name="PerfilPrivado" xml:space="preserve">
+    <value>El conveni col·lectiu es desa només a l’organització on està registrat el treballador.</value>
+  </data>
+  <data name="PerfilConservar" xml:space="preserve">
+    <value>Deixa el camp en blanc per conservar el conveni de l’última declaració.</value>
+  </data>
+  <data name="PerfilFormatoConvenio" xml:space="preserve">
+    <value>Indica els 14 dígits del codi del conveni col·lectiu.</value>
+  </data>
+  <data name="PerfilConflicto" xml:space="preserve">
+    <value>Pot haver canviat la declaració o la seva vigència. Hem conservat els teus canvis. Revisa l’última declaració abans de tornar a desar.</value>
+  </data>
+  <data name="PerfilRevisarConvenio" xml:space="preserve">
+    <value>El conveni també pot haver canviat. Si has escrit un codi, revisa’l abans de desar.</value>
+  </data>
+  <data name="PerfilErrorCarga" xml:space="preserve">
+    <value>No hem pogut carregar el perfil del treballador.</value>
+  </data>
+  <data name="PerfilErrorGuardar" xml:space="preserve">
+    <value>No hem pogut desar el perfil del treballador. Revisa les dades i torna-ho a provar.</value>
+  </data>
+  <data name="PerfilAltaSinConfirmar" xml:space="preserve">
+    <value>És possible que el perfil del treballador s’hagi desat. Torna a carregar la pàgina per comprovar-ho abans de tornar-ho a provar.</value>
   </data>
 </root>

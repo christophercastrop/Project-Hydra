@@ -175,12 +175,12 @@
                 <div class="ra-campo">
                     <span class="ra-etiqueta">Umbral y repetición</span>
                     <div class="ra-fila">
-                        <CampoTexto Type="number" Valor="@Numero(d.Dias)" ValorChanged="v => Editado(() => d.Dias = Entero(v))" aria-label="Días antes del vencimiento" />
+                        <CampoTexto Type="number" Valor="@d.TextoDias" ValorChanged="v => Editado(() => d.TextoDias = v)" aria-label="Días antes del vencimiento" />
                         <span>días antes del vencimiento</span>
                     </div>
                     <div class="ra-fila">
                         <span>Repetir cada</span>
-                        <CampoTexto Type="number" Valor="@Numero(d.Repeticion)" ValorChanged="v => Editado(() => d.Repeticion = Entero(v))" aria-label="Repetir cada cuántos días" />
+                        <CampoTexto Type="number" Valor="@d.TextoRepeticion" ValorChanged="v => Editado(() => d.TextoRepeticion = v)" aria-label="Repetir cada cuántos días" />
                         <span>días hasta que vence</span>
                     </div>
                     <p class="ra-ayuda">Con 0 días el aviso sale el día que vence. Con 0 en la repetición, sale una sola vez. El vencimiento tiene tolerancia: pasada la fecha, el aviso dice «Vencido · en tolerancia hasta» y la fecha en que acaba.</p>
@@ -201,7 +201,7 @@
                     </div>
                     <div class="ra-fila">
                         <span>Repetir cada</span>
-                        <CampoTexto Type="number" Valor="@Numero(d.Repeticion)" ValorChanged="v => Editado(() => d.Repeticion = Entero(v))" aria-label="Repetir cada cuántos días" />
+                        <CampoTexto Type="number" Valor="@d.TextoRepeticion" ValorChanged="v => Editado(() => d.TextoRepeticion = v)" aria-label="Repetir cada cuántos días" />
                         <span>días</span>
                     </div>
                 </div>
@@ -398,10 +398,6 @@
         Editado(() => d.Cuerpo += (d.Cuerpo.Length > 0 && !char.IsWhiteSpace(d.Cuerpo[d.Cuerpo.Length - 1]) ? " " : string.Empty) + variable);
 
     private static string EstadoTexto(ReglaAviso r) => r.Activa ? "Activa" : "Pausada";
-
-    private static string Numero(int? n) => n?.ToString() ?? string.Empty;
-
-    private static int? Entero(string v) => int.TryParse(v, out var n) ? n : null;
 
     private static string Vacio(string texto, string alternativa) => string.IsNullOrWhiteSpace(texto) ? alternativa : texto;
 

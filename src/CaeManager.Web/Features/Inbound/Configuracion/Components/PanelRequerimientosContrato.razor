@@ -20,6 +20,7 @@
 @using static CaeManager.Web.Features.Inbound.Configuracion.Components.DialogoAjusteRequisitoContrato
 @using CaeManager.Web.Features.Inbound.Plantillas
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
+@using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
@@ -265,8 +266,10 @@ else
                OnClick="() => AbrirAjuste(Operacion.Incluir)">@Ajustes["Incluir"]</Boton>
         @if (_edicion is { } edicion)
         {
+            var visita = _visita;
             <DialogoAjusteRequisitoContrato @key="_edicionId" Datos="lectura" Edicion="edicion"
-                AlCerrar="() => _edicion = null" AlRecargar="RecargarAjustesAsync" />
+                Serie="_serie" GeneracionActual="() => ReferenceEquals(_edicion, edicion) ? _generacion : null"
+                AlCerrar="() => _edicion = null" AlRecargar="aviso => RecargarAjustesAsync(visita, aviso)" />
         }
     </SoloConEscritura>
 }
@@ -277,6 +280,7 @@ else
 
 @code {
     [Parameter, EditorRequired] public Guid ContratoId { get; set; }
+    [Parameter] public DateOnly? FechaFin { get; set; }
 
     /// <summary>El contrato de acceso ya no admite cambios según la ficha: se suma a lo que dice la lectura (ContratoCerrado).</summary>
     [Parameter] public bool SoloLectura { get; set; }
@@ -290,6 +294,10 @@ else
     private string? _error;
     private bool _cargando = true;
     private Formulario? _form;
+    private readonly SerieDeLecturas _serie = new();
+    private int _generacion;
+    private int _visita;
+    private DateOnly? _finSolicitado;
     private Guid? _cargadoDe;
     private Solicitud? _edicion;
     private long _edicionId;
@@ -388,11 +396,13 @@ else
         _edicion = new Solicitud(accion, fila, inclusion, ajuste);
     }
 
-    private async Task RecargarAjustesAsync(string? aviso)
+    private async Task RecargarAjustesAsync(int visita, string? aviso)
     {
+        if (visita != _visita) return;
         _edicion = null;
         _avisoAjuste = aviso;
         await CargarAsync(conEsqueleto: true);
+        if (visita != _visita) return;
         // La consulta de tipos no distingue el cierre de la falta de permiso: la relectura sí, y el cierre es el motivo útil.
         if (aviso is not null && _datos is { ContratoCerrado: true }) _avisoAjuste = Ajustes["ContratoCerrado"];
         if (aviso is null) ToastService.Mostrar(Ajustes["Guardado"], TonoToast.Exito);
@@ -402,43 +412,57 @@ else
 
     private string? TituloSiCerrado => Cerrado ? Textos["TituloCerrado"].Value : null;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync()
     {
-        // Solo se vuelve a leer si cambia el contrato: un re-render del padre no puede vaciar la tabla ni cerrar la fila abierta.
-        if (_cargadoDe == ContratoId) return;
+        if (_cargadoDe == ContratoId)
+        {
+            // El fin limita los ajustes. Se relee sin cerrar el borrador.
+            return _finSolicitado == FechaFin ? Task.CompletedTask : CargarAsync(conEsqueleto: false);
+        }
+
+        _visita++;
         _cargadoDe = ContratoId;
         _edicion = null;
         _avisoAjuste = null;
-        _form = null;
-        await CargarAsync(conEsqueleto: true);
+        return CargarAsync(conEsqueleto: true);
     }
 
     private async Task CargarAsync(bool conEsqueleto)
     {
+        var generacion = ++_generacion;
         var contratoId = ContratoId;
-        _cargando = conEsqueleto;
+        _finSolicitado = FechaFin;
         _error = null;
-        // Una lectura completa (primera o «Reintentar») parte sin fila abierta: lo que hubiera se leyó con otra Version.
-        if (conEsqueleto) _form = null;
+        if (conEsqueleto)
+        {
+            _cargando = true;
+            _form = null;
+        }
         try
         {
+            // El DbContext del circuito admite una sola lectura. Solo la última publica el par completo, incluso en A → B → A.
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (generacion != _generacion) return;
             var datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(contratoId));
-            if (contratoId != ContratoId) return;
+            if (generacion != _generacion) return;
             // Nula si quien lee no puede marcar en este contrato (sin la capacidad de gestionar, desde el portal, fuera de cartera o
             // con el contrato cerrado): entonces no se ofrece ni marcar ni editar. El servidor vuelve a decidirlo en cada Command.
             var respaldos = await Mediator.Send(new ObtenerRespaldosNoAplicaContratoQuery(contratoId));
-            if (contratoId != ContratoId) return;
+            if (generacion != _generacion) return;
             _datos = datos;
             _puedeGestionar = respaldos is not null;
             _respaldos = respaldos ?? [];
         }
         catch (Exception)
         {
-            if (contratoId != ContratoId) return;
+            if (generacion != _generacion) return;
             _datos = null;
             _error = Textos["ErrorCargaDescripcion"];
         }
-        _cargando = false;
+        finally
+        {
+            if (generacion == _generacion) _cargando = false;
+        }
     }
 
     private static NoAplicaVigenteDto? TodoElContrato(RequisitoNoAplicaContratoDto r) => r.NoAplica.FirstOrDefault(e => e.SujetoId is null);
@@ -558,12 +582,17 @@ else
         f.Error = null;
 
         // La lectura deja traza en el Tenant TEC. Solo se pide al abrir el selector de esta fila.
+        var visita = _visita;
+        bool SigueVigente() => visita == _visita && ReferenceEquals(f, _form) && f.Individual && !f.Obsoleto;
+
         f.CargandoAsignaciones = true;
         f.EstadoSelector = "CargandoAsignaciones";
         try
         {
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (!SigueVigente()) return;
             var asignaciones = await Mediator.Send(new ObtenerAsignacionesContratoAccesoQuery(ContratoId));
-            if (!ReferenceEquals(f, _form) || !f.Individual) return;
+            if (!SigueVigente()) return;
             var visibles = (asignaciones ?? [])
                 .Where(a => a.Estado is EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar or EstadoAsignacionTrabajadorContrato.Confirmada)
                 .DistinctBy(a => a.TrabajadorId).ToList();
@@ -573,7 +602,7 @@ else
         }
         catch (Exception)
         {
-            f.EstadoSelector = "ErrorAsignaciones";
+            if (SigueVigente()) f.EstadoSelector = "ErrorAsignaciones";
         }
         finally
         {
@@ -733,6 +762,8 @@ else
     {
         if (_form is not { } f || Falta(f) is not null || f.Respaldo is not { } respaldo) return;
 
+        // Cambiar el fin conserva la visita. Salir del contrato y volver al mismo abre otra.
+        var visita = _visita;
         f.Guardando = true;
         f.Error = null;
         var hasta = f.ConVigencia ? f.Hasta : null;
@@ -752,6 +783,7 @@ else
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
 
+            if (visita != _visita) return;
             if (codigo is not null)
             {
                 await TrasUnFalloAsync(f, codigo);
@@ -760,6 +792,7 @@ else
 
             if (ReferenceEquals(_form, f)) _form = null;
             await CargarAsync(conEsqueleto: false);
+            if (visita != _visita) return;
             ToastService.Mostrar(TextoExcepcion(r, f, guardado: true), TonoToast.Exito);
         }
         catch (Exception)
@@ -789,12 +822,12 @@ else
             f.EstadoSelector = "SeleccionDescartada";
         }
         await CargarAsync(conEsqueleto: false);
+        if (!ReferenceEquals(_form, f)) return;
         if (trabajadorNoAsignado && Cerrado) f.Error = Textos["TituloCerrado"];
 
         // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
         // una denegación no se convierte en un formulario de edición.
         if (codigo == NoAplicaRequisitoErrores.Duplicado.Codigo && f.Excepcion is null && _puedeGestionar && !Cerrado
-            && ReferenceEquals(_form, f)
             && _datos?.Requisitos.FirstOrDefault(r => r.RequisitoId == f.RequisitoId) is { } requisito
             && requisito.NoAplica.FirstOrDefault(e => e.SujetoId == f.TrabajadorId) is { } yaRegistrado)
         {

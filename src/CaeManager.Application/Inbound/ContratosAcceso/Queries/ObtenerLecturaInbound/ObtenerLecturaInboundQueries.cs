@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -31,7 +32,10 @@ public record ObtenerDocumentosInboundQuery(Guid ContratoAccesoId) : IRequest<IR
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerArchivoInboundQuery(Guid ContratoAccesoId, Guid DocumentoId) : IRequest<ContenidoArchivoInboundDto?>;
 
-public record ContenidoArchivoInboundDto(byte[] Contenido, string TipoMime);
+public record ContenidoArchivoInboundDto(byte[] Contenido, string TipoMime)
+{
+    public string? AperturaLote { get; init; }
+}
 
 public class ObtenerAutorizacionInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUser,
@@ -128,11 +132,15 @@ public class ObtenerArchivoInboundQueryHandler(
 /// pasar ningún otro.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerArchivoParaValidarInboundQuery(Guid ContratoAccesoId, Guid DocumentoId) : IRequest<ContenidoArchivoInboundDto?>;
+public record ObtenerArchivoParaValidarInboundQuery(Guid ContratoAccesoId, Guid DocumentoId) : IRequest<ContenidoArchivoInboundDto?>
+{
+    public bool ParaLote { get; init; }
+}
 
 public class ObtenerArchivoParaValidarInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUser,
-    ILectorDocumentosInbound lector, IAlmacenOriginalesInbound almacenOriginales, IAutorizacionInbound autorizacionInbound)
+    ILectorDocumentosInbound lector, IAlmacenOriginalesInbound almacenOriginales, IAutorizacionInbound autorizacionInbound,
+    IProteccionLoteInbound? proteccion = null)
     : IRequestHandler<ObtenerArchivoParaValidarInboundQuery, ContenidoArchivoInboundDto?>
 {
     public async Task<ContenidoArchivoInboundDto?> Handle(ObtenerArchivoParaValidarInboundQuery request, CancellationToken cancellationToken)
@@ -142,8 +150,17 @@ public class ObtenerArchivoParaValidarInboundQueryHandler(
             || !await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return null;
 
-        return await ObtenerArchivoInboundQueryHandler.AbrirTrasLaCapacidadAsync(
+        var archivo = await ObtenerArchivoInboundQueryHandler.AbrirTrasLaCapacidadAsync(
             request.ContratoAccesoId, request.DocumentoId, contratosContext, alcanceDatos, currentUser, lector, almacenOriginales,
             cancellationToken);
+        if (!request.ParaLote || archivo is null || proteccion is null
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuario)
+            return archivo;
+
+        var huella = Convert.ToHexString(SHA256.HashData(archivo.Contenido)).ToLowerInvariant();
+        return archivo with
+        {
+            AperturaLote = proteccion.Proteger(new AperturaLoteInbound(usuario, request.ContratoAccesoId, request.DocumentoId, huella))
+        };
     }
 }

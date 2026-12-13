@@ -29,7 +29,7 @@ public sealed class VigenciaCumplimientoInboundTests
             VigenciaCumplimientoInbound.Observar(_contrato, dia, anterior, primera).Should().BeNull();
         }
 
-        _contrato.Actualizar(null, null, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(Inicio.AddDays(3)));
+        _contrato.Actualizar(null, CambioNotasContrato.Conservar, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(Inicio.AddDays(3)));
         var indefinida = VigenciaCumplimientoInbound.Observar(_contrato, Inicio.AddDays(3), anterior, null)!;
         indefinida.InicioCobertura.Should().Be(Inicio);
         indefinida.Cubre(DateOnly.MaxValue).Should().BeTrue();
@@ -53,7 +53,7 @@ public sealed class VigenciaCumplimientoInboundTests
     {
         var primera = VigenciaCumplimientoInbound.Observar(_contrato, Inicio, null, null)!;
         var dia = Inicio.AddDays(3);
-        _contrato.Actualizar(Inicio, null, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(dia));
+        _contrato.Actualizar(Inicio, CambioNotasContrato.Conservar, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(dia));
         var errata = VigenciaCumplimientoInbound.Observar(_contrato, dia, primera, null)!;
         errata.Cubre(dia).Should().BeFalse();
         _contrato.Renovar(Inicio.AddDays(4), Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(dia).AddMinutes(1));
