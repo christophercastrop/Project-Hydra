@@ -18,7 +18,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
 /// Detalle de un contrato de acceso (tarjeta 11 de Inbound). Una lectura (<see cref="ObtenerContratoAccesoPorIdQuery"/>) y las
-/// acciones de B-05: renovar, fijar condiciones, finalizar y eliminar, más vincular con la Empresa contratista. Cada acción lleva la <c>Version</c> leída, así
+/// acciones de B-05: editar fin y notas, renovar, fijar condiciones, finalizar y eliminar, más vincular con la Empresa contratista. Cada acción lleva la <c>Version</c> leída, así
 /// que un cambio concurrente la rechaza el backend y la pantalla enseña su mensaje. La autoridad es la de cada Command; los
 /// botones solo se ofrecen en los estados donde la transición tiene sentido (el dominio sigue siendo quien la decide).
 /// </summary>
@@ -79,6 +79,7 @@ public partial class ContratoAccesoDetalle
     private bool _vinculando;
     private bool _puedeEscribir;
     private bool _editandoCondiciones;
+    private bool _editandoFinYNotas;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
@@ -98,7 +99,7 @@ public partial class ContratoAccesoDetalle
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
-    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones;
+    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
     private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
@@ -110,6 +111,13 @@ public partial class ContratoAccesoDetalle
         !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
     private bool PuedeRenovar => Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
+
+    private bool PuedeEditarFinONotas => _puedeEscribir && _fila?.Contrato is { EstaAbierto: true } c
+        && (c.Estado == EstadoContratoAcceso.Activo
+            || (c.NotasVisibles && c.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Suspendido));
+
+    private string ClaveEditarFinYNotas => Estado != EstadoContratoAcceso.Activo ? "EditarNotas"
+        : _fila!.Contrato.NotasVisibles ? "EditarFinYNotas" : "EditarFin";
 
     // FijarCondiciones solo en un contrato Pendiente de confirmar o Activo (comentario de FijarCondicionesContratoAccesoCommand).
     private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
@@ -204,6 +212,7 @@ public partial class ContratoAccesoDetalle
         if (_idCargado != Id)
         {
             _idCargado = Id;
+            _editandoFinYNotas = false;
             _participacionHistorial = null;
             _resultadoAsignaciones = null;
             await CargarAsync();
@@ -243,6 +252,7 @@ public partial class ContratoAccesoDetalle
             {
                 // Fuera de alcance o inexistente: la Query devuelve null y la página no distingue una cosa de la otra.
                 _noEncontrado = true;
+                _editandoFinYNotas = false;
                 _fila = null;
                 _nombresPorParticipacion = null;
                 return;
@@ -273,6 +283,11 @@ public partial class ContratoAccesoDetalle
             _nombresPorParticipacion = nombresPorParticipacion;
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
+            if (_editandoFinYNotas && !PuedeEditarFinONotas)
+            {
+                _editandoFinYNotas = false;
+                ToastService.Mostrar(Textos["EdicionNoDisponible"], TonoToast.Advertencia);
+            }
             _asignaciones = asignaciones;
             _asignacionesReleidas = asignaciones is { Count: > 0 };
             _errorAsignaciones = errorAsignaciones;
@@ -384,6 +399,16 @@ public partial class ContratoAccesoDetalle
         ToastService.Mostrar(texto, TonoToast.Exito);
         await CargarAsync();
     }
+    private Task RecargarEdicionAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
+
+    private async Task FinYNotasGuardadosAsync(Guid contratoId)
+    {
+        if (Id != contratoId) return;
+        _editandoFinYNotas = false;
+        ToastService.Mostrar(Textos["CambiosGuardados"], TonoToast.Exito);
+        await CargarAsync();
+    }
+
     private async Task CondicionesGuardadasAsync()
     {
         _editandoCondiciones = false;

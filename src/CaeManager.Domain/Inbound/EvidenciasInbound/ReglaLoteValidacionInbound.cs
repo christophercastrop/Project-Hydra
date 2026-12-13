@@ -46,8 +46,8 @@ public enum MotivoRechazoLoteValidacionInbound
 /// Un lote de un solo elemento se admite: equivale a validar ese Documento en su único contrato de acceso, y la regla no exige
 /// un mínimo de dos. Quien construya la pantalla decide si lo ofrece como lote o como validación suelta.
 /// </para>
-/// Es una regla pura sobre lo que se propone: no mira la lectura con IA, el tope ni el muestreo (B-27), que se suman a esta
-/// regla y no la sustituyen.
+/// Esta regla solo comprueba la composición del lote. B-27 exige además la lectura con IA, el límite de 25 Centros
+/// y la revisión del original completo (decisión del 2026-12-13).
 /// </summary>
 public static class ReglaLoteValidacionInbound
 {

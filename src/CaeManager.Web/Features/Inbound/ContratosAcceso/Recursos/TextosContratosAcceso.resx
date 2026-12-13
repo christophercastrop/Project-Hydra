@@ -186,6 +186,57 @@
   <data name="PendienteRequerimientos" xml:space="preserve">
     <value>{0} requerimientos</value>
   </data>
+  <data name="EditarFinYNotas" xml:space="preserve">
+    <value>Editar fin y notas</value>
+  </data>
+  <data name="EditarFin" xml:space="preserve">
+    <value>Editar fin contratado</value>
+  </data>
+  <data name="EditarNotas" xml:space="preserve">
+    <value>Editar notas</value>
+  </data>
+  <data name="FinContratado" xml:space="preserve">
+    <value>Fin contratado</value>
+  </data>
+  <data name="AvisoFinPasado" xml:space="preserve">
+    <value>Al guardar esta fecha de fin, el contrato dejará de estar vigente.</value>
+  </data>
+  <data name="GuardarCambios" xml:space="preserve">
+    <value>Guardar cambios</value>
+  </data>
+  <data name="CambiosGuardados" xml:space="preserve">
+    <value>Se han guardado los cambios del contrato.</value>
+  </data>
+  <data name="NotasOcultas" xml:space="preserve">
+    <value>Las notas del contrato están ocultas para ti.</value>
+  </data>
+  <data name="NotasActuales" xml:space="preserve">
+    <value>Notas guardadas en el contrato: {0}</value>
+  </data>
+  <data name="CambioNotasDenegado" xml:space="preserve">
+    <value>Al intentar guardar no tenías acceso a las notas. No se ha guardado ningún cambio.</value>
+  </data>
+  <data name="EdicionNoDisponible" xml:space="preserve">
+    <value>El contrato ya no admite esta edición. No se han guardado los cambios.</value>
+  </data>
+  <data name="RecargaNecesaria" xml:space="preserve">
+    <value>Recarga el contrato antes de guardar los cambios.</value>
+  </data>
+  <data name="RecargarContrato" xml:space="preserve">
+    <value>Recargar contrato</value>
+  </data>
+  <data name="ConflictoEdicion" xml:space="preserve">
+    <value>El contrato ha cambiado. Revisa los datos actualizados y lo que has escrito antes de guardar.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>No hay cambios que guardar.</value>
+  </data>
+  <data name="FinInvalido" xml:space="preserve">
+    <value>Indica una fecha válida a partir del inicio del contrato o deja el fin vacío.</value>
+  </data>
+  <data name="FinAnteriorAParticipacion" xml:space="preserve">
+    <value>No se puede acortar el contrato de acceso: la Participación de {0} empieza el {1}, después del nuevo fin. Anúlala o retírala antes.</value>
+  </data>
   <data name="AccionEditar" xml:space="preserve">
     <value>Editar</value>
   </data>

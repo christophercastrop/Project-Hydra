@@ -28,7 +28,8 @@ public class AjustesContratoPantallaTests : BunitContext
     private readonly Guid _contrato = Guid.NewGuid();
     private readonly MediadorFalso _mediador = new();
     private readonly RequisitoNoAplicaContratoDto _fila = new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro,
-        Guid.NewGuid(), "Permiso de acceso", EntidadRequisito.Empresa, OrigenRequisito.Convenio, NivelExigencia.N2, true, true, [])
+        Guid.NewGuid(), "Permiso de acceso", EntidadRequisito.Empresa, TiposContratacion.Todos, OrigenRequisito.Convenio,
+        NivelExigencia.N2, true, true, [])
     {
         ModoPlantilla = ModoVigenciaRequisito.Fija,
         MesesPlantilla = 12,
@@ -454,6 +455,85 @@ public class AjustesContratoPantallaTests : BunitContext
     }
 
     [Fact]
+    public async Task El_selector_comparte_turno_con_el_panel_y_descarta_la_denegacion_anterior_al_cambio_de_fin()
+    {
+        var pendiente = new TaskCompletionSource<IReadOnlyList<TipoDocumentoParaIncluirDto>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.TiposPendientes = pendiente.Task;
+        var panel = Panel(Lectura());
+        panel.Find("[data-accion=incluir-requisito]").Click();
+        _mediador.Enviados.OfType<ObtenerTiposDocumentoParaIncluirQuery>().Should().ContainSingle();
+
+        var fin = Hoy.AddDays(10);
+        _mediador.Datos = Lectura() with { FechaFin = fin };
+        panel.Render(p => p.Add(c => c.FechaFin, fin));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
+        pendiente.SetResult(null);
+
+        await panel.WaitForAssertionAsync(() =>
+        {
+            panel.Find("select").TextContent.Should().Contain(_mediador.Tipos.Single().Nombre);
+            panel.FindAll("[role=alert]").Should().BeEmpty();
+            _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2);
+            _mediador.Enviados.OfType<ObtenerTiposDocumentoParaIncluirQuery>().Should().HaveCount(2);
+        });
+    }
+
+    [Fact]
+    public async Task Cambiar_el_fin_actualiza_el_limite_del_dialogo_sin_perder_la_inclusion_en_curso()
+    {
+        var tipo = _mediador.Tipos.Single();
+        var panel = Panel(Lectura());
+        panel.Find("[data-accion=incluir-requisito]").Click();
+        panel.Find("select").Change(tipo.Id.ToString());
+        panel.FindAll("textarea").Last().Input("Exigencia local");
+
+        var fin = Hoy.AddDays(10);
+        _mediador.Datos = Lectura() with { FechaFin = fin };
+        panel.Render(p => p.Add(c => c.FechaFin, fin));
+        panel.FindComponents<CampoFecha>().First().Instance.Maximo.Should().Be(fin);
+        await GuardarAsync(panel);
+
+        var alta = _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Single();
+        alta.TipoDocumentoId.Should().Be(tipo.Id);
+        alta.Motivo.Should().Be("Exigencia local");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Volver_al_mismo_contrato_durante_el_alta_o_su_relectura_no_recarga_ni_anuncia_la_visita_anterior(bool duranteElAlta)
+    {
+        var panel = Panel(Lectura());
+        panel.Find("[data-accion=crear-ajuste]").Click();
+        panel.FindAll("select").Last().Change("no");
+        panel.Find("textarea").Input("Solo aviso");
+        var alta = new TaskCompletionSource<Result<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var relectura = new TaskCompletionSource<RequisitosNoAplicaContratoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (duranteElAlta) _mediador.Alta = alta.Task;
+        else _mediador.LecturaPendiente = relectura.Task;
+        var guardado = GuardarAsync(panel);
+        await panel.WaitForAssertionAsync(() =>
+        {
+            _mediador.Enviados.OfType<CrearAjusteRequisitoContratoCommand>().Should().ContainSingle();
+            _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(duranteElAlta ? 1 : 2);
+        });
+
+        var otro = Guid.NewGuid();
+        _mediador.Datos = new(otro, false, Hoy, []);
+        panel.Render(p => p.Add(c => c.ContratoId, otro));
+        _mediador.Datos = Lectura();
+        panel.Render(p => p.Add(c => c.ContratoId, _contrato));
+        if (duranteElAlta) alta.SetResult(Result.Exito(Guid.NewGuid()));
+        else relectura.SetResult(null);
+        await guardado;
+
+        await panel.WaitForAssertionAsync(() => panel.FindAll("[data-accion=crear-ajuste]").Should().ContainSingle());
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>()
+            .Count(q => q.ContratoAccesoId == _contrato).Should().Be(duranteElAlta ? 2 : 3);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Si_se_pierde_la_gestion_antes_de_abrir_el_selector_se_avisa_y_se_releen_las_acciones()
     {
         var panel = Panel(Lectura());
@@ -496,6 +576,8 @@ public class AjustesContratoPantallaTests : BunitContext
         public RequisitosNoAplicaContratoDto Datos { get; set; } = default!;
         public bool Gestionable { get; set; } = true;
         public Task<Result<Guid>>? Alta { get; set; }
+        public Task<RequisitosNoAplicaContratoDto?>? LecturaPendiente { get; set; }
+        public Task<IReadOnlyList<TipoDocumentoParaIncluirDto>?>? TiposPendientes { get; set; }
         public Error? ErrorAlCambiar { get; set; }
         public Error? ErrorAlAcabar { get; set; }
         public List<object> Enviados { get; } = [];
@@ -505,6 +587,16 @@ public class AjustesContratoPantallaTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
+            if (request is ObtenerRequisitosNoAplicaContratoQuery && LecturaPendiente is { } lectura)
+            {
+                LecturaPendiente = null;
+                return (Task<TResponse>)(object)lectura;
+            }
+            if (request is ObtenerTiposDocumentoParaIncluirQuery && TiposPendientes is { } tipos)
+            {
+                TiposPendientes = null;
+                return (Task<TResponse>)(object)tipos;
+            }
             if (request is CrearAjusteRequisitoContratoCommand && Alta is { } alta)
                 return (Task<TResponse>)(object)alta;
             object? respuesta = request switch
