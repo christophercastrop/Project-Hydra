@@ -387,6 +387,8 @@ else
         _edicion = null;
         _avisoAjuste = aviso;
         await CargarAsync(conEsqueleto: true);
+        // La consulta de tipos no distingue el cierre de la falta de permiso: la relectura sí, y el cierre es el motivo útil.
+        if (aviso is not null && _datos is { ContratoCerrado: true }) _avisoAjuste = Ajustes["ContratoCerrado"];
         if (aviso is null) ToastService.Mostrar(Ajustes["Guardado"], TonoToast.Exito);
     }
 

@@ -40,7 +40,7 @@ public class ObtenerTiposDocumentoParaIncluirQueryHandler(
         return await tiposContext.TiposDocumento.AsNoTracking()
             .Where(t => !t.Archivado && (t.AmbitoAplicacion == AmbitoAplicacion.Empresa
                 || t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || t.AmbitoAplicacion == AmbitoAplicacion.Vehiculo))
-            .OrderBy(t => t.Orden)
+            .OrderBy(t => t.Orden).ThenBy(t => t.Nombre).ThenBy(t => t.Id)
             .Select(t => new TipoDocumentoParaIncluirDto(t.Id, t.Nombre, t.AmbitoAplicacion,
                 ReglaToleranciaRequisito.AdmiteTolerancia(t.Grupo, t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud)))
             .ToListAsync(cancellationToken);

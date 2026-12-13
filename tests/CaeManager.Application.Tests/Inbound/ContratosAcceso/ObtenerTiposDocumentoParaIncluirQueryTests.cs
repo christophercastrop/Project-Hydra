@@ -93,6 +93,26 @@ public class ObtenerTiposDocumentoParaIncluirQueryTests
         (await Leer()).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Un_contrato_rechazado_finalizado_o_suspendido_con_cierre_real_no_ofrece_tipos()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento("Acta", null, false, 1, AmbitoAplicacion.Empresa));
+        var inicio = new DateOnly(2026, 1, 1);
+        var rechazado = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null, pendienteDeConfirmar: true);
+        rechazado.RechazarPorTenantContratista();
+        var finalizado = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        finalizado.Finalizar(inicio.AddDays(30));
+        // Conserva Estado = Suspendido: solo EstadoEfectivo dice que está cerrado.
+        var suspendido = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        suspendido.Suspender();
+        _contratos.ListaContratos.AddRange([rechazado, finalizado, suspendido]);
+        (await Leer(contratoId: suspendido.Id)).Should().ContainSingle();
+        suspendido.Finalizar(inicio.AddDays(30), hoy: inicio.AddDays(10));
+
+        foreach (var contrato in new[] { rechazado, finalizado, suspendido })
+            (await Leer(contratoId: contrato.Id)).Should().BeNull(contrato.EstadoEfectivo.ToString());
+    }
+
     private Task<IReadOnlyList<TipoDocumentoParaIncluirDto>?> Leer(
         AlcanceDatosServiceFalso? alcance = null, Guid? contratoId = null, CapacidadInbound? capacidad = CapacidadInbound.GestionarInbound) =>
         new ObtenerTiposDocumentoParaIncluirQueryHandler(

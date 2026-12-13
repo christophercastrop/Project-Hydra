@@ -461,6 +461,18 @@ public class AjustesContratoPantallaTests : BunitContext
     }
 
     [Fact]
+    public void Si_el_contrato_se_cierra_antes_de_abrir_el_selector_se_avisa_del_cierre_y_no_de_un_permiso()
+    {
+        var panel = Panel(Lectura());
+        _mediador.Gestionable = false;
+        _mediador.Datos = Lectura() with { ContratoCerrado = true };
+        panel.Find("[data-accion=incluir-requisito]").Click();
+
+        panel.Find("[role=alert]").TextContent.Should().Be("El contrato se ha cerrado y ya no admite este cambio.");
+        panel.FindAll("textarea, [data-accion=crear-ajuste], [data-accion=incluir-requisito]").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Sin_gestion_se_lee_el_ajuste_pero_no_se_ofrecen_acciones()
     {
         _mediador.Gestionable = false;
