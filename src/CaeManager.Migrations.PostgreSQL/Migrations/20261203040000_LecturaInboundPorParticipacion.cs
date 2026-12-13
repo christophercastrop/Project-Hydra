@@ -21,9 +21,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// ya sin uso).</item>
     /// </list>
     /// <para>
-    /// La lista de contratos vinculados usa <see cref="ParticipacionVisibleDelTenantTec"/> para poder decidir y preparar
-    /// contratos futuros. La función de decisión de un contrato Pendiente de confirmar
-    /// (<c>app_inbound_tec_decidir_contrato</c>) queda fuera de las lecturas inversas.
+    /// La lista de contratos vinculados y la decisión del Tenant TEC usan <see cref="ParticipacionVisibleDelTenantTec"/>
+    /// para poder decidir y preparar contratos futuros.
     /// </para>
     /// <para>
     /// Vigencia de la participación (D3, DECISION_LOG del 2026-12-02): empezada (<c>FechaAlta</c> ≤ hoy) y Activa, o Retirada

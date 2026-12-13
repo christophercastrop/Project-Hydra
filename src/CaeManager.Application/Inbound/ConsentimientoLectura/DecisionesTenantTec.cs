@@ -19,7 +19,7 @@ public enum ResultadoDecisionContratoTec
     Rechazado,
 
     /// <summary>
-    /// La función devolvió NULL: el contrato no existe, no está vinculado con el Tenant TEC del contexto, ya no está
+    /// La función devolvió NULL: el contrato no existe, el Tenant TEC del contexto no tiene una Participación visible, ya no está
     /// Pendiente de confirmar, el Tenant TCE no tiene la línea Inbound vigente (DN-7) o, al aceptar, el par Tenant TEC–Tenant
     /// TCE está rechazado (regla n.º 2, R1-05). No cambió nada.
     /// </summary>
