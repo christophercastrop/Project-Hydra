@@ -11,6 +11,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -131,6 +132,60 @@ public class ObtenerRequerimientosTecQueryTests
         return ValoradorRequisitoInbound.Evaluar(
             [new(_requisitos[0].TipoDocumentoNombre, tipo, niveles)], evidencias, _hoy, SujetoDelRequisitoInbound.Trabajador)
             .Single().Resultado;
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, EstadoRequerimientoTecSinVeredicto.PendienteDeValidar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoRequerimientoTecSinVeredicto.PendienteDeSubir)]
+    public async Task El_reingreso_se_aplica_al_original_aunque_se_valide_despues_y_solo_en_su_contrato(
+        TratamientoRequisitosReingreso tratamiento, EstadoRequerimientoTecSinVeredicto estado)
+    {
+        var original = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        var corte = original.CreadoEnUtc.AddMinutes(1);
+        var requisito = Requisito(_formacion.Nombre) with { TratamientoReingreso = tratamiento, ReingresoEnUtc = corte };
+        var otro = requisito with { ContratoAccesoId = Guid.NewGuid(), TratamientoReingreso = null, ReingresoEnUtc = null };
+        _requisitos.AddRange([requisito, otro]);
+        Asignar(trabajadores: [_asignado]);
+        Asignar(otro.ContratoAccesoId, trabajadores: [_asignado]);
+
+        (await Leer(conVeredictos: false)).Single(f => f.ContratoAccesoId == _contrato).Estado.Should().Be(estado);
+        Veredicto(requisito, original, EstadoVeredictoTec.Aceptada, corte.AddMinutes(2));
+        Veredicto(otro, original, EstadoVeredictoTec.Aceptada, corte.AddMinutes(2));
+        var filas = await Leer();
+        filas.Single(f => f.ContratoAccesoId == otro.ContratoAccesoId).Veredicto!.DocumentoOrigenId.Should().Be(original.Id);
+        var fila = filas.Single(f => f.ContratoAccesoId == _contrato);
+        fila.Estado.Should().Be(estado);
+        if (tratamiento == TratamientoRequisitosReingreso.Conservar)
+            fila.Veredicto!.DocumentoOrigenId.Should().Be(original.Id);
+        else
+        {
+            fila.DocumentosVigentes.Should().Be(0);
+            fila.DocumentoVencimiento.Should().BeNull();
+            fila.Veredicto.Should().BeNull("el rechazo de la Participación no crea un veredicto del documento");
+        }
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task Una_subida_posterior_espera_validacion_y_luego_acredita(TratamientoRequisitosReingreso tratamiento)
+    {
+        var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        var requisito = Requisito(_formacion.Nombre) with
+        {
+            TratamientoReingreso = tratamiento,
+            ReingresoEnUtc = documento.CreadoEnUtc.AddMinutes(-1),
+        };
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var pendiente = (await Leer()).Single();
+        pendiente.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        pendiente.Veredicto.Should().BeNull();
+
+        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, documento.CreadoEnUtc.AddMinutes(1));
+        (await Leer()).Single().Veredicto!.DocumentoOrigenId.Should().Be(documento.Id);
     }
 
     [Fact]

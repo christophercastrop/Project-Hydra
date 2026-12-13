@@ -70,10 +70,13 @@
     <value>Conservar la vigencia original. La documentación validada mantiene su fecha de vencimiento. Los documentos caducados siguen caducados.</value>
   </data>
   <data name="Rechazar" xml:space="preserve">
-    <value>Rechazar todos los requisitos anteriores (no disponible).</value>
+    <value>Rechazar todos los requisitos anteriores. Figurarán como rechazados hasta que la Empresa contratista vuelva a subir la documentación.</value>
   </data>
   <data name="Limpiar" xml:space="preserve">
-    <value>Limpiar los requisitos anteriores para que la Empresa contratista vuelva a subir toda la documentación desde cero (no disponible).</value>
+    <value>Limpiar los requisitos anteriores. Quedarán pendientes de subir y la Empresa contratista deberá aportar la documentación desde cero.</value>
+  </data>
+  <data name="EfectoReingreso" xml:space="preserve">
+    <value>Al rechazar o limpiar, solo cuentan los documentos que se suban y validen después de la reincorporación. Un «No apto» vigente siempre bloquea el acceso.</value>
   </data>
   <data name="ElegirTratamiento" xml:space="preserve">
     <value>Elige qué hacer con los requisitos de la Participación anterior.</value>

@@ -118,8 +118,11 @@ public partial class ContratosAccesoBajoRuntimeTests
         datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.ContratoAccesoId)).GetGuid().Should().Be(contrato.Id);
     }
 
-    [Fact]
-    public async Task Anadir_retirar_y_anular_respetan_el_Tenant_propietario()
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task Anadir_retirar_y_anular_respetan_el_Tenant_propietario(TratamientoRequisitosReingreso eleccion)
     {
         var hoy = DiaDeNegocio.Hoy();
         var propia = new TenantActualAmbiental { TenantId = _propietario.Id };
@@ -136,14 +139,10 @@ public partial class ContratosAccesoBajoRuntimeTests
         await SalirAsync(retirada.Valor, anular: false);
         // El alta debe seguir siendo futura cuando el disparador consulte el día de PostgreSQL.
         var trasRetirada = await LeerAsync();
-        foreach (var opcion in new TratamientoRequisitosReingreso?[] { null, TratamientoRequisitosReingreso.Rechazar, TratamientoRequisitosReingreso.Limpiar })
-        {
-            var intento = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), trasRetirada.Version, opcion);
-            intento.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
-            await ComprobarSinCambiosAsync(trasRetirada);
-        }
-        var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), trasRetirada.Version,
-            TratamientoRequisitosReingreso.Conservar);
+        var intento = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), trasRetirada.Version);
+        intento.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+        await ComprobarSinCambiosAsync(trasRetirada);
+        var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), trasRetirada.Version, eleccion);
         anulada.EsExitoso.Should().BeTrue(because: Motivo(anulada));
         await SalirAsync(anulada.Valor, anular: true);
 
@@ -151,7 +150,12 @@ public partial class ContratosAccesoBajoRuntimeTests
         var filas = await lectura.ParticipacionesContratoAcceso.Where(p => p.ContratoAccesoId == _contratoVigente).ToListAsync();
         filas.Should().HaveCount(3);
         filas.Single(p => p.Id == retirada.Valor).Estado.Should().Be(EstadoParticipacionContrato.Retirada);
-        filas.Single(p => p.Id == anulada.Valor).Estado.Should().Be(EstadoParticipacionContrato.Anulada);
+        filas.Single(p => p.Id == retirada.Valor).TratamientoReingreso.Should().BeNull();
+        var nueva = filas.Single(p => p.Id == anulada.Valor);
+        nueva.Estado.Should().Be(EstadoParticipacionContrato.Anulada);
+        nueva.TratamientoReingreso.Should().Be(eleccion);
+        nueva.ReingresoPorUsuarioId.Should().Be(_administrador);
+        nueva.ReingresoEnUtc.Should().NotBeNull();
         var trazas = await lectura.RegistrosAuditoria.Where(r => r.EntidadTipo == nameof(ParticipacionContratoAcceso)).ToListAsync();
         foreach (var id in new[] { retirada.Valor, anulada.Valor })
             trazas.Where(r => r.EntidadId == id).Select(r => r.Accion).Should().BeEquivalentTo(["Creado", "Modificado"]);
@@ -171,7 +175,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             await VerificarIdentidadAsync(db);
             var alcance = new AlcanceDatosService(db, usuario, propia, new SesionPrivilegiadaAusente());
             var alta = new AnadirParticipacionContratoAccesoCommandHandler(
-                new ContratoAccesoRepository(db), db, db, alcance, usuario, propia, db, autorizacion);
+                new ContratoAccesoRepository(db), db, db, alcance, usuario, propia, db, autorizacion, TimeProvider.System);
             return await alta.Handle(new(contrato, empresa, fecha, version, tratamiento), CancellationToken.None);
         }
 

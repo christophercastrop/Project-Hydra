@@ -29,7 +29,7 @@ public class AnadirParticipacionContratoAccesoCommandValidator : AbstractValidat
 public class AnadirParticipacionContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IEmpresasQueryContext empresasContext, IContratosAccesoQueryContext contratosContext,
     IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, ITenantActual tenantActual,
-    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, TimeProvider reloj)
     : IRequestHandler<AnadirParticipacionContratoAccesoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(AnadirParticipacionContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -59,10 +59,19 @@ public class AnadirParticipacionContratoAccesoCommandHandler(
         if (!contratistaElegible)
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
 
+        Guid? usuario = null;
+        if (request.Tratamiento is not null)
+        {
+            usuario = await currentUserService.ObtenerUsuarioActualIdAsync();
+            if (usuario is null || usuario == Guid.Empty)
+                return Result.Fallo<Guid>(ContratoAccesoErrores.SinUsuario);
+        }
+
         ParticipacionContratoAcceso participacion;
         try
         {
-            participacion = contrato.AnadirParticipacion(request.EmpresaContratistaId, request.FechaAlta, request.Tratamiento);
+            participacion = contrato.AnadirParticipacion(request.EmpresaContratistaId, request.FechaAlta,
+                request.Tratamiento, usuario, usuario is null ? null : reloj.GetUtcNow().UtcDateTime);
         }
         catch (ArgumentException ex)
         {

@@ -221,6 +221,27 @@ public class CaducidadesInboundTests
         evento.Tipo.Should().Be("Inbound.DocumentoPorVencer");
     }
 
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task Solo_avisa_del_vencimiento_que_acredita_tras_la_reincorporacion(TratamientoRequisitosReingreso tratamiento)
+    {
+        Encender(ModoCadena.Activa);
+        var corte = AhoraUtc.AddHours(-1);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-2));
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, Hoy.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, Hoy, tratamiento, _usuario, corte);
+        Dar(_seguro, venc: Hoy.AddDays(7), subida: corte.AddDays(-2));
+        await Emitir();
+        _bandeja.Registrados.Should().HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
+
+        Dar(_seguro, venc: Hoy.AddDays(15), subida: corte.AddMinutes(1));
+        await Emitir();
+        _bandeja.Registrados.Select(r => r.Evento).OfType<DocumentoPorVencer>()
+            .Should().Contain(r => r.Vencimiento == Hoy.AddDays(15));
+    }
+
     [Fact]
     public async Task Repetir_la_pasada_el_mismo_dia_no_duplica_los_hechos()
     {
@@ -770,14 +791,14 @@ public class CaducidadesInboundTests
 
     private void Dar(
         TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
-        Guid? trabajador = null, ContratoAcceso? contrato = null) =>
+        Guid? trabajador = null, ContratoAcceso? contrato = null, DateTime? subida = null) =>
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
-            _usuario, AhoraUtc));
+            _usuario, AhoraUtc, subida));
 
     private sealed class ConfiguracionQueryContextFalso(List<ConfiguracionInboundTenant> configuraciones) : IConfiguracionInboundQueryContext
     {

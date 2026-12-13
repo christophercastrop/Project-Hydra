@@ -198,7 +198,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id, _adminTce))
         {
             var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
-            contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy, TratamientoRequisitosReingreso.Conservar);
+            contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy, TratamientoRequisitosReingreso.Conservar, _adminTce, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
         }
         await LeeAsync([_deEmpresa], "la Participación vuelve a dar lectura de la Empresa, pero no de Ana");

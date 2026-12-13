@@ -77,7 +77,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 
         contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy, _usuarioLector, DateTime.UtcNow);
         await db.SaveChangesAsync();
-        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar);
+        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar, _usuarioLector, DateTime.UtcNow);
         await db.SaveChangesAsync();
         var participaciones = await db.ParticipacionesContratoAcceso.AsNoTracking()
             .Where(p => p.ContratoAccesoId == contrato.Id).ToListAsync();
@@ -90,6 +90,41 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
         (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
             [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id, _sinAutorizacion.Id]);
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task El_reingreso_solo_filtra_la_cola_de_su_contrato(TratamientoRequisitosReingreso tratamiento)
+    {
+        Guid[] ids = [_vigente.Id, _sinAutorizacion.Id];
+        var cartera = new AlcanceDatosServiceFalso(clienteIds: [_vigente.ClienteEmpresarialId]);
+        var antes = await ColaDeLaMuestraAsync(ids, cartera);
+        antes.Should().HaveCount(3);
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380202");
+        db.Empresas.Add(otra);
+        await db.SaveChangesAsync();
+        var contrato = await db.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _vigente.Id);
+        contrato.AnadirParticipacion(otra.Id, _hoy.AddDays(-2));
+        await db.SaveChangesAsync();
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-1), _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy, tratamiento, _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var nuevo = Documento.DeEmpresa(_empresaPropia, _tipoDeEmpresa, _hoy, VigenciaDocumento.NoCaduca, "y/posterior.pdf");
+        tec.Documentos.Add(nuevo);
+        await tec.SaveChangesAsync();
+
+        var cola = await ColaDeLaMuestraAsync(ids, cartera);
+
+        cola.Where(d => d.ContratoAccesoId == _sinAutorizacion.Id).Select(d => d.DocumentoOrigenId)
+            .Should().BeEquivalentTo([_deEmpresa, nuevo.Id]);
+        Guid[] esperados = tratamiento == TratamientoRequisitosReingreso.Conservar
+            ? [_deEmpresa, _deTrabajador, nuevo.Id] : [nuevo.Id];
+        cola.Where(d => d.ContratoAccesoId == _vigente.Id).Select(d => d.DocumentoOrigenId).Should().BeEquivalentTo(esperados);
     }
 
     [Fact]

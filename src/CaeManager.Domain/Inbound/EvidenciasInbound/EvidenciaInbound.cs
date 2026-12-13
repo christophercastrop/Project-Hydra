@@ -73,6 +73,9 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     public Guid ValidadaPorUsuarioId { get; private set; }
     public DateTime ValidadaEnUtc { get; private set; }
 
+    /// <summary>Instante de subida de esta versión del original. Una revalidación no lo cambia.</summary>
+    public DateTime? SubidoEnUtc { get; private set; }
+
     public EstadoEvidenciaInbound Estado { get; private set; }
     public CausaRechazoEvidenciaInbound? CausaRechazo { get; private set; }
     public string? MotivoRechazo { get; private set; }
@@ -107,7 +110,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         ConclusionAptitud? conclusion,
         ArchivoCopiado? archivo,
         Guid validadaPorUsuarioId,
-        DateTime validadaEnUtc)
+        DateTime validadaEnUtc,
+        DateTime? subidoEnUtc = null)
     {
         ArgumentNullException.ThrowIfNull(procedencia);
         ArgumentNullException.ThrowIfNull(sujeto);
@@ -171,6 +175,7 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             HuellaSha256 = archivo?.HuellaSha256,
             ValidadaPorUsuarioId = validadaPorUsuarioId,
             ValidadaEnUtc = validadaEnUtc,
+            SubidoEnUtc = subidoEnUtc,
             Estado = EstadoEvidenciaInbound.Aceptada,
         };
     }

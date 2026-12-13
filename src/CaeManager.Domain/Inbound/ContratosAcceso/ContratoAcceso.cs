@@ -224,7 +224,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
     public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta,
-        TratamientoRequisitosReingreso? tratamiento = null)
+        TratamientoRequisitosReingreso? tratamiento = null, Guid? usuarioId = null, DateTime? ahoraUtc = null)
     {
         ExigirEstado("ampliar con otra Empresa contratista",
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
@@ -244,14 +244,16 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         {
             if (tratamiento is null)
                 throw new InvalidOperationException("Elige qué hacer con los requisitos de la Participación anterior.");
-            // Las evidencias son del contrato y del Tenant de origen. Cambiarlas afectaría también a la Participación anterior.
-            if (tratamiento != TratamientoRequisitosReingreso.Conservar)
-                throw new InvalidOperationException("El tratamiento elegido para los requisitos anteriores no está disponible.");
+            if (!Enum.IsDefined(tratamiento.Value))
+                throw new InvalidOperationException("La elección sobre los requisitos anteriores no es válida.");
+            if (usuarioId is null || usuarioId == Guid.Empty || ahoraUtc is not { Kind: DateTimeKind.Utc })
+                throw new InvalidOperationException("La reincorporación requiere el usuario y el momento de la elección en UTC.");
         }
         else if (tratamiento is not null)
             throw new InvalidOperationException("La Empresa contratista no tiene una Participación anterior en este contrato.");
 
-        var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
+        var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta,
+            tratamiento, usuarioId, ahoraUtc);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
         if (empresaContratistaId == EmpresaContratistaId && TenantContratistaId is { } tenantContratista)
             participacion.ReflejarTenantContratista(tenantContratista);

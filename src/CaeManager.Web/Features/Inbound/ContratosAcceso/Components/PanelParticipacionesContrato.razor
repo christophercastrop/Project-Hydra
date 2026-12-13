@@ -101,14 +101,19 @@
                         @Textos["Conservar"]
                     </label>
                     <label class="campo-checkbox">
-                        <input type="radio" name="requisitos-reingreso" value="Rechazar" disabled />
+                        <input type="radio" name="requisitos-reingreso" value="Rechazar" disabled="@_ocupado"
+                               checked="@(_tratamiento == TratamientoRequisitosReingreso.Rechazar)"
+                               @onchange="() => { _tratamiento = TratamientoRequisitosReingreso.Rechazar; _error = null; }" />
                         @Textos["Rechazar"]
                     </label>
                     <label class="campo-checkbox">
-                        <input type="radio" name="requisitos-reingreso" value="Limpiar" disabled />
+                        <input type="radio" name="requisitos-reingreso" value="Limpiar" disabled="@_ocupado"
+                               checked="@(_tratamiento == TratamientoRequisitosReingreso.Limpiar)"
+                               @onchange="() => { _tratamiento = TratamientoRequisitosReingreso.Limpiar; _error = null; }" />
                         @Textos["Limpiar"]
                     </label>
                 </div>
+                <p>@Textos["EfectoReingreso"]</p>
             </fieldset>
         }
         @if (_error is not null)

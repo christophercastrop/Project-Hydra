@@ -275,8 +275,9 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         const string opciones = "input[name=requisitos-reingreso]";
         cut.FindAll(opciones).Should().HaveCount(3);
         cut.FindAll($"{opciones}:checked").Should().BeEmpty();
-        cut.FindAll($"{opciones}:disabled").Select(e => e.GetAttribute("value")).Should().Equal("Rechazar", "Limpiar");
-        cut.Find("fieldset.campo").TextContent.Should().Contain("vigencia original").And.Contain("Rechazar todos").And.Contain("desde cero");
+        cut.FindAll($"{opciones}:disabled").Should().BeEmpty();
+        cut.Find("fieldset.campo").TextContent.Should().Contain("vigencia original").And.Contain("Rechazar todos").And.Contain("desde cero")
+            .And.Contain("se suban y validen después").And.Contain("«No apto» vigente").And.NotContain("no disponible");
 
         await cut.Find($"{opciones}[value=Conservar]").ChangeAsync(new ChangeEventArgs { Value = "Conservar" });
         cut.FindAll($"{opciones}:checked").Should().ContainSingle();
@@ -291,14 +292,17 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.Find(".campo-mensaje-error").TextContent.Should().Contain("Elige qué hacer");
     }
 
-    [Fact]
-    public async Task El_reingreso_exige_un_alta_posterior_a_la_ultima_retirada()
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task El_reingreso_exige_un_alta_posterior_a_la_ultima_retirada(TratamientoRequisitosReingreso tratamiento)
     {
         var retirada = _segunda with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = _hoy.AddDays(-2) };
         var cut = await AbrirAsync([_primera, retirada]);
         await PulsarAsync(cut, "Añadir Participación");
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = retirada.EmpresaContratistaId.ToString() });
-        await cut.Find("input[name=requisitos-reingreso][value=Conservar]").ChangeAsync(new ChangeEventArgs { Value = "Conservar" });
+        await cut.Find($"input[name=requisitos-reingreso][value={tratamiento}]").ChangeAsync(new ChangeEventArgs { Value = tratamiento.ToString() });
         await FechaAsync(cut, _hoy.AddDays(-2));
         await PulsarAsync(cut, "Añadir Participación", ".modal-pie");
         _mediador.Enviadas.OfType<AnadirParticipacionContratoAccesoCommand>().Should().BeEmpty();
@@ -307,7 +311,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         await PulsarAsync(cut, "Añadir Participación", ".modal-pie");
         _mediador.Enviadas.OfType<AnadirParticipacionContratoAccesoCommand>().Should().ContainSingle()
             .Which.Should().Be(new AnadirParticipacionContratoAccesoCommand(_mediador.Contrato.Id, retirada.EmpresaContratistaId,
-                _hoy.AddDays(-1), _mediador.Contrato.Version, TratamientoRequisitosReingreso.Conservar));
+                _hoy.AddDays(-1), _mediador.Contrato.Version, tratamiento));
     }
 
     [Fact]

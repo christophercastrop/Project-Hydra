@@ -127,7 +127,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         var retirada = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, contrato.FechaInicio);
         var ahora = new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
         contrato.RetirarParticipacion(_empresaQueTrabajaEnElCentro.Id, new DateOnly(2026, 3, 9), Guid.NewGuid(), ahora);
-        var anulada = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, new DateOnly(2026, 3, 15), TratamientoRequisitosReingreso.Conservar);
+        var anulada = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, new DateOnly(2026, 3, 15), TratamientoRequisitosReingreso.Conservar, Guid.NewGuid(), ahora);
         contrato.AnularParticipacion(_empresaQueTrabajaEnElCentro.Id, Guid.NewGuid(), ahora);
         _empresaContratista.MarcarComoEliminado(Guid.NewGuid());
 

@@ -406,6 +406,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     {
         // Sin IMigrator: el SQL de la migración sobre el catálogo ya migrado, en una transacción que se deshace.
         var migracion = new LecturaVeredictosTecPorAsignacion();
+        var reingreso = new AnadeTratamientoRequisitosReingresoInbound();
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -413,6 +414,11 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         var migrada = await CatalogoAsync(conexion, transaccion);
         migrada.Runtime.Should().BeTrue("control: el catálogo migrado");
 
+        // Las columnas de IN-48 permanecen. Se deshacen y restauran solo las funciones, en el orden de las migraciones.
+        foreach (var operacion in reingreso.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        var sinReingreso = await CatalogoAsync(conexion, transaccion);
+        sinReingreso.Definicion.Should().NotContain("SubidoEnUtc");
         foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         var anterior = await CatalogoAsync(conexion, transaccion);
@@ -424,6 +430,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             .And.Contain("\"ParticipacionesContratoAcceso\" pa", "el texto por participación");
 
         foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await CatalogoAsync(conexion, transaccion)).Should().Be(sinReingreso);
+        foreach (var operacion in reingreso.UpOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         (await CatalogoAsync(conexion, transaccion)).Should().Be(migrada, "el Up deja exactamente el catálogo migrado");
 

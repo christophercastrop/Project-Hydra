@@ -324,7 +324,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora);
+                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, listado.SubidoUtc);
                     AplicarRechazo(evidencia, request.Rechazo, autor, ahora);
                     veredicto?.Materializar(evidencia.Id, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);

@@ -99,6 +99,9 @@
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sin documento validado</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Pendiente de subir</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rechazado</value>
   </data>

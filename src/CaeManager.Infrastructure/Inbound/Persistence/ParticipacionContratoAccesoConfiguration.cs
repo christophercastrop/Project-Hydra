@@ -55,6 +55,7 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
 
         // Texto, como el estado del contrato.
         builder.Property(p => p.Estado).HasConversion<string>().HasMaxLength(30);
+        builder.Property(p => p.TratamientoReingreso).HasConversion<string>().HasMaxLength(20);
 
         // Una sola participación activa por Empresa contratista y contrato. Una Empresa contratista retirada o anulada puede
         // volver con otra fila. El índice no cuenta las filas eliminadas, igual que el filtro global.

@@ -99,6 +99,12 @@
   <data name="TrabajadorSinNombre" xml:space="preserve">
     <value>Treballador sense nom disponible</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Pendent de pujar</value>
+  </data>
+  <data name="EstadoRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
   <data name="CausaSinDocumento" xml:space="preserve">
     <value>Sense document validat</value>
   </data>

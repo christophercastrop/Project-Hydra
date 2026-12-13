@@ -51,6 +51,7 @@ public enum EstadoRequisitoPendiente
 
     /// <summary>Solo en la proyección completa: un requisito que revela salud y no se acredita (art. 9 RGPD), sin fecha.</summary>
     NoAcreditado = 6,
+    PendienteDeSubir = 7,
 }
 
 /// <summary>
@@ -303,6 +304,8 @@ public class ComprobarCredencialQueryHandler(
             ? EstadoRequisitoPendiente.EnTolerancia
             : pendiente.Causa switch
             {
+                CausaNoAptitudInbound.Rechazado => EstadoRequisitoPendiente.Rechazado,
+                CausaNoAptitudInbound.PendienteDeSubir => EstadoRequisitoPendiente.PendienteDeSubir,
                 CausaNoAptitudInbound.Vencido => EstadoRequisitoPendiente.Vencido,
                 CausaNoAptitudInbound.SinFechaDeVencimiento => EstadoRequisitoPendiente.SinFechaDeVencimiento,
                 CausaNoAptitudInbound.SinDocumentoValidado when pendiente.HayRechazada => EstadoRequisitoPendiente.Rechazado,

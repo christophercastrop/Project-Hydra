@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -20,10 +21,29 @@ public class HechosAvisosInboundTests
     private static readonly DateOnly Hoy = DiaDeNegocio.De(Ahora);
     private readonly Guid _centro = Guid.NewGuid();
     private readonly Guid _contrato = Guid.NewGuid();
-    private readonly Guid _participacion = Guid.NewGuid();
+    private readonly ParticipacionContratoAcceso _participacion = ContratoAcceso.Crear(
+        Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Hoy.AddMonths(-1), null, null).Participaciones.Single();
     private readonly Guid _tipo = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly Guid _origen = Guid.NewGuid();
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public void La_subida_anterior_solo_genera_aviso_si_se_conserva(TratamientoRequisitosReingreso tratamiento)
+    {
+        var corte = Ahora.AddHours(-1);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), _centro, Guid.NewGuid(), Hoy.AddMonths(-1), null, null);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-2));
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, Hoy.AddDays(-1), _usuario, Ahora.AddDays(-1));
+        var nueva = contrato.AnadirParticipacion(contrato.EmpresaContratistaId, Hoy, tratamiento, _usuario, corte);
+        var anterior = Evidencia(Hoy.AddDays(7), Ahora, subida: corte.AddDays(-2));
+        var posterior = Evidencia(Hoy.AddDays(15), Ahora, subida: corte.AddMinutes(1));
+
+        Hechos([anterior], participacion: nueva).Should().HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
+        Hechos([anterior, posterior], participacion: nueva).Should().ContainSingle();
+    }
 
     [Fact]
     public void La_renovacion_cambia_la_clave_incluso_si_coincide_el_vencimiento()
@@ -229,21 +249,21 @@ public class HechosAvisosInboundTests
             .Clave.ReglaId.Should().Be(resumen.Id);
     }
 
-    private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null) =>
+    private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null, DateTime? subida = null) =>
         EvidenciaInbound.Registrar(new(_contrato, _origen, Guid.NewGuid(), Guid.NewGuid()), _tipo,
             new(trabajador, "Sujeto de prueba", null), Hoy.AddMonths(-1), vence, false, null,
-            new("copia.pdf", new string('a', 64)), _usuario, validada);
+            new("copia.pdf", new string('a', 64)), _usuario, validada, subida);
 
     private PendienteValidacionInbound Pendiente(Guid? trabajador) =>
         PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), trabajador, _tipo, Ahora);
 
     private IEnumerable<HechoParaAvisoInbound> Hechos(IReadOnlyList<EvidenciaInbound> evidencias,
         IReadOnlyList<VeredictoInbound>? veredictos = null, IReadOnlyList<PendienteValidacionInbound>? pendientes = null,
-        bool salud = false, DateTime? ahora = null)
+        bool salud = false, DateTime? ahora = null, ParticipacionContratoAcceso? participacion = null)
     {
         var nivel = new NivelRequisitoExigido([new(ModoVigenciaRequisito.LaPoneElDocumento, null)],
             "Documento", 2, salud, new HashSet<Guid> { _tipo }, new HashSet<Guid>());
-        return HechosAvisosInbound.DeRequisito(_centro, _contrato, _participacion, new("Documento", _tipo, [nivel]),
+        return HechosAvisosInbound.DeRequisito(_centro, _contrato, participacion ?? _participacion, new("Documento", _tipo, [nivel]),
             evidencias, pendientes ?? [], veredictos ?? [], ahora ?? Ahora);
     }
 }

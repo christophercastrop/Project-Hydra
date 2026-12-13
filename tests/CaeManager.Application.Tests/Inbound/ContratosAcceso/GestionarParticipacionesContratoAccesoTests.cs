@@ -47,7 +47,7 @@ public class GestionarParticipacionesContratoAccesoTests
         TratamientoRequisitosReingreso? tratamiento = null, IAutorizacionInbound? permiso = null) =>
         new AnadirParticipacionContratoAccesoCommandHandler(
             _repositorio, _empresas, _consultas, alcance ?? _cartera, new CurrentUserServiceFalso(_usuario),
-            new TenantActualFijo(tenant ?? _tenant), _unidadDeTrabajo, permiso ?? new AutorizacionInboundQuePermite())
+            new TenantActualFijo(tenant ?? _tenant), _unidadDeTrabajo, permiso ?? new AutorizacionInboundQuePermite(), _reloj)
         .Handle(new(_contrato.Id, empresaContratistaId ?? _segundaContratista.Id, fechaAlta, version ?? _contrato.Version, tratamiento),
             CancellationToken.None);
 
@@ -226,9 +226,30 @@ public class GestionarParticipacionesContratoAccesoTests
     }
 
     [Theory]
-    [InlineData(null)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
     [InlineData(TratamientoRequisitosReingreso.Rechazar)]
     [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task Reincorporar_registra_la_eleccion_solo_en_la_nueva_Participacion(TratamientoRequisitosReingreso tratamiento)
+    {
+        var anterior = _contrato.AnadirParticipacion(_segundaContratista.Id, _hoy.AddDays(-3));
+        _contrato.RetirarParticipacionPorId(anterior.Id, _hoy.AddDays(-1), _usuario, _reloj.GetUtcNow().UtcDateTime);
+        var version = _contrato.Version;
+
+        var resultado = await AnadirAsync(_hoy, tratamiento: tratamiento);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var nueva = _contrato.Participaciones.Single(p => p.Id == resultado.Valor);
+        nueva.TratamientoReingreso.Should().Be(tratamiento);
+        nueva.ReingresoEnUtc.Should().Be(_reloj.GetUtcNow().UtcDateTime);
+        nueva.ReingresoPorUsuarioId.Should().Be(_usuario);
+        anterior.TratamientoReingreso.Should().BeNull();
+        anterior.Estado.Should().Be(EstadoParticipacionContrato.Retirada);
+        _contrato.Version.Should().NotBe(version);
+        _unidadDeTrabajo.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(null)]
     [InlineData((TratamientoRequisitosReingreso)99)]
     public async Task No_presupone_conservar_si_falta_la_eleccion_o_no_puede_aplicarla(TratamientoRequisitosReingreso? tratamiento)
     {
@@ -252,11 +273,19 @@ public class GestionarParticipacionesContratoAccesoTests
     }
 
     [Theory]
-    [InlineData("versión")]
-    [InlineData("capacidad")]
-    [InlineData("tenant")]
-    [InlineData("cartera")]
-    public async Task El_reingreso_respeta_las_guardas_del_alta(string impedimento)
+    [InlineData("versión", TratamientoRequisitosReingreso.Conservar)]
+    [InlineData("versión", TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData("versión", TratamientoRequisitosReingreso.Limpiar)]
+    [InlineData("capacidad", TratamientoRequisitosReingreso.Conservar)]
+    [InlineData("capacidad", TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData("capacidad", TratamientoRequisitosReingreso.Limpiar)]
+    [InlineData("tenant", TratamientoRequisitosReingreso.Conservar)]
+    [InlineData("tenant", TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData("tenant", TratamientoRequisitosReingreso.Limpiar)]
+    [InlineData("cartera", TratamientoRequisitosReingreso.Conservar)]
+    [InlineData("cartera", TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData("cartera", TratamientoRequisitosReingreso.Limpiar)]
+    public async Task El_reingreso_respeta_las_guardas_del_alta(string impedimento, TratamientoRequisitosReingreso tratamiento)
     {
         var anterior = _contrato.AnadirParticipacion(_segundaContratista.Id, _hoy.AddDays(-3));
         var caducada = _contrato.Version;
@@ -269,7 +298,7 @@ public class GestionarParticipacionesContratoAccesoTests
         var resultado = await AnadirAsync(_hoy,
             alcance: impedimento == "cartera" ? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]) : _cartera,
             tenant: tenant, version: impedimento == "versión" ? caducada : version,
-            tratamiento: TratamientoRequisitosReingreso.Conservar, permiso: impedimento == "capacidad" ? new SinGestionInbound() : null);
+            tratamiento: tratamiento, permiso: impedimento == "capacidad" ? new SinGestionInbound() : null);
 
         resultado.Error.Codigo.Should().Be(impedimento switch
         {
@@ -310,7 +339,8 @@ public class GestionarParticipacionesContratoAccesoTests
     {
         var anterior = _contrato.AnadirParticipacion(_segundaContratista.Id, _hoy.AddDays(-3));
         _contrato.RetirarParticipacionPorId(anterior.Id, _hoy.AddDays(-1), _usuario, _reloj.GetUtcNow().UtcDateTime);
-        var posterior = _contrato.AnadirParticipacion(_segundaContratista.Id, anulacion ? _hoy.AddDays(1) : _hoy, TratamientoRequisitosReingreso.Conservar);
+        var posterior = _contrato.AnadirParticipacion(_segundaContratista.Id, anulacion ? _hoy.AddDays(1) : _hoy,
+            TratamientoRequisitosReingreso.Conservar, _usuario, _reloj.GetUtcNow().UtcDateTime);
 
         var resultado = anulacion ? await AnularAsync(anterior.Id) : await RetirarAsync(anterior.Id, _hoy);
 

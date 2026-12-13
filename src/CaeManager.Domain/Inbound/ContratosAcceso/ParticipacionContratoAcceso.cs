@@ -60,6 +60,19 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// <summary>El día desde el que la Empresa contratista está en el contrato. Para la primera participación, el inicio del contrato.</summary>
     public DateOnly FechaAlta { get; private set; }
 
+    // IN-48. La decisión pertenece solo a esta Participación. Un alta inicial o anterior a IN-48 no tiene decisión.
+    public TratamientoRequisitosReingreso? TratamientoReingreso { get; private set; }
+    public Guid? ReingresoPorUsuarioId { get; private set; }
+    public DateTime? ReingresoEnUtc { get; private set; }
+
+    public bool AdmiteSubida(DateTime? subidaEnUtc) =>
+        AdmiteSubida(TratamientoReingreso, ReingresoEnUtc, subidaEnUtc);
+
+    // La validación puede ser posterior aunque el original ya estuviera en cola al reincorporarse.
+    // Una evidencia anterior a IN-48 carece de fecha de subida y no supera un corte.
+    public static bool AdmiteSubida(TratamientoRequisitosReingreso? tratamiento, DateTime? reingresoEnUtc, DateTime? subidaEnUtc) =>
+        tratamiento is null or TratamientoRequisitosReingreso.Conservar || subidaEnUtc > reingresoEnUtc;
+
     /// <summary>
     /// El día de la retirada: la Empresa contratista deja de contar ese mismo día (D3, <see cref="VigenteEn"/>), así que el
     /// último día que cuenta es el anterior. Solo lo tiene una Retirada: es null en una Activa y también en una Anulada, que
@@ -147,7 +160,8 @@ public class ParticipacionContratoAcceso : EntidadBase
     {
     }
 
-    internal ParticipacionContratoAcceso(Guid contratoAccesoId, Guid clienteEmpresarialId, Guid empresaContratistaId, DateOnly fechaAlta)
+    internal ParticipacionContratoAcceso(Guid contratoAccesoId, Guid clienteEmpresarialId, Guid empresaContratistaId, DateOnly fechaAlta,
+        TratamientoRequisitosReingreso? tratamiento = null, Guid? usuarioId = null, DateTime? ahoraUtc = null)
     {
         if (contratoAccesoId == Guid.Empty)
             throw new ArgumentException("La participación debe pertenecer a un contrato de acceso.", nameof(contratoAccesoId));
@@ -157,6 +171,9 @@ public class ParticipacionContratoAcceso : EntidadBase
         ClienteEmpresarialId = clienteEmpresarialId;
         EmpresaContratistaId = empresaContratistaId;
         FechaAlta = fechaAlta;
+        TratamientoReingreso = tratamiento;
+        ReingresoPorUsuarioId = tratamiento is null ? null : usuarioId;
+        ReingresoEnUtc = tratamiento is null ? null : ahoraUtc;
         Estado = EstadoParticipacionContrato.Activa;
     }
 

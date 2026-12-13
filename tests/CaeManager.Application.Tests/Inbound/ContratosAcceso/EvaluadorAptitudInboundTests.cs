@@ -872,7 +872,8 @@ public class EvaluadorAptitudInboundTests
         _contrato.RetirarParticipacion(suEmpresa, caso == "retirada hoy" ? hoy : hoy.AddDays(-7), _usuario, Ahora.UtcDateTime);
         if (caso is "sin empezar" or "anulada")
         {
-            var vuelve = _contrato.AnadirParticipacion(suEmpresa, hoy.AddDays(14), TratamientoRequisitosReingreso.Conservar);
+            var vuelve = _contrato.AnadirParticipacion(suEmpresa, hoy.AddDays(14), TratamientoRequisitosReingreso.Conservar,
+                _usuario, Ahora.UtcDateTime);
             vuelve.TenantContratistaId.Should().Be(_tenantContratista, "la que vuelve es de su mismo Tenant TEC: lo que falta es que empiece");
             if (caso == "anulada")
                 _contrato.AnularParticipacion(suEmpresa, _usuario, Ahora.UtcDateTime);

@@ -89,20 +89,30 @@ public sealed class SuscriptorCumplimientoInbound(
             var exigencias = exigenciasEn(hoy);
             var participaciones = contrato.Participaciones.Where(p => p.TenantContratistaId is { } tec
                 && contrato.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id).ToList();
-            var porTrabajador = delContrato.ToLookup(e => e.TrabajadorOrigenId);
-            Valorar(null, porTrabajador[null].ToList(), []);
-            foreach (var trabajador in porTrabajador.Where(g => g.Key.HasValue))
+            // El historial de las demás Participaciones conserva la valoración del contrato completo.
+            // Solo la que empieza de nuevo exige subidas propias del Tenant TEC después del corte.
+            var delContratoPorTrabajador = delContrato.ToLookup(e => e.TrabajadorOrigenId);
+            foreach (var participacion in participaciones)
             {
-                var ajenas = noAptosDelCentro[trabajador.Key!.Value].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-                Valorar(trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas);
+                var porTrabajador = participacion.TratamientoReingreso is null or TratamientoRequisitosReingreso.Conservar
+                    ? delContratoPorTrabajador
+                    : delContrato.Where(e => e.TenantOrigenId == participacion.TenantContratistaId
+                        || ValoradorRequisitoInbound.EsNoApto(e)).ToLookup(e => e.TrabajadorOrigenId);
+                Valorar(participacion, null, porTrabajador[null].ToList(), []);
+                foreach (var trabajador in porTrabajador.Where(g => g.Key.HasValue))
+                {
+                    var ajenas = noAptosDelCentro[trabajador.Key!.Value].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+                    Valorar(participacion, trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas);
+                }
             }
 
-            void Valorar(Guid? trabajador, IReadOnlyList<EvidenciaInbound> delSujeto, IReadOnlyList<EvidenciaInbound> ajenas)
+            void Valorar(ParticipacionContratoAcceso participacion, Guid? trabajador,
+                IReadOnlyList<EvidenciaInbound> delSujeto, IReadOnlyList<EvidenciaInbound> ajenas)
             {
                 var exigidos = exigencias.De(contrato, trabajador.HasValue ? EntidadRequisito.Trabajador : EntidadRequisito.Empresa, trabajador);
                 var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy,
                     trabajador.HasValue ? SujetoDelRequisitoInbound.Trabajador : SujetoDelRequisitoInbound.EmpresaContratista,
-                    ajenas.Select(e => e.Id).ToHashSet());
+                    ajenas.Select(e => e.Id).ToHashSet(), participacion);
                 for (var i = 0; i < exigidos.Count; i++)
                 {
                     var exigido = exigidos[i];
@@ -113,19 +123,16 @@ public sealed class SuscriptorCumplimientoInbound(
                         || delSujeto.Any(e => e.TipoDocumentoId == tipo && e.SoloConclusionAptitud);
                     var resultado = valorado.Resultado;
                     var sujeto = trabajador ?? Guid.Empty;
-                    foreach (var participacion in participaciones)
+                    var clave = (participacion.Id, sujeto, tipo);
+                    if (!actuales.Remove(clave, out var actual))
                     {
-                        var clave = (participacion.Id, sujeto, tipo);
-                        if (!actuales.Remove(clave, out var actual))
-                        {
-                            actual = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId, sujeto, tipo);
-                            escritura.Agregar(actual);
-                        }
-
-                        if (actual.Aplicar(resultado.Estado.ToString(), resultado.Causa?.ToString(),
-                                resultado.Vencimiento, hoy, revelaSalud) is { } cambio)
-                            escritura.Agregar(cambio);
+                        actual = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId, sujeto, tipo);
+                        escritura.Agregar(actual);
                     }
+
+                    if (actual.Aplicar(resultado.Estado.ToString(), resultado.Causa?.ToString(),
+                            resultado.Vencimiento, hoy, revelaSalud) is { } cambio)
+                        escritura.Agregar(cambio);
                 }
             }
         }
