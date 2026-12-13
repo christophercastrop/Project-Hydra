@@ -27,8 +27,8 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 
 /// <summary>
 /// <b>Autorización.</b> La de la decisión que alimenta: <see cref="CapacidadInbound.GestionarInbound"/> (quien solo lee Inbound
-/// no ve a quién se asignó antes de confirmarlo), actor del lado de gestión (un usuario de portal no) y el contrato dentro de la
-/// Asignación de Cartera (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible, como
+/// no ve a quién se asignó antes de confirmarlo), actor del lado de gestión (un usuario de portal no) y contrato dentro del
+/// ámbito efectivo (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible, como
 /// <c>ObtenerCredencialesContratoAccesoQuery</c>. Sin la capacidad, fuera del lado de gestión, con un contrato que no existe o
 /// que no se ve: <c>null</c>, la misma respuesta para todo, sin oráculo de qué contratos hay, y sin llamar a la base del
 /// Tenant TEC. Lo único que escribe es la traza de la lectura (DN-c), y la escriben las funciones de la base, no este handler.
