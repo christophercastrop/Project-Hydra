@@ -26,7 +26,7 @@ description: >
 # bloqueó los tres intentos del run 49167503785. LibreOffice, age y las
 # dependencias de Chromium salen de Ubuntu. En cada ejecución, fuentes-ubuntu.sh
 # escribe las fuentes firmadas en una carpeta aislada y vacía y comprueba con
-# apt el codename y su -security sin modificar las listas de la imagen.
+# apt el codename y su -security sin borrar los índices de otros repositorios.
 #
 # Cada comando con apt del CI pasa por aquí: AptAcotadoEnCiTests lo exige.
 # La configuración de apt aplica el aislamiento incluso cuando Playwright
@@ -101,17 +101,13 @@ runs:
             && printf '%s\n' 'Acquire::Retries "0";' | sudo tee -a /etc/apt/apt.conf > /dev/null \
             && comprobar_reintentos_efectivos
         }
-        # Si el runner propio sufrió un corte sin EXIT, retira la configuración
-        # del paso anterior antes de leer apt.conf.d. Las versiones con sufijo
-        # aleatorio solo se retiran si apuntan a su carpeta y esta ya no existe.
+        # La configuración es global: se presupone un solo trabajo con apt por
+        # máquina. Tras un corte sin EXIT, retira el desvío y solo las carpetas
+        # de mktemp bajo /etc/apt, sin seguir enlaces.
         conf_fuentes=/etc/apt/apt.conf.d/zz-99-ci-apt-acotado-fuentes
         sudo rm -f "$conf_fuentes" || exit 1
-        for resto in /etc/apt/apt.conf.d/zz-99-ci-ubuntu-????????; do
-          anterior="/etc/apt/${resto##*/zz-99-}"
-          [ -f "$resto" ] && [ ! -e "$anterior" ] || continue
-          grep -Fxq "Dir::Etc::sourceparts \"$anterior\";" "$resto" || continue
-          sudo rm -f "$resto" || exit 1
-        done
+        sudo find -P /etc/apt -mindepth 1 -maxdepth 1 -regextype posix-extended \
+          -type d -regex '/etc/apt/ci-ubuntu-[a-zA-Z0-9]{8}' -exec rm -rf -- {} + || exit 1
 
         # Sin errexit, cada preparación se comprueba a mano y falla cerrada: apt
         # nunca corre sin esta configuración ni con unas fuentes a medio reescribir.
@@ -133,7 +129,11 @@ runs:
         trap 'exit 130' INT
         trap 'exit 143' TERM
         sudo chmod 755 "$carpeta" || exit 1
-        printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\n' "$carpeta" \
+        printf '%s\n' \
+          'Dir::Etc::sourcelist "/dev/null";' \
+          "Dir::Etc::sourceparts \"$carpeta\";" \
+          'Acquire::List-Cleanup "false";' \
+          'APT::Get::List-Cleanup "false";' \
           | sudo tee "$conf_fuentes" > /dev/null || exit 1
         bash "$GITHUB_ACTION_PATH/fuentes-ubuntu.sh" "$VERSION_CODENAME" \
           || { echo "::error::No se pudieron rehacer las fuentes de Ubuntu: no se ejecuta apt."; exit 1; }

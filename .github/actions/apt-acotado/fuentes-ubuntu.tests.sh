@@ -2,8 +2,8 @@
 # Tests de fuentes-ubuntu.sh con apt de verdad (apt-get indextargets, sin red y
 # sin root) sobre un directorio temporal: sources.list, sources.list.d, la lista
 # de espejos y el llavero son ficheros del test, y APT_CONFIG apunta apt a ellos.
-# Los casos de composición ejecutan además apuntar_fuentes_a tal como está en
-# action.yml (la reescritura de espejo que la acción hace si Azure no responde).
+# Los casos de composición ejecutan el desvío, la limpieza y la reescritura
+# de espejo de action.yml.
 #
 # Casos: fichero vacío (actions/runner-images#15501), estrofa con Enabled: no,
 # repositorio de terceros con las mismas suites, Ubuntu entero en otro fichero,
@@ -23,9 +23,13 @@ fallos=0
 ok()  { echo "ok   $1"; }
 mal() { echo "FAIL $1"; fallos=$((fallos + 1)); }
 
-# apuntar_fuentes_a, sacada de action.yml sin la sangría del bloque run.
+# Bloques de la acción. Un cambio de formato no debe dejar un caso vacío.
 apuntar="$(sed -n '/^        apuntar_fuentes_a() {$/,/^        }$/p' "$dir/action.yml" | sed -E 's/^        //')"
 [ -n "$apuntar" ] || { echo "FAIL no se encontró apuntar_fuentes_a en action.yml"; exit 1; }
+desvio="$(sed -n '/^        printf /,/^          | sudo tee "\$conf_fuentes" /p' "$dir/action.yml")"
+[[ "$desvio" == *'| sudo tee "$conf_fuentes" > /dev/null || exit 1' ]] || { echo "FAIL no se encontró el desvío en action.yml"; exit 1; }
+limpiar="$(sed -n '/^        limpiar_fuentes() {$/,/^        }$/p' "$dir/action.yml")"
+[[ "$limpiar" == *'        }' ]] || { echo "FAIL no se encontró limpiar_fuentes en action.yml"; exit 1; }
 
 # Prepara un apt aislado en $t y deja las variables del guion apuntando a él.
 preparar() {
@@ -42,8 +46,8 @@ Dir::Etc::sourceparts "$t/parts";
 Dir::State::lists "$t/lists";
 EOF
 }
-ejecutar() { # [$1 = guion]; deja la salida en $t/salida y devuelve su código
-  APT_CONFIG="$t/apt.conf" FUENTES_UBUNTU="$t/parts/ubuntu.sources" \
+ejecutar() { # [$1 = guion, $2 = destino]; deja la salida en $t/salida y devuelve su código
+  APT_CONFIG="$t/apt.conf" FUENTES_UBUNTU="${2:-$t/parts/ubuntu.sources}" \
     ESPEJOS_UBUNTU="$t/apt-mirrors.txt" LLAVERO_UBUNTU="$t/llavero.gpg" SUDO="" \
     bash "${1:-$guion}" "$codename" > "$t/salida" 2>&1
 }
@@ -140,6 +144,31 @@ preparar
 rm -f "$t/llavero.gpg"
 caso "sin llavero: falla sin escribir" \
   '! ejecutar && [ ! -s "$t/parts/ubuntu.sources" ] && grep -qF "No está el llavero" "$t/salida"'
+
+# 11. Cada entrada de Microsoft delata la pérdida de una de las dos directivas.
+probar_desvio() (
+  sudo() { "$@"; }
+  local activos
+  carpeta="$t/ci-ubuntu"
+  fuentes="$carpeta/ubuntu.sources"
+  conf_fuentes="$t/apt.conf.d/zz-99-ci-apt-acotado-fuentes"
+  mkdir "$carpeta" "$t/apt.conf.d" || return 1
+  printf 'Dir::Etc::parts "%s/apt.conf.d";\nDir::Etc::main "/dev/null";\n' "$t" >> "$t/apt.conf"
+  printf 'deb %s %s main\n' "$terceros" "$codename" > "$t/sources.list"
+  printf 'deb %s %s-security main\n' "$terceros" "$codename" > "$t/parts/terceros.list"
+  ve "$codename" "$terceros" && ve "${codename}-security" "$terceros" || return 1
+
+  eval "$desvio" && eval "$limpiar" || return 1
+  ejecutar "$guion" "$fuentes" && activos="$(indices)" || return 1
+  echo "$activos" >> "$t/salida"
+  grep -qxF "deb Packages $codename $espejo" <<< "$activos" \
+    && grep -qxF "deb Packages ${codename}-security $espejo" <<< "$activos" \
+    && ! grep -Fq packages.microsoft.com <<< "$activos" \
+    && APT_CONFIG="$t/apt.conf" apt-config dump | grep -ixF 'APT::Get::List-Cleanup "false";' > /dev/null \
+    && limpiar_fuentes && [ ! -e "$conf_fuentes" ] && [ ! -e "$carpeta" ]
+)
+preparar
+caso "desvío: solo Ubuntu, sin purgar otros índices y sin restos al limpiar" 'probar_desvio'
 
 # Mutaciones: el mutante va en un directorio propio junto a elegir-espejo.sh.
 mutar() { # $1 = expresión de sed; imprime la ruta del mutante o falla si no cambió nada
