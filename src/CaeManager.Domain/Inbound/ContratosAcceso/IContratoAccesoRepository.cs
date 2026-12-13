@@ -14,6 +14,9 @@ public interface IContratoAccesoRepository
     /// </summary>
     Task<ContratoAcceso?> ObtenerBloqueandoCierreAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Comprueba la asignación del Trabajador y la bloquea frente a retirada o rechazo hasta el fin de la transacción.</summary>
+    Task<bool> ComprobarAsignacionBloqueandoRetiradaAsync(Guid contratoId, Guid trabajadorId, CancellationToken cancellationToken = default);
+
     Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     void Agregar(ContratoAcceso contrato);

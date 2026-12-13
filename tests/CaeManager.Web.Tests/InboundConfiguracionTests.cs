@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Security.Claims;
 using Bunit;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
@@ -30,6 +33,16 @@ public class InboundConfiguracionTests : BunitContext
     private readonly GobiernoFalso _gobierno = new();
     private readonly MediadorPorFuncion _mediador;
     private Func<ObtenerConfiguracionInboundQuery, ConfiguracionInboundDto?> _leer = _ => null;
+    private Func<CambiarInterruptorCadenaInboundCommand, Result> _cambiar = _ => throw new InvalidOperationException();
+    private readonly PermisoGobierno _permiso = new();
+
+    private sealed class PermisoGobierno : IAutorizacionInbound
+    {
+        public Task<bool> Respuesta { get; set; } = Task.FromResult(true);
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            capacidad == CapacidadInbound.GobernarInbound ? Respuesta : Task.FromResult(false);
+    }
 
     public InboundConfiguracionTests()
     {
@@ -38,8 +51,11 @@ public class InboundConfiguracionTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<IServicioReglasAviso>(_ => _reglas);
         Services.AddScoped<IServicioGobiernoInbound>(_ => _gobierno);
-        _mediador = new MediadorPorFuncion(p => _leer((ObtenerConfiguracionInboundQuery)p));
+        _mediador = new MediadorPorFuncion(p => p is CambiarInterruptorCadenaInboundCommand cambio
+            ? _cambiar(cambio) : _leer((ObtenerConfiguracionInboundQuery)p));
         Services.AddSingleton<ISender>(_mediador);
+        Services.AddSingleton<IAutorizacionInbound>(_permiso);
+        Services.AddScoped<PuertaAccesoDatos>();
         Services.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
         this.ConRolDeEscritura(Roles.Administrador);
     }
@@ -253,8 +269,9 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Las_cadenas_se_leen_aunque_la_convalidacion_no_este_disponible()
+    public void Sin_capacidad_de_gobierno_la_lectura_disponible_no_ofrece_acciones()
     {
+        _permiso.Respuesta = Task.FromResult(false);
         _leer = _ => Lectura(ConfiguracionInboundTenant.PorOmision());
 
         var cut = Render<GobiernoDeInbound>();
@@ -262,8 +279,272 @@ public class InboundConfiguracionTests : BunitContext
         cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura");
         cut.Find(".contenedor-pagina").TextContent.Should().Contain("La convalidación entre organizaciones aún no está disponible.")
             .And.NotContain("Estos ajustes no están disponibles").And.NotContain("Conservas Moncayo");
-        cut.FindAll("[data-pieza=quien-gestiona], [data-pieza=convalidacion], [data-pieza=aviso-vista-previa], [role=switch], button:not([data-abrir-atajos]), input")
+        cut.FindAll("[data-pieza=quien-gestiona], [data-pieza=convalidacion], [data-pieza=aviso-vista-previa], [role=switch], button:not([data-abrir-atajos]), input, select")
             .Should().BeEmpty();
+    }
+
+    private IRenderedComponent<GobiernoDeInbound> ConCadenas(ConfiguracionInboundTenant configuracion)
+    {
+        _leer = q => Lectura(configuracion, q.AntesDeVersion);
+        _cambiar = cambio =>
+        {
+            configuracion.CambiarModo(cambio.Cadena, cambio.Modo, Autor, Instante);
+            return Result.Exito();
+        };
+        return Render<GobiernoDeInbound>();
+    }
+
+    private static AngleSharp.Dom.IElement ElegirModo(IRenderedComponent<GobiernoDeInbound> cut, CadenaInbound cadena, ModoCadena modo)
+    {
+        var fila = $"[data-pieza=cadenas] tbody tr:nth-child({(int)cadena})";
+        cut.Find($"{fila} button").Click();
+        cut.Find($"{fila} select").Change(modo.ToString());
+        return cut.Find($"{fila} button");
+    }
+
+    [Fact]
+    public void Las_diez_cadenas_envian_los_tres_modos_con_la_version_vista_y_actualizan_el_historial()
+    {
+        var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
+        var version = 0;
+        foreach (var cadena in Enum.GetValues<CadenaInbound>())
+        {
+            foreach (var modo in new[] { ModoCadena.SoloProponer, ModoCadena.Activa, ModoCadena.Apagada })
+            {
+                var boton = ElegirModo(cut, cadena, modo);
+                boton.TextContent.Trim().Should().Be(modo == ModoCadena.Apagada ? "Apagar automatización" : "Guardar modo");
+                _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().HaveCount(version);
+                boton.Click();
+
+                _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Last()
+                    .Should().Be(new CambiarInterruptorCadenaInboundCommand(cadena, modo, version));
+                version++;
+                var historial = cut.FindAll("[data-pieza=historial-cadenas] tbody tr");
+                historial.Should().HaveCount(version);
+                var fila = cut.FindAll("[data-pieza=cadenas] tbody tr")[(int)cadena - 1];
+                historial[0].Children[2].TextContent.Should().Be(fila.Children[0].TextContent);
+                historial[0].Children[4].TextContent.Should().Be(fila.Children[1].TextContent.Trim());
+            }
+        }
+        _gobierno.Guardadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Guardar_desde_una_pagina_anterior_vuelve_al_cambio_reciente()
+    {
+        var cut = ConCadenas(ConCambios(101));
+        cut.Find("[data-pieza=historial-cadenas] button").Click();
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Single().VersionEsperada.Should().Be(101);
+        cut.Find("[data-pieza=historial-cadenas] tbody td").TextContent.Should().Be("102");
+        cut.Find("[data-pieza=historial-cadenas] button").TextContent.Trim().Should().Be("Ver cambios anteriores");
+    }
+
+    [Fact]
+    public async Task Volver_al_mismo_modo_no_envia_comando_ni_deja_registro_aunque_se_invoque_el_boton()
+    {
+        var cut = ConCadenas(ConCambios(1));
+        ElegirModo(cut, CadenaInbound.CierreDelDia, ModoCadena.SoloProponer);
+        cut.Find("[data-pieza=cadenas] select").Change(nameof(ModoCadena.Activa));
+        var guardar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Guardar modo", StringComparison.Ordinal));
+        guardar.Instance.Deshabilitado.Should().BeTrue();
+
+        await cut.InvokeAsync(() => guardar.Instance.OnClick.InvokeAsync());
+
+        _mediador.Enviadas.Should().ContainSingle();
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void El_conflicto_muestra_el_modo_que_gano_en_la_misma_fila_y_no_reintenta()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var cut = ConCadenas(configuracion);
+        _cambiar = cambio =>
+        {
+            configuracion.CambiarModo(cambio.Cadena, ModoCadena.SoloProponer, Autor, Instante);
+            return Result.Fallo(ConfiguracionInboundErrores.Conflicto);
+        };
+
+        ElegirModo(cut, CadenaInbound.ContratoFinalizado, ModoCadena.Activa).Click();
+
+        cut.Find("[data-pieza=cadenas] tbody tr:nth-child(2) td:nth-child(2)").TextContent.Should()
+            .Contain("Otra persona").And.Contain("Solo proponer").And.Contain("«Activa»");
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Versión 1.");
+        cut.FindAll("[data-pieza=cadenas] select").Should().BeEmpty();
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false, "revise tu acceso")]
+    [InlineData(true, "Valida no está vigente")]
+    public void La_denegacion_al_guardar_retira_las_acciones_y_conserva_la_lectura(bool sinLineaInbound, string aviso)
+    {
+        var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
+        _cambiar = _ => Result.Fallo(sinLineaInbound ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain(aviso);
+        cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select").Should().BeEmpty();
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().BeEmpty();
+        _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().ContainSingle();
+        VolverARecientes(cut);
+    }
+
+    [Theory]
+    [InlineData("Tenant.Suspendido", "solicitar la reactivación")]
+    [InlineData("Comercial.Suspendido", "solicitar la reactivación")]
+    [InlineData("Comercial.SoloLectura", "pago pendiente")]
+    [InlineData("Autorizacion.SoloLectura", "Tu rol solo permite consultar", true)]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", "Esta sesión privilegiada es de solo lectura", true)]
+    [InlineData("Autorizacion.ComandoInboundSinLineaInbound", "Valida no está vigente", true)]
+    public void El_rechazo_previo_al_guardado_explica_como_salir_sin_exponer_el_error(string codigo, string aviso, bool ofreceRecientes = false)
+    {
+        var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
+        _cambiar = _ => Result.Fallo(Error.Crear(codigo, "Detalle interno"));
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain(aviso)
+            .And.NotContain("Administrador").And.NotContain("Detalle interno");
+        cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select").Should().BeEmpty();
+        if (ofreceRecientes) VolverARecientes(cut);
+    }
+
+    private void VolverARecientes(IRenderedComponent<GobiernoDeInbound> cut)
+    {
+        var recientes = cut.Find("[data-pieza=historial-cadenas] button");
+        recientes.TextContent.Trim().Should().Be("Volver a los cambios más recientes");
+        recientes.Click();
+        _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().HaveCount(2)
+            .And.OnlyContain(q => q.AntesDeVersion == null);
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task La_seleccion_obsoleta_impide_que_la_paginacion_reactive_la_edicion()
+    {
+        var cut = ConCadenas(ConCambios(101));
+        var anteriores = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Ver cambios anteriores", StringComparison.Ordinal)).Instance.OnClick;
+        _cambiar = _ => Result.Fallo(Error.Crear("Contexto.SeleccionObsoleta", "Detalle interno"));
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await cut.InvokeAsync(() => anteriores.InvokeAsync());
+
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Vuelve a cargar la página").And.NotContain("Detalle interno");
+        cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select, [data-pieza=historial-cadenas] button").Should().BeEmpty();
+        _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("ConfiguracionInbound.Invalida")]
+    [InlineData("Autorizacion.Desconocida")]
+    public void Un_cambio_rechazado_muestra_el_aviso_localizado_y_recarga_sin_reintentar(string codigo)
+    {
+        var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
+        _cambiar = _ => Result.Fallo(Error.Crear(codigo, "Detalle interno"));
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+
+        cut.Find("[data-pieza=cadenas] tbody tr").TextContent.Should().Contain("No se pudo guardar el modo").And.NotContain("Detalle interno");
+        cut.Find("[data-pieza=cadenas] button").HasAttribute("disabled").Should().BeFalse();
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
+        _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task El_doble_clic_con_el_comando_pendiente_solo_envia_un_comando()
+    {
+        var pausa = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorPorFuncion(p => p is CambiarInterruptorCadenaInboundCommand
+            ? pausa.Task : _leer((ObtenerConfiguracionInboundQuery)p));
+        Services.AddSingleton<ISender>(mediador);
+        var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
+        var guardar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Guardar modo", StringComparison.Ordinal)).Instance.OnClick;
+
+        // Los dos eventos ya estaban en cola antes de deshabilitar el botón. Aún no ha empezado la recarga.
+        await cut.InvokeAsync(async () =>
+        {
+            var primero = guardar.InvokeAsync();
+            var segundo = guardar.InvokeAsync();
+            try
+            {
+                mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
+                mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().ContainSingle();
+            }
+            finally
+            {
+                pausa.SetResult(Result.Exito());
+            }
+            await Task.WhenAll(primero, segundo);
+        });
+        mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task El_doble_clic_con_la_recarga_en_curso_solo_envia_un_comando()
+    {
+        var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
+        var guardar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Guardar modo", StringComparison.Ordinal)).Instance.OnClick;
+        var pausa = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _permiso.Respuesta = pausa.Task;
+
+        var primero = cut.InvokeAsync(() => guardar.InvokeAsync());
+        var segundo = cut.InvokeAsync(() => guardar.InvokeAsync());
+        try
+        {
+            await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=cadenas] select").HasAttribute("disabled").Should().BeTrue());
+        }
+        finally
+        {
+            pausa.SetResult(true);
+        }
+        await Task.WhenAll(primero, segundo);
+
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Si_se_pierde_la_respuesta_tras_guardar_se_consulta_el_resultado_sin_repetir_el_cambio()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var cut = ConCadenas(configuracion);
+        _cambiar = cambio =>
+        {
+            configuracion.CambiarModo(cambio.Cadena, cambio.Modo, Autor, Instante);
+            throw new TimeoutException();
+        };
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+
+        cut.Find("[data-pieza=cadenas] tbody td:nth-child(2)").TextContent.Should().Contain("Activa").And.Contain("No se recibió la respuesta");
+        cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().ContainSingle();
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Si_falla_la_recarga_tras_guardar_se_bloquea_la_edicion_hasta_recuperar_la_version()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var cut = ConCadenas(configuracion);
+        _leer = _ => throw new TimeoutException();
+
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+
+        cut.Find("[data-pieza=cadenas] [role=alert]").TextContent.Should().Contain("No se pudo comprobar el modo actual");
+        cut.FindAll("[data-pieza=cadenas] button").Should().HaveCount(10).And.OnlyContain(b => b.HasAttribute("disabled"));
+        _leer = _ => Lectura(configuracion);
+        cut.Find("[data-pieza=historial-cadenas] button").Click();
+
+        cut.Find("[data-pieza=cadenas] button").HasAttribute("disabled").Should().BeFalse();
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Versión 1.");
+        _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
     }
 
     [Fact]
@@ -362,10 +643,10 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Solo lectura", "aún no está disponible", "Termina la jornada", "Apagada", "Solo proponer")]
-    [InlineData("ca-ES", "Només lectura", "encara no està disponible", "Acaba la jornada", "Desactivada", "Només proposar")]
+    [InlineData("es-ES", "Cambiar modo", "aún no está disponible", "Termina la jornada", "Apagada", "Solo proponer", "no quita los bloqueos de acceso ni las revocaciones")]
+    [InlineData("ca-ES", "Canvia el mode", "encara no està disponible", "Acaba la jornada", "Desactivada", "Només proposar", "no elimina els bloquejos d’accés ni les revocacions")]
     public void Todas_las_cadenas_y_modos_tienen_rotulo_en_la_tabla_y_el_historial(
-        string cultura, string lectura, string pendiente, string cierre, string apagada, string proponer)
+        string cultura, string accion, string pendiente, string cierre, string apagada, string proponer, string aviso)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -381,7 +662,9 @@ public class InboundConfiguracionTests : BunitContext
             var cut = Render<GobiernoDeInbound>();
 
             cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(Enum.GetValues<CadenaInbound>().Length);
-            cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain(lectura).And.Contain(pendiente)
+            foreach (var fila in cut.FindAll("[data-pieza=cadenas] tbody tr"))
+                fila.QuerySelector("button")!.GetAttribute("aria-label").Should().Be($"{accion} de «{fila.Children[0].TextContent.Trim()}»");
+            cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain(accion).And.Contain(pendiente).And.Contain(aviso)
                 .And.NotContain("Sin información").And.NotContain("Sense informació");
             cut.Find("[data-pieza=historial-cadenas]").TextContent.Should().Contain(cierre).And.Contain(apagada).And.Contain(proponer)
                 .And.NotContain("Sin información").And.NotContain("Sense informació");
@@ -543,6 +826,8 @@ public class InboundConfiguracionTests : BunitContext
         servicios.AddLocalization();
         servicios.AddLogging();
         servicios.AddSingleton<ISender>(_mediador);
+        servicios.AddSingleton<IAutorizacionInbound>(_permiso);
+        servicios.AddScoped<PuertaAccesoDatos>();
         CaeManager.Web.Features.Inbound.InboundServicios.Registrar(servicios);
         using var proveedor = servicios.BuildServiceProvider();
 

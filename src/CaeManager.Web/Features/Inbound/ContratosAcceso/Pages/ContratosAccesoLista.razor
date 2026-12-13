@@ -207,5 +207,6 @@
                         Version="@(_renovando?.Contrato.Version ?? Guid.Empty)" FinActual="@_renovando?.Contrato.FechaFin"
                         Empresa="@_renovando?.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
 
-<AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Origen="_origenAlta" OnCreado="AltaCreadaAsync" />
+<AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Origen="_origenAlta"
+                          OnCreado="AltaCreadaAsync" OnCreados="AltaAgrupadaCreadaAsync" OnConfirmacionIncierta="CargarAsync" />
 </LimiteDeErrores>
