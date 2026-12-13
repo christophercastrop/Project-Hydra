@@ -1,6 +1,6 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Requerimientos muestra los requisitos con
+   (fin y notas, condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Requerimientos muestra los requisitos con
    sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
@@ -86,6 +86,10 @@
                     @if (PuedeEditarCondiciones)
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _editandoCondiciones = true; }">@Textos["AccionEditar"]</Boton>
+                    }
+                    @if (PuedeEditarFinONotas)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _editandoFinYNotas = true; }">@Textos[ClaveEditarFinYNotas]</Boton>
                     }
                     @if (PuedeFinalizar)
                     {
@@ -178,7 +182,11 @@
             </section>
         }
 
-        @if (!string.IsNullOrWhiteSpace(contrato.Notas))
+        @if (!contrato.NotasVisibles)
+        {
+            <p class="inbound-secundario">@Textos["NotasOcultas"]</p>
+        }
+        else if (!string.IsNullOrWhiteSpace(contrato.Notas))
         {
             <p class="inbound-notas" data-pieza="notas-contrato">@contrato.Notas</p>
         }
@@ -219,6 +227,13 @@
 
     <DialogoVincularContrato Visible="_vinculando" VisibleChanged="v => _vinculando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
                              Fila="@f" OnVinculado="VinculadoAsync" OnFallo="RefrescarTrasFalloAsync" OnActualizar="CargarAsync" />
+
+    @if (_editandoFinYNotas && PuedeEditarFinONotas)
+    {
+        <EditarFinYNotasContratoDrawer @key="f.Contrato.Id" Contrato="f.Contrato" Titulo="@Textos[ClaveEditarFinYNotas]"
+                                      NombresPorParticipacion="_nombresPorParticipacion" VisibleChanged="v => _editandoFinYNotas = v"
+                                      OnGuardado="FinYNotasGuardadosAsync" OnRecargar="RecargarEdicionAsync" />
+    }
 
     <EditarCondicionesContratoDrawer Visible="_editandoCondiciones" VisibleChanged="v => _editandoCondiciones = v" Contrato="@f.Contrato"
                                      OnGuardado="CondicionesGuardadasAsync" OnFallo="RefrescarTrasFalloAsync" />

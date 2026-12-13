@@ -357,7 +357,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.
     /// Para acortarlo hay que cargar las Participaciones. Ninguna activa puede empezar después del nuevo fin.
     /// </summary>
-    public void Actualizar(DateOnly? fechaFin, string? notas, Guid usuarioId, DateTime ahoraUtc)
+    public void Actualizar(DateOnly? fechaFin, CambioNotasContrato notas, Guid usuarioId, DateTime ahoraUtc)
     {
         ExigirEstado("editar", EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
         var cambiaFin = fechaFin != FechaFin;
@@ -367,12 +367,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
             && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
             throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
-        if (notas?.Length > LongitudMaximaNotas)
+        if (notas.Valor?.Length > LongitudMaximaNotas)
             throw new ArgumentException($"Las notas no pueden superar {LongitudMaximaNotas} caracteres.", nameof(notas));
 
         if (cambiaFin)
             CambiarFin(fechaFin, OrigenCambioVigencia.Edicion, usuarioId, ahoraUtc);
-        EstablecerNotas(notas);
+        if (notas.SeFijan)
+            EstablecerNotas(notas.Valor);
     }
 
     /// <summary>

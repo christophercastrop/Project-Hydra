@@ -152,7 +152,7 @@ public class ContratoAccesoTests
             .Should().Throw<ArgumentException>().WithParameterName("fechaFin");
 
         var contrato = Contrato(Fin);
-        FluentActions.Invoking(() => contrato.Actualizar(Inicio.AddDays(-1), null, Usuario, Ahora))
+        FluentActions.Invoking(() => contrato.Actualizar(Inicio.AddDays(-1), CambioNotasContrato.Conservar, Usuario, Ahora))
             .Should().Throw<ArgumentException>().WithParameterName("fechaFin");
         contrato.FechaFin.Should().Be(Fin, "un cambio rechazado no toca el contrato");
         contrato.HistorialVigencia.Should().BeEmpty();
@@ -169,7 +169,7 @@ public class ContratoAccesoTests
 
         FluentActions.Invoking(() => Contrato(notas: limite + "a"))
             .Should().Throw<ArgumentException>().WithParameterName("notas");
-        FluentActions.Invoking(() => Contrato().Actualizar(null, limite + "a", Usuario, Ahora))
+        FluentActions.Invoking(() => Contrato().Actualizar(null, CambioNotasContrato.Fijar(limite + "a"), Usuario, Ahora))
             .Should().Throw<ArgumentException>().WithParameterName("notas");
     }
 
@@ -178,7 +178,7 @@ public class ContratoAccesoTests
     {
         var contrato = Contrato(Fin, "Antes");
 
-        contrato.Actualizar(null, "Después", Usuario, Ahora);
+        contrato.Actualizar(null, CambioNotasContrato.Fijar("Después"), Usuario, Ahora);
 
         contrato.FechaFin.Should().BeNull();
         contrato.Notas.Should().Be("Después");
@@ -192,11 +192,38 @@ public class ContratoAccesoTests
     }
 
     [Fact]
+    public void Conservar_al_cambiar_el_fin_y_vaciar_expresamente_son_operaciones_distintas()
+    {
+        var contrato = Contrato(Fin, "Antes");
+        contrato.Actualizar(null, CambioNotasContrato.Conservar, Usuario, Ahora);
+        contrato.Notas.Should().Be("Antes");
+        contrato.FechaFin.Should().BeNull();
+
+        contrato.Actualizar(null, CambioNotasContrato.Fijar(null), Usuario, Ahora);
+        contrato.Notas.Should().BeNull();
+        contrato.HistorialVigencia.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Finalizado_no_admite_ni_vaciar_las_notas_ni_editar_el_fin_conservandolas()
+    {
+        var contrato = Contrato(Fin, "Antes");
+        contrato.Finalizar(Inicio);
+
+        FluentActions.Invoking(() => contrato.Actualizar(Fin, CambioNotasContrato.Fijar(null), Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => contrato.Actualizar(null, CambioNotasContrato.Conservar, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        contrato.Notas.Should().Be("Antes");
+        contrato.FechaFin.Should().Be(Fin);
+    }
+
+    [Fact]
     public void Actualizar_sin_cambiar_el_fin_no_escribe_historial()
     {
         var contrato = Contrato(Fin, "Antes");
 
-        contrato.Actualizar(Fin, "Después", Usuario, Ahora);
+        contrato.Actualizar(Fin, CambioNotasContrato.Fijar("Después"), Usuario, Ahora);
 
         contrato.Notas.Should().Be("Después");
         contrato.HistorialVigencia.Should().BeEmpty();
@@ -207,7 +234,7 @@ public class ContratoAccesoTests
     {
         var contrato = Contrato(Fin);
 
-        FluentActions.Invoking(() => contrato.Actualizar(Fin.AddDays(1), null, Guid.Empty, Ahora))
+        FluentActions.Invoking(() => contrato.Actualizar(Fin.AddDays(1), CambioNotasContrato.Conservar, Guid.Empty, Ahora))
             .Should().Throw<ArgumentException>().WithParameterName("registradoPorUsuarioId");
         contrato.FechaFin.Should().Be(Fin);
         contrato.HistorialVigencia.Should().BeEmpty();
@@ -595,8 +622,8 @@ public class ContratoAccesoTests
 
         var otro = CerradoPorLaVersionAnterior();
         FluentActions.Invoking(() => otro.Renovar(Fin.AddMonths(1), Usuario, Ahora)).Should().Throw<InvalidOperationException>();
-        FluentActions.Invoking(() => otro.Actualizar(Fin.AddMonths(1), null, Usuario, Ahora)).Should().Throw<InvalidOperationException>();
-        FluentActions.Invoking(() => otro.Actualizar(Fin, "Notas", Usuario, Ahora)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => otro.Actualizar(Fin.AddMonths(1), CambioNotasContrato.Conservar, Usuario, Ahora)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => otro.Actualizar(Fin, CambioNotasContrato.Fijar("Notas"), Usuario, Ahora)).Should().Throw<InvalidOperationException>();
         FluentActions.Invoking(() => otro.FijarCondiciones(CondicionesContratoAcceso.SinFijar)).Should().Throw<InvalidOperationException>();
         otro.FechaFin.Should().Be(Fin);
         otro.HistorialVigencia.Should().BeEmpty();
@@ -657,7 +684,7 @@ public class ContratoAccesoTests
         EstadoContratoAcceso estado, bool notas, bool fin)
     {
         var soloNotas = EnEstado(estado);
-        var editarNotas = () => soloNotas.Actualizar(Fin, "Nueva nota", Usuario, Ahora);
+        var editarNotas = () => soloNotas.Actualizar(Fin, CambioNotasContrato.Fijar("Nueva nota"), Usuario, Ahora);
         if (notas)
         {
             editarNotas();
@@ -672,7 +699,7 @@ public class ContratoAccesoTests
         foreach (var nuevoFin in new DateOnly?[] { Fin.AddMonths(2), Fin.AddDays(-5), null })
         {
             var contrato = EnEstado(estado);
-            var cambiarFin = () => contrato.Actualizar(nuevoFin, null, Usuario, Ahora);
+            var cambiarFin = () => contrato.Actualizar(nuevoFin, CambioNotasContrato.Conservar, Usuario, Ahora);
             if (fin)
             {
                 cambiarFin();
@@ -751,7 +778,7 @@ public class ContratoAccesoTests
         var contrato = Contrato(Fin);
         var auditable = (IAccionAuditoriaPropia)contrato;
 
-        contrato.Actualizar(Fin.AddDays(1), "Notas", Usuario, Ahora);
+        contrato.Actualizar(Fin.AddDays(1), CambioNotasContrato.Fijar("Notas"), Usuario, Ahora);
         auditable.ConsumirAccionAuditoria().Should().BeNull("Editar queda como «Modificado»");
 
         contrato.Finalizar(Inicio.AddDays(5));
