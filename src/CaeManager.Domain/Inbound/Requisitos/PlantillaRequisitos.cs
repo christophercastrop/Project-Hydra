@@ -6,8 +6,8 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 
 /// <summary>
 /// Plantilla de requisitos del Tenant TCE (CA-1; plan backend Inbound § 2.3): lo que pide a quien entra por una Actividad
-/// o un riesgo del catálogo base, por un Centro propio o como exigencia de un Cliente empresarial propio (N3, D-15). Las
-/// capas se resuelven al leer (B-15); la plantilla no se copia al contrato de acceso.
+/// o un riesgo del catálogo base, por el puesto del Trabajador, por un Centro propio o como exigencia de un Cliente
+/// empresarial propio (N3, D-15). Las capas se resuelven al leer (B-15). La plantilla no se copia al contrato de acceso.
 ///
 /// <para>
 /// <b>Una referencia por plantilla</b>, la de su <see cref="Tipo"/>, y una sola plantilla activa por referencia (índices
@@ -30,6 +30,8 @@ public sealed class PlantillaRequisitos : EntidadBase
 
     public Guid? RiesgoId { get; private set; }
 
+    public Guid? PuestoId { get; private set; }
+
     public Guid? CentroId { get; private set; }
 
     /// <summary>Empresa del Tenant TCE que es su Cliente empresarial, en una plantilla de exigencias.</summary>
@@ -51,6 +53,14 @@ public sealed class PlantillaRequisitos : EntidadBase
         if (!actividad.Activa)
             throw new InvalidOperationException("Una Actividad retirada del catálogo base no recibe plantilla nueva.");
         return new PlantillaRequisitos(TipoPlantillaRequisitos.PorActividad) { ActividadId = actividad.Id };
+    }
+
+    public static PlantillaRequisitos ParaPuesto(PuestoCatalogo puesto)
+    {
+        ArgumentNullException.ThrowIfNull(puesto);
+        if (!puesto.Activo)
+            throw new InvalidOperationException("Un puesto retirado del catálogo base no recibe plantilla nueva.");
+        return new PlantillaRequisitos(TipoPlantillaRequisitos.PorPuesto) { PuestoId = puesto.Id };
     }
 
     public static PlantillaRequisitos ParaRiesgo(RiesgoCatalogo riesgo)

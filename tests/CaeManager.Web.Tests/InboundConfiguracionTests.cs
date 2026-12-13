@@ -837,7 +837,7 @@ public class InboundConfiguracionTests : BunitContext
 
         // La pestaña «Requerimientos» del detalle del contrato monta el panel: lo fija el marcado, y no un test que renderice el panel suelto.
         var detalle = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src/CaeManager.Web/Features/Inbound/ContratosAcceso/Pages/ContratoAccesoDetalle.razor"));
-        detalle.Should().Contain("<PanelRequerimientosContrato ContratoId=\"@contrato.Id\" FechaFin=\"@contrato.FechaFin\"");
+        detalle.Should().Contain("<PanelRequerimientosContrato @key=\"claves.De(contrato.Id)\" ContratoId=\"@contrato.Id\" FechaFin=\"@contrato.FechaFin\"");
     }
 
     private static string RaizDelRepositorio()
@@ -998,6 +998,30 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Eliminadas.Should().BeEmpty();
         Avisos.Should().BeEmpty();
         cut.Markup.Should().NotContain("Se eliminará la regla").And.NotContain("Añadir regla de aviso");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "(sin asunto)", "(sin cuerpo)")]
+    [InlineData("ca-ES", "(sense assumpte)", "(sense cos)")]
+    public void La_vista_previa_localiza_el_asunto_y_el_cuerpo_vacios(string cultura, string asunto, string cuerpo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var regla = Regla("Aviso") with { Asunto = "", Cuerpo = " " };
+            _reglas.Datos = ReglasEjemplo() with { Reglas = [regla] };
+            var cut = Render<ReglasAvisoInbound>();
+
+            cut.Find("[aria-label='Editar la regla Aviso']").Click();
+
+            cut.Find(".ra-correo-a").TextContent.Should().Be(asunto);
+            cut.Find(".ra-correo-t").TextContent.Should().Be(cuerpo);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

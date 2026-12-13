@@ -21,8 +21,8 @@ namespace CaeManager.Web.Components.Layout;
 /// ve una lista ajena.</param>
 /// <param name="LineaInboundVigente">El Producto Contratado del Tenant beneficiario tiene activa la línea Inbound
 /// (<see cref="ILineaInboundVigente"/>). Es el gate de la sección «Inbound»; sin la línea no hay grupo.</param>
-/// <param name="EsTenantTecInbound">El Tenant activo, como Tenant TEC, tiene al menos un contrato de acceso vinculado, en cualquier
-/// estado (<see cref="IEsTenantTecInbound"/>; bloqueo de usabilidad n.º 4, opción A, que sustituye a D6). Es el gate del grupo
+/// <param name="EsTenantTecInbound">El Tenant TEC tiene contratos visibles o puede gestionar la lectura de sus documentos
+/// (<see cref="IEsTenantTecInbound"/>). Es la condición del grupo
 /// «Mis Clientes», independiente de <paramref name="LineaInboundVigente"/>: el Tenant TEC no necesita la línea.</param>
 public sealed record ContextoMenuLateral(
     ClaimsPrincipal Usuario,
@@ -257,9 +257,8 @@ public static class CatalogoMenuLateral
             c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound),
 
         // «Mis Clientes» (demo de Inbound, pieza P4): el menú del Tenant TEC, la Empresa contratista que autoriza la lectura de
-        // sus documentos. Gate propio e independiente de la línea Inbound (ContextoMenuLateral.EsTenantTecInbound: al menos un
-        // contrato de acceso vinculado, en cualquier estado; bloqueo de usabilidad n.º 4, opción A, que sustituye a D6, y
-        // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
+        // sus documentos. EsTenantTecInbound exige ParticipanteTec y conserva «Quién lee» aunque se oculte el último
+        // contrato si queda lectura que gestionar. Es independiente de la línea Inbound. Solo el
         // Administrador, el rol que autorizan sus cinco
         // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Mis contratos de acceso, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
@@ -391,8 +390,7 @@ public static class CatalogoMenuLateral
         // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores y, de AF-15b, MisIngresos.razor).
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
-        // Contratos de acceso (#179, maqueta A3Contratos): la entrada hereda del grupo la condición (al menos un contrato de acceso
-        // vinculado, en cualquier estado) y el rol Administrador, como MisContratosAcceso.razor; no lleva condición propia.
+        // Contratos de acceso (#179, maqueta A3Contratos). La entrada hereda del grupo EsTenantTecInbound y el rol Administrador.
         // Icono «adjunto», no el «solicitud» de la maqueta: ya lo usa «inbound-contratos» y un test exige un icono propio por enlace.
         // shortcut: sin contador de contratos pendientes (la maqueta lo dibuja), no hay Query que lo dé; añadirlo cuando exista.
         new("inbound-mis-contratos-acceso", "inbound-tec", "inbound/mis-contratos-acceso", "adjunto", "MenuInboundMisContratosAcceso",

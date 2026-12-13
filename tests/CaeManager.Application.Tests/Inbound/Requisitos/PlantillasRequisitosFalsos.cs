@@ -15,7 +15,7 @@ public class PlantillaRequisitosRepositorioFalso : IPlantillaRequisitosRepositor
 
     public Task<bool> ExisteActivaAsync(TipoPlantillaRequisitos tipo, Guid referenciaId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Plantillas.Any(p => p.Activa && p.Tipo == tipo
-            && (p.ActividadId ?? p.RiesgoId ?? p.CentroId ?? p.ClienteEmpresarialId) == referenciaId));
+            && (p.ActividadId ?? p.RiesgoId ?? p.CentroId ?? p.ClienteEmpresarialId ?? p.PuestoId) == referenciaId));
 
     public void Agregar(PlantillaRequisitos plantilla) => Plantillas.Add(plantilla);
 }

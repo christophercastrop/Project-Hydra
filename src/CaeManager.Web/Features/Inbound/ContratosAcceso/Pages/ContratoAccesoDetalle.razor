@@ -1,7 +1,7 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (fin y notas, condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Requerimientos muestra los requisitos con
-   sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
+   (fin y notas, condiciones, renovar, finalizar, eliminar, vincular con la Empresa contratista e invitarla al alta).
+   Requerimientos muestra los requisitos con sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -12,8 +12,17 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
+@inject IStringLocalizer<TextosActividadesContrato> TextosActividades
 
 <LimiteDeErrores Pagina="this">
+@{
+    // Una respuesta de la visita anterior tampoco vale si se vuelve al mismo contrato.
+    var visita = _visita;
+    Task SiSigueEnLaFicha(Func<Task> accion)
+    {
+        return visita == _visita ? accion() : Task.CompletedTask;
+    }
+}
 <PageTitle>@(_fila?.EmpresaNombre ?? Textos["TituloPagina"]) — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{(_fila?.EmpresaNombre ?? Textos["TituloPagina"])} — {Marca.Nombre}")" />
 
@@ -41,6 +50,8 @@
     else
     {
         var contrato = _fila.Contrato;
+        var empresa = EmpresaDelContrato;
+        string? AvisoDeOtraFicha(string mensaje) { return visita == _visita ? null : Textos["AvisoOtroContrato", empresa, mensaje].Value; }
         <CabeceraIdentidad Titulo="@(_fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)" Kicker="@Textos["Kicker"]">
             <Datos>
                 <div class="inbound-datos-contrato" data-pieza="datos-contrato">
@@ -123,17 +134,44 @@
                     <dt>@Textos["VincCuenta"]</dt><dd>@Textos["VincSinVincular"]</dd>
                 }
             </dl>
+            @if (MostrarInvitacion)
+            {
+                <div data-pieza="invitacion-alta">
+                    @if (EstadoInvitacion is { } estadoInvitacion)
+                    {
+                        <p class="inbound-secundario" role="status">@estadoInvitacion</p>
+                    }
+                    @if (FaltaContacto)
+                    {
+                        <p class="inbound-aviso" role="note">@Textos["InvSinContacto"]</p>
+                    }
+                    @if (_avisoInvitacion is not null)
+                    {
+                        <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
+                        @if (!_envioSinEstado)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeAbrirDialogo)" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
+                        }
+                    }
+                    @if (PuedeInvitar)
+                    {
+                        <SoloConEscritura>
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Invitar)">@BotonInvitacion</Boton>
+                        </SoloConEscritura>
+                    }
+                </div>
+            }
             @if (Vinculado && TextoCorregirVinculo is { } textoCorregir)
             {
                 <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@textoCorregir</span></p>
             }
         </section>
 
-        @if (Pendientes > 0)
+        @if (Pendientes != 0)
         {
             <p class="inbound-aviso" role="status">@Textos[Pendientes == 1 ? "AsigAvisoUna" : "AsigAviso", Pendientes] @Textos["AsigPrivacidad"]</p>
         }
-        @if (_pestanaActiva == PestanaTrabajadores && _asignaciones is { Count: > 0 })
+        @if (_pestanaActiva == PestanaTrabajadores && _asignaciones is { Count: not 0 })
         {
             <section class="inbound-kpis" aria-label="@Textos["AsigTitulo"]" data-pieza="kpis-contrato">
                 <div class="inbound-kpi">
@@ -192,25 +230,37 @@
         }
 
         <Pestanas Definiciones="_pestanas" PestanaActiva="@_pestanaActiva" PestanaActivaChanged="CambiarPestana" EtiquetaGrupo="@Textos["EtiquetaPestanas"]">
+            @{ var claves = new ClavesDeHermanos(); }
             @if (_pestanaActiva == PestanaRequerimientos)
             {
                 @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
-                <PanelRequerimientosContrato ContratoId="@contrato.Id" FechaFin="@contrato.FechaFin"
+                <PanelRequerimientosContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" FechaFin="@contrato.FechaFin"
                                              SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
             }
             else if (_pestanaActiva == PestanaTrabajadores)
             {
-                <PanelAsignacionesContrato @key="contrato.Id" Contrato="@contrato" Empresa="@EmpresaDelContrato" Centro="@_fila.CentroNombre"
+                <PanelAsignacionesContrato @key="claves.De(contrato.Id)" Contrato="@contrato" Empresa="@EmpresaDelContrato" Centro="@_fila.CentroNombre"
                                            Filas="_asignaciones" PuedeEscribir="_puedeEscribir" ErrorCarga="_errorAsignaciones"
-                                           Resultado="ResultadoPanel" AlDecidir="TrasDecidirAsync"
-                                           HoraLectura="@_horaAsignaciones" Actualizar="ActualizarTrabajadoresAsync" />
-                <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Revision="_revisionTrabajadores" />
+                                           Resultado="ResultadoPanel" AlDecidir="resultado => SiSigueEnLaFicha(() => TrasDecidirAsync(resultado))"
+                                           HoraLectura="@_horaAsignaciones" Actualizar="id => SiSigueEnLaFicha(() => ActualizarTrabajadoresAsync(id))" />
+                <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
+                                           Revision="_revisionTrabajadores" AvisoDeOtraFicha="AvisoDeOtraFicha" />
+            }
+            else if (_pestanaActiva == PestanaActividades)
+            {
+                <PanelActividadesContrato @key="claves.De(contrato.Id)" @ref="_actividades" Contrato="contrato" PuedeEscribir="_puedeEscribir"
+                                          DialogoCabeceraAbierto="DialogoCabeceraAbierto" AlActualizar="id => SiSigueEnLaFicha(() => ActualizarActividadesAsync(id))"
+                                          AlReleer="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))" AvisoDeOtraFicha="AvisoDeOtraFicha" />
             }
             else if (_pestanaActiva == PestanaParticipaciones)
             {
-                <PanelParticipacionesContrato @key="contrato.Id" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
-                                              Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
-                                              PuedeEscribir="_puedeEscribir" AlActualizar="ActualizarParticipacionesAsync" />
+                <PanelParticipacionesContrato @key="claves.De(contrato.Id)" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
+                                              Contrato="contrato" Serie="_serie" NombresPorParticipacion="_nombresPorParticipacion"
+                                              PuedeEscribir="_puedeEscribir" AlActualizar="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))"
+                                              AvisoDeOtraFicha="AvisoDeOtraFicha" />
+                <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
+                                               Serie="_serie" Asignaciones="_asignaciones" ParticipacionInicial="_participacionHistorial"
+                                               AlElegirParticipacion="id => { if (visita == _visita) _participacionHistorial = id; }" />
             }
             else
             {
@@ -223,26 +273,33 @@
 
 @if (_fila is { } f)
 {
-    <DialogoRenovarContrato Visible="_renovando" VisibleChanged="v => _renovando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
-                            FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
+    var clavesDialogos = new ClavesDeHermanos();
+    <DialogoRenovarContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"
+                            ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre"
+                            OnRenovado="fecha => SiSigueEnLaFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
 
-    <DialogoVincularContrato Visible="_vinculando" VisibleChanged="v => _vinculando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
-                             Fila="@f" OnVinculado="VinculadoAsync" OnFallo="RefrescarTrasFalloAsync" OnActualizar="CargarAsync" />
+    <DialogoVincularContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
+                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" OnVinculado="() => SiSigueEnLaFicha(VinculadoAsync)"
+                             OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" OnActualizar="() => SiSigueEnLaFicha(CargarAsync)" />
 
     @if (_editandoFinYNotas && PuedeEditarFinONotas)
     {
-        <EditarFinYNotasContratoDrawer @key="f.Contrato.Id" Contrato="f.Contrato" Titulo="@Textos[ClaveEditarFinYNotas]"
-                                      NombresPorParticipacion="_nombresPorParticipacion" VisibleChanged="v => _editandoFinYNotas = v"
-                                      OnGuardado="FinYNotasGuardadosAsync" OnRecargar="RecargarEdicionAsync" />
+        <EditarFinYNotasContratoDrawer @key="clavesDialogos.De((nameof(EditarFinYNotasContratoDrawer), f.Contrato.Id))" Contrato="f.Contrato"
+                                      Titulo="@Textos[ClaveEditarFinYNotas]" NombresPorParticipacion="_nombresPorParticipacion"
+                                      VisibleChanged="v => { if (visita == _visita) _editandoFinYNotas = v; }"
+                                      OnGuardado="id => SiSigueEnLaFicha(() => FinYNotasGuardadosAsync(id))"
+                                      OnRecargar="id => SiSigueEnLaFicha(() => RecargarEdicionAsync(id))" />
     }
 
-    <EditarCondicionesContratoDrawer Visible="_editandoCondiciones" VisibleChanged="v => _editandoCondiciones = v" Contrato="@f.Contrato"
-                                     OnGuardado="CondicionesGuardadasAsync" OnFallo="RefrescarTrasFalloAsync" />
+    <EditarCondicionesContratoDrawer @key="clavesDialogos.De(f.Contrato.Id)" Visible="_editandoCondiciones" Contrato="@f.Contrato"
+                                     VisibleChanged="v => { if (visita == _visita) _editandoCondiciones = v; }"
+                                     OnGuardado="() => SiSigueEnLaFicha(CondicionesGuardadasAsync)" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
 
-    <DialogoConfirmacion Visible="_accion != AccionContrato.Ninguna" VisibleChanged="CerrarAccion" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
-                         TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@Textos["BotonCancelar"]"
-                         VarianteConfirmar="VarianteBoton.Destructivo"
-                         EnProgreso="_enProgreso" OnConfirmar="ConfirmarAccionAsync">
+    <DialogoConfirmacion @key="clavesDialogos.De(f.Contrato.Id)" Visible="_accion != AccionContrato.Ninguna"
+                         VisibleChanged="v => { if (visita == _visita) CerrarAccion(v); }" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
+                         TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@(_accion == AccionContrato.Invitar ? Textos["InvCancelar"] : Textos["BotonCancelar"])"
+                         VarianteConfirmar="@(_accion == AccionContrato.Invitar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
+                         EnProgreso="_enProgreso" OnConfirmar="() => SiSigueEnLaFicha(ConfirmarAccionAsync)">
         @if (_errorAccion is not null)
         {
             <p class="campo-mensaje-error" role="alert" data-pieza="error-accion">@_errorAccion</p>

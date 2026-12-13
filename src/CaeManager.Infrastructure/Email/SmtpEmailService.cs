@@ -294,6 +294,7 @@ public class SmtpEmailService(
         var buzon = WebUtility.HtmlEncode(config.BuzonRemitente ?? string.Empty);
         var pie = tipo switch
         {
+            TipoAvisoCorreo.InvitacionAltaTec => """<a href="https://talveg.es">talveg.es</a>""",
             TipoAvisoCorreo.Seguridad =>
                 $"""
                  Este aviso se envía siempre por seguridad y no se puede desactivar.<br>

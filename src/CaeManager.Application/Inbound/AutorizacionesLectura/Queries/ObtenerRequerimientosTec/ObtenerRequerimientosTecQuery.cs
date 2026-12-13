@@ -204,7 +204,9 @@ public class ObtenerRequerimientosTecQueryHandler(
         // C-1: una reasignación entre X-2 y EF no puede separar el «No aplica» de la asignación que se evalúa.
         var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
         {
-            var contratoYCentro = filas.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
+            // Una capa individual nunca se reparte entre todos los Trabajadores del contrato.
+            var delContrato = filas.Where(r => r.CapaPlantilla != nameof(TipoPlantillaRequisitos.PorPuesto)).ToList();
+            var contratoYCentro = delContrato.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
             var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
             var asignaciones = contratos.Count == 0 ? [] : await contexto.AsignacionesTrabajadorContratoAcceso
                 .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
@@ -212,7 +214,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                         || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
                 .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
                 .ToListAsync(ct);
-            return (filas, asignaciones
+            return (delContrato, asignaciones
                 .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId))
                     && tenantTcePorContrato.TryGetValue(a.ContratoAccesoId, out var tenantTceId)
                     && a.TenantTceId == tenantTceId)

@@ -130,6 +130,12 @@ public static class ApplicationServiceCollectionExtensions
             CaeManager.Application.Plataforma.RegistroLecturaSesionPrivilegiadaNoDisponible>();
         services.TryAddScoped<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada,
             CaeManager.Application.Plataforma.CoordenadaSesionPrivilegiadaAusente>();
+        services.AddScoped<PuedeConsultarInvitacionesAltaTec>(sp =>
+        {
+            // Incluso caducada, la selección mantiene cae_app_soporte, sin lectura de invitaciones.
+            var coordenada = sp.GetRequiredService<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada>();
+            return () => !coordenada.HaySeleccionada;
+        });
         services.AddScoped<IAutorizacionEscrituraEfectiva, AutorizacionEscrituraEfectiva>();
         services.AddScoped<CaeManager.Application.Comercial.LineaOutbound.IEstadoLineaOutbound,
             CaeManager.Application.Comercial.LineaOutbound.EstadoLineaOutboundService>();

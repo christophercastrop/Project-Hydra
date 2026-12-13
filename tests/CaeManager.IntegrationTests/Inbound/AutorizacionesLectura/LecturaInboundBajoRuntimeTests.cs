@@ -633,6 +633,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
             // TCE los calcula la función con la condición de X-1.
             ["app_inbound_senalar"] = "p_tipo text, p_id uuid",
+            // #184: el despachador de Sistema solo presenta el evento pendiente del Tenant TEC.
+            ["app_inbound_recuperar_senal"] = "p_evento uuid",
             // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): el contrato y su Version; el Tenant TCE, el
             // Usuario y el CIF los toma la función.
             ["app_inbound_vincular_contrato_por_cif"] = "p_contrato uuid, p_version uuid",
@@ -803,6 +805,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_participacion_asignable(uuid)", "SELECT * FROM public.app_inbound_tec_participacion_asignable(NULL)")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
+    [InlineData("app_inbound_recuperar_senal(uuid)", "SELECT public.app_inbound_recuperar_senal(NULL)")]
     [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
     [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
     [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
@@ -2156,13 +2159,16 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     // cae_app_runtime con contexto firmado, salvo con propietarioFirmado: identidad propietaria con el mismo contexto firmado,
     // para las funciones que aún no conceden EXECUTE a cae_app_runtime (app_inbound_perfiles_del_contrato hasta la PR 2b).
     private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null,
-        bool propietarioFirmado = false, IInterceptor? interceptor = null, List<string>? consultas = null)
+        bool propietarioFirmado = false, IInterceptor? interceptor = null, List<string>? consultas = null,
+        IActorAuditoria? actorAuditoria = null)
     {
         usuarioActual ??= usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (actorAuditoria is not null)
+            opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(actorAuditoria));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (interceptor is not null)
             opciones.AddInterceptors(interceptor);

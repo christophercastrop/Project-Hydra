@@ -382,7 +382,39 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_lectura_sigue_a_la_participacion_del_Tenant_TEC_y_no_a_la_columna_del_contrato()
+    public Task La_lectura_sigue_a_la_participacion_del_Tenant_TEC_y_no_a_la_columna_del_contrato() =>
+        ComprobarParticipacionAsync(async (tenant, usuario) =>
+            (await LeerComoRuntimeAsync(tenant, usuario)).Select(f => f.ContratoAccesoId).Distinct().ToList(),
+            incluyeFuturas: false);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public Task Contratos_vinculados_incluye_la_Participacion_futura_y_la_oculta_desde_la_retirada_sin_duplicar_el_contrato(
+        int diasHastaRetirada) =>
+        ComprobarParticipacionAsync(async (tenant, usuario) =>
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var transaccion = await conexion.BeginTransactionAsync();
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+                local: true, transaccion: transaccion);
+            await using (var identidad = new NpgsqlCommand("SELECT session_user::text || '/' || current_user::text;", conexion, transaccion))
+                ((string)(await identidad.ExecuteScalarAsync())!).Should().Be("cae_app_runtime/cae_app_runtime");
+
+            // La lista también incluye otros estados del contrato. Contar todas las filas del contrato en prueba, sin DISTINCT.
+            await using var comando = new NpgsqlCommand(
+                """SELECT "ContratoAccesoId" FROM public.app_inbound_tec_contratos_vinculados() WHERE "ContratoAccesoId" = @contrato""",
+                conexion, transaccion);
+            comando.Parameters.AddWithValue("contrato", _activo);
+            await using var lector = await comando.ExecuteReaderAsync();
+            var ids = new List<Guid>();
+            while (await lector.ReadAsync())
+                ids.Add(lector.GetGuid(0));
+            return ids;
+        }, incluyeFuturas: true, diasHastaRetirada: diasHastaRetirada);
+
+    private async Task ComprobarParticipacionAsync(Func<Guid, Guid, Task<List<Guid>>> leer, bool incluyeFuturas, int diasHastaRetirada = 0)
     {
         // IN-44, parte 2b3 (D3). El contrato no cambia en toda la prueba: Activo, en fechas y con su columna
         // "TenantContratistaId" en el Tenant TEC. Lo que cambia es la participación, con la identidad propietaria y con el
@@ -397,16 +429,20 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             comando.Parameters.AddWithValue("contrato", _activo);
             if (sql.Contains("@usuario", StringComparison.Ordinal))
                 comando.Parameters.AddWithValue("usuario", usuario);
+            if (sql.Contains("@dias", StringComparison.Ordinal))
+                comando.Parameters.AddWithValue("dias", diasHastaRetirada);
             (await comando.ExecuteNonQueryAsync()).Should().Be(1, sql);
         }
 
-        async Task<List<Guid>> Contratos() =>
-            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.ContratoAccesoId).Distinct().ToList();
+        Task<List<Guid>> Contratos() => leer(_tec.Id, _usuarioTec);
 
         (await Contratos()).Should().Equal([_activo], "control: con la participación del alta, Activa y empezada, se lee");
 
         await Participaciones($"""UPDATE public."ParticipacionesContratoAcceso" SET "FechaAlta" = {hoy} + 1 WHERE "ContratoAccesoId" = @contrato""");
-        (await Contratos()).Should().BeEmpty("una participación que aún no ha empezado no da lectura al Tenant TEC");
+        if (incluyeFuturas)
+            (await Contratos()).Should().Equal([_activo], "el Tenant TEC ya puede preparar el contrato");
+        else
+            (await Contratos()).Should().BeEmpty("una Participación futura aún no da lectura documental al Tenant TEC");
 
         await Participaciones(
             """
@@ -419,25 +455,34 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         (await Contratos()).Should().BeEmpty("una participación Anulada nunca da lectura, tampoco con el alta ya pasada");
 
         // La Empresa contratista vuelve con una participación nueva: nace con el Tenant TEC del contrato (disparador de la parte 2b1).
-        await Participaciones(
+        Task NuevaParticipacionActiva() => Participaciones(
             $"""
             INSERT INTO public."ParticipacionesContratoAcceso"
                 ("Id", "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", "Estado", "FechaAlta", "TenantId",
                  "Version", "CreadoEnUtc", "EstaEliminado")
             SELECT gen_random_uuid(), "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", 'Activa', {hoy}, "TenantId",
                    gen_random_uuid(), now(), false
-              FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato
+              FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Anulada'
             """);
+        await NuevaParticipacionActiva();
         (await Contratos()).Should().Equal([_activo], "la participación nueva, Activa desde hoy, vuelve a dar lectura");
-        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty("y solo a su Tenant TEC");
+        (await leer(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty("y solo a su Tenant TEC");
 
         await Participaciones(
             $"""
             UPDATE public."ParticipacionesContratoAcceso"
-               SET "Estado" = 'Retirada', "FechaRetirada" = {hoy}, "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
+               SET "Estado" = 'Retirada', "FechaRetirada" = {hoy} + @dias, "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
              WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Activa'
             """);
-        (await Contratos()).Should().BeEmpty("el día de su retirada la participación ya no da lectura (D3)");
+        if (diasHastaRetirada == 0)
+            (await Contratos()).Should().BeEmpty("el día de su retirada la Participación deja de contar");
+        else
+        {
+            (await Contratos()).Should().Equal([_activo], "una retirada con efecto mañana aún permite ver el contrato");
+            await NuevaParticipacionActiva();
+            (await Contratos()).Should().Equal([_activo],
+                "la Participación Retirada con efecto mañana y la Activa desde hoy dan una sola fila del contrato");
+        }
 
         (await EstadoDelContratoAsync(_activo)).Should().Be(("Activo", false, false, (Guid?)_tec.Id),
             "control: el contrato sigue Activo, sin cierre, sin baja y con su columna en el Tenant TEC; lo decide la participación");

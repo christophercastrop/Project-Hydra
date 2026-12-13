@@ -32,7 +32,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// individual vigente o con el contrato acabado): no hay texto para ese motivo.
 /// </para>
 /// </summary>
-public partial class PanelCredencialesContrato
+public partial class PanelCredencialesContrato : IDisposable
 {
     private enum DialogoCredencial
     {
@@ -65,6 +65,7 @@ public partial class PanelCredencialesContrato
 
     [Parameter] public Guid ContratoId { get; set; }
     [Parameter] public int Revision { get; set; }
+    [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
 
     /// <summary>La razón social de la Empresa contratista del contrato, para los textos que la nombran.</summary>
     [Parameter] public string? Empresa { get; set; }
@@ -89,6 +90,7 @@ public partial class PanelCredencialesContrato
     private DialogoCredencial _dialogo = DialogoCredencial.Ninguno;
     private TrabajadorCredencialDto? _sujeto;
     private bool _enProgreso;
+    private bool _desmontado;
     private string? _error;
     private bool _errorEmision;
     private MotivoRevocacionCredencial _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
@@ -285,13 +287,18 @@ public partial class PanelCredencialesContrato
                 // Si la relectura cerró la confirmación (la fila ya no se puede emitir), el error no tiene dónde verse.
                 if (_dialogo != DialogoCredencial.Emitir)
                 {
-                    ToastService.Mostrar(_error, TonoToast.Error);
+                    ToastService.Mostrar(AvisoDeOtraFicha?.Invoke(_error) ?? _error, TonoToast.Error);
                     _error = null;
                 }
                 return;
             }
 
             await LeerAsync();
+            if (AvisoDeOtraFicha?.Invoke(Textos["CredEmitidaTitulo"]) is { } aviso)
+            {
+                ToastService.Mostrar(aviso, TonoToast.Exito);
+                return;
+            }
             var emitida = _datos?.Trabajadores.FirstOrDefault(t =>
                 t.TenantOrigenId == sujeto.TenantOrigenId && t.TrabajadorOrigenId == sujeto.TrabajadorOrigenId)?.Credencial;
             // El diálogo de éxito habla del Trabajador de esta emisión, capturado al empezarla, no del que haya en _sujeto.
@@ -319,7 +326,8 @@ public partial class PanelCredencialesContrato
             }
 
             _dialogo = DialogoCredencial.Ninguno;
-            ToastService.Mostrar(Textos["CredToastRegenerada", resultado.Valor, SerieVigente(sujeto)], TonoToast.Exito);
+            var mensaje = Textos["CredToastRegenerada", resultado.Valor, SerieVigente(sujeto)].Value;
+            ToastService.Mostrar(AvisoDeOtraFicha?.Invoke(mensaje) ?? mensaje, TonoToast.Exito);
             await LeerAsync();
         });
     }
@@ -345,7 +353,11 @@ public partial class PanelCredencialesContrato
             var mensaje = Textos["CredToastRevocada", Textos[ClaveMotivo(motivo)].Value.ToLowerInvariant()];
             RetirarAvisoRevocacion();
             // «Emitir credencial» solo si la relectura deja emitir a ese Trabajador; si no, el aviso no ofrece nada.
-            if (PuedeEmitir(FilaDe(sujeto)))
+            if (AvisoDeOtraFicha?.Invoke(mensaje) is { } anterior)
+            {
+                ToastService.Mostrar(anterior, TonoToast.Exito);
+            }
+            else if (!_desmontado && PuedeEmitir(FilaDe(sujeto)))
             {
                 ToastService.Mostrar(mensaje, TonoToast.Exito, Textos["CredEmitir"], () => EmitirTrasRevocarAsync(sujeto));
                 if (ToastService.Mensajes.LastOrDefault() is { } aviso)
@@ -392,5 +404,16 @@ public partial class PanelCredencialesContrato
         {
             _enProgreso = false;
         }
+
+        var error = _errorEmision ? Textos["CredErrorEmitirTitulo"].Value : _error;
+        if (error is not null && AvisoDeOtraFicha?.Invoke(error) is { } aviso)
+            ToastService.Mostrar(aviso, TonoToast.Error);
+    }
+
+    public void Dispose()
+    {
+        _desmontado = true;
+        RetirarAvisoRevocacion();
+        GC.SuppressFinalize(this);
     }
 }

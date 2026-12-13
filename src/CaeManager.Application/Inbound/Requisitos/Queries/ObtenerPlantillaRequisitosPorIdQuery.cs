@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,7 +25,7 @@ public class ObtenerPlantillaRequisitosPorIdQueryHandler(IPlantillasRequisitosQu
 
         var plantilla = await PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro)
             .Include(p => p.Requisitos)
-            .FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == request.Id && p.Tipo != TipoPlantillaRequisitos.PorPuesto, cancellationToken);
         if (plantilla is null)
             return null;
 

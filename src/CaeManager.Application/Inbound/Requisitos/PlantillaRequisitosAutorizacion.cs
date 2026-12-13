@@ -72,7 +72,7 @@ public static class PlantillaRequisitosAutorizacion
     }
 
     internal static Guid ReferenciaDe(PlantillaRequisitos plantilla) =>
-        plantilla.ActividadId ?? plantilla.RiesgoId ?? plantilla.CentroId ?? plantilla.ClienteEmpresarialId
+        plantilla.ActividadId ?? plantilla.RiesgoId ?? plantilla.CentroId ?? plantilla.ClienteEmpresarialId ?? plantilla.PuestoId
         ?? throw new InvalidOperationException("Plantilla sin referencia.");
 
     /// <summary>Listas de cartera visibles; nulo es «sin restricción».</summary>

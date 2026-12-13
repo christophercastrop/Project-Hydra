@@ -34,7 +34,8 @@ public class ObtenerPlantillasRequisitosQueryHandler(IPlantillasRequisitosQueryC
         if (filtro is null)
             return new PaginaPlantillasRequisitos([], 0, pagina, tamano);
 
-        var consulta = PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro);
+        var consulta = PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro)
+            .Where(p => p.Tipo != TipoPlantillaRequisitos.PorPuesto);
         if (request.Tipo is { } tipo)
             consulta = consulta.Where(p => p.Tipo == tipo);
         if (!request.IncluirRetiradas)

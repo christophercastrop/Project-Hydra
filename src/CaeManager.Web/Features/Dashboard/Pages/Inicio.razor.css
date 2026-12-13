@@ -8,6 +8,10 @@
   Blazor no cruza entre componentes. Aquí solo entra lo que nadie más pinta.
 */
 
+.contenedor-pagina ::deep > .tarjeta + :is(.esqueleto, .estado-vacio, .aviso-sin-asignacion-cartera) {
+    margin-top: var(--space-6);
+}
+
 /*
   Cabecera: fecha de hoy + hora de la lectura, a la derecha del saludo (mockup
   "Inicio TALVEG"). Va dentro del slot Acciones de CabeceraPagina, que es una

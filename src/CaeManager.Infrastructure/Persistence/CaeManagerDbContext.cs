@@ -343,6 +343,7 @@ public partial class CaeManagerDbContext(
     public DbSet<ProyectoRequisito> ProyectosRequisitos => Set<ProyectoRequisito>();
     IQueryable<ProyectoRequisito> IRequisitosEventoQueryContext.ProyectosRequisitos => ProyectosRequisitos;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound> InvitacionesAltaTecInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
     // El filtro global ya quita los eliminados y los de otro Tenant; la condición explícita no depende de él.
     IQueryable<Guid> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.CentrosVigentes =>
@@ -385,6 +386,7 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaTrabajadores => AutorizacionesLecturaTrabajadores;
     public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador> PerfilesTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador>();
+    public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador> CorreccionesPerfilTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.CorreccionPerfilTrabajador>();
     // B-29: Información del Centro del Tenant TCE, sus versiones y los acuses de las Empresas contratistas (estos solo los
     // escribe la función definer del Tenant TEC; el runtime solo los lee).
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> DocumentosInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro>();
@@ -407,8 +409,8 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.ConsentimientosLecturaDocumental => ConsentimientosLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.RevocacionesLecturaTenantTce => RevocacionesLecturaTenantTce;
-    // B-21a (X-3): señales sin datos del Tenant TEC al Tenant TCE, que solo inserta app_inbound_senalar. Sin lector
-    // todavía: el procesador de señales es B-12b.
+    // X-3: app_inbound_senalar entrega el aviso inmediato al Tenant TCE y app_inbound_recuperar_senal recupera
+    // los avisos de Documentos desde el Tenant TEC. El consumo en el Tenant TCE es independiente (B-12b).
     public DbSet<CaeManager.Domain.Inbound.Senales.SenalInbound> SenalesInbound => Set<CaeManager.Domain.Inbound.Senales.SenalInbound>();
     // B-21b (IN-D7 y D-4): índice de documentos por validar del Tenant TCE, solo metadatos. Sin escritor ni lector todavía:
     // lo escribe el procesador de señales (B-12b) y lo leen el selector de reclamación y la cola de Documentación pendiente.

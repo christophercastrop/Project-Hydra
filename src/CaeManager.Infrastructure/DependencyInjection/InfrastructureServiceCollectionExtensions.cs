@@ -46,6 +46,7 @@ using CaeManager.Infrastructure.Email;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Importacion;
+using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Integraciones;
@@ -512,7 +513,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IProyectoTecnicoRepository, ProyectoTecnicoRepository>();
         services.AddScoped<IProyectoRequisitoRepository, ProyectoRequisitoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IContratoAccesoRepository, ContratoAccesoRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IInvitacionAltaTecRepository, InvitacionAltaTecRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.IPerfilTrabajadorRepository, PerfilTrabajadorRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.ICorreccionPerfilTrabajadorRepository, CorreccionPerfilTrabajadorRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IConsentimientoLecturaRepository, ConsentimientoLecturaRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IDecisionesTenantTecRepository, DecisionesTenantTecRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ControlAcceso.IUsuarioControlAccesoCentroRepository, UsuarioControlAccesoCentroRepository>();
@@ -817,6 +820,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorPerfilesInbound, LectorPerfilesInboundEnBase>();
         // Señal sin datos X-3 (B-12): app_inbound_senalar, la emite el Tenant TEC tras subir un Documento o declarar un perfil.
         services.AddScoped<CaeManager.Application.Inbound.Senales.ISenalizadorInbound, CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase>();
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Infrastructure.Inbound.Senales.SuscriptorSenalesInbound>();
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound, CotejoCifInboundEnBase>();
         // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, con transacción propia.
@@ -1207,6 +1211,18 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<SmtpEmailService>();
         services.AddScoped<IEmailService>(sp =>
             ActivatorUtilities.CreateInstance<GuardaEnvioEmailService>(sp, sp.GetRequiredService<SmtpEmailService>()));
+
+        services.Configure<OpcionesInvitacionAltaTec>(configuration.GetSection(OpcionesInvitacionAltaTec.Seccion));
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.ICorreoInvitacionAltaTec>(sp =>
+        {
+            var invitacion = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesInvitacionAltaTec>>().Value;
+            var alta = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaeManager.Application.AltaAutonoma.AltaAutonomaOptions>>().Value;
+            var smtp = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SmtpEmailOptions>>().Value;
+            return new CorreoInvitacionAltaTec(
+                sp.GetRequiredService<IEmailService>(),
+                invitacion.Habilitada && alta.Habilitada,
+                UrlBasePublica.Normalizar(smtp.UrlBasePublica, exigirHttps: !entorno.IsDevelopment()));
+        });
 
         // Guarda de envío (C-04, decisión D-2): cerrada por defecto en todo entorno, porque staging
         // arranca como Production. Vale para SMTP y para Microsoft 365. Un valor inválido impide arrancar.
