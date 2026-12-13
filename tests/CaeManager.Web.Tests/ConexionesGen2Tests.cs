@@ -22,6 +22,7 @@ using CaeManager.Web.Features.Integraciones.Pages;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -41,9 +42,17 @@ public class ConexionesGen2Tests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization(); // el modal de línea es ModalFormulario, que localiza sus textos comunes
+        Services.AddScoped<AntiforgeryStateProvider, AntiforgeryDePrueba>();
         Services.AddSingleton<IOptions<Microsoft365GraphOptions>>(Options.Create(Opciones));
         Services.AddSingleton<ITenantActual>(new TenantActualFalso { TenantId = TenantDePrueba });
     }
+
+    private sealed class AntiforgeryDePrueba : AntiforgeryStateProvider
+    {
+        public override AntiforgeryRequestToken? GetAntiforgeryToken() => new("token-de-prueba", "__RequestVerificationToken");
+    }
+
+    private const string SelectorFormularioConexion = "form[action='/integraciones/conectar-microsoft365']";
 
     /// <summary>La configuración de Microsoft 365 de la página: con URL pública (se puede conectar) salvo que el test la vacíe.</summary>
     private Microsoft365GraphOptions Opciones { get; } = new()
@@ -288,7 +297,7 @@ public class ConexionesGen2Tests : BunitContext
 
     /// <summary>
     /// Sin la URL pública de la aplicación el endpoint de conectar no puede arrancar el flujo OAuth: la página no ofrece ni el
-    /// enlace ni los campos del propietario y lo explica, sin enseñar valores de configuración.
+    /// formulario ni los campos del propietario y lo explica, sin enseñar valores de configuración.
     /// </summary>
     [Theory]
     [InlineData(null)]
@@ -300,7 +309,7 @@ public class ConexionesGen2Tests : BunitContext
 
         var cut = Renderizar();
 
-        cut.FindAll("a.enlace-conectar-microsoft").Should().BeEmpty();
+        cut.FindAll(SelectorFormularioConexion).Should().BeEmpty();
         cut.FindAll(".acciones-conexion-buzon").Should().BeEmpty();
         var aviso = cut.Find("[data-testid=aviso-conexion-no-disponible]");
         aviso.GetAttribute("role").Should().Be("status");
@@ -314,10 +323,10 @@ public class ConexionesGen2Tests : BunitContext
     {
         var cut = Renderizar();
 
-        var enlace = cut.Find("a.enlace-conectar-microsoft");
-        enlace.GetAttribute("href").Should().StartWith("/integraciones/conectar-microsoft365");
-        enlace.GetAttribute("data-enhance-nav").Should().Be("false",
-            "página completa: la navegación mejorada seguiría el 302 a Microsoft con un fetch que la CSP bloquea");
+        var formulario = cut.Find(SelectorFormularioConexion);
+        formulario.GetAttribute("method").Should().Be("post");
+        formulario.QuerySelector("input[type=hidden][name=__RequestVerificationToken]")!
+            .GetAttribute("value").Should().Be("token-de-prueba");
         cut.FindAll("[data-testid=aviso-conexion-no-disponible]").Should().BeEmpty();
     }
 
@@ -349,11 +358,11 @@ public class ConexionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_enlace_de_Microsoft_y_las_acciones_tienen_estilo_local()
+    public void El_boton_de_Microsoft_y_las_acciones_tienen_estilo_local()
     {
         var cut = Renderizar();
 
-        cut.Find("a.enlace-conectar-microsoft").GetAttribute("href").Should().Be("/integraciones/conectar-microsoft365");
+        cut.Find($"{SelectorFormularioConexion} button.enlace-conectar-microsoft").GetAttribute("type").Should().Be("submit");
         var accionesBuzon = cut.FindAll(".acciones-conexion-buzon");
         accionesBuzon.Should().NotBeEmpty("el control positivo prueba que el bloque de acciones es observable");
         accionesBuzon.Should().ContainSingle();
@@ -363,22 +372,20 @@ public class ConexionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_enlace_de_Microsoft_sale_por_navegacion_completa_porque_redirige_fuera_del_sitio()
+    public void El_formulario_de_Microsoft_se_envia_con_navegacion_completa()
     {
-        // La navegación mejorada de Blazor haría fetch al endpoint, que responde 302 a login.microsoftonline.com,
-        // y la CSP (connect-src 'self') bloquearía el seguimiento: la barra cambiaría y la página no.
-        Renderizar().Find("a.enlace-conectar-microsoft").GetAttribute("data-enhance-nav").Should().Be("false");
+        Renderizar().Find(SelectorFormularioConexion).GetAttribute("data-enhance").Should().Be("false",
+            "el envío nativo carga el documento que continúa a Microsoft");
     }
 
     [Fact]
-    public void La_cabecera_tiene_subtitulo_corto_pie_y_conserva_el_explorador_tecnico_y_el_enlace_de_conexion()
+    public void La_cabecera_tiene_subtitulo_corto_pie_y_conserva_el_explorador_tecnico_y_el_boton_de_conexion()
     {
         var cut = Renderizar();
 
-        // «Añadir buzón» (E31) vive en Buzones, con su cajón de propietario; en Conexiones el enlace sigue junto a los selectores.
-        var conectar = cut.Find("a.enlace-conectar-microsoft");
-        conectar.TextContent.Trim().Should().Contain("Conectar buzón de Microsoft 365");
-        conectar.Closest(".acciones-conexion-buzon").Should().NotBeNull("el enlace sigue junto a los selectores de propietario");
+        var conectar = cut.Find($"{SelectorFormularioConexion} button");
+        conectar.TextContent.Trim().Should().Be("Conectar buzón de Microsoft 365 ↗");
+        conectar.Closest(".acciones-conexion-buzon").Should().NotBeNull("el botón sigue junto a los selectores de propietario");
 
         cut.Markup.Should().NotContain("solo lee", "TALVEG también envía con estas conexiones: el subtítulo no afirma un permiso que no es");
         cut.Markup.Should().Contain("Buzones de Microsoft 365 conectados a Comunicaciones.");
@@ -386,24 +393,28 @@ public class ConexionesGen2Tests : BunitContext
         cut.Find("p.pie-buzones").TextContent.Should().Contain("solo lo ve su propietario");
     }
     [Fact]
-    public async Task Los_selectores_de_propietario_son_excluyentes_y_conservan_la_url_correcta()
+    public async Task Los_selectores_de_propietario_son_excluyentes_y_envian_su_campo_de_formulario()
     {
         var cut = Renderizar();
         var selectores = cut.FindAll("select");
         selectores.Count.Should().BeGreaterThanOrEqualTo(2, "el control positivo prueba que los dos selectores están en el DOM");
 
-        selectores[0].Change(selectores[0].QuerySelectorAll("option")[1].GetAttribute("value"));
+        var empresaId = selectores[0].QuerySelectorAll("option")[1].GetAttribute("value");
+        selectores[0].Change(empresaId);
 
         cut.FindAll("select")[1].HasAttribute("disabled").Should().BeTrue();
-        cut.Find("a.enlace-conectar-microsoft").GetAttribute("href").Should().Contain("clienteId=");
+        cut.Find($"{SelectorFormularioConexion} input[name=clienteId]").GetAttribute("value").Should().Be(empresaId);
+        cut.FindAll($"{SelectorFormularioConexion} input[name=gestorPropietarioId]").Should().BeEmpty();
 
         selectores[0].Change(string.Empty);
-        await cut.InvokeAsync(() => Invocar(cut.Instance, "SeleccionarGestorPropietario", Guid.NewGuid().ToString()));
+        var gestorId = Guid.NewGuid().ToString();
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "SeleccionarGestorPropietario", gestorId));
         // La invocacion por reflexion no es un evento de la interfaz: sin repintar, el marcado sigue siendo el anterior.
         cut.Render();
 
         cut.FindAll("select")[0].HasAttribute("disabled").Should().BeTrue();
-        cut.Find("a.enlace-conectar-microsoft").GetAttribute("href").Should().Contain("gestorPropietarioId=");
+        cut.FindAll($"{SelectorFormularioConexion} input[name=clienteId]").Should().BeEmpty();
+        cut.Find($"{SelectorFormularioConexion} input[name=gestorPropietarioId]").GetAttribute("value").Should().Be(gestorId);
     }
 
     [Fact]

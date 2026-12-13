@@ -20,6 +20,7 @@ using CaeManager.Web.Features.Integraciones.Pages;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +43,13 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddScoped<AntiforgeryStateProvider, AntiforgeryDePrueba>();
         Services.AddSingleton<IOptions<Microsoft365GraphOptions>>(Options.Create(Opciones));
+    }
+
+    private sealed class AntiforgeryDePrueba : AntiforgeryStateProvider
+    {
+        public override AntiforgeryRequestToken? GetAntiforgeryToken() => new("token-de-prueba", "__RequestVerificationToken");
     }
 
     /// <summary>La configuración de Microsoft 365 de la página: con URL pública (se puede conectar) salvo que el test la vacíe.</summary>
@@ -1127,12 +1134,12 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
 
     /// <summary>
     /// El cajón trae los tres campos de propietario de Conexiones, con las Empresas y los Gestores CAE que carga al abrirse, y
-    /// «Continuar en Microsoft» navega a la URL de conectar con página completa: la navegación mejorada de Blazor haría un fetch
-    /// al endpoint y la CSP bloquearía el salto a Microsoft.
+    /// «Continuar en Microsoft» envía la elección con el formulario POST de página completa.
     /// </summary>
     [Fact]
-    public void El_cajon_trae_los_campos_de_propietario_y_Continuar_en_Microsoft_navega_con_forceLoad()
+    public void El_cajon_trae_los_campos_de_propietario_y_Continuar_en_Microsoft_envia_el_formulario()
     {
+        var modulo = JSInterop.SetupModule("./js/conectar-microsoft365.js");
         var gestora = new CuentaVisibleEnRol(Guid.NewGuid(), "Marta Gestora", "marta@ejemplo.test", null);
         var mediador = new MediadorBuzones
         {
@@ -1150,29 +1157,35 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cajon.QuerySelectorAll("input[type=email]").Should().ContainSingle();
 
         cut.Find("[role=dialog]").QuerySelectorAll("select")[1].Change(gestora.Id.ToString());
+        var formulario = cut.Find("[role=dialog] form");
+        formulario.GetAttribute("method").Should().Be("post");
+        formulario.GetAttribute("action").Should().Be("/integraciones/conectar-microsoft365");
+        formulario.GetAttribute("data-enhance").Should().Be("false");
+        formulario.QuerySelector("input[type=hidden][name=__RequestVerificationToken]")!
+            .GetAttribute("value").Should().Be("token-de-prueba");
+        formulario.QuerySelector("input[name=gestorPropietarioId]")!.GetAttribute("value").Should().Be(gestora.Id.ToString());
+        var guardia = cut.FindComponents<DrawerFormulario>().Single(c => c.Instance.Visible).Instance.HayCambios;
+        guardia().Should().BeTrue();
+
         cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Continuar en Microsoft").Click();
 
-        cut.WaitForAssertion(() => Services.GetRequiredService<BunitNavigationManager>().History.Should().ContainSingle());
-        var navegacion = Services.GetRequiredService<BunitNavigationManager>().History.Should().ContainSingle().Subject;
-        navegacion.Uri.Should().Be($"/integraciones/conectar-microsoft365?gestorPropietarioId={gestora.Id}");
-        navegacion.Options.ForceLoad.Should().BeTrue("página completa: sin navegación mejorada hacia el endpoint OAuth");
-        navegacion.State.Should().Be(NavigationState.Succeeded, "el guardián del cajón no detiene la salida que el propio cajón lanza");
+        cut.WaitForAssertion(() => modulo.VerifyInvoke("enviarFormulario"));
+        guardia().Should().BeFalse("el guardián del cajón deja continuar el envío confirmado");
         cut.FindComponents<PreguntaSalirSinGuardar>().Should().BeEmpty();
     }
 
     [Fact]
     public void Continuar_en_Microsoft_sin_eleccion_conecta_el_buzon_propio()
     {
+        var modulo = JSInterop.SetupModule("./js/conectar-microsoft365.js");
         var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
 
         cut.Find("[data-testid=anadir-buzon]").Click();
+        cut.FindAll("[role=dialog] form input[type=hidden]").Should().ContainSingle()
+            .Which.GetAttribute("name").Should().Be("__RequestVerificationToken");
         cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Continuar en Microsoft").Click();
 
-        cut.WaitForAssertion(() => Services.GetRequiredService<BunitNavigationManager>().History.Should().ContainSingle());
-        var navegacion = Services.GetRequiredService<BunitNavigationManager>().History.Should().ContainSingle().Subject;
-        navegacion.Uri.Should().Be("/integraciones/conectar-microsoft365");
-        navegacion.Options.ForceLoad.Should().BeTrue();
-        navegacion.State.Should().Be(NavigationState.Succeeded);
+        cut.WaitForAssertion(() => modulo.VerifyInvoke("enviarFormulario"));
     }
 
     /// <summary>El guardián del cajón es real: con una elección hecha y no enviada, «Cancelar» pregunta antes de perderla.</summary>

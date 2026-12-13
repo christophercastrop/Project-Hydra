@@ -34,7 +34,7 @@
     [Parameter] public IReadOnlyList<EmpresaParaElegir> Empresas { get; set; } = [];
     [Parameter] public IReadOnlyList<GestorParaElegir> Gestores { get; set; } = [];
 
-    /// <summary>Tras cada elección: quien contiene los campos repinta lo que depende de ella (el enlace de conectar).</summary>
+    /// <summary>Tras cada elección: quien contiene los campos repinta los valores que enviará el formulario.</summary>
     [Parameter] public EventCallback AlCambiar { get; set; }
 
     private Task Cambiar(Action cambio)

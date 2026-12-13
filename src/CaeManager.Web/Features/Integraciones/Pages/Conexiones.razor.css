@@ -17,8 +17,8 @@
 .acciones-lineas-whatsapp { display: flex; }
 
 .enlace-conectar-microsoft {
-    align-items: center; background: var(--color-primario-fondo); border: 1px solid var(--color-primario-fondo);
-    border-radius: var(--radius-md); color: var(--color-primario-texto); display: inline-flex; font: var(--font-label);
+    align-items: center; appearance: none; background: var(--color-primario-fondo); border: 1px solid var(--color-primario-fondo);
+    border-radius: var(--radius-md); color: var(--color-primario-texto); cursor: pointer; display: inline-flex; font: var(--font-label);
     gap: var(--space-2); justify-content: center; min-height: 2.5rem; padding: 0 var(--space-4); text-decoration: none;
 }
 .enlace-conectar-microsoft:hover { background: var(--color-primario-fondo-hover); border-color: var(--color-primario-fondo-hover); color: var(--color-primario-texto); }

@@ -5,7 +5,7 @@ using Xunit;
 namespace CaeManager.Web.Tests.Integraciones;
 
 /// <summary>
-/// La elección de propietario que comparten Conexiones y el cajón «Añadir buzón» de Buzones: qué URL de conectar sale de cada
+/// La elección de propietario que comparten Conexiones y el cajón «Añadir buzón» de Buzones: qué datos de formulario produce cada
 /// elección y qué elecciones se excluyen. Quien autoriza y valida sigue siendo <c>ConectarMicrosoft365Endpoints</c>.
 /// </summary>
 public class SeleccionPropietarioBuzonTests
@@ -14,44 +14,50 @@ public class SeleccionPropietarioBuzonTests
     private static readonly Guid GestorId = Guid.Parse("66666666-7777-8888-9999-000000000000");
 
     [Fact]
-    public void Sin_eleccion_la_URL_es_la_ruta_de_conectar_sin_parametros()
+    public void Sin_eleccion_no_hay_campos_de_propietario_que_enviar()
     {
         var seleccion = new SeleccionPropietarioBuzon();
 
-        seleccion.UrlConectar.Should().Be("/integraciones/conectar-microsoft365");
+        seleccion.EmpresaSeleccionadaId.Should().BeNull();
+        seleccion.GestorPropietarioId.Should().BeNull();
+        seleccion.BuzonCompartidoParaEnviar.Should().BeNull();
         seleccion.HayEleccion.Should().BeFalse();
     }
 
     [Fact]
-    public void Con_una_Empresa_cliente_la_URL_lleva_su_clienteId()
+    public void Con_una_Empresa_cliente_se_envia_su_identificador()
     {
         var seleccion = new SeleccionPropietarioBuzon();
 
         seleccion.SeleccionarCliente(ClienteId.ToString());
 
-        seleccion.UrlConectar.Should().Be($"/integraciones/conectar-microsoft365?clienteId={ClienteId}");
+        seleccion.EmpresaSeleccionadaId.Should().Be(ClienteId);
+        seleccion.GestorPropietarioId.Should().BeNull();
+        seleccion.BuzonCompartidoParaEnviar.Should().BeNull();
         seleccion.HayEleccion.Should().BeTrue();
     }
 
     [Fact]
-    public void Con_un_Gestor_CAE_la_URL_lleva_solo_su_gestorPropietarioId()
+    public void Con_un_Gestor_CAE_se_envia_solo_su_identificador()
     {
         var seleccion = new SeleccionPropietarioBuzon();
 
         seleccion.SeleccionarGestorPropietario(GestorId.ToString());
 
-        seleccion.UrlConectar.Should().Be($"/integraciones/conectar-microsoft365?gestorPropietarioId={GestorId}");
+        seleccion.GestorPropietarioId.Should().Be(GestorId);
+        seleccion.EmpresaSeleccionadaId.Should().BeNull();
+        seleccion.BuzonCompartidoParaEnviar.Should().BeNull();
         seleccion.HayEleccion.Should().BeTrue();
     }
 
     [Fact]
-    public void Con_un_compartido_la_URL_lleva_la_direccion_recortada_y_escapada()
+    public void Con_un_compartido_el_formulario_recibe_la_direccion_recortada()
     {
         var seleccion = new SeleccionPropietarioBuzon();
 
         seleccion.FijarBuzonCompartido("  cae+obra@empresa.test ");
 
-        seleccion.UrlConectar.Should().Be("/integraciones/conectar-microsoft365?buzonCompartido=cae%2Bobra%40empresa.test");
+        seleccion.BuzonCompartidoParaEnviar.Should().Be("cae+obra@empresa.test");
         seleccion.HayBuzonCompartido.Should().BeTrue();
     }
 
@@ -65,7 +71,7 @@ public class SeleccionPropietarioBuzonTests
         seleccion.FijarBuzonCompartido(valor);
 
         seleccion.HayEleccion.Should().BeFalse();
-        seleccion.UrlConectar.Should().Be("/integraciones/conectar-microsoft365");
+        seleccion.BuzonCompartidoParaEnviar.Should().BeNull();
     }
 
     [Fact]
@@ -94,12 +100,11 @@ public class SeleccionPropietarioBuzonTests
         seleccion.FijarBuzonCompartido("cae@empresa.test");
 
         seleccion.GestorPropietarioId.Should().BeNull();
-        seleccion.UrlConectar.Should().Be("/integraciones/conectar-microsoft365?buzonCompartido=cae%40empresa.test");
+        seleccion.BuzonCompartidoParaEnviar.Should().Be("cae@empresa.test");
     }
 
     /// <summary>
-    /// Los campos deshabilitan la combinación, pero la URL no la oculta: Empresa cliente y compartido viajan juntos y el endpoint
-    /// la rechaza con «buzon-compartido» sin pedir consentimiento a Microsoft.
+    /// Si una selección contiene ambos valores, el formulario los envía juntos y el endpoint rechaza la combinación.
     /// </summary>
     [Fact]
     public void Empresa_cliente_y_compartido_viajan_juntos_para_que_el_endpoint_los_rechace()
@@ -109,8 +114,8 @@ public class SeleccionPropietarioBuzonTests
 
         seleccion.FijarBuzonCompartido("cae@empresa.test");
 
-        seleccion.UrlConectar.Should().Be(
-            $"/integraciones/conectar-microsoft365?clienteId={ClienteId}&buzonCompartido=cae%40empresa.test");
+        seleccion.EmpresaSeleccionadaId.Should().Be(ClienteId);
+        seleccion.BuzonCompartidoParaEnviar.Should().Be("cae@empresa.test");
     }
 
     [Theory]
@@ -127,7 +132,7 @@ public class SeleccionPropietarioBuzonTests
 
         seleccion.GestorPropietarioId.Should().BeNull();
         seleccion.EmpresaSeleccionadaId.Should().BeNull();
-        seleccion.UrlConectar.Should().Be("/integraciones/conectar-microsoft365");
+        seleccion.HayEleccion.Should().BeFalse();
     }
 
     [Fact]
@@ -141,6 +146,6 @@ public class SeleccionPropietarioBuzonTests
 
         seleccion.HayEleccion.Should().BeFalse();
         seleccion.BuzonCompartido.Should().BeEmpty();
-        seleccion.UrlConectar.Should().Be("/integraciones/conectar-microsoft365");
+        seleccion.BuzonCompartidoParaEnviar.Should().BeNull();
     }
 }

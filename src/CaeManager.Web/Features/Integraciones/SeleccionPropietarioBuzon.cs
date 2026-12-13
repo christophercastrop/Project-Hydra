@@ -4,11 +4,9 @@ namespace CaeManager.Web.Features.Integraciones;
 public sealed record GestorParaElegir(Guid Id, string NombreCompleto);
 
 /// <summary>
-/// Quién será el propietario del buzón de Microsoft 365 que se va a conectar y a qué URL del flujo OAuth se navega. Es el
-/// estado y las reglas que Conexiones tenía en la propia página, sacados para que Conexiones y el cajón «Añadir buzón» de
-/// Buzones sean exactamente lo mismo: Empresa sin rol CAE (legado terminológico, E29), buzón personal de un Gestor CAE y buzón
-/// compartido son excluyentes entre sí, y la URL no cambia ni sus parámetros
-/// (<c>ConectarMicrosoft365Endpoints</c> sigue siendo quien autoriza y valida).
+/// Elección de propietario del buzón de Microsoft 365 que comparten los formularios POST de Conexiones y Buzones.
+/// Los campos de Empresa cliente, Gestor CAE y buzón compartido se excluyen en la interfaz.
+/// <c>ConectarMicrosoft365Endpoints</c> autoriza y valida los valores enviados.
 /// </summary>
 public sealed class SeleccionPropietarioBuzon
 {
@@ -34,7 +32,7 @@ public sealed class SeleccionPropietarioBuzon
     /// <summary>Empresa sin rol CAE y buzón personal son mutuamente excluyentes — elegir uno limpia el otro.</summary>
     public void SeleccionarCliente(string valor)
     {
-        EmpresaSeleccionadaId = Guid.TryParse(valor, out var id) ? id : null;
+        EmpresaSeleccionadaId = Guid.TryParse(valor, out var clienteId) ? clienteId : null;
         if (EmpresaSeleccionadaId is not null) GestorPropietarioId = null;
     }
 
@@ -51,20 +49,5 @@ public sealed class SeleccionPropietarioBuzon
         BuzonCompartido = string.Empty;
     }
 
-    public string UrlConectar
-    {
-        get
-        {
-            if (GestorPropietarioId is { } gestorId)
-                return $"{RutaConectar}?gestorPropietarioId={gestorId}";
-
-            var parametros = new List<string>();
-            if (EmpresaSeleccionadaId is { } clienteId)
-                parametros.Add($"clienteId={clienteId}");
-            if (HayBuzonCompartido)
-                parametros.Add($"buzonCompartido={Uri.EscapeDataString(BuzonCompartido.Trim())}");
-
-            return parametros.Count == 0 ? RutaConectar : $"{RutaConectar}?{string.Join('&', parametros)}";
-        }
-    }
+    public string? BuzonCompartidoParaEnviar => HayBuzonCompartido ? BuzonCompartido.Trim() : null;
 }

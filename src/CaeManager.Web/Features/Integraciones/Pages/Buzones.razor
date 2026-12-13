@@ -5,6 +5,7 @@
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @inherits CaeManager.Web.Components.PaginaIntegrableConfiguracionBase
 @using CaeManager.Domain.Integraciones
+@using CaeManager.Web.Features.Integraciones.Components
 @using CaeManager.Web.Features.Integraciones.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosBuzones> Textos
@@ -274,15 +275,17 @@
     </Pie>
 </Drawer>
 
-@* Cajón «Añadir buzón» (E31): los mismos campos y reglas que Conexiones. «Continuar en Microsoft» navega a la URL de conectar
-   con página completa; el consentimiento, el nonce y los permisos son del endpoint. El guardián pregunta por una elección
-   hecha y no enviada, y deja de hacerlo al pulsar «Continuar en Microsoft» (ContinuarAMicrosoftAsync). *@
+@* Cajón «Añadir buzón» (E31): los mismos campos y reglas que Conexiones. «Continuar en Microsoft» envía el formulario POST
+   con página completa. El guardián pregunta por una elección hecha y aún no enviada. *@
 <DrawerFormulario Visible="_cajonVisible" VisibleChanged="CerrarCajon" Titulo="@Textos["CajonTitulo"]"
                   HayCambios="HayEleccionSinEnviar" Cargando="_cargandoCajon" MensajeError="@_errorCajon"
                   OnGuardar="ContinuarAMicrosoftAsync"
                   TextoGuardar="@Textos["CajonContinuar"]" TextoCancelar="@Textos["CajonCancelar"]">
     <p class="texto-descriptivo">@Textos["CajonIntro"]</p>
-    <CaeManager.Web.Features.Integraciones.Components.CamposPropietarioBuzon Seleccion="_propietario" Empresas="_opcionesCajon.Empresas" Gestores="_opcionesCajon.Gestores" AlCambiar="RepintarCajon" />
+    <CamposPropietarioBuzon Seleccion="_propietario" Empresas="_opcionesCajon.Empresas" Gestores="_opcionesCajon.Gestores" AlCambiar="RepintarCajon" />
     <p class="texto-descriptivo">@Textos["CajonAyudaCompartido"]</p>
+    <form method="post" action="@SeleccionPropietarioBuzon.RutaConectar" data-enhance="false" @ref="_formularioConexion">
+        <CamposFormularioConexionMicrosoft365 Seleccion="_propietario" />
+    </form>
 </DrawerFormulario>
 </LimiteDeErrores>

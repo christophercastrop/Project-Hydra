@@ -1,0 +1,17 @@
+<AntiforgeryToken />
+@if (Seleccion.EmpresaSeleccionadaId is { } empresaId)
+{
+    <input type="hidden" name="clienteId" value="@empresaId" />
+}
+@if (Seleccion.GestorPropietarioId is { } gestorId)
+{
+    <input type="hidden" name="gestorPropietarioId" value="@gestorId" />
+}
+@if (Seleccion.BuzonCompartidoParaEnviar is { } buzonCompartido)
+{
+    <input type="hidden" name="buzonCompartido" value="@buzonCompartido" />
+}
+
+@code {
+    [Parameter, EditorRequired] public SeleccionPropietarioBuzon Seleccion { get; set; } = default!;
+}

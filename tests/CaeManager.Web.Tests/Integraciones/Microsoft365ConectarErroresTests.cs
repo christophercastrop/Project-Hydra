@@ -1,6 +1,8 @@
 using System.Net;
 using System.Reflection;
+using System.Security.Claims;
 using System.Text;
+using AngleSharp.Html.Parser;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Commands.ConectarBuzonMicrosoft365;
@@ -12,7 +14,12 @@ using CaeManager.Web.Features.Integraciones.Endpoints;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,8 +34,8 @@ namespace CaeManager.Web.Tests.Integraciones;
 /// Conectar un buzón de Microsoft 365 nunca acaba en un JSON de problema ni en un aviso genérico que culpe a la configuración
 /// cuando la causa es otra. Dos partes, sin red: el cliente real de Graph con un <see cref="HttpMessageHandler"/> falso (cómo se
 /// clasifica cada respuesta de Microsoft: por estado HTTP y por código de error de Graph, nunca por el texto libre), y los dos
-/// endpoints ejecutados de verdad (patrón de <c>CentroApiDetalleEndpointTests</c>) con ese mismo cliente y el servicio de alta
-/// real. Toda vuelta a la aplicación es una redirección local a <c>/integraciones?error=</c> con un código de la lista cerrada.
+/// endpoints reales con el mismo cliente y servicio de alta. El inicio usa en local el middleware real de autorización
+/// y antifalsificación. Los errores del flujo vuelven a <c>/integraciones?error=</c> con un código de la lista cerrada.
 /// </summary>
 public class Microsoft365ConectarErroresTests
 {
@@ -116,24 +123,52 @@ public class Microsoft365ConectarErroresTests
     }
 
     // ------------------------------------------------------------------------------------------------------------------
-    // GET /integraciones/conectar-microsoft365
+    // POST /integraciones/conectar-microsoft365
     // ------------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Conectar_con_todo_en_orden_guarda_la_solicitud_y_redirige_a_Microsoft_con_su_state()
+    public async Task El_GET_de_inicio_no_persiste_una_solicitud()
+    {
+        var escenario = new Escenario();
+
+        using var respuesta = await escenario.ConectarPorGetAsync();
+
+        escenario.Solicitudes.Agregadas.Should().BeEmpty();
+        escenario.Solicitudes.Guardadas.Should().BeEmpty();
+        escenario.Unidad.Guardados.Should().Be(0);
+        respuesta.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Fact]
+    public async Task El_POST_sin_token_se_rechaza_antes_de_crear_una_solicitud()
+    {
+        var escenario = new Escenario();
+
+        using var respuesta = await escenario.ConectarAsync(incluirToken: false);
+
+        respuesta.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        escenario.Solicitudes.Agregadas.Should().BeEmpty();
+        escenario.Solicitudes.Guardadas.Should().BeEmpty();
+        escenario.Unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_POST_con_token_guarda_la_solicitud_y_redirige_a_Microsoft_con_su_state()
     {
         var escenario = new Escenario();
         var clienteId = Guid.NewGuid();
 
-        var contexto = await escenario.ConectarAsync($"?clienteId={clienteId}");
+        using var respuesta = await escenario.ConectarAsync([new("clienteId", clienteId.ToString())]);
 
-        contexto.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
-        var solicitud = escenario.Solicitudes.Agregadas.Should().ContainSingle().Subject;
+        respuesta.StatusCode.Should().Be(HttpStatusCode.OK);
+        respuesta.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
+        var solicitud = escenario.Solicitudes.Guardadas.Should().ContainSingle().Subject;
         solicitud.ClienteId.Should().Be(clienteId);
         solicitud.UsuarioSolicitanteId.Should().Be(escenario.Usuario.UsuarioId!.Value);
         escenario.Unidad.Guardados.Should().Be(1);
-        var destino = contexto.Response.Headers.Location.ToString();
-        destino.Should().StartWith("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?")
+        var documento = new HtmlParser().ParseDocument(await respuesta.Content.ReadAsStringAsync());
+        var destino = documento.QuerySelector("meta[http-equiv=refresh]")!.GetAttribute("content");
+        destino.Should().StartWith("0;url=https://login.microsoftonline.com/common/oauth2/v2.0/authorize?")
             .And.Contain($"state={solicitud.Id}")
             .And.Contain("redirect_uri=" + Uri.EscapeDataString(UrlPublica + "/integraciones/microsoft365-callback"));
         escenario.Microsoft.Peticiones.Should().BeEmpty("conectar no llama a Microsoft: solo construye la URL");
@@ -148,9 +183,9 @@ public class Microsoft365ConectarErroresTests
         var escenario = new Escenario();
         escenario.Opciones.UrlPublicaBase = urlPublica;
 
-        var contexto = await escenario.ConectarAsync(string.Empty);
+        using var respuesta = await escenario.ConectarAsync();
 
-        AfirmarRedireccionCerrada(contexto).Should().Be("url-publica");
+        (await AfirmarRedireccionCerradaAsync(respuesta)).Should().Be("url-publica");
         escenario.Solicitudes.Agregadas.Should().BeEmpty();
     }
 
@@ -161,9 +196,9 @@ public class Microsoft365ConectarErroresTests
         var escenario = new Escenario();
         escenario.Opciones.ClientSecret = null;
 
-        var contexto = await escenario.ConectarAsync(string.Empty);
+        using var respuesta = await escenario.ConectarAsync();
 
-        AfirmarRedireccionCerrada(contexto).Should().Be("configuracion");
+        (await AfirmarRedireccionCerradaAsync(respuesta)).Should().Be("configuracion");
         escenario.Solicitudes.Agregadas.Should().BeEmpty();
     }
 
@@ -172,29 +207,33 @@ public class Microsoft365ConectarErroresTests
     [InlineData(Roles.CoordinadorCae)]
     [InlineData(Roles.Consulta)]
     [InlineData(null)]
-    public async Task Conectar_sin_rol_efectivo_Administrador_vuelve_con_solo_administrador(string? rol)
+    public async Task El_POST_con_token_y_sin_rol_efectivo_Administrador_no_crea_solicitud(string? rol)
     {
         var escenario = new Escenario();
         escenario.Usuario.RolEfectivo = rol;
 
-        var contexto = await escenario.ConectarAsync(string.Empty);
+        using var respuesta = await escenario.ConectarAsync();
 
-        AfirmarRedireccionCerrada(contexto).Should().Be("solo-administrador");
+        (await AfirmarRedireccionCerradaAsync(respuesta)).Should().Be("solo-administrador");
         escenario.Solicitudes.Agregadas.Should().BeEmpty();
+        escenario.Unidad.Guardados.Should().Be(0);
     }
 
     [Theory]
-    [InlineData("?buzonCompartido=no-es-una-direccion")]
-    [InlineData("?buzonCompartido=Nombre%20%3Ccae%40empresa.test%3E")]
-    [InlineData("?buzonCompartido=cae%40empresa.test&gestorPropietarioId=7d1f9a52-5a52-4c1e-9d0a-4f8d9a1b2c3d")]
-    [InlineData("?buzonCompartido=cae%40empresa.test&clienteId=7d1f9a52-5a52-4c1e-9d0a-4f8d9a1b2c3d")]
-    public async Task Conectar_con_un_compartido_invalido_vuelve_con_buzon_compartido(string query)
+    [InlineData("no-es-una-direccion", null)]
+    [InlineData("Nombre <cae@empresa.test>", null)]
+    [InlineData("cae@empresa.test", "gestorPropietarioId")]
+    [InlineData("cae@empresa.test", "clienteId")]
+    public async Task Conectar_con_un_compartido_invalido_vuelve_con_buzon_compartido(string buzon, string? campoPropietario)
     {
         var escenario = new Escenario();
+        var campos = new List<KeyValuePair<string, string>> { new("buzonCompartido", buzon) };
+        if (campoPropietario is not null)
+            campos.Add(new(campoPropietario, Guid.NewGuid().ToString()));
 
-        var contexto = await escenario.ConectarAsync(query);
+        using var respuesta = await escenario.ConectarAsync(campos);
 
-        AfirmarRedireccionCerrada(contexto).Should().Be("buzon-compartido");
+        (await AfirmarRedireccionCerradaAsync(respuesta)).Should().Be("buzon-compartido");
         escenario.Solicitudes.Agregadas.Should().BeEmpty();
     }
 
@@ -204,10 +243,10 @@ public class Microsoft365ConectarErroresTests
         var escenario = new Escenario();
         escenario.Usuario.UsuarioId = null;
 
-        var contexto = await escenario.ConectarAsync(string.Empty);
+        using var respuesta = await escenario.ConectarAsync();
 
-        contexto.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
-        contexto.Response.Body.Length.Should().Be(0, "nunca un JSON de problema");
+        respuesta.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await respuesta.Content.ReadAsStringAsync()).Should().BeEmpty("nunca un JSON de problema");
         escenario.Solicitudes.Agregadas.Should().BeEmpty();
     }
 
@@ -546,7 +585,18 @@ public class Microsoft365ConectarErroresTests
     {
         contexto.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
         contexto.Response.Body.Length.Should().Be(0, "nunca un JSON de problema en el navegador");
-        var destino = contexto.Response.Headers.Location.ToString();
+        return AfirmarDestinoCerrado(contexto.Response.Headers.Location.ToString());
+    }
+
+    private static async Task<string> AfirmarRedireccionCerradaAsync(HttpResponseMessage respuesta)
+    {
+        respuesta.StatusCode.Should().Be(HttpStatusCode.Found);
+        (await respuesta.Content.ReadAsStringAsync()).Should().BeEmpty("nunca un JSON de problema en el navegador");
+        return AfirmarDestinoCerrado(respuesta.Headers.Location!.OriginalString);
+    }
+
+    private static string AfirmarDestinoCerrado(string destino)
+    {
         destino.Should().StartWith(RaizRedireccionError, "redirección local, sin open redirect");
         var codigo = destino[RaizRedireccionError.Length..];
         CodigosCerrados.Should().Contain(codigo);
@@ -627,6 +677,9 @@ public class Microsoft365ConectarErroresTests
 
     private sealed class Escenario
     {
+        private const string RutaInicio = "/integraciones/conectar-microsoft365";
+        private const string Esquema = "sesion-de-prueba";
+
         public Guid TenantId { get; } = Guid.NewGuid();
         public RegistroQueCapturaTodo<Escenario> Registro { get; } = new();
         public Microsoft365GraphOptions Opciones { get; } = new() { ClientId = "cliente", ClientSecret = "secreto", UrlPublicaBase = UrlPublica };
@@ -655,13 +708,51 @@ public class Microsoft365ConectarErroresTests
             return solicitud;
         }
 
-        public Task<HttpContext> ConectarAsync(string query) => InvocarAsync("/integraciones/conectar-microsoft365", query);
+        public Task<HttpResponseMessage> ConectarPorGetAsync() => InvocarInicioAsync(HttpMethod.Get, [], incluirToken: false);
 
-        public Task<HttpContext> CallbackAsync(string query) => InvocarAsync("/integraciones/microsoft365-callback", query);
+        public Task<HttpResponseMessage> ConectarAsync(
+            IEnumerable<KeyValuePair<string, string>>? campos = null, bool incluirToken = true) =>
+            InvocarInicioAsync(HttpMethod.Post, campos ?? [], incluirToken);
 
-        private async Task<HttpContext> InvocarAsync(string ruta, string query)
+        private async Task<HttpResponseMessage> InvocarInicioAsync(
+            HttpMethod metodo, IEnumerable<KeyValuePair<string, string>> campos, bool incluirToken)
+        {
+            await using var app = CrearAplicacion();
+            await app.StartAsync();
+            using var cliente = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            {
+                BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First())
+            };
+            // Mantiene ambas cookies incluso al omitir el token del formulario.
+            var token = await cliente.GetStringAsync("/test-antiforgery");
+            if (incluirToken)
+                campos = [.. campos, new("__RequestVerificationToken", token)];
+
+            using var peticion = new HttpRequestMessage(metodo, RutaInicio);
+            if (metodo == HttpMethod.Post)
+                peticion.Content = new FormUrlEncodedContent(campos);
+            return await cliente.SendAsync(peticion);
+        }
+
+        public async Task<HttpContext> CallbackAsync(string query)
+        {
+            await using var app = CrearAplicacion();
+            var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+                .Single(e => e.RoutePattern.RawText == "/integraciones/microsoft365-callback");
+
+            using var scope = app.Services.CreateScope();
+            var contexto = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            contexto.Request.Method = HttpMethods.Get;
+            contexto.Request.QueryString = new QueryString(query);
+            contexto.Response.Body = new MemoryStream();
+            await endpoint.RequestDelegate!(contexto);
+            return contexto;
+        }
+
+        private WebApplication CrearAplicacion()
         {
             var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.AddProvider(new ProveedorRegistroCallback(Registro))
                 .AddFilter<ProveedorRegistroCallback>("Program", LogLevel.Trace);
             builder.Services.AddSingleton<IOptions<Microsoft365GraphOptions>>(Options.Create(Opciones));
@@ -671,18 +762,23 @@ public class Microsoft365ConectarErroresTests
             builder.Services.AddSingleton<ICurrentUserService>(Usuario);
             builder.Services.AddSingleton<IMediator>(Mediador);
             builder.Services.AddSingleton<AltaBuzonMicrosoft365Service>();
-            await using var app = builder.Build();
+            builder.Services.AddAuthentication(Esquema).AddCookie(Esquema);
+            builder.Services.AddAuthorization();
+            builder.Services.AddAntiforgery();
+            var app = builder.Build();
+            app.UseAuthentication();
+            app.UseAuthorization();
+            app.UseAntiforgery();
             app.MapConectarMicrosoft365Endpoints();
-            var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
-                .Single(e => e.RoutePattern.RawText == ruta);
-
-            using var scope = app.Services.CreateScope();
-            var contexto = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-            contexto.Request.Method = HttpMethods.Get;
-            contexto.Request.QueryString = new QueryString(query);
-            contexto.Response.Body = new MemoryStream();
-            await endpoint.RequestDelegate!(contexto);
-            return contexto;
+            app.MapGet("/test-antiforgery", async (HttpContext contexto, IAntiforgery antiforgery) =>
+            {
+                contexto.User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTypes.NameIdentifier, (Usuario.UsuarioId ?? Guid.Empty).ToString()),
+                     new Claim(ClaimTypes.Role, Roles.Administrador)], Esquema));
+                await contexto.SignInAsync(Esquema, contexto.User);
+                return antiforgery.GetAndStoreTokens(contexto).RequestToken!;
+            });
+            return app;
         }
     }
 
@@ -707,8 +803,11 @@ public class Microsoft365ConectarErroresTests
 
         public void Eliminar(SolicitudConexionMicrosoft365 solicitud) => Eliminadas.Add(solicitud);
 
-        /// <summary>Lo que hace el guardado: la solicitud eliminada deja de encontrarse.</summary>
-        public void Confirmar() => Guardadas.RemoveAll(Eliminadas.Contains);
+        public void Confirmar()
+        {
+            Guardadas.AddRange(Agregadas.Except(Guardadas));
+            Guardadas.RemoveAll(Eliminadas.Contains);
+        }
     }
 
     private sealed class UnidadDeTrabajoFalsa : IUnitOfWork

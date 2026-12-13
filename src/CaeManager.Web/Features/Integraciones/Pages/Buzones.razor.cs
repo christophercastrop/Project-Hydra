@@ -17,6 +17,7 @@ using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Integraciones.Pages;
 
@@ -38,7 +39,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private ILogger<Buzones> Logger { get; set; } = default!;
     [Inject] private DirectorioUsuariosTenant DirectorioUsuarios { get; set; } = default!;
-    [Inject] private NavigationManager Navegacion { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private IOptions<Microsoft365GraphOptions> OpcionesMicrosoft365 { get; set; } = default!;
 
     /// <summary>
@@ -387,8 +388,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     };
 
     // ---- Añadir buzón (cajón) ----
-    // La elección de propietario y la URL de conectar son las de Conexiones (SeleccionPropietarioBuzon + CamposPropietarioBuzon):
-    // el cajón no arranca nada por sí mismo, navega a la misma URL y es el endpoint quien autoriza, valida y consume el nonce.
+    // El cajón comparte la elección y el formulario POST con Conexiones. El endpoint autoriza y crea la solicitud.
 
     private readonly SeleccionPropietarioBuzon _propietario = new();
     private OpcionesPropietarioBuzon _opcionesCajon = OpcionesPropietarioBuzon.Vacias;
@@ -396,14 +396,15 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     private bool _cargandoCajon;
     private string? _errorCajon;
     private bool _saliendoAMicrosoft;
-    private bool _navegacionAMicrosoftLanzada;
+    private bool _formularioEnviado;
+    private ElementReference _formularioConexion;
 
     private async Task AbrirCajonAsync()
     {
         if (!ConexionDisponible) return;
         _propietario.Limpiar();
         _saliendoAMicrosoft = false;
-        _navegacionAMicrosoftLanzada = false;
+        _formularioEnviado = false;
         _errorCajon = null;
         _cajonVisible = true;
         _cargandoCajon = true;
@@ -446,11 +447,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     private bool HayEleccionSinEnviar() => !_saliendoAMicrosoft && _propietario.HayEleccion;
 
     /// <summary>
-    /// «Continuar en Microsoft» va a la misma URL que Conexiones con página completa (la navegación mejorada haría un fetch al
-    /// endpoint y la CSP bloquearía el salto a Microsoft) y sale de la página a propósito, así que primero deja de haber cambios pendientes y se repinta:
-    /// el NavigationLock del kit consulta HayCambios al navegar, pero el aviso del navegador (beforeunload) lo registra el
-    /// render, y navegar antes de que ese render llegue al cliente haría saltar «¿salir del sitio?». La navegación sale de
-    /// <see cref="OnAfterRenderAsync"/>, después de ese render.
+    /// «Continuar en Microsoft» confirma la elección. El formulario se envía en <see cref="OnAfterRenderAsync"/>,
+    /// después de que el NavigationLock del cajón retire el aviso del navegador (beforeunload).
     /// </summary>
     private Task ContinuarAMicrosoftAsync()
     {
@@ -462,11 +460,19 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_saliendoAMicrosoft || _navegacionAMicrosoftLanzada) return;
-        _navegacionAMicrosoftLanzada = true;
-        // Cede el turno para que el NavigationLock de este mismo render quite antes el aviso del navegador.
+        if (!_saliendoAMicrosoft || _formularioEnviado) return;
+        _formularioEnviado = true;
+        // Deja que el NavigationLock de este render retire el aviso antes de invocar JavaScript.
         await Task.Yield();
-        Navegacion.NavigateTo(_propietario.UrlConectar, forceLoad: true);
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/conectar-microsoft365.js");
+            await modulo.InvokeVoidAsync("enviarFormulario", _formularioConexion);
+        }
+        catch (JSDisconnectedException)
+        {
+            // El envío nativo puede haber cerrado el circuito antes de liberar el módulo.
+        }
     }
 
     // ---- Reconectar ----

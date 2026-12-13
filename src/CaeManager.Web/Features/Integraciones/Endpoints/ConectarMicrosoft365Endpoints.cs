@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Commands.ConectarBuzonMicrosoft365;
@@ -7,6 +8,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Web.Services;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Features.Integraciones.Endpoints;
@@ -35,14 +37,15 @@ public static class ConectarMicrosoft365Endpoints
 {
     public static IEndpointRouteBuilder MapConectarMicrosoft365Endpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/integraciones/conectar-microsoft365", async (
-            Guid? clienteId, Guid? gestorPropietarioId, string? buzonCompartido, IMicrosoft365GraphClient graphClient,
+        // El POST de formulario crea la solicitud. UseAntiforgery valida el token antes de entrar (ver VistaDemoEndpoints).
+        endpoints.MapPost(SeleccionPropietarioBuzon.RutaConectar, async (
+            [FromForm] Guid? clienteId, [FromForm] Guid? gestorPropietarioId, [FromForm] string? buzonCompartido,
+            IMicrosoft365GraphClient graphClient,
             IOptions<Microsoft365GraphOptions> opciones, ISolicitudConexionMicrosoft365Repository solicitudRepositorio,
             IUnitOfWork unitOfWork, ICurrentUserService currentUser, CancellationToken cancellationToken) =>
         {
-            // Sin la URL pública no hay redirect_uri: no se arranca el flujo. Conexiones y Buzones ya no ofrecen el enlace en
-            // ese caso; quien llega igualmente (un favorito, un enlace viejo) vuelve a Conexiones con su aviso, no a un JSON de
-            // problema en el navegador. Es la misma comprobación de antes, solo cambia la respuesta (RequireAuthorization sigue delante).
+            // Sin la URL pública no hay redirect_uri. Si la configuración falta al enviar el formulario,
+            // se vuelve a Conexiones con su aviso.
             if (string.IsNullOrWhiteSpace(opciones.Value.UrlPublicaBase))
                 return Results.LocalRedirect(RedireccionSinUrlPublica);
             // Con URL pública pero sin ClientId o sin credencial, Microsoft recibiría un client_id vacío y enseñaría su propia
@@ -77,7 +80,11 @@ public static class ConectarMicrosoft365Endpoints
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
             var redirectUri = ConstruirRedirectUriCallback(opciones.Value);
-            return Results.Redirect(graphClient.ConstruirUrlAutorizacion(redirectUri, solicitud.Id.ToString()));
+            // La CSP form-action 'self' puede bloquear un 302 externo tras un POST de formulario.
+            // Este documento del propio sitio termina el envío y el navegador abre Microsoft con una navegación nueva.
+            var destino = HtmlEncoder.Default.Encode(graphClient.ConstruirUrlAutorizacion(redirectUri, solicitud.Id.ToString()));
+            return Results.Content($"""<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={destino}">""",
+                "text/html; charset=utf-8");
         }).RequireAuthorization(politica => politica.RequireRole(Roles.Administrador))
         .ExcluidoDelEncargoDeAdministracion();
 

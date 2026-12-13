@@ -5,6 +5,7 @@
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @inherits CaeManager.Web.Components.PaginaIntegrableConfiguracionBase
 @using CaeManager.Domain.Integraciones
+@using CaeManager.Web.Features.Integraciones.Components
 @using CaeManager.Web.Features.Integraciones.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosConexiones> Textos
@@ -40,11 +41,13 @@
     else
     {
     <div class="acciones-conexion-buzon">
-        <CaeManager.Web.Features.Integraciones.Components.CamposPropietarioBuzon Seleccion="_propietario" Empresas="_empresas" Gestores="_gestores" AlCambiar="Repintar" />
+        <CamposPropietarioBuzon Seleccion="_propietario" Empresas="_empresas" Gestores="_gestores" AlCambiar="Repintar" />
 
-        @* Página completa (data-enhance-nav="false"): la navegación mejorada de Blazor haría un fetch al endpoint, seguiría su
-           302 a login.microsoftonline.com y la CSP lo bloquearía. *@
-        <a class="enlace-conectar-microsoft" href="@UrlConectar" data-enhance-nav="false">Conectar buzón de Microsoft 365 <span aria-hidden="true">↗</span></a>
+        @* El envío nativo carga el documento que continúa a Microsoft. *@
+        <form method="post" action="@SeleccionPropietarioBuzon.RutaConectar" data-enhance="false">
+            <CamposFormularioConexionMicrosoft365 Seleccion="_propietario" />
+            <button type="submit" class="enlace-conectar-microsoft">Conectar buzón de Microsoft 365 <span aria-hidden="true">↗</span></button>
+        </form>
     </div>
     }
 

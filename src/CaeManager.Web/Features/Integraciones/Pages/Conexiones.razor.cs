@@ -84,14 +84,12 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     private long _generacionInicializacion;
     private bool _dispuesto;
 
-    // Las reglas del propietario y la URL de conectar son las mismas que usa el cajón «Añadir buzón» de Buzones.
+    // Las reglas de elección son las mismas que usa el cajón «Añadir buzón» de Buzones.
     private readonly SeleccionPropietarioBuzon _propietario = new();
-
-    private string UrlConectar => _propietario.UrlConectar;
 
     /// <summary>
     /// Sin la URL pública de la aplicación el endpoint de conectar no puede arrancar el flujo OAuth (no hay redirect_uri): no
-    /// se ofrece el enlace y la página lo explica. Es la misma condición que comprueba el endpoint.
+    /// se ofrece el formulario y la página lo explica. Es la misma condición que comprueba el endpoint.
     /// </summary>
     // shortcut: el aviso solo mira UrlPublicaBase; sin ClientId o sin credencial el enlace sigue y el endpoint vuelve con
     // «configuracion». Mejorarlo si un entorno llega a tener la URL pública sin el resto (mirar EstaConfigurado aquí y en Buzones).
