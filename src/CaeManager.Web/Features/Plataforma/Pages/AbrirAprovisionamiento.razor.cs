@@ -43,9 +43,9 @@ public partial class AbrirAprovisionamiento
     private string? MensajeApertura => ErrorSoporte switch
     {
         null or "" => null,
-        "SesionPrivilegiada.SinDobleFactor" => Textos["AperturaDobleFactor"],
-        "SesionPrivilegiada.TotpNoVerificado" => Textos["AperturaTotp"],
-        _ => Textos["AperturaError"]
+        "SesionPrivilegiada.SinDobleFactor" => Textos["AperturaDobleFactor"].Value,
+        "SesionPrivilegiada.TotpNoVerificado" => Textos["AperturaTotp"].Value,
+        _ => Textos["AperturaError"].Value
     };
 
     protected override Task OnInitializedAsync() => CargarAsync();
