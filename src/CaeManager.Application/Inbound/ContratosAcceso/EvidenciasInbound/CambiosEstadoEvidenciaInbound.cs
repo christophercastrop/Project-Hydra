@@ -3,15 +3,13 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentValidation;
 using MediatR;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
-// Cambios de estado de una evidencia Inbound, los mismos que AcreditacionDocumentoPlataforma ya tiene para lo validado:
-// rechazar con causa tipificada y motivo literal, y volver a validar. La autoridad es la de la lectura
+// Rechazar una evidencia Inbound con causa tipificada y motivo literal, y volver a validar. La autoridad es la de la lectura
 // (LecturaInboundAutoridad sobre el contrato de la evidencia): quien no puede validar ese contrato tampoco cambia sus
 // evidencias, y lo que no ve responde «no encontrado». Rechazar no lee el otro Tenant: la evidencia ya es del Tenant del
 // Cliente empresarial, y revocar la autorización no la toca. Volver a validar sí lo lee para aplicar D-12 y comprobar las fechas (ver
@@ -19,14 +17,16 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 // exigen la versión vista y la revalidación vuelve a comprobarla al salir de la espera por el Documento original.
 
 [AreaDelEncargo("ContratosAcceso")]
-public record RechazarEvidenciaInboundCommand(Guid EvidenciaId, CausaRechazoAcreditacion Causa, string Motivo, Guid VersionVista) : ICommand, IComandoInbound;
+public record RechazarEvidenciaInboundCommand(Guid EvidenciaId, CausaRechazoEvidenciaInbound Causa, string Motivo, Guid VersionVista) : ICommand, IComandoInbound;
 
 public class RechazarEvidenciaInboundCommandValidator : AbstractValidator<RechazarEvidenciaInboundCommand>
 {
     public RechazarEvidenciaInboundCommandValidator()
     {
         RuleFor(c => c.VersionVista).NotEmpty();
-        RuleFor(c => c.Causa).IsInEnum();
+        // Incompleto se reserva al veredicto previo, nunca al rechazo posterior.
+        RuleFor(c => c.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
+            .WithMessage("La causa del rechazo no es válida.");
         RuleFor(c => c.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
             .MaximumLength(EvidenciaInbound.LongitudMaximaMotivoRechazo);
     }
@@ -54,11 +54,14 @@ public class RechazarEvidenciaInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        if (request.Causa == CausaRechazoEvidenciaInbound.Incompleto)
+            new RechazarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
+
         var evidencia = await EvidenciaVisible.ObtenerAsync(
             request.EvidenciaId, repositorio, contratosContext, alcanceDatos, currentUser, cancellationToken);
         if (evidencia is null || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-        if (evidencia.Estado != EstadoAcreditacion.Aceptada)
+        if (evidencia.Estado != EstadoEvidenciaInbound.Aceptada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
         if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
@@ -94,7 +97,7 @@ public class ValidarEvidenciaInboundCommandHandler(
                 evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-        if (evidencia.Estado != EstadoAcreditacion.Rechazada)
+        if (evidencia.Estado != EstadoEvidenciaInbound.Rechazada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
         if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
@@ -116,7 +119,7 @@ public class ValidarEvidenciaInboundCommandHandler(
                 if (vigente is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
                         vigente.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct))
                     return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-                if (vigente.Estado != EstadoAcreditacion.Rechazada)
+                if (vigente.Estado != EstadoEvidenciaInbound.Rechazada)
                     return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
                 if (!EvidenciaVisible.CoincideVersion(vigente, request.VersionVista))
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));

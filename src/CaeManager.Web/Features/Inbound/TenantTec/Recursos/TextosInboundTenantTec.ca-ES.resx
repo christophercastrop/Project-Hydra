@@ -708,6 +708,9 @@
   <data name="SbPara" xml:space="preserve">
     <value>Per a</value>
   </data>
+  <data name="SbIncompleto" xml:space="preserve">
+    <value>Marcat com a incomplet el {0}. Motiu: {1}</value>
+  </data>
   <data name="SbRechazado" xml:space="preserve">
     <value>Rebutjat el {0}. Motiu: {1}</value>
   </data>
