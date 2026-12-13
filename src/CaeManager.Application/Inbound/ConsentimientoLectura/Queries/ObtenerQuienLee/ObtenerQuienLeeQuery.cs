@@ -4,6 +4,8 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -86,13 +88,27 @@ public sealed record TenantTceQuienLeeDto(
     Guid? RevocacionId = null,
     DateTime? ConfirmadaEnUtc = null);
 
+public sealed record CursorAperturas(DateTime MomentoUtc, Guid AccesoId);
+
+public sealed record FiltroAperturas(
+    Guid TenantLectorId, Guid? DocumentoId = null, DateOnly? Desde = null, DateOnly? Hasta = null,
+    CursorAperturas? DespuesDe = null);
+
+public sealed record AperturaDocumentoDto(Guid DocumentoId, DateTime MomentoUtc, Guid AccesoId);
+
+public sealed record RegistroAperturasDto(
+    IReadOnlyList<DocumentoDelRegistroTec> Documentos, IReadOnlyList<AperturaDocumentoDto> Aperturas, CursorAperturas? Siguiente);
+
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
 /// <param name="TieneCuentaPropiaAdministradora">Cuenta activa con rol Administrador del propio Tenant TEC (B9-2).</param>
 /// <param name="Autorizante">Identificación para el texto, solo si se puede ofrecer la concesión.</param>
 /// <param name="DatosEmpresaIncompletos">La concesión está abierta para la cuenta, pero falta identificar una única Empresa propia.</param>
 public sealed record QuienLeeDto(
     ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce, bool TieneCuentaPropiaAdministradora,
-    EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false);
+    EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false)
+{
+    public RegistroAperturasDto? Registro { get; init; }
+}
 
 /// <summary>
 /// Panorama de «Quién lee mis documentos» del Tenant TEC (B-09b): su consentimiento único y, por cada Tenant TCE con un
@@ -100,10 +116,14 @@ public sealed record QuienLeeDto(
 /// su nombre, su estado de lectura efectivo, su revocación, la confirmación del par, sus contratos, sus Trabajadores
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
 /// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
-/// panorama. La cuenta propia solo condiciona las acciones que se ofrecen. Los comandos comprueban su propia autoridad.
+/// panorama. El registro de aperturas y las acciones requieren cuenta administradora del propio Tenant TEC.
+/// Los comandos comprueban su propia autoridad.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerQuienLeeQuery : IRequest<QuienLeeDto?>;
+public record ObtenerQuienLeeQuery : IRequest<QuienLeeDto?>
+{
+    public FiltroAperturas? Registro { get; init; }
+}
 
 public class ObtenerQuienLeeQueryHandler(
     IConsentimientoLecturaQueryContext contexto,
@@ -227,6 +247,15 @@ public class ObtenerQuienLeeQueryHandler(
         var tieneCuentaPropiaAdministradora = await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
             currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 
+        RegistroAperturasDto? registro = null;
+        if (request.Registro is { } filtro)
+        {
+            if (!tieneCuentaPropiaAdministradora || !tenantsTce.Any(t => t.TenantTceId == filtro.TenantLectorId))
+                return null;
+
+            registro = await ObtenerAperturasAsync(filtro, cancellationToken);
+        }
+
         var concesionAbierta = tieneCuentaPropiaAdministradora && consentimiento is null && publicacion?.Disponible == true;
         var autorizante = concesionAbierta
             ? await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken)
@@ -234,7 +263,52 @@ public class ObtenerQuienLeeQueryHandler(
 
         return new QuienLeeDto(
             consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
-            tenantsTce, tieneCuentaPropiaAdministradora, autorizante, DatosEmpresaIncompletos: concesionAbierta && autorizante is null);
+            tenantsTce, tieneCuentaPropiaAdministradora, autorizante, DatosEmpresaIncompletos: concesionAbierta && autorizante is null)
+        {
+            Registro = registro,
+        };
+    }
+
+    private async Task<RegistroAperturasDto> ObtenerAperturasAsync(FiltroAperturas filtro, CancellationToken ct)
+    {
+        const int tamanoPagina = 20;
+        var delLector = contexto.AccesosLecturaInbound.Where(a => a.TenantLectorId == filtro.TenantLectorId
+            && a.Tipo == TipoAccesoLecturaInbound.Apertura && a.DocumentoId != null);
+
+        var aperturas = delLector;
+        if (filtro.DocumentoId is { } documentoId)
+            aperturas = aperturas.Where(a => a.DocumentoId == documentoId);
+        if (filtro.Desde is { } desde)
+        {
+            var inicio = DiaDeNegocio.InicioEnUtc(desde);
+            aperturas = aperturas.Where(a => a.MomentoUtc >= inicio);
+        }
+        if (filtro.Hasta is { } hasta && hasta < DateOnly.MaxValue)
+        {
+            var fin = DiaDeNegocio.InicioEnUtc(hasta.AddDays(1));
+            aperturas = aperturas.Where(a => a.MomentoUtc < fin);
+        }
+        if (filtro.DespuesDe is { } cursor)
+            aperturas = aperturas.Where(a => a.MomentoUtc < cursor.MomentoUtc
+                || (a.MomentoUtc == cursor.MomentoUtc && a.Id.CompareTo(cursor.AccesoId) < 0));
+
+        var filas = await aperturas.OrderByDescending(a => a.MomentoUtc).ThenByDescending(a => a.Id)
+            .Select(a => new AperturaDocumentoDto(a.DocumentoId!.Value, a.MomentoUtc, a.Id))
+            .Take(tamanoPagina + 1).ToListAsync(ct);
+        CursorAperturas? siguiente = null;
+        if (filas.Count > tamanoPagina)
+        {
+            filas.RemoveAt(tamanoPagina);
+            siguiente = new CursorAperturas(filas[^1].MomentoUtc, filas[^1].AccesoId);
+        }
+
+        // El selector abarca todas las páginas y fechas. Una baja del Documento no borra la traza.
+        var ids = await delLector.Select(a => a.DocumentoId!.Value).Distinct().OrderBy(id => id).ToListAsync(ct);
+        var visibles = await contexto.DocumentosDelRegistro.Where(d => ids.Contains(d.DocumentoId))
+            .ToDictionaryAsync(d => d.DocumentoId, ct);
+        var documentos = ids.Select(id => visibles.GetValueOrDefault(id) ?? new DocumentoDelRegistroTec { DocumentoId = id })
+            .ToList();
+        return new RegistroAperturasDto(documentos, filas, siguiente);
     }
 
     /// <summary>

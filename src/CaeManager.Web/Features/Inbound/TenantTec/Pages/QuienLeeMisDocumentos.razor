@@ -3,6 +3,7 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Application.Inbound.ConsentimientoLectura
+@using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
@@ -100,7 +101,17 @@
                         var lee = c.Estado == EstadoLecturaClienteTec.Lee;
                         var revocadoEl = c.RevocadoEl;
                         <tr @key="c.ClienteEmpresarialId" data-cliente="@c.ClienteEmpresarialId" data-estado="@c.Estado">
-                            <td><button type="button" class="req-nombre" @onclick="() => AbrirRegistroAsync(c)">@c.Cliente</button></td>
+                            <td>
+                                @if (_panorama.TieneCuentaPropiaAdministradora)
+                                {
+                                    Task AbrirRegistro() { return AbrirRegistroAsync(c); }
+                                    <button type="button" class="req-nombre" @onclick="AbrirRegistro">@c.Cliente</button>
+                                }
+                                else
+                                {
+                                    @c.Cliente
+                                }
+                            </td>
                             <td>
                                 @Textos["QlContratos", c.ContratosActivos]
                                 <div class="req-sub">@string.Join(" · ", c.Centros)</div>
@@ -198,7 +209,7 @@
     }
 </DialogoConfirmacion>
 
-<DrawerLectura Visible="@(_registroDe is not null)" VisibleChanged="v => { if (!v) _registroDe = null; }" Ancho="AnchoDrawer.Ancho"
+<DrawerLectura Visible="@(_registroDe is not null)" VisibleChanged="CambiarVisibilidadRegistro" Ancho="AnchoDrawer.Ancho"
         Titulo="@Textos["QlRegistroTitulo"]" Subtitulo="@_registroDe?.Cliente">
     <ChildContent>
         @if (!QuienLee.RegistroDisponible)
@@ -206,59 +217,83 @@
             @* Sin datos reales del registro no se enseña una lista vacía: afirmaría que no hubo ninguna lectura. *@
             <p class="det-sub" data-registro-no-disponible>@Textos["QlRegistroNoDisponible"]</p>
         }
-        else
+        else if (_registro is { } registro)
         {
-        <div class="ql-filtros">
-            <label>
-                <span>@Textos["QlFiltroDocumento"]</span>
-                <select class="campo-input" @bind="_filtroDocumento">
-                    <option value=""></option>
-                    @foreach (var documento in _registro.Select(l => l.Documento).Distinct().Order())
+            <div class="ql-filtros">
+                <label>
+                    <span>@Textos["QlFiltroDocumento"]</span>
+                    <select class="campo-input" @bind="_filtroDocumento" @bind:after="FiltrarRegistroAsync">
+                        <option value="">@Textos["QlTodosDocumentos"]</option>
+                        @foreach (var documento in registro.Documentos)
+                        {
+                            <option value="@documento.Key">@documento.Value</option>
+                        }
+                    </select>
+                </label>
+                <label>
+                    <span>@Textos["QlFiltroDesde"]</span>
+                    <input type="date" class="campo-input" @ref="_campoDesde" @bind="_filtroDesde" @bind:after="FiltrarRegistroAsync" />
+                </label>
+                <label>
+                    <span>@Textos["QlFiltroHasta"]</span>
+                    <input type="date" class="campo-input" @bind="_filtroHasta" @bind:after="FiltrarRegistroAsync"
+                           aria-invalid="@(RangoInvertido ? "true" : null)" aria-describedby="@(RangoInvertido ? "ql-error-fechas" : null)" />
+                    @if (RangoInvertido)
                     {
-                        <option value="@documento">@documento</option>
+                        <span id="ql-error-fechas" role="alert">@Textos["QlRangoInvertido"]</span>
                     }
-                </select>
-            </label>
-            <label>
-                <span>@Textos["QlFiltroDesde"]</span>
-                <input type="date" class="campo-input" @bind="_filtroDesde" />
-            </label>
-            <label>
-                <span>@Textos["QlFiltroHasta"]</span>
-                <input type="date" class="campo-input" @bind="_filtroHasta" />
-            </label>
-            <button type="button" class="req-limpiar" @onclick="LimpiarRegistro">@Textos["QlLimpiar"]</button>
-            <span class="det-sub">@Textos["QlCuenta", LecturasFiltradas.Count]</span>
-        </div>
-        @if (LecturasFiltradas.Count == 0)
-        {
-            <p class="det-sub">@Textos["QlRegistroVacio"]</p>
+                </label>
+                <button type="button" class="req-limpiar" @onclick="LimpiarRegistroAsync">@Textos["QlLimpiar"]</button>
+            </div>
         }
-        else
+        @if (_cargandoRegistro)
         {
-            <table class="tabla-datos">
-                <thead>
-                    <tr>
-                        <th scope="col">@Textos["QlColFecha"]</th>
-                        <th scope="col">@Textos["QlColDocumento"]</th>
-                        <th scope="col">@Textos["QlColDeQuien"]</th>
-                        <th scope="col">@Textos["QlColLeidoPor"]</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var lectura in LecturasFiltradas)
-                    {
+            <p role="status">@Textos["QlRegistroCargando"]</p>
+        }
+        else if (_errorRegistro)
+        {
+            <p role="alert">@Textos["QlRegistroError"]</p>
+            <button type="button" class="req-limpiar" @onclick="CargarRegistroAsync">@Textos["QlRegistroReintentar"]</button>
+        }
+        else if (!RangoInvertido && _registro is { } pagina)
+        {
+            @if (pagina.Aperturas.Count == 0)
+            {
+                <p class="det-sub">@Textos["QlRegistroVacio"]</p>
+            }
+            else
+            {
+                <table class="tabla-datos">
+                    <thead>
                         <tr>
-                            <td>@PresentacionTenantTec.FechaHora(lectura.Fecha)</td>
-                            <td>@lectura.Documento</td>
-                            <td>@lectura.DeQuien</td>
-                            <td>@lectura.LeidoPor</td>
+                            <th scope="col">@Textos["QlColFecha"]</th>
+                            <th scope="col">@Textos["QlColDocumento"]</th>
+                            <th scope="col">@Textos["QlColDeQuien"]</th>
+                            <th scope="col">@Textos["QlColLeidoPor"]</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach (var lectura in pagina.Aperturas)
+                        {
+                            <tr>
+                                <td>@lectura.Fecha</td>
+                                <td>@lectura.Documento</td>
+                                <td>@lectura.TitularDocumento</td>
+                                <td>@(_registroDe?.Cliente)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
         }
-        <p class="det-sub">@Textos["QlNotaRegistro"]</p>
+        @if (_registro is not null)
+        {
+            <div class="ql-filtros">
+                <button type="button" class="req-limpiar" disabled="@(!PuedeRetroceder)" @onclick="AnteriorAsync">@Textos["QlRegistroAnterior"]</button>
+                <span>@Textos["QlRegistroPagina", _cursores.Count]</span>
+                <button type="button" class="req-limpiar" disabled="@(!PuedeAvanzar)" @onclick="SiguienteAsync">@Textos["QlRegistroSiguiente"]</button>
+            </div>
+            <p class="det-sub">@Textos["QlNotaRegistro"]</p>
         }
     </ChildContent>
 </DrawerLectura>
@@ -277,16 +312,19 @@
     private bool Restablecer => _lecturaPendiente?.RevocadoEl is not null;
     private Guid? _consentimientoARevocar;
     private LecturaClienteTec? _registroDe;
-    private IReadOnlyList<RegistroLecturaTec> _registro = [];
-    private string _filtroDocumento = string.Empty;
+    private RegistroLecturaTec? _registro;
+    private bool _cargandoRegistro;
+    private bool _errorRegistro;
+    private int _versionRegistro;
+    private readonly Stack<CursorAperturas?> _cursores = new();
+    private Guid? _filtroDocumento;
+    private ElementReference _campoDesde;
     private DateOnly? _filtroDesde;
     private DateOnly? _filtroHasta;
-
-    private IReadOnlyList<RegistroLecturaTec> LecturasFiltradas => _registro
-        .Where(l => _filtroDocumento.Length == 0 || l.Documento == _filtroDocumento)
-        .Where(l => _filtroDesde is not { } desde || DateOnly.FromDateTime(l.Fecha.DateTime) >= desde)
-        .Where(l => _filtroHasta is not { } hasta || DateOnly.FromDateTime(l.Fecha.DateTime) <= hasta)
-        .ToList();
+    private bool RangoInvertido => _filtroDesde > _filtroHasta;
+    private bool PuedePaginar => !_cargandoRegistro && !_errorRegistro && !RangoInvertido;
+    private bool PuedeRetroceder => PuedePaginar && _cursores.Count > 1;
+    private bool PuedeAvanzar => PuedePaginar && _registro?.Siguiente is not null;
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
@@ -302,6 +340,7 @@
     {
         _consentimientoARevocar = null;
         _lecturaPendiente = null;
+        CambiarVisibilidadRegistro(false);
         _cargando = true;
         _errorCarga = false;
         try
@@ -345,32 +384,91 @@
     private static bool LeeraAlAutorizar(LecturaClienteTec c) =>
         c.Estado is EstadoLecturaClienteTec.Lee or EstadoLecturaClienteTec.SinAutorizacion;
 
-    private async Task AbrirRegistroAsync(LecturaClienteTec cliente)
+    private void CambiarVisibilidadRegistro(bool visible)
     {
-        _registroDe = cliente;
-        _registro = [];
-        LimpiarRegistro();
-        if (!QuienLee.RegistroDisponible)
-        {
+        if (visible)
             return;
-        }
+
+        _versionRegistro++;
+        _registroDe = null;
+        _registro = null;
+        _cargandoRegistro = false;
+        _errorRegistro = false;
+    }
+
+    private Task AbrirRegistroAsync(LecturaClienteTec cliente)
+    {
+        _registro = null;
+        _registroDe = cliente;
+        return LimpiarRegistroAsync();
+    }
+
+    private Task LimpiarRegistroAsync()
+    {
+        _filtroDocumento = null;
+        _filtroDesde = null;
+        _filtroHasta = null;
+        return FiltrarRegistroAsync();
+    }
+
+    private Task FiltrarRegistroAsync()
+    {
+        _cursores.Clear();
+        _cursores.Push(null);
+        return CargarRegistroAsync();
+    }
+
+    private Task AnteriorAsync()
+    {
+        if (!PuedeRetroceder)
+            return Task.CompletedTask;
+
+        _cursores.Pop();
+        return CargarRegistroAsync();
+    }
+
+    private Task SiguienteAsync()
+    {
+        if (!PuedeAvanzar || _registro?.Siguiente is not { } siguiente)
+            return Task.CompletedTask;
+
+        _cursores.Push(siguiente);
+        return CargarRegistroAsync();
+    }
+
+    private async Task CargarRegistroAsync()
+    {
+        if (_registroDe is not { } cliente || _panorama is not { TieneCuentaPropiaAdministradora: true } || !QuienLee.RegistroDisponible)
+            return;
+
+        var version = ++_versionRegistro;
+        _errorRegistro = false;
+        _cargandoRegistro = !RangoInvertido;
+        if (RangoInvertido)
+            return;
 
         try
         {
-            _registro = await QuienLee.RegistroAsync(cliente.ClienteEmpresarialId);
+            var filtro = new FiltroAperturas(cliente.ClienteEmpresarialId, _filtroDocumento, _filtroDesde, _filtroHasta, _cursores.Peek());
+            var pagina = await QuienLee.RegistroAsync(filtro);
+            if (version == _versionRegistro)
+            {
+                _errorRegistro = pagina is null;
+                if (pagina is not null)
+                    _registro = pagina;
+            }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
-            Registro.LogError(excepcion, "No se ha podido cargar el registro de lecturas del Cliente empresarial {ClienteEmpresarialId}.", cliente.ClienteEmpresarialId);
-            _registro = [];
+            if (version == _versionRegistro)
+                _errorRegistro = true;
+            Registro.LogError(excepcion, "No se han podido consultar las aperturas del Tenant lector {TenantLectorId}.", cliente.ClienteEmpresarialId);
         }
-    }
-
-    private void LimpiarRegistro()
-    {
-        _filtroDocumento = string.Empty;
-        _filtroDesde = null;
-        _filtroHasta = null;
+        finally
+        {
+            if (version == _versionRegistro)
+                _cargandoRegistro = false;
+        }
     }
 
     private void AbrirRevocacionUnica(Guid id)

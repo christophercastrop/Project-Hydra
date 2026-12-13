@@ -14,8 +14,8 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
-/// «Quién lee mis documentos» con datos reales (B-09b, PR 1): el consentimiento único del Tenant TEC, la lectura por Tenant
-/// TCE, su revocación y su restablecimiento, por <see cref="ObtenerQuienLeeQuery"/> y los Commands de
+/// «Quién lee mis documentos»: el consentimiento único del Tenant TEC, la lectura por Tenant TCE, su revocación
+/// y su restablecimiento, y el registro de aperturas por organización, por <see cref="ObtenerQuienLeeQuery"/> y los Commands de
 /// <c>Application.Inbound.ConsentimientoLectura</c>. La autoridad la deciden los handlers (Administrador del Tenant TEC,
 /// después de la capacidad ParticipanteTec); aquí solo se traduce.
 /// </summary>
@@ -46,8 +46,7 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
 
     public bool Disponible => true;
 
-    /// <summary>El registro de lecturas por Tenant TCE todavía no tiene Query: la pantalla lo dice en vez de enseñar una lista vacía.</summary>
-    public bool RegistroDisponible => false;
+    public bool RegistroDisponible => true;
 
     public async Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default)
     {
@@ -108,9 +107,35 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             panorama.Autorizante, panorama.DatosEmpresaIncompletos);
     }
 
-    /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>
-    public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
+    public async Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default)
+    {
+        var panorama = await mediator.Send(new ObtenerQuienLeeQuery { Registro = filtro }, ct);
+        if (panorama is not { TieneCuentaPropiaAdministradora: true, Registro: { } registro })
+            return null;
+
+        var documentos = registro.Documentos
+            .GroupBy(d => new
+            {
+                Documento = d.FechaEmision is { } fecha ? $"{d.Tipo} · {PresentacionTenantTec.Fecha(fecha)}"
+                    : textos["QlDocumentoNoDisponible"].Value,
+                TitularDocumento = d.TitularDocumento ?? textos["QlTitularNoDisponible"].Value,
+            })
+            .SelectMany(grupo => grupo.Select((d, indice) => new
+            {
+                d.DocumentoId,
+                Rotulo = grupo.Count() == 1 ? grupo.Key.Documento : textos["QlLecturaOrdinal", grupo.Key.Documento, indice + 1].Value,
+                grupo.Key.TitularDocumento,
+            }))
+            .ToDictionary(d => d.DocumentoId);
+        var opciones = documentos.ToDictionary(d => d.Key, d => $"{d.Value.Rotulo} · {d.Value.TitularDocumento}");
+        var fechas = FechasVisibles(registro.Aperturas.Select(a => (DateTime?)a.MomentoUtc), mostrarHora: true);
+        var filas = registro.Aperturas.Select(a =>
+        {
+            var documento = documentos[a.DocumentoId];
+            return new AperturaTec(fechas[a.MomentoUtc], documento.Rotulo, documento.TitularDocumento);
+        }).ToList();
+        return new RegistroLecturaTec(opciones, filas, registro.Siguiente);
+    }
 
     private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas, bool mostrarHora = false)
     {
