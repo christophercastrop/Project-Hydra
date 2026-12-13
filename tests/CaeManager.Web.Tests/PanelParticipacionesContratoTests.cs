@@ -393,6 +393,9 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
     private const string CampoNotas = "input[data-campo=notas-contrato]";
     private const string Cabecera = ".cabecera-identidad-acciones";
 
+    private static string ValorNotas(IRenderedComponent<ContratoAccesoDetalle> cut) =>
+        cut.FindComponents<CampoTexto>().Single(c => c.FindAll(CampoNotas).Count == 1).Instance.Valor;
+
     [Fact]
     public async Task Editar_fin_y_notas_envia_la_version_vista_y_relee_la_ficha_tras_guardar()
     {
@@ -400,7 +403,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         var inicial = _mediador.Contrato;
         var fin = _hoy.AddDays(10);
         await PulsarAsync(cut, "Editar fin y notas", Cabecera);
-        cut.Find(CampoNotas).GetAttribute("value").Should().Be("Antes");
+        ValorNotas(cut).Should().Be("Antes");
         await FechaAsync(cut, fin);
         await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Después" });
         _mediador.Contrato = inicial with { FechaFin = fin, Notas = "Después", Version = Guid.NewGuid() };
@@ -504,7 +507,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
             "Al intentar guardar no tenías acceso a las notas. No se ha guardado ningún cambio.");
         cut.Markup.Should().NotContain("Borrador");
         if (visiblesAlReleer)
-            cut.Find(CampoNotas).GetAttribute("value").Should().Be("Nota releída");
+            ValorNotas(cut).Should().Be("Nota releída");
         else
             cut.FindAll(CampoNotas).Should().BeEmpty();
 
@@ -535,7 +538,9 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("El contrato ha cambiado");
-        cut.Find(CampoNotas).GetAttribute("value").Should().Be(editarNotas ? "Borrador" : "Concurrente");
+        ValorNotas(cut).Should().Be(editarNotas ? "Borrador" : "Concurrente");
+        if (editarNotas)
+            cut.Find("[role=dialog]").TextContent.Should().Contain("Notas guardadas en el contrato: Concurrente");
         _mediador.ResultadoEdicion = Result.Exito();
         await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
         var envios = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().ToArray();
@@ -544,6 +549,24 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         envios[1].Version.Should().Be(_mediador.Contrato.Version);
         envios[1].FechaFin.Should().Be(editarNotas ? _mediador.Contrato.FechaFin : _hoy);
         envios[1].Notas.Should().Be(editarNotas ? CambioNotasContrato.Fijar("Borrador") : CambioNotasContrato.Conservar);
+    }
+
+    [Fact]
+    public async Task Una_version_nueva_con_las_mismas_notas_conserva_la_pulsacion_pendiente()
+    {
+        var cut = await AbrirAsync([_primera], notas: "Inicial");
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        var pulsacion = cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Inicial!" });
+        _mediador.Contrato = _mediador.Contrato with { Version = Guid.NewGuid() };
+        cut.FindComponent<EditarFinYNotasContratoDrawer>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+        await cut.Find(CampoNotas).BlurAsync(new FocusEventArgs());
+        await pulsacion;
+
+        ValorNotas(cut).Should().Be("Inicial!");
+        await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+        var envio = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which;
+        envio.Version.Should().Be(_mediador.Contrato.Version);
+        envio.Notas.Should().Be(CambioNotasContrato.Fijar("Inicial!"));
     }
 
     [Fact]
