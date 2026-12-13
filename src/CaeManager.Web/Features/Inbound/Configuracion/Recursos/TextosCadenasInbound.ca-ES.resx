@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Automatizaciones" xml:space="preserve">
+    <value>Automatitzacions</value>
+  </data>
+  <data name="BloqueosYRevocaciones" xml:space="preserve">
+    <value>Desactivar una automatització no elimina els bloquejos d’accés ni les revocacions.</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="CambiarModo" xml:space="preserve">
+    <value>Canvia el mode</value>
+  </data>
+  <data name="CambiarModoCadena" xml:space="preserve">
+    <value>Canvia el mode de «{0}»</value>
+  </data>
+  <data name="NuevoModo" xml:space="preserve">
+    <value>Mode nou</value>
+  </data>
+  <data name="GuardarModo" xml:space="preserve">
+    <value>Desa el mode</value>
+  </data>
+  <data name="Apagar" xml:space="preserve">
+    <value>Desactiva l’automatització</value>
+  </data>
+  <data name="CancelarEdicion" xml:space="preserve">
+    <value>Cancel·la l’edició</value>
+  </data>
+  <data name="ModoGuardado" xml:space="preserve">
+    <value>S’ha desat el mode de l’automatització.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat la configuració. No s’ha desat la teva selecció «{0}». Es mostra el mode actual.</value>
+  </data>
+  <data name="RolSoloLectura" xml:space="preserve">
+    <value>El teu rol només permet consultar les automatitzacions.</value>
+  </data>
+  <data name="SesionPrivilegiadaSoloLectura" xml:space="preserve">
+    <value>Aquesta sessió privilegiada és només de lectura.</value>
+  </data>
+  <data name="SinLineaInbound" xml:space="preserve">
+    <value>La contractació de Valida no està vigent per a aquesta organització.</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>Ja no pots canviar les automatitzacions d’aquesta organització. Demana a l’Administrador de l’organització que revisi el teu accés.</value>
+  </data>
+  <data name="SeleccionObsoleta" xml:space="preserve">
+    <value>La selecció d’aquesta pestanya ja no és vigent. Torna a carregar la pàgina i comprova l’organització activa.</value>
+  </data>
+  <data name="OrganizacionSuspendida" xml:space="preserve">
+    <value>L’organització està suspesa. Contacta amb el servei de suport de TALVEG per sol·licitar la reactivació.</value>
+  </data>
+  <data name="SoloLecturaComercial" xml:space="preserve">
+    <value>El compte està en mode de només lectura per un pagament pendent. Contacta amb el servei de suport de TALVEG per regularitzar-lo.</value>
+  </data>
+  <data name="SinRespuesta" xml:space="preserve">
+    <value>No s’ha rebut la resposta. Revisa el mode actual i l’historial abans de tornar a desar el canvi.</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>No s’ha pogut desar el mode de l’automatització.</value>
+  </data>
+  <data name="ErrorRecarga" xml:space="preserve">
+    <value>No s’ha pogut comprovar el mode actual. Torna als canvis més recents per actualitzar les dades.</value>
+  </data>
+  <data name="Titulo" xml:space="preserve">
+    <value>Automatitzacions · Només lectura</value>
+  </data>
+  <data name="VersionActual" xml:space="preserve">
+    <value>Versió {0}.</value>
+  </data>
+  <data name="PorOmision" xml:space="preserve">
+    <value>S’utilitzen els valors predeterminats.</value>
+  </data>
+  <data name="Guardada" xml:space="preserve">
+    <value>S’utilitzen els ajustos desats per l’organització.</value>
+  </data>
+  <data name="Situacion" xml:space="preserve">
+    <value>Situació</value>
+  </data>
+  <data name="Modo" xml:space="preserve">
+    <value>Mode configurat</value>
+  </data>
+  <data name="Funcionamiento" xml:space="preserve">
+    <value>Què passa avui</value>
+  </data>
+  <data name="DocumentoCaducado" xml:space="preserve">
+    <value>Caduca un document o se n’acosta el venciment</value>
+  </data>
+  <data name="ContratoFinalizado" xml:space="preserve">
+    <value>Finalitza un contracte d’accés</value>
+  </data>
+  <data name="NuevaVersionInformacionCentro" xml:space="preserve">
+    <value>Es publica una nova versió de la informació del centre</value>
+  </data>
+  <data name="AltaDeSujeto" xml:space="preserve">
+    <value>Es dona d’alta una persona, un vehicle o una màquina</value>
+  </data>
+  <data name="AccidenteOParalizacion" xml:space="preserve">
+    <value>Es produeix un accident o s’atura la feina</value>
+  </data>
+  <data name="PermisoDeTrabajoAbierto" xml:space="preserve">
+    <value>S’obre un permís de treball</value>
+  </data>
+  <data name="CambioDeActividadOCentro" xml:space="preserve">
+    <value>Una empresa canvia d’activitat o de centre</value>
+  </data>
+  <data name="RequisitoQueBloqueaPagoIncumplido" xml:space="preserve">
+    <value>S’incompleix un requisit que bloqueja el pagament</value>
+  </data>
+  <data name="SlaDeValidacionRoto" xml:space="preserve">
+    <value>Se supera el termini de validació o augmenten les validacions pendents</value>
+  </data>
+  <data name="CierreDelDia" xml:space="preserve">
+    <value>Acaba la jornada</value>
+  </data>
+  <data name="Apagada" xml:space="preserve">
+    <value>Desactivada</value>
+  </data>
+  <data name="SoloProponer" xml:space="preserve">
+    <value>Només proposar</value>
+  </data>
+  <data name="Activa" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="Pendiente" xml:space="preserve">
+    <value>Aquesta automatització encara no està disponible.</value>
+  </data>
+  <data name="SinRegistro" xml:space="preserve">
+    <value>El registre automàtic de venciments està desactivat. La comprovació de requisits continua funcionant.</value>
+  </data>
+  <data name="SoloRegistro" xml:space="preserve">
+    <value>Es registren venciments d’alguns documents. No s’envien avisos.</value>
+  </data>
+  <data name="Historial" xml:space="preserve">
+    <value>Historial d’ajustos de l’organització</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>Encara no s’ha canviat cap ajust.</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Versió</value>
+  </data>
+  <data name="Cuando" xml:space="preserve">
+    <value>Data i hora</value>
+  </data>
+  <data name="Ajuste" xml:space="preserve">
+    <value>Ajust</value>
+  </data>
+  <data name="Antes" xml:space="preserve">
+    <value>Valor anterior</value>
+  </data>
+  <data name="Despues" xml:space="preserve">
+    <value>Valor nou</value>
+  </data>
+  <data name="AltaPorCif" xml:space="preserve">
+    <value>Alta de relacions empresarials per número d’identificació fiscal</value>
+  </data>
+  <data name="ConAceptacion" xml:space="preserve">
+    <value>Amb acceptació prèvia</value>
+  </data>
+  <data name="Automatica" xml:space="preserve">
+    <value>Automàtica</value>
+  </data>
+  <data name="Desconocido" xml:space="preserve">
+    <value>Sense informació</value>
+  </data>
+  <data name="Recientes" xml:space="preserve">
+    <value>Torna als canvis més recents</value>
+  </data>
+  <data name="Anteriores" xml:space="preserve">
+    <value>Mostra els canvis anteriors</value>
+  </data>
+  <data name="ConvalidacionPendiente" xml:space="preserve">
+    <value>La convalidació entre organitzacions encara no està disponible.</value>
+  </data>
+  <data name="AjustesNoDisponibles" xml:space="preserve">
+    <value>Aquests ajustos no estan disponibles per al teu compte en aquesta organització.</value>
+  </data>
+  <data name="ErrorHistorial" xml:space="preserve">
+    <value>No s’ha pogut actualitzar l’historial. Es continuen mostrant els canvis de l’última consulta.</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No s’han pogut carregar les automatitzacions ni el seu historial.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+</root>

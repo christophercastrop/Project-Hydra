@@ -3,10 +3,10 @@ using CaeManager.Domain.Inbound.CatalogoBase;
 namespace CaeManager.Domain.Inbound.Requisitos;
 
 /// <summary>
-/// IN-50 (DECISION_LOG 2026-11-25, Q10, Q11 y Q12): las reglas de una excepción «No aplica» sobre un requisito, sin entidad ni
-/// tabla todavía (B-16 las necesita). Una excepción «No aplica»:
+/// IN-50. Reglas de una excepción «No aplica» sobre un requisito:
 /// <list type="bullet">
-/// <item>lleva una descripción obligatoria (Q10); el adjunto es opcional y lo decide quien persiste;</item>
+/// <item>para un Trabajador concreto se exige su asignación al marcar (Q-9);</item>
+/// <item>lleva un motivo (Q10) y un documento de respaldo obligatorio (D-23);</item>
 /// <item>vale solo desde que se marca: ni fecha pasada ni programada a futuro (Q11);</item>
 /// <item>no puede haber dos activas sobre el mismo requisito y el mismo <see cref="SujetoNoAplica"/> (Q12);</item>
 /// <item>nunca recae en un requisito de nivel N1, aunque el nivel provenga de la base adoptada (plan B-16).</item>
@@ -23,6 +23,10 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 public static class ReglaNoAplicaRequisito
 {
     public const int LongitudMaximaDescripcion = 2000;
+
+    /// <summary>Q-9. Solo al marcar. Los vehículos y las máquinas aún carecen de modelo de asignación.</summary>
+    public static bool ExigeAsignacionAlMarcar(EntidadRequisito entidad, Guid? sujetoId) =>
+        entidad == EntidadRequisito.Trabajador && sujetoId.HasValue;
 
     public static bool AdmiteNoAplica(RequisitoPlantilla requisito)
     {

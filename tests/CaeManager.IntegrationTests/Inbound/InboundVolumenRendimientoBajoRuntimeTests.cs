@@ -1,9 +1,14 @@
 using System.Diagnostics;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Comercial;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -12,9 +17,11 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -108,6 +115,7 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 
         // Como en Program.cs: las asignaciones sembradas nacen pendientes y se confirman con el contexto de bootstrap.
         await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        await ParticipanteTecDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         return resultado;
     }
@@ -120,9 +128,10 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 /// «Documentos por validar» del Gestor CAE (<see cref="ObtenerColaValidacionInboundQueryHandler"/>, la «bandeja» de la § 2: ≤ 300
 /// ms con ~1.000 documentos pendientes) y el evaluador de aptitud sobre el Centro con más Trabajadores
 /// (<see cref="ObtenerAptosHoyDelCentroQueryHandler"/>, que la § 2 no fija: se publica la medida, sin umbral).
+/// En el informe y la reclamación compara el número de consultas EF del Centro mayor con el de todos los Centros (H-5).
 ///
 /// <para>
-/// <b>Qué se mide.</b> El handler entero, con una conexión nueva por llamada bajo cae_app_runtime y contexto firmado (RLS
+/// <b>Qué se cronometra.</b> El handler entero, con una conexión nueva por llamada bajo cae_app_runtime y contexto firmado (RLS
 /// efectiva), como una petición; una llamada de calentamiento y siete medidas, de las que se da la mediana. La cola incluye las
 /// lecturas entre Tenants (una función SECURITY DEFINER por contrato, con su traza en el Tenant propietario), que es el coste
 /// real de listarla hoy. No mide el pintado de la primera página ni la red (la § 2 pide «en servidor y primera página pintada»:
@@ -169,6 +178,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Consentimientos sin revocar"].Should().Be(
             Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Count(PerfilVolumenInbound.ConsentimientoVigente));
         primera["Confirmaciones del Tenant TCE"].Should().Be(PerfilVolumenInbound.TenantsTec);
+        primera["Participantes TEC"].Should().Be(7);
         primera["Autorizaciones M1"].Should().Be(0);
         primera["Trabajadores M1"].Should().Be(0);
         primera["Trabajadores de los Tenants TEC"].Should().Be(PerfilVolumenInbound.TenantsTec * PerfilVolumenInbound.TrabajadoresPorTec);
@@ -176,7 +186,10 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count + PerfilVolumenInbound.TiposDeEmpresa.Count);
         primera["Documentos de los Tenants TEC"].Should().Be(documentosDeLosTec);
         primera["Documentos de los Tenants TEC con archivo"].Should().Be(documentosDeLosTec, "todo documento original tiene su archivo de prueba");
-        fixture.Almacen.Archivos.Should().HaveCount(documentosDeLosTec, "un fichero por documento, sin duplicados tras la segunda pasada");
+        primera["No aplica"].Should().Be(2);
+        primera["Equivalencias"].Should().Be(2);
+        primera["Documentos del Tenant TCE"].Should().Be(1);
+        fixture.Almacen.Archivos.Should().HaveCount(documentosDeLosTec + 1, "un fichero por documento, con el acta de respaldo");
         fixture.Almacen.Archivos.Values.Should().OnlyContain(b => b.Length > 0);
         primera["Historial de vigencia"].Should().Be(1, "el primer contrato lleva el cambio de fin que da la siembra del Tenant TCE por hecha");
         primera["Asignaciones vigentes"].Should().Be(PerfilVolumenInbound.Asignaciones);
@@ -248,11 +261,41 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             clavesDeLosDocumentos.AddRange(claves.Select(c => c!));
         }
 
+        var acta = await EnTenantAsync(tce, db => db.Documentos.Select(d => d.ArchivoUrl).SingleAsync());
+        acta.Should().StartWith(tce.ToString("N") + "/", "el acta pertenece al Cliente empresarial del Tenant TCE");
+        clavesDeLosDocumentos.Add(acta!);
         clavesDeLosDocumentos.Should().OnlyHaveUniqueItems("un fichero por documento");
         fixture.Almacen.Archivos.Keys.Should().BeEquivalentTo(clavesDeLosDocumentos,
             "el almacén no guarda más ficheros que los de los documentos citados, ni deja huérfanos");
-        fixture.Almacen.Archivos.Keys.Should().NotContain(c => c.StartsWith(tce.ToString("N") + "/", StringComparison.Ordinal),
-            "la siembra no escribe archivos en la carpeta del Tenant TCE");
+    }
+
+    [Fact]
+    public async Task El_Centro_mayor_resuelve_dos_exenciones_con_respaldo_y_una_equivalencia_por_capa_de_formacion()
+    {
+        await using var db = ContextoTce();
+        var centro = await db.Centros.SingleAsync(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor));
+        var contratos = await db.ContratosAcceso.Where(c => c.CentroId == centro.Id).ToListAsync();
+        contratos.Should().HaveCount(7);
+        var hoy = DiaDeNegocio.Hoy();
+        var acta = await db.Documentos.SingleAsync();
+        var excepciones = await db.ExcepcionesRequisito.ToListAsync();
+        excepciones.Should().HaveCount(2).And.OnlyContain(e =>
+            e.DocumentoRespaldoId == acta.Id && e.MarcadoPorUsuarioId == fixture.Siembra.GestoraCaeId
+            && e.SujetoId == null && e.EstaVigente(hoy));
+        (await RespaldoNoAplica.ValidoAsync(acta.Id, contratos[0].ClienteEmpresarialId, db, CancellationToken.None))
+            .Should().BeTrue("el acta debe ser elegible por el mismo criterio que aplica el comando");
+
+        var alternativa = await db.TiposDocumento.SingleAsync(t => t.Nombre == "Formación Riesgos Específicos");
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            db, db, db, centro.Id, contratos, hoy, ignorarInicioDelContrato: false, CancellationToken.None);
+        foreach (var contrato in contratos)
+        {
+            var requisitos = exigencias.De(contrato, EntidadRequisito.Trabajador, sujetoId: null);
+            var exento = contrato.Notas == PerfilVolumenInbound.NotasDelContrato(0) || contrato.Notas == PerfilVolumenInbound.NotasDelContrato(1);
+            requisitos.Single(r => r.Nombre == PerfilVolumenInbound.TipoEpi).NoAplica.Should().Be(exento, "contrato {0}", contrato.Notas);
+            requisitos.Single(r => r.Nombre == PerfilVolumenInbound.TipoFormacion).Niveles.Should()
+                .HaveCount(2).And.OnlyContain(n => n.Tipos.Contains(alternativa.Id));
+        }
     }
     [Fact]
     public async Task La_cola_de_validacion_lista_los_pendientes_del_perfil_y_se_mide_contra_300_ms()
@@ -323,6 +366,68 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             "para el evaluador (sus filas más cercanas son 300 ms por página de listado y 500 ms para la ficha de un Centro).");
     }
 
+    [Fact]
+    public async Task Informe_y_reclamacion_conservan_el_Centro_mayor_sin_mas_lecturas_al_incluir_los_demas_Centros()
+    {
+        Guid mayor;
+        await using (var db = ContextoTce())
+            mayor = await db.Centros.Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+                .Select(c => c.Id).SingleAsync();
+
+        async Task<(InformeCumplimientoInboundDto Informe, ReclamacionRequisitosInboundDto Reclamacion,
+            int LecturasInforme, int LecturasReclamacion)> Medir(IReadOnlyList<Guid>? centroIds)
+        {
+            var consultas = new List<string>();
+            await using var contexto = ContextoTce(consultas);
+            var cartera = new AlcanceDatosServiceFalso(centroIds: centroIds);
+            var puerta = new AutorizacionInboundQuePermite();
+            using var servicios = new ServiceCollection()
+                .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                    contexto, new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, TimeProvider.System))
+                .BuildServiceProvider();
+            var mediador = new Mediator(servicios);
+
+            int Lecturas(string nombre)
+            {
+                // El Centro mayor ya tiene evidencias de Trabajadores de los siete Tenants TEC.
+                consultas.Count(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas")).Should().Be(PerfilVolumenInbound.TenantsTec);
+                Publicar($"H-5 {nombre} con {centroIds?.Count ?? PerfilVolumenInbound.Centros} Centros y " +
+                    $"{PerfilVolumenInbound.TenantsTec} Tenants TEC, {consultas.Count} consultas EF.");
+                return consultas.Count;
+            }
+
+            var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
+            var lecturasInforme = Lecturas("informe");
+            consultas.Clear();
+            var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                .Handle(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias), CancellationToken.None)
+                ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
+            return (informe, reclamacion, lecturasInforme, Lecturas("reclamación"));
+        }
+
+        var uno = await Medir([mayor]);
+        var todos = await Medir(null);
+        todos.LecturasInforme.Should().Be(uno.LecturasInforme);
+        todos.LecturasReclamacion.Should().Be(uno.LecturasReclamacion);
+        todos.Informe.Centros.Should().HaveCount(PerfilVolumenInbound.Centros);
+        todos.Informe.Centros.Single(c => c.CentroId == mayor).Should()
+            .BeEquivalentTo(uno.Informe.Centros.Single(), opciones => opciones.WithStrictOrdering());
+        var empresas = todos.Reclamacion.EmpresasContratistas;
+        empresas.SelectMany(e => e.Pendientes).Should().Contain(p => p.CentroId != mayor);
+        uno.Reclamacion.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotBeEmpty();
+        empresas.Select(e => e with
+        {
+            Pendientes = e.Pendientes.Where(p => p.CentroId == mayor).ToList(),
+            Avisos = e.Avisos.Where(a => a.CentroId == mayor).ToList()
+        })
+            .Where(e => e.Pendientes.Count + e.Avisos.Count > 0)
+            .Should().BeEquivalentTo(uno.Reclamacion.EmpresasContratistas, opciones => opciones.WithStrictOrdering());
+    }
+
     private async Task<(long[] Milisegundos, int Filas)> MedirAsync(Func<CaeManagerDbContext, Task<int>> ejecutar)
     {
         // Calentamiento: JIT, plan de consulta y conexión del pool; no cuenta.
@@ -365,12 +470,15 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         new(fixture.Siembra.GestoraCaeId, Roles.GestorCae, tenantOrigenId: fixture.Siembra.TenantTceId);
 
     /// <summary>cae_app_runtime con contexto firmado: el Tenant TCE y su Gestora CAE, como una petición suya.</summary>
-    private CaeManagerDbContext ContextoTce()
+    private CaeManagerDbContext ContextoTce(List<string>? consultas = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             BaseDatosPostgresDePruebas.CadenaComoRuntime(fixture.Arnes.CadenaPropietario),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (consultas is not null)
+            opciones.LogTo((evento, _) => evento == RelationalEventId.CommandExecuted,
+                datos => consultas.Add(((CommandExecutedEventData)datos).Command.CommandText));
         opciones.AddInterceptors(
             new TenantSelladoInterceptor(tenant),
             new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), UsuarioGestora(), BaseDatosPostgresDePruebas.FirmanteContextoRls),
@@ -401,6 +509,9 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             ["Contratos Activos vinculados"] = await db.ContratosAcceso.CountAsync(
                 c => c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null),
             ["Plantillas"] = await db.PlantillasRequisitos.CountAsync(),
+            ["No aplica"] = await db.ExcepcionesRequisito.CountAsync(),
+            ["Equivalencias"] = await db.EquivalenciasDocumentales.CountAsync(),
+            ["Documentos del Tenant TCE"] = await db.Documentos.CountAsync(),
             ["Evidencias"] = await db.EvidenciasInbound.CountAsync(),
             ["Evidencias Rechazadas"] = await db.EvidenciasInbound.CountAsync(e => e.RechazadaEnUtc != null),
             ["Empresas del Tenant TCE"] = await db.Empresas.CountAsync(),
@@ -443,6 +554,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var tenants = fixture.Siembra.TenantsTecIds.Append(fixture.Siembra.TenantTceId).ToList();
         using var ambito = fixture.Arnes.Servicios.CreateScope();
         await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        recuentos["Participantes TEC"] = await bootstrap.Tenants.CountAsync(
+            t => fixture.Siembra.TenantsTecIds.Contains(t.Id) && t.EsParticipanteTec);
         recuentos["Cuentas"] = await bootstrap.Users.IgnoreQueryFilters().CountAsync(u => tenants.Contains(u.TenantId));
         recuentos["Roles de las cuentas"] = await (
             from usuario in bootstrap.Users.IgnoreQueryFilters()

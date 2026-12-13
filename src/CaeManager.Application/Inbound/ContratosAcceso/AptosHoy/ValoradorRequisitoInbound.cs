@@ -12,19 +12,20 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// <summary>
 /// Un nivel exigido de un requisito con los valores de ese contrato (B-15b): sus vigencias (una, salvo en un N1 que un «Modificar»
 /// endurece), su nombre, su tolerancia efectiva (R-6 sobre el tipo de hoy), si lo vuelve de salud cualquier tipo que lo cubre, los
-/// tipos que lo cubren (el suyo y sus equivalencias activas) y, de ellos, los equivalentes cuya evidencia no tiene tolerancia (R-6
-/// por el tipo que acredita).
+/// tipos que lo acreditan (el suyo y las equivalencias activas sin tipos archivados) y los equivalentes sin tolerancia (R-6).
+/// Si se archiva cualquiera de los dos tipos, la equivalencia activa solo cuenta para un «No apto» vigente.
 /// </summary>
 internal sealed record NivelRequisitoExigido(
     IReadOnlyList<VigenciaNivel> Vigencias, string Nombre, int ToleranciaDias, bool RevelaSalud, IReadOnlySet<Guid> Tipos,
-    IReadOnlySet<Guid> TiposSinTolerancia);
+    IReadOnlySet<Guid> TiposSinTolerancia, IReadOnlySet<Guid>? TiposSoloBloqueo = null);
 
 /// <summary>
 /// Lo que se exige a un sujeto de un contrato por un tipo de documento, una sola vez aunque lo pidan varias capas («Cubre N
 /// niveles», B-15a). Sin <see cref="Niveles"/> es un requisito con «No aplica» vigente en todos sus niveles: no se pide, no bloquea
 /// y en el informe de cumplimiento cuenta como al día (DECISION_LOG 2026-11-26, «Como cumplido»).
 /// </summary>
-internal sealed record RequisitoExigido(string Nombre, Guid TipoDocumentoId, IReadOnlyList<NivelRequisitoExigido> Niveles)
+internal sealed record RequisitoExigido(
+    string Nombre, Guid TipoDocumentoId, IReadOnlyList<NivelRequisitoExigido> Niveles, bool SoloBloqueoRevelaSalud = false)
 {
     public bool NoAplica => Niveles.Count == 0;
 }
@@ -48,12 +49,21 @@ internal sealed record RequisitoValorado(
 /// <see cref="ResolucionRequisitosPorCapas"/>; no lee nada más.
 /// </summary>
 internal sealed class ExigenciasDelCentro(
-    IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato, IReadOnlyList<ExcepcionRequisito> excepciones,
-    IReadOnlyList<EquivalenciaDocumental> equivalencias, IReadOnlyList<AjusteRequisitoContrato> ajustes,
-    IReadOnlyDictionary<Guid, TipoDocumento> tipos, DateOnly hoy)
+    IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato,
+    ILookup<Guid, ExcepcionRequisito> excepcionesPorContrato, ILookup<Guid, EquivalenciaDocumental> equivalenciasPorRequisito,
+    ILookup<Guid, AjusteRequisitoContrato> ajustesPorContrato,
+    IReadOnlyDictionary<Guid, TipoDocumento> tipos, DateOnly hoy,
+    IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? soloBloqueoPorRequisito = null)
 {
     public static ExigenciasDelCentro Ninguna(DateOnly hoy) =>
-        new(new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(), [], [], [], new Dictionary<Guid, TipoDocumento>(), hoy);
+        new(new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(),
+            Enumerable.Empty<ExcepcionRequisito>().ToLookup(e => e.ContratoAccesoId),
+            Enumerable.Empty<EquivalenciaDocumental>().ToLookup(e => e.RequisitoId),
+            Enumerable.Empty<AjusteRequisitoContrato>().ToLookup(a => a.ContratoAccesoId),
+            new Dictionary<Guid, TipoDocumento>(), hoy);
+
+    // También se protege un tipo ausente del catálogo, tanto si acredita como si solo bloquea.
+    private bool RevelaSalud(Guid id) => Tipo(id)?.RevelaSalud != false;
 
     /// <summary>
     /// Lo que se exige a un sujeto de un contrato: un requisito por tipo de documento, con un nivel por capa que lo pide (con el
@@ -80,9 +90,7 @@ internal sealed class ExigenciasDelCentro(
                         n.Vigencias, nombre,
                         // R-6 sobre el tipo de hoy, como RequisitoPlantilla.ToleranciaEfectiva, con la tolerancia del contrato.
                         tipo is not null && ReglaToleranciaRequisito.AdmiteTolerancia(tipo) ? n.ToleranciaDias : 0,
-                        // Un tipo que no se encuentra se trata como si revelara salud: falla cerrado. Revela salud también si lo
-                        // revela cualquier tipo que cubre el nivel.
-                        n.TiposQueLoCubren.Any(id => !tipos.TryGetValue(id, out var cubre) || cubre.RevelaSalud),
+                        n.TiposQueLoCubren.Any(RevelaSalud),
                         n.TiposQueLoCubren,
                         // R-6 se decide por el tipo que acredita: la evidencia de un tipo equivalente que no admite tolerancia (o
                         // que no se encuentra) no la tiene, aunque la admita el tipo propio del requisito.
@@ -90,9 +98,11 @@ internal sealed class ExigenciasDelCentro(
                             .Where(id =>
                                 id != r.TipoDocumentoId
                                 && (!tipos.TryGetValue(id, out var cubre) || !ReglaToleranciaRequisito.AdmiteTolerancia(cubre)))
-                            .ToHashSet()))
+                            .ToHashSet(),
+                        n.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(n.Requisito.Id)))
                     .ToList();
-                return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles);
+                return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles,
+                    niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true));
             })
             .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.TipoDocumentoId)
             .ToList();
@@ -111,10 +121,17 @@ internal sealed class ExigenciasDelCentro(
     public TipoDocumento? Tipo(Guid tipoDocumentoId) => tipos.GetValueOrDefault(tipoDocumentoId);
 
     private IReadOnlyList<RequisitoEfectivo> Resolver(
-        Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId) =>
-        ResolucionRequisitosPorCapas.ResolverConNoAplica(
-            capasPorContrato.TryGetValue(contratoId, out var capas) ? capas : [], contratoId, paisEmpresaContratista,
-            excepciones, equivalencias, ajustes, entidad, sujetoId, null, hoy);
+        Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
+    {
+        var capas = capasPorContrato.GetValueOrDefault(contratoId) ?? [];
+        var equivalencias = equivalenciasPorRequisito.Count == 0
+            ? []
+            : capas.Where(c => c.Requisito.Entidad == entidad).Select(c => c.Requisito.Id).Distinct()
+                .SelectMany(id => equivalenciasPorRequisito[id]);
+        return ResolucionRequisitosPorCapas.ResolverConNoAplica(
+            capas, contratoId, paisEmpresaContratista, excepcionesPorContrato[contratoId], equivalencias,
+            ajustesPorContrato[contratoId], entidad, sujetoId, null, hoy);
+    }
 }
 
 /// <summary>
@@ -135,23 +152,34 @@ internal static class ValoradorRequisitoInbound
     /// <summary>
     /// Conserva las evidencias de Empresa y solo las de Trabajadores con asignación confirmada y vigente.
     /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
-    /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el Centro.
+    /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el lote.
     /// </summary>
-    public static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarTrabajadoresConfirmadosAsync(
+    public static Task<IReadOnlyList<EvidenciaInbound>> FiltrarTrabajadoresConfirmadosAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
-        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken) =>
+        FiltrarConfirmadosDelLoteAsync(contratosContext, evidencias, trabajadorId, _ => centroId, cancellationToken);
+
+    internal static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarConfirmadosDelLoteAsync(
+        IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
+        Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken)
     {
         var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
-        foreach (var tenantTecId in evidencias.Where(e => e.TrabajadorOrigenId is not null).Select(e => e.TenantOrigenId).Distinct())
+        foreach (var lote in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TenantOrigenId))
         {
+            // Conservamos el filtro de Centro siempre que sea único para este Tenant TEC.
+            var contratos = lote.Select(e => e.ContratoAccesoId).ToHashSet();
+            var centros = contratos.Select(centroDelContrato).Distinct().Take(2).ToList();
             var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
-                tenantTecId, centroId, trabajadorId, cancellationToken);
+                lote.Key, centros.Count == 1 ? centros[0] : null, trabajadorId, cancellationToken);
             foreach (var asignacion in asignaciones)
-                asignacionesConfirmadas.Add((tenantTecId, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
+            {
+                if (contratos.Contains(asignacion.ContratoAccesoId))
+                    asignacionesConfirmadas.Add((lote.Key, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
+            }
         }
 
         return evidencias.Where(e => e.TrabajadorOrigenId is not { } trabajador
-            || asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroId))).ToList();
+            || asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroDelContrato(e.ContratoAccesoId)))).ToList();
     }
 
     /// <summary>
@@ -160,12 +188,16 @@ internal static class ValoradorRequisitoInbound
     /// 2026-12-02, D1 y D3). El que no tiene ninguna (retiradas, anuladas, sin empezar o sin vincular) pasa a los que no
     /// cuentan: de él no sale ninguna fila ni ninguna acreditación positiva.
     /// </summary>
-    public static async Task<List<ContratoAcceso>> ContratosQueCuentanAsync(
-        IContratosAccesoQueryContext contratosContext, Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    public static Task<List<ContratoAcceso>> ContratosQueCuentanAsync(
+        IContratosAccesoQueryContext contratosContext, Guid centroId, DateOnly hoy, CancellationToken cancellationToken) =>
+        ContratosDelLoteQueCuentanAsync(contratosContext.ContratosAcceso.Where(c => c.CentroId == centroId), hoy, cancellationToken);
+
+    internal static async Task<List<ContratoAcceso>> ContratosDelLoteQueCuentanAsync(
+        IQueryable<ContratoAcceso> contratos, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var activosYVigentes = await contratosContext.ContratosAcceso.AsNoTracking()
+        var activosYVigentes = await contratos.AsNoTracking()
             .Include(c => c.Participaciones)
-            .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo)
+            .Where(c => c.Estado == EstadoContratoAcceso.Activo)
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
@@ -195,6 +227,14 @@ internal static class ValoradorRequisitoInbound
                 otrosIds.Add(contrato.Id);
         }
 
+        var noAptos = await NoAptosAceptadosAsync(evidenciasContext, otrosIds, evidencias, trabajadorId, cancellationToken);
+        return noAptos.ToLookup(e => e.TrabajadorOrigenId!.Value);
+    }
+
+    internal static async Task<IEnumerable<EvidenciaInbound>> NoAptosAceptadosAsync(
+        IEvidenciasInboundQueryContext evidenciasContext, List<Guid> otrosIds, IReadOnlyList<EvidenciaInbound> evidencias,
+        Guid? trabajadorId, CancellationToken cancellationToken)
+    {
         var evidenciasDeOtros = otrosIds.Count == 0
             ? []
             : await evidenciasContext.EvidenciasInbound.AsNoTracking()
@@ -202,19 +242,21 @@ internal static class ValoradorRequisitoInbound
                     && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId))
                 .ToListAsync(cancellationToken);
         return evidencias.Concat(evidenciasDeOtros)
-            .Where(e => e.TrabajadorOrigenId is not null && EsNoApto(e) && EvidenciasInboundProyeccion.EstaAceptada(e))
-            .ToLookup(e => e.TrabajadorOrigenId!.Value);
+            .Where(e => e.TrabajadorOrigenId is not null && EsNoApto(e) && EvidenciasInboundProyeccion.EstaAceptada(e));
     }
 
     /// <summary>
-    /// Lo que se exige en el Centro a esos contratos (B-15): las capas que alcanzan a cada uno (la plantilla del Centro, las
+    /// Lo que se exige a esos contratos (B-15): las capas que alcanzan a cada uno (la plantilla de su Centro, las
     /// exigencias de su Cliente empresarial, las de sus Actividades y las de sus riesgos Validados, B-15b), los «No aplica» y los
-    /// ajustes de esos contratos y las equivalencias activas de esos requisitos, con sus tipos de documento. Se leen también los
-    /// requisitos que no bloquean: un ajuste «Modificar» puede hacer que bloqueen en un contrato; <see cref="ExigenciasDelCentro.De"/>
-    /// se queda con los niveles que bloquean con los valores del contrato. Todo se valora en <paramref name="hoy"/>, la fecha de
+    /// ajustes de esos contratos y las equivalencias activas de sus requisitos, con sus tipos de documento.
+    /// Si uno de los dos tipos está archivado, la equivalencia conserva el bloqueo por «No apto» vigente, pero no acredita.
+    /// Se leen también los requisitos que no bloquean porque un ajuste «Modificar» puede hacer que bloqueen en un contrato.
+    /// <see cref="ExigenciasDelCentro.De"/> se queda con los niveles que bloquean con los valores del contrato.
+    /// Todo se valora en <paramref name="hoy"/>, la fecha de
     /// valoración: las Actividades que cuentan en el contrato ese día (<see cref="ActividadCuentaEn"/>, B15b-5) y los ajustes y
     /// «No aplica» vigentes ese día (<see cref="ResolucionRequisitosPorCapas"/>).
     /// </summary>
+    /// <param name="centroId">El Centro consultado o, en un lote de varios Centros, nulo para usar el de cada contrato.</param>
     /// <param name="ignorarInicioDelContrato">
     /// Falso en la aptitud, la portería, el informe de cumplimiento, la reclamación de requisitos (IN-52a) y las caducidades
     /// (IN-42), estas tres por <c>ValoracionCumplimientoInbound</c>: no cuenta una Actividad que aún no vale en
@@ -225,7 +267,7 @@ internal static class ValoradorRequisitoInbound
     /// </param>
     public static async Task<ExigenciasDelCentro> ExigidosAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
-        ITiposDocumentoQueryContext tiposContext, Guid centroId, IReadOnlyList<ContratoAcceso> contratos, DateOnly hoy,
+        ITiposDocumentoQueryContext tiposContext, Guid? centroId, IReadOnlyList<ContratoAcceso> contratos, DateOnly hoy,
         bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         if (contratos.Count == 0)
@@ -245,7 +287,7 @@ internal static class ValoradorRequisitoInbound
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, Guid centroId,
         ContratoParaCapas contrato, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var requisitosDe = await CapasDeAsync(plantillasContext, centroId, [contrato], cancellationToken);
+        var requisitosDe = await CapasDeAsync(plantillasContext, _ => centroId, [contrato], cancellationToken);
         var capas = new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>> { [contrato.Id] = requisitosDe(contrato) };
         var exigenciasEn = await LeerExigenciasAsync(plantillasContext, tiposContext, capas, [contrato.Id], cancellationToken);
         return exigenciasEn(hoy);
@@ -282,7 +324,29 @@ internal static class ValoradorRequisitoInbound
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
             : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
-        return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepciones, equivalencias, ajustes, tipos, dia);
+
+        // Solo las equivalencias que acreditan llegan a la resolución por capas y a la reclamación. Las demás conservan
+        // el bloqueo en el nivel al que apuntan, sin retirar la equivalencia ni recalcular días cerrados.
+        Dictionary<Guid, IReadOnlySet<Guid>>? soloBloqueoPorRequisito = null;
+        if (equivalencias.Count > 0)
+        {
+            bool Archivado(Guid id) => tipos.TryGetValue(id, out var tipo) && tipo.Archivado;
+
+            var requisitosConTipoArchivado = capasPorContrato.Values.SelectMany(c => c)
+                .Where(c => Archivado(c.Requisito.TipoDocumentoId))
+                .Select(c => c.Requisito.Id).ToHashSet();
+            var porArchivado = equivalencias.ToLookup(e =>
+                Archivado(e.TipoDocumentoId) || requisitosConTipoArchivado.Contains(e.RequisitoId));
+            equivalencias = porArchivado[false].ToList();
+            soloBloqueoPorRequisito = porArchivado[true].GroupBy(e => e.RequisitoId)
+                .ToDictionary(g => g.Key, IReadOnlySet<Guid> (g) => g.Select(e => e.TipoDocumentoId).ToHashSet());
+        }
+
+        var excepcionesPorContrato = excepciones.ToLookup(e => e.ContratoAccesoId);
+        var equivalenciasPorRequisito = equivalencias.ToLookup(e => e.RequisitoId);
+        var ajustesPorContrato = ajustes.ToLookup(a => a.ContratoAccesoId);
+        return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepcionesPorContrato,
+            equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito);
     }
 
     /// <summary>
@@ -290,8 +354,8 @@ internal static class ValoradorRequisitoInbound
     /// las de sus Actividades (Q-5) y las de sus riesgos Validados (CA-4: uno propuesto o descartado no suma). Cada contrato recibe
     /// solo las suyas: las exigencias de otro Cliente empresarial, o las Actividades de otro contrato del mismo Centro, no le
     /// alcanzan (CA-1). Por eso un «No apto» ajeno solo pesa en un contrato si alguna de sus capas, o un ajuste suyo, pide ese
-    /// tipo o uno al que es equivalente: <see cref="Evaluar"/> solo lo mira dentro de los niveles de un requisito exigido, que
-    /// incluyen las equivalencias activas. Lo de otro Cliente empresarial no tiene hoy efecto observable: dos Clientes
+    /// tipo o uno al que es equivalente. En ese nivel, un «No apto» vigente bloquea mientras la equivalencia siga activa,
+    /// aunque se archive cualquiera de los dos tipos. Lo de otro Cliente empresarial no tiene hoy efecto observable: dos Clientes
     /// empresariales con contratos en el mismo Centro es un caso irrepresentable, porque la FK (TenantId, CentroId,
     /// ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro lo impide y la titularidad del Centro es inmutable
     /// (cambiar de titular es un Centro nuevo). El filtro se mantiene, con sus tests, por si ese invariante cambia algún día.
@@ -304,7 +368,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     internal static async Task<Func<DateOnly, ExigenciasDelCentro>> PrepararExigenciasAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
-        ITiposDocumentoQueryContext tiposContext, Guid centroId, IReadOnlyList<ContratoAcceso> contratos,
+        ITiposDocumentoQueryContext tiposContext, Guid? centroId, IReadOnlyList<ContratoAcceso> contratos,
         DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         var contratoIds = contratos.Select(c => c.Id).ToList();
@@ -324,7 +388,8 @@ internal static class ValoradorRequisitoInbound
                 .Select(a => a.ActividadId).ToList(), riesgos[contrato.Id].ToList());
 
         var candidatos = contratos.Select(c => ParaCapas(c, fecha)).ToList();
-        var requisitosDe = await CapasDeAsync(plantillasContext, centroId, candidatos, cancellationToken);
+        var centros = contratos.ToDictionary(c => c.Id, c => centroId ?? c.CentroId);
+        var requisitosDe = await CapasDeAsync(plantillasContext, c => centros[c.Id], candidatos, cancellationToken);
         var capas = candidatos.ToDictionary(c => c.Id, requisitosDe);
         IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> CapasEn(DateOnly dia) =>
             contratos.ToDictionary(c => c.Id, c => requisitosDe(ParaCapas(c, dia)));
@@ -361,21 +426,22 @@ internal static class ValoradorRequisitoInbound
         Guid Id, Guid ClienteEmpresarialId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIdsValidados);
 
     /// <summary>
-    /// Los requisitos de las plantillas que alcanzan a cada contrato del Centro <paramref name="centroId"/>, con el único criterio
+    /// Los requisitos de las plantillas que alcanzan a cada contrato del lote, con el único criterio
     /// de qué plantilla alcanza a un contrato (<see cref="PlantillasQueAlcanzanContrato"/>): una sola lectura con la unión de los
     /// contratos y, después, el reparto de cada plantilla a los contratos a los que alcanza.
     /// </summary>
     private static async Task<Func<ContratoParaCapas, IReadOnlyList<RequisitoEnCapa>>> CapasDeAsync(
-        IPlantillasRequisitosQueryContext plantillasContext, Guid centroId, IReadOnlyList<ContratoParaCapas> contratos,
+        IPlantillasRequisitosQueryContext plantillasContext, Func<ContratoParaCapas, Guid> centroDe, IReadOnlyList<ContratoParaCapas> contratos,
         CancellationToken cancellationToken)
     {
+        var centroIds = contratos.Select(centroDe).Distinct().ToList();
         var clientesEmpresariales = contratos.Select(c => c.ClienteEmpresarialId).Distinct().ToList();
         var actividadIds = contratos.SelectMany(c => c.ActividadIds).Distinct().ToList();
         var riesgoIds = contratos.SelectMany(c => c.RiesgoIdsValidados).Distinct().ToList();
 
         var plantillas = await PlantillasQueAlcanzanContrato
-            .Filtrar(plantillasContext.PlantillasRequisitos, centroId, clientesEmpresariales, actividadIds, riesgoIds)
-            .Select(p => new PlantillaEnCapa(p.Id, p.Tipo, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId))
+            .Filtrar(plantillasContext.PlantillasRequisitos, centroIds, clientesEmpresariales, actividadIds, riesgoIds)
+            .Select(p => new PlantillaEnCapa(p.Id, p.Tipo, p.CentroId, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId))
             .ToListAsync(cancellationToken);
         var requisitos = new List<RequisitoPlantilla>();
         if (plantillas.Count > 0)
@@ -387,21 +453,29 @@ internal static class ValoradorRequisitoInbound
         }
 
         var plantillaPorId = plantillas.ToDictionary(p => p.Id);
+        // Las capas comunes se reparten por Cliente empresarial, Actividad o riesgo. Cada contrato
+        // solo recorre esas capas y su propio Centro. La resolución ordena por capa e Id de requisito.
+        var porCentro = requisitos.ToLookup(r =>
+        {
+            var p = plantillaPorId[r.PlantillaId];
+            return p.Tipo == TipoPlantillaRequisitos.DeCentro ? p.CentroId : null;
+        });
         bool Alcanza(PlantillaEnCapa p, ContratoParaCapas c) => PlantillasQueAlcanzanContrato.Alcanza(
             p.Tipo, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId, c.ClienteEmpresarialId, c.ActividadIds, c.RiesgoIdsValidados);
-        return c => requisitos
+        return c => porCentro[centroDe(c)].Concat(porCentro[null])
             .Where(r => Alcanza(plantillaPorId[r.PlantillaId], c))
             .Select(r => new RequisitoEnCapa(r, plantillaPorId[r.PlantillaId].Tipo))
             .ToList();
     }
     /// <summary>De una plantilla, lo que decide a qué contratos alcanza.</summary>
     private sealed record PlantillaEnCapa(
-        Guid Id, TipoPlantillaRequisitos Tipo, Guid? ClienteEmpresarialId, Guid? ActividadId, Guid? RiesgoId);
+        Guid Id, TipoPlantillaRequisitos Tipo, Guid? CentroId, Guid? ClienteEmpresarialId, Guid? ActividadId, Guid? RiesgoId);
 
     /// <summary>
     /// Evalúa cada requisito exigido con todos sus niveles y se queda con el peor. Cada nivel elige su mejor evidencia con
     /// su propia vigencia y tolerancia («Cubre N niveles», Q13). Un nivel acepta
-    /// las evidencias de su tipo y de sus equivalencias. Un requisito sin niveles («No aplica» en todos) sale Apto, sin fecha y
+    /// las evidencias de su tipo y de las equivalencias que acreditan. Las demás solo aportan un «No apto» vigente.
+    /// Un requisito sin niveles («No aplica» en todos) sale Apto, sin fecha y
     /// marcado <see cref="RequisitoValorado.NoAplica"/>, también ante un «No apto» ajeno de su tipo (Q12).
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
@@ -417,19 +491,21 @@ internal static class ValoradorRequisitoInbound
                         HayRechazada: false, NoAplica: true);
                 }
 
-                // Revela salud si lo revela el tipo de cualquier nivel (propio o equivalente) o cualquier evidencia que llegó como
-                // solo conclusión de aptitud: la marca dice de qué clase es el documento, no qué concluye, así que no delata nada.
-                // Se decide para el requisito entero, antes de evaluar: un nivel que no es de salud no puede dejarlo en tolerancia
-                // ni sacarle una fecha.
-                var revelaSalud = efectivo.Niveles.Any(x =>
-                    x.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud && x.Tipos.Contains(e.TipoDocumentoId)));
+                bool HayConclusion(IReadOnlySet<Guid> tipos) =>
+                    delSujeto.Any(e => e.SoloConclusionAptitud && tipos.Contains(e.TipoDocumentoId));
+
+                // R-6 se decide para el requisito entero con los tipos que acreditan. Una equivalencia que solo puede
+                // bloquear no cambia la tolerancia del tipo propio.
+                var acreditaConSalud = efectivo.Niveles.Any(x => x.RevelaSalud || HayConclusion(x.Tipos));
                 var porNivel = efectivo.Niveles
                     .Select(x =>
                     {
-                        var delTipo = delSujeto.Where(e => x.Tipos.Contains(e.TipoDocumentoId)).ToList();
+                        var delTipo = delSujeto.Where(e => x.Tipos.Contains(e.TipoDocumentoId)
+                            || (x.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true
+                                && EvidenciasInboundProyeccion.EstaAceptada(e) && EsNoAptoVigente(x, e, hoy))).ToList();
                         // R-6: la tolerancia nunca se aplica a la aptitud médica, tampoco cuando lo dice la marca de la evidencia y
                         // no el tipo del Tenant TCE.
-                        var exigido = revelaSalud ? x with { ToleranciaDias = 0 } : x;
+                        var exigido = acreditaConSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
                             exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(),
                             ajenas ?? new HashSet<Guid>(), hoy);
@@ -437,6 +513,11 @@ internal static class ValoradorRequisitoInbound
                     })
                     .ToList();
                 var peor = PeorNivel(porNivel, n => n.Resultado).Resultado;
+                // Un equivalente médico que solo bloquea protege todos los NoApto, incluso sin evidencia del Trabajador.
+                // Un Apto o EnTolerancia conserva la fecha del tipo que sí lo acredita.
+                var revelaSalud = acreditaConSalud || (peor.Estado == EstadoAptitudInbound.NoApto
+                    && (efectivo.SoloBloqueoRevelaSalud
+                        || efectivo.Niveles.Any(x => x.TiposSoloBloqueo is { } tipos && HayConclusion(tipos))));
                 // El estado procede de un «No apto» ajeno solo si todos los niveles que lo fijan lo deben a uno ajeno: si otro
                 // nivel ya lo deja igual por lo propio, procede de lo propio (la misma regla que entre requisitos en la aptitud).
                 if (peor.ContratoAjenoId is not null

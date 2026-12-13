@@ -137,8 +137,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// TCE (B-21, <see cref="IPendientesValidacionInboundQueryContext"/>). El requisito no sale ni en Pendientes ni en Avisos solo si
 /// cada uno de sus niveles (una capa que lo exige: el Centro, las exigencias del Cliente empresarial, una Actividad...) tiene al
 /// menos una entrada pendiente de veredicto del mismo contrato de acceso, el mismo sujeto (la Empresa contratista o el mismo
-/// Trabajador) y un tipo de ese nivel: el del requisito o una equivalencia activa que apunta a ese nivel, los mismos con los que
-/// el valorador acepta una evidencia para ese nivel. Los tipos no se juntan entre niveles, porque el valorador valora cada nivel
+/// Trabajador) y un tipo que acredite ese nivel, el propio o el de una equivalencia activa sin tipos archivados.
+/// Los tipos no se juntan entre niveles, porque el valorador valora cada nivel
 /// con los suyos y se queda con el peor: lo subido de un tipo equivalente solo para el Centro no oculta un requisito que las
 /// exigencias del Cliente empresarial piden del tipo propio sin equivalencia. Lo subido para otro contrato de acceso, aunque sea
 /// de la misma Empresa contratista y del mismo Centro, no cuenta. También un Aviso es una reclamación, y lo que lo renovaría ya
@@ -209,13 +209,16 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
         var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
         var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
-        foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken))
+        var centroIds = await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
+        var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
+            soloTrabajadoresConfirmados: true, cancellationToken);
+        var subidosSinValidar = await SubidosSinValidarAsync(
+            centros.SelectMany(c => c.Contratos).Select(c => c.Id).ToList(), cancellationToken);
+        foreach (var centro in centros)
         {
-            var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
-                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
-                soloTrabajadoresConfirmados: true, cancellationToken);
-            var subidosSinValidar = await SubidosSinValidarAsync(contratos.Select(c => c.Contrato.Id).ToList(), cancellationToken);
-            foreach (var (contrato, requisitos) in contratos)
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var (contrato, requisitos) in ValoracionCumplimientoInbound.ValorarContratos(centro, hoy))
             {
                 foreach (var r in requisitos)
                 {

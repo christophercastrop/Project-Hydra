@@ -72,12 +72,13 @@ public class FronteraDeSeedersDeBootstrapTests
         // staging marcan el Tenant TEC con un rol que el trigger admite. La identidad de bootstrap es la deducción a partir
         // del precedente Inbound del 2026-11-16, como la de la línea P.
         ["ParticipanteTecDemoSeeder"] =
-            "pone una sola columna, Tenants.EsParticipanteTec, en los tres Tenants TEC de la siembra Inbound de Development, y " +
+            "pone Tenants.EsParticipanteTec en los tres Tenants TEC de demostración Inbound y, solo en Development, " +
+            "en los siete Tenants TEC de volumen de su lote independiente. Para cada lote también " +
             "declara su CIF del Tenant propietario en CifsPropietarioTenant (DN-1, 2026-12-05): el trigger " +
             "proteger_es_participante_tec solo deja poner la columna a cae_app_aprovisionamiento o a un superusuario, en " +
             "CifsPropietarioTenant solo inserta cae_app_aprovisionamiento, y el escritor de producción de los dos " +
             "(MarcarTenantComoParticipanteTecCommand) exige una Sesión Privilegiada de Aprovisionamiento que el arranque no " +
-            "tiene. Desde el arranque, solo en Development (en staging lo mismo se escribe fuera del arranque, por el modo de " +
+            "tiene. Desde el arranque, solo en Development (en staging solo los tres de demostración, por el modo de " +
             "línea de órdenes de InboundDemoAdministrativa con el servicio migrador, decisión de Chris del 2026-12-05), solo " +
             "sobre esos Tenants con su marcador de demo, dentro de su ámbito explícito e idempotente",
         // Asignaciones confirmables (DECISION_LOG 2026-12-05): la asignación nace pendiente y solo el Tenant TCE la confirma.
