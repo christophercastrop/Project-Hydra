@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
@@ -55,16 +56,21 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.Contrato = _mediador.Contrato with { Actividades = [nueva] };
         _mediador.Requisitos = [new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.PorActividad,
             Guid.NewGuid(), "Formación en montaje", EntidadRequisito.Empresa, OrigenRequisito.Convenio,
-            NivelExigencia.N2, true, true, [])];
+            NivelExigencia.N2, true, true, []) { ModoPlantilla = ModoVigenciaRequisito.Fija, MesesPlantilla = 12 }];
         await PulsarAsync(cut, Alta, ".modal-pie");
 
         _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().ContainSingle()
             .Which.Should().Be(new AnadirActividadContratoCommand(_mediador.Contrato.Id, nueva.ActividadId, nueva.PrimerDia));
         _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2).And.OnlyContain(q => q.IncluirActividades);
+        _mediador.Enviadas.OfType<ObtenerActividadContratosAccesoQuery>().Should().HaveCount(2)
+            .And.OnlyContain(q => q.ContratoIds.Count == 1 && q.ContratoIds.Contains(_mediador.Contrato.Id));
         _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2)
             .And.OnlyContain(q => q.ContratoAccesoId == _mediador.Contrato.Id);
         _mediador.Enviadas.OfType<ObtenerRespaldosNoAplicaContratoQuery>().Should().HaveCount(2);
         cut.Find("[data-pieza=tabla-requerimientos]").TextContent.Should().Contain("Formación en montaje");
+        cut.FindAll("[data-accion=incluir-requisito]").Should().ContainSingle();
+        cut.FindAll("[data-accion=crear-ajuste]").Should().ContainSingle()
+            .Which.GetAttribute("aria-label").Should().Contain("Formación en montaje");
         await VerPestanaAsync(cut, "Actividades");
         cut.Find($"{Actividades} tbody").TextContent.Should().Contain("Montaje").And.Contain("Prevista");
     }

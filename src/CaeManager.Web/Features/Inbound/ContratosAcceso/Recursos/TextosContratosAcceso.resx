@@ -166,7 +166,7 @@
     <value>—</value>
   </data>
   <data name="SinDatoTitulo" xml:space="preserve">
-    <value>Aún no disponible: se mostrará cuando esté conectado.</value>
+    <value>Dato no disponible</value>
   </data>
   <data name="EmpresaNoDisponible" xml:space="preserve">
     <value>Empresa no disponible</value>
@@ -379,7 +379,7 @@
     <value>Indicadores del contrato de acceso</value>
   </data>
   <data name="KpiTrabajadores" xml:space="preserve">
-    <value>Trabajadores</value>
+    <value>Trabajadores confirmados</value>
   </data>
   <data name="KpiSubcontratas" xml:space="preserve">
     <value>Subcontratas</value>

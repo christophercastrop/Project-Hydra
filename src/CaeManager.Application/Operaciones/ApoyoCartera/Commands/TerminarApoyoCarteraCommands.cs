@@ -59,9 +59,9 @@ public record RevocarApoyoCarteraCommand(Guid PropuestaId) : ICommand;
 /// si el rol o la activación de la cuenta cambiaron entre medias, no escribe. La jerarquía para
 /// revocar también se lee dentro. Ventana que queda, entre esa segunda lectura y el cierre de esta
 /// transacción: el único candado es el exclusivo del Gestor CAE de apoyo. Al desasignarse, quien
-/// actúa es ese Gestor CAE, y la desactivación de su cuenta, que toma el mismo exclusivo, sí se
-/// serializa; al revocar o retirar lo concedido, la desactivación de quien actúa no se serializa.
-/// Un cambio de rol no toma ningún candado de cartera, así que en ninguna vía se serializa. No se
+/// actúa es ese Gestor CAE, y la desactivación o la edición de su cuenta, que toman el mismo
+/// exclusivo, sí se serializan; al revocar o retirar lo concedido, ni la desactivación ni el cambio
+/// de rol de quien actúa se serializan. Tampoco lo hacen las vías que cambian el rol sin ese candado. No se
 /// añade un candado compartido sobre quien actúa: con retiradas y revocaciones cruzadas entre dos
 /// personas formaría un ciclo con el exclusivo del apoyo (OWASP ASVS 4.0.3 V4.1.3 y V4.2.1).
 /// </para>

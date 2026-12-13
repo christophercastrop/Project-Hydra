@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
@@ -57,7 +58,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton<ICurrentUserService>(_mediador);
         Services.AddScoped<ResolutorContratosAcceso>();
-        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
+        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
         Services.AddSingleton<AntiforgeryStateProvider>(new Antifalsificacion());
 
         _mediador.Contrato = new ContratoAccesoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), _primera.EmpresaContratistaId,
@@ -647,12 +648,14 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery when FalloFicha => throw new InvalidOperationException(),
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id =>
                     q.IncluirActividades ? Contrato : Contrato with { Actividades = null },
+                ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
                 ObtenerCatalogoBaseQuery when FalloCatalogo => throw new InvalidOperationException(),
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([Actividad], []),
                 AnadirActividadContratoCommand => ResultadoAltaActividad,
                 QuitarActividadContratoCommand => ResultadoSalida,
                 ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId,
-                    !Contrato.EstaAbierto, DiaDeNegocio.Hoy(), Requisitos),
+                    !Contrato.EstaAbierto, DiaDeNegocio.Hoy(), Requisitos)
+                { FechaInicio = Contrato.FechaInicio, FechaFin = Contrato.FechaFin },
                 ObtenerRespaldosNoAplicaContratoQuery => Array.Empty<RespaldoNoAplicaDto>(),
                 ObtenerAsignacionesContratoAccesoQuery => Array.Empty<AsignacionContratoAccesoDto>(),
                 ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),

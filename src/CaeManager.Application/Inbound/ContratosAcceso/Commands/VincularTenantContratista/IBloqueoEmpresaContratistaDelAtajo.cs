@@ -13,9 +13,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// <item>un cambio de CIF que llega durante un atajo espera a su COMMIT y entonces ve el contrato recién vinculado, que
 /// bloquea el CIF.</item>
 /// </list>
-/// La operación tiene que leer dentro lo que decide (el contrato, la referencia y la cartera, sin el alcance memoizado de
-/// antes de la espera) y guardar dentro. Puede repetirse si la estrategia de ejecución reintenta. Solo bloquea una fila del
-/// Tenant activo, bajo su RLS, sin otra identidad ni función de la base.
+/// Bajo el bloqueo, la operación debe recalcular el ámbito efectivo sin reutilizar el valor anterior a la espera,
+/// releer el contrato y la referencia y guardar los cambios. Puede repetirse si la estrategia de ejecución reintenta.
+/// Solo bloquea una fila del Tenant activo, bajo su RLS, sin otra identidad ni función de la base.
 /// </summary>
 public interface IBloqueoEmpresaContratistaDelAtajo
 {

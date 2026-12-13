@@ -118,6 +118,7 @@ public class GestionCuentasUsuarioIdentity(
             if (usuario is null) return Result.Fallo(ErrorCuentaNoEncontrada);
 
             usuario.NombreCompleto = datos.NombreCompleto;
+            // EditarUsuarioCommand ya tiene el exclusivo de cartera de esta cuenta hasta el COMMIT.
             usuario.CoordinadorUsuarioId = datos.CoordinadorUsuarioId;
             usuario.ClienteId = datos.ClienteId;
             usuario.PermisoConsultarAccesoDocumentosSensibles = datos.PermisoConsultarAccesoDocumentosSensibles;

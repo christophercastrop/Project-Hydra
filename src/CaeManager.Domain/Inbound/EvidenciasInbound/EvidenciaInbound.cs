@@ -1,6 +1,5 @@
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Documentos;
 
 namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 
@@ -31,12 +30,8 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// </para>
 ///
 /// <para>
-/// <b>Estado.</b> Reutiliza <see cref="EstadoAcreditacion"/> y <see cref="CausaRechazoAcreditacion"/>: nace
-/// <see cref="EstadoAcreditacion.Aceptada"/> (solo se registra lo validado), <see cref="Rechazar"/> lleva a
-/// <see cref="EstadoAcreditacion.Rechazada"/> con causa y motivo obligatorios, como
-/// <see cref="AcreditacionDocumentoPlataforma.Rechazar"/>, y <see cref="Validar"/> la devuelve a
-/// <see cref="EstadoAcreditacion.Aceptada"/>, como <see cref="AcreditacionDocumentoPlataforma.MarcarAceptada"/>. Los demás
-/// estados son de una plataforma destino y aquí no se usan. Revocar la autorización no toca la evidencia.
+/// <b>Estado.</b> Nace Aceptada. <see cref="Rechazar"/> la deja Rechazada con causa y motivo obligatorios.
+/// <see cref="Validar"/> la devuelve a Aceptada. Revocar la autorización no toca la evidencia.
 /// </para>
 /// </summary>
 public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
@@ -78,8 +73,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     public Guid ValidadaPorUsuarioId { get; private set; }
     public DateTime ValidadaEnUtc { get; private set; }
 
-    public EstadoAcreditacion Estado { get; private set; }
-    public CausaRechazoAcreditacion? CausaRechazo { get; private set; }
+    public EstadoEvidenciaInbound Estado { get; private set; }
+    public CausaRechazoEvidenciaInbound? CausaRechazo { get; private set; }
     public string? MotivoRechazo { get; private set; }
     public Guid? RechazadaPorUsuarioId { get; private set; }
     public DateTime? RechazadaEnUtc { get; private set; }
@@ -176,58 +171,45 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             HuellaSha256 = archivo?.HuellaSha256,
             ValidadaPorUsuarioId = validadaPorUsuarioId,
             ValidadaEnUtc = validadaEnUtc,
-            Estado = EstadoAcreditacion.Aceptada,
+            Estado = EstadoEvidenciaInbound.Aceptada,
         };
     }
 
     /// <summary>
-    /// Rechazo con causa tipificada y motivo literal, los dos obligatorios, como
-    /// <see cref="AcreditacionDocumentoPlataforma.Rechazar"/>. Solo desde Aceptada: un segundo rechazo pisaría el
+    /// Rechazo con causa tipificada y motivo literal obligatorios. Solo desde Aceptada: un segundo rechazo pisaría el
     /// primero, que se conserva en estas columnas y en la auditoría de la entidad.
     /// </summary>
-    public void Rechazar(CausaRechazoAcreditacion causa, string motivoLiteral, Guid usuarioId, DateTime momentoUtc)
+    public void Rechazar(CausaRechazoEvidenciaInbound causa, string motivoLiteral, Guid usuarioId, DateTime momentoUtc)
     {
-        if (!Enum.IsDefined(causa))
+        if (!Enum.IsDefined(causa) || causa == CausaRechazoEvidenciaInbound.Incompleto)
             throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
         if (string.IsNullOrWhiteSpace(motivoLiteral))
             throw new ArgumentException("El motivo del rechazo es obligatorio.", nameof(motivoLiteral));
         if (motivoLiteral.Length > LongitudMaximaMotivoRechazo)
             throw new ArgumentException($"El motivo no puede superar {LongitudMaximaMotivoRechazo} caracteres.", nameof(motivoLiteral));
         ExigirId(usuarioId, "el usuario que rechaza");
-        if (Estado != EstadoAcreditacion.Aceptada)
+        if (Estado != EstadoEvidenciaInbound.Aceptada)
             throw new InvalidOperationException("Solo una evidencia validada se rechaza.");
         if (momentoUtc < ValidadaEnUtc)
             throw new ArgumentException("El rechazo no puede ser anterior a la validación.", nameof(momentoUtc));
 
-        Estado = EstadoAcreditacion.Rechazada;
+        Estado = EstadoEvidenciaInbound.Rechazada;
         CausaRechazo = causa;
         MotivoRechazo = motivoLiteral.Trim();
         RechazadaPorUsuarioId = usuarioId;
         RechazadaEnUtc = momentoUtc;
     }
 
-    /// <summary>
-    /// El mismo rechazo con la causa propia de Inbound (ADR-013 P-6). La conversión a la causa de acreditación que guarda
-    /// la columna (K-5) vive solo aquí, por nombre: una causa sin equivalente se rechaza en vez de guardarse como otra.
-    /// </summary>
-    public void Rechazar(CausaRechazoEvidenciaInbound causa, string motivoLiteral, Guid usuarioId, DateTime momentoUtc) =>
-        Rechazar(ACausaDeAcreditacion(causa), motivoLiteral, usuarioId, momentoUtc);
-
-    private static CausaRechazoAcreditacion ACausaDeAcreditacion(CausaRechazoEvidenciaInbound causa) =>
-        Enum.IsDefined(causa) && Enum.TryParse<CausaRechazoAcreditacion>(causa.ToString(), out var equivalente)
-            ? equivalente
-            : throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
-
     /// <summary>Vuelve a validar una evidencia rechazada. El último rechazo se conserva como hecho pasado.</summary>
     public void Validar(Guid usuarioId, DateTime momentoUtc)
     {
         ExigirId(usuarioId, "el usuario que valida");
-        if (Estado != EstadoAcreditacion.Rechazada)
+        if (Estado != EstadoEvidenciaInbound.Rechazada)
             throw new InvalidOperationException("Solo una evidencia rechazada se vuelve a validar.");
         if (momentoUtc < RechazadaEnUtc)
             throw new ArgumentException("La nueva validación no puede ser anterior al rechazo.", nameof(momentoUtc));
 
-        Estado = EstadoAcreditacion.Aceptada;
+        Estado = EstadoEvidenciaInbound.Aceptada;
         ValidadaPorUsuarioId = usuarioId;
         ValidadaEnUtc = momentoUtc;
     }

@@ -14,24 +14,20 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// Por la función <c>SECURITY DEFINER</c> de la migración <c>AnadeVinculoContratoPorCifInbound</c> y no por EF, con el patrón de
 /// <see cref="CotejoCifInboundEnBase"/>: solo pasa el contrato y su Version; el Tenant TCE, el Usuario y el CIF los toma la
 /// función. Se rechazan las transacciones del llamante para que no pueda deshacer la traza ni el contador. Una
-/// transacción propia conserva el bloqueo hasta revalidar la Asignación de Cartera y confirma también los cotejos sin
-/// coincidencia. Si se perdió la Asignación de Cartera, se deshace todo sin revelar el resultado del cotejo. El adaptador
-/// traduce 54000 a <see cref="ResultadoVinculoPorCif.LimiteSuperado"/> y 42501 a <see cref="ResultadoVinculoPorCif.Denegado"/>;
-/// cualquier otro error se propaga.
+/// transacción propia conserva el bloqueo hasta revalidar la visibilidad del contrato y confirma también los cotejos sin
+/// coincidencia. Si el contrato dejó de ser visible, se deshace todo sin revelar el resultado del cotejo. El adaptador
+/// traduce solo los errores de la consulta de vínculo, 54000 a <see cref="ResultadoVinculoPorCif.LimiteSuperado"/>
+/// y 42501 a <see cref="ResultadoVinculoPorCif.Denegado"/>.
 /// <para>
 /// La escritura de la función no pasa por <c>AuditoriaInterceptor</c>: con <see cref="ResultadoVinculoPorCif.Vinculado"/> se
-/// escribe aquí la fila «Modificado» del contrato con el mismo actor, sin el identificador del Tenant TEC. Va en un guardado
-/// posterior: si fallara, el vínculo queda hecho sin esa fila. <c>ConsultasCifInbound</c> no la sustituye: guarda el
-/// Usuario, el CIF, el Tenant TCE y la hora, pero no el contrato, así que atribuir el vínculo exige cruzar por CIF y hora.
-/// Ese guardado no usa el token de la petición: el vínculo ya está escrito cuando empieza, y una cancelación del cliente en
-/// ese instante no puede dejarlo sin su fila de auditoría.
+/// escribe aquí la fila «Modificado» del contrato con el mismo actor, sin el identificador del Tenant TEC. Se guarda
+/// tras revalidar la visibilidad del contrato y en la misma transacción que el vínculo y las trazas del cotejo.
+/// Si falla la auditoría se propaga el error y se deshace toda la operación.
 /// </para>
 /// <para>
 /// La estrategia de reintentos del contexto (<c>EnableRetryOnFailure</c>) puede repetir la llamada si la conexión cae después
 /// del commit de la transacción y antes de que llegue la respuesta. El reintento encuentra el contrato ya vinculado y
-/// responde <see cref="ResultadoVinculoPorCif.YaVinculado"/> antes de contar ni trazar, así que el cotejo cuenta una sola
-/// vez; pero quien vinculó ve «ya vinculado» en vez de «vinculado» y la fila «Modificado» de auditoría no se escribe, con
-/// el mismo hueco de atribución de arriba. Se acepta como riesgo residual porque no vincula nada distinto ni revela nada.
+/// responde <see cref="ResultadoVinculoPorCif.YaVinculado"/> sin repetir el cotejo ni la auditoría ya confirmados.
 /// </para>
 /// </remarks>
 public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAuditoria actorAuditoria) : IVinculoContratoPorCif
@@ -47,19 +43,33 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
                 "El vínculo por CIF deja la traza y el contador del cotejo en ConsultasCifInbound y no admite una " +
                 "transacción del llamante: un rollback del llamante borraría la traza. Llámalo fuera de la transacción.");
 
-        string respuesta;
+        PostgresException? falloDeConsulta = null;
         try
         {
             var consulta = dbContext.Database
                 .SqlQuery<string>($"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version}) AS \"Value\"")
                 .TagWith("Vínculo por CIF bajo bloqueo del contrato");
-            respuesta = await dbContext.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+            return await dbContext.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
                 async ct =>
                 {
-                    var valor = await consulta.SingleAsync(ct);
+                    string valor;
+                    try
+                    {
+                        valor = await consulta.SingleAsync(ct);
+                    }
+                    catch (PostgresException ex) when (ex.SqlState is LimiteSuperado or SinPermiso)
+                    {
+                        // Salir por excepción para deshacer la transacción antes de traducir el error.
+                        falloDeConsulta = ex;
+                        throw;
+                    }
+
                     if (!await revalidarCartera(ct))
                         throw new CarteraPerdidaEnVinculoException();
-                    return valor;
+                    var resultado = Enum.Parse<ResultadoVinculoPorCif>(valor);
+                    if (resultado == ResultadoVinculoPorCif.Vinculado)
+                        await AuditarAsync(contratoAccesoId, ct);
+                    return resultado;
                 },
                 verifySucceeded: _ => Task.FromResult(false),
                 cancellationToken: cancellationToken);
@@ -68,27 +78,16 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
         {
             return ResultadoVinculoPorCif.FueraDeCartera;
         }
-        catch (PostgresException ex) when (ex.SqlState == LimiteSuperado)
+        catch (PostgresException ex) when (ex == falloDeConsulta)
         {
-            return ResultadoVinculoPorCif.LimiteSuperado;
+            return ex.SqlState == LimiteSuperado ? ResultadoVinculoPorCif.LimiteSuperado : ResultadoVinculoPorCif.Denegado;
         }
-        catch (PostgresException ex) when (ex.SqlState == SinPermiso)
-        {
-            return ResultadoVinculoPorCif.Denegado;
-        }
-
-        var resultado = Enum.Parse<ResultadoVinculoPorCif>(respuesta);
-        if (resultado == ResultadoVinculoPorCif.Vinculado)
-            await AuditarAsync(contratoAccesoId);
-        return resultado;
     }
 
-    private async Task AuditarAsync(Guid contratoAccesoId)
+    private async Task AuditarAsync(Guid contratoAccesoId, CancellationToken cancellationToken)
     {
-        // Sin el token de la petición a propósito: el vínculo ya está escrito y su fila de auditoría no puede perderse
-        // porque el cliente cancele ahora.
         var actor = await actorAuditoria.ObtenerAsync();
-        dbContext.RegistrosAuditoria.Add(new RegistroAuditoria(
+        var entrada = dbContext.RegistrosAuditoria.Add(new RegistroAuditoria(
             nameof(ContratoAcceso), contratoAccesoId, "Modificado",
             datosAntes: JsonSerializer.Serialize(new Dictionary<string, object?> { ["Vinculado"] = false }),
             datosDespues: JsonSerializer.Serialize(new Dictionary<string, object?> { ["Vinculado"] = true, ["VinculadoPor"] = "CifEmpresaContratista" }),
@@ -97,6 +96,14 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
             actorRealUsuarioId: actor.ActorRealUsuarioId,
             viaAcceso: (TipoViaAccesoAuditoria)actor.Via,
             viaAccesoId: actor.ViaAccesoId));
-        await dbContext.SaveChangesAsync(CancellationToken.None);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            // Cada intento construye su propia fila. Un reintento o un guardado posterior no debe reutilizarla.
+            entrada.State = EntityState.Detached;
+        }
     }
 }

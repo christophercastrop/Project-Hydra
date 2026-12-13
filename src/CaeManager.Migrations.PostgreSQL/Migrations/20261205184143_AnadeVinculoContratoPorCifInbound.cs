@@ -14,9 +14,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// de un parámetro; la línea Inbound vigente (42501 si no); el contrato tiene que ser del Tenant del contexto y no estar
     /// eliminado (si no, <c>SinCoincidencia</c>, igual que un Id que no existe: no distingue «de otro Tenant» de «no existe»);
     /// y el CIF es el de la Empresa contratista del propio contrato (<c>Empresas."Cif"</c> de su <c>EmpresaContratistaId</c>,
-    /// en el mismo Tenant), nunca uno que pase quien llama. La cartera del Gestor CAE (el Cliente empresarial del contrato) y la
-    /// capacidad <c>GestionarInbound</c> las comprueba la aplicación antes de llamar (<c>VincularTenantContratistaCommand</c>):
-    /// la base no conoce las Asignaciones de Cartera.
+    /// en el mismo Tenant), nunca uno que pase quien llama. <c>VincularTenantContratistaCommand</c> comprueba antes de llamar
+    /// la capacidad <c>GestionarInbound</c> y el ámbito efectivo sobre el Cliente empresarial del contrato. Con papel Inbound
+    /// en una petición Inbound (Q25), la cartera Inbound determina la cola por defecto sin limitar ese ámbito.
     /// </para>
     /// <para>
     /// Comparte con el cotejo de CIF (<c>app_inbound_empresa_por_cif</c>, migración <c>AnadeCotejoCifInbound</c>) los límites,
