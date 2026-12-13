@@ -443,6 +443,60 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Conservar_respeta_la_validacion_el_vencimiento_y_el_dia_cerrado_de_la_Participacion_anterior()
+    {
+        var inicio = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(inicio);
+        var tce = new Tenant("Tenant TCE de la conservación");
+        var tec = new Tenant("Tenant TEC de la conservación");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(db, tec.Id, inicio, reloj);
+        var anterior = contrato.Participaciones.Single();
+        var otra = new Empresa("Otra Empresa contratista de prueba", "B10380202");
+        db.Empresas.Add(otra);
+        var vence = inicio.AddDays(15);
+        var validada = reloj.GetUtcNow().UtcDateTime;
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipos[2].Id,
+            new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), inicio, vence, false, null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), Guid.NewGuid(), validada);
+        await new EvidenciaInboundRepository(db, reloj).AgregarAsync(evidencia, CancellationToken.None);
+        await db.SaveChangesAsync();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        var consulta = new ObtenerCumplimientoInboundAFechaQueryHandler(db, db, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var diaCerrado = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, anterior.Id, null, tipos[0].Id, inicio);
+        var original = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, inicio);
+        reloj.FijarDia(inicio.AddDays(1));
+        (await consulta.Handle(diaCerrado, CancellationToken.None)).Should().Be(original);
+
+        contrato.AnadirParticipacion(otra.Id, inicio);
+        contrato.RetirarParticipacionPorId(anterior.Id, inicio.AddDays(1), Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        var alta = inicio.AddDays(2);
+        reloj.FijarDia(alta);
+        var nueva = contrato.AnadirParticipacion(anterior.EmpresaContratistaId, alta, TratamientoRequisitosReingreso.Conservar);
+        await db.SaveChangesAsync();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+
+        var actual = diaCerrado with { ParticipacionId = nueva.Id, Fecha = alta };
+        (await consulta.Handle(actual, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, inicio));
+        (await consulta.Handle(actual with { TipoDocumentoId = tipos[2].Id }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, vence));
+        (await consulta.Handle(diaCerrado, CancellationToken.None)).Should().Be(original);
+        var guardada = await db.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == evidencia.Id);
+        guardada.ValidadaEnUtc.Should().Be(validada);
+        guardada.FechaVencimiento.Should().Be(vence);
+    }
+
+    [Fact]
     public async Task La_reincorporacion_que_hereda_el_Tenant_TEC_publica_un_solo_recalculo()
     {
         var hoy = DiaDeNegocio.Hoy();
@@ -465,7 +519,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2, "solo el alta y la retirada");
 
-        var nueva = contrato.AnadirParticipacion(contrato.EmpresaContratistaId, hoy);
+        var nueva = contrato.AnadirParticipacion(contrato.EmpresaContratistaId, hoy, TratamientoRequisitosReingreso.Conservar);
         await db.SaveChangesAsync();
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
         var tipo = tipos[0].Id;

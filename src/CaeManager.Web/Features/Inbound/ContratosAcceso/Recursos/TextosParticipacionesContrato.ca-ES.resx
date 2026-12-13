@@ -63,6 +63,21 @@
   <data name="MensajeAnadir" xml:space="preserve">
     <value>Tria l’Empresa contractista i la data d’alta. La vinculació del contracte per CIF es manté sense canvis.</value>
   </data>
+  <data name="RequisitosAnteriores" xml:space="preserve">
+    <value>Requisits de la Participació anterior</value>
+  </data>
+  <data name="Conservar" xml:space="preserve">
+    <value>Conservar la vigència original. La documentació validada manté la data de venciment. Els documents caducats continuen caducats.</value>
+  </data>
+  <data name="Rechazar" xml:space="preserve">
+    <value>Rebutjar tots els requisits anteriors (no disponible).</value>
+  </data>
+  <data name="Limpiar" xml:space="preserve">
+    <value>Netejar els requisits anteriors perquè l’Empresa contractista torni a pujar tota la documentació des de zero (no disponible).</value>
+  </data>
+  <data name="ElegirTratamiento" xml:space="preserve">
+    <value>Tria què vols fer amb els requisits de la Participació anterior.</value>
+  </data>
   <data name="MensajeRetirar" xml:space="preserve">
     <value>{0} · Alta del {1}. La Participació deixarà de comptar el mateix dia de la retirada.</value>
   </data>

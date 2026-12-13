@@ -12,7 +12,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticip
 
 [AreaDelEncargo("ContratosAcceso")]
 public record AnadirParticipacionContratoAccesoCommand(
-    Guid ContratoAccesoId, Guid EmpresaContratistaId, DateOnly FechaAlta, Guid Version)
+    Guid ContratoAccesoId, Guid EmpresaContratistaId, DateOnly FechaAlta, Guid Version,
+    TratamientoRequisitosReingreso? Tratamiento = null)
     : ICommand<Guid>, IComandoInbound;
 
 public class AnadirParticipacionContratoAccesoCommandValidator : AbstractValidator<AnadirParticipacionContratoAccesoCommand>
@@ -61,7 +62,7 @@ public class AnadirParticipacionContratoAccesoCommandHandler(
         ParticipacionContratoAcceso participacion;
         try
         {
-            participacion = contrato.AnadirParticipacion(request.EmpresaContratistaId, request.FechaAlta);
+            participacion = contrato.AnadirParticipacion(request.EmpresaContratistaId, request.FechaAlta, request.Tratamiento);
         }
         catch (ArgumentException ex)
         {

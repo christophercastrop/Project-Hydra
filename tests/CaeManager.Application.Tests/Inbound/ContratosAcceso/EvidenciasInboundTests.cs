@@ -1023,7 +1023,7 @@ public partial class EvidenciasInboundTests
         var segunda = _contrato.AnadirParticipacion(otra.Id, hoy);
         VincularEnMemoria(segunda, mismoTenantTec ? _tenantContratista : Guid.NewGuid());
         _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy, Guid.NewGuid(), ahora.UtcDateTime);
-        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar);
 
         var despues = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 

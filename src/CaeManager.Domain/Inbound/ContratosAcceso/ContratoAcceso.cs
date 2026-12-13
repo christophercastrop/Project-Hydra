@@ -220,10 +220,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// inicio ni posterior al fin contratado. La Empresa contratista no puede ser el Cliente empresarial, y tampoco una que ya
     /// tenga una participación activa en este contrato. Una Empresa contratista retirada sí puede volver con una participación
     /// nueva, a partir del día siguiente a su última retirada (DECISION_LOG 2026-11-25). Una anulada no cuenta ningún día
-    /// y no limita la vuelta.
+    /// y no limita la fecha de vuelta. Si hay una Participación anterior, se exige una decisión sobre sus requisitos.
     /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
-    public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta)
+    public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta,
+        TratamientoRequisitosReingreso? tratamiento = null)
     {
         ExigirEstado("ampliar con otra Empresa contratista",
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
@@ -238,6 +239,17 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada >= fechaAlta))
             throw new ArgumentException(
                 "La Empresa contratista no puede volver al contrato antes del día siguiente a su última retirada.", nameof(fechaAlta));
+
+        if (suyas.Any(p => !p.EstaEliminado))
+        {
+            if (tratamiento is null)
+                throw new InvalidOperationException("Elige qué hacer con los requisitos de la Participación anterior.");
+            // Las evidencias son del contrato y del Tenant de origen. Cambiarlas afectaría también a la Participación anterior.
+            if (tratamiento != TratamientoRequisitosReingreso.Conservar)
+                throw new InvalidOperationException("El tratamiento elegido para los requisitos anteriores no está disponible.");
+        }
+        else if (tratamiento is not null)
+            throw new InvalidOperationException("La Empresa contratista no tiene una Participación anterior en este contrato.");
 
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.

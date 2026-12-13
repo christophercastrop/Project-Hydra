@@ -63,6 +63,21 @@
   <data name="MensajeAnadir" xml:space="preserve">
     <value>Elige la Empresa contratista y la fecha de alta. La vinculación del contrato por CIF se mantiene sin cambios.</value>
   </data>
+  <data name="RequisitosAnteriores" xml:space="preserve">
+    <value>Requisitos de la Participación anterior</value>
+  </data>
+  <data name="Conservar" xml:space="preserve">
+    <value>Conservar la vigencia original. La documentación validada mantiene su fecha de vencimiento. Los documentos caducados siguen caducados.</value>
+  </data>
+  <data name="Rechazar" xml:space="preserve">
+    <value>Rechazar todos los requisitos anteriores (no disponible).</value>
+  </data>
+  <data name="Limpiar" xml:space="preserve">
+    <value>Limpiar los requisitos anteriores para que la Empresa contratista vuelva a subir toda la documentación desde cero (no disponible).</value>
+  </data>
+  <data name="ElegirTratamiento" xml:space="preserve">
+    <value>Elige qué hacer con los requisitos de la Participación anterior.</value>
+  </data>
   <data name="MensajeRetirar" xml:space="preserve">
     <value>{0} · Alta del {1}. La Participación dejará de contar el mismo día de la retirada.</value>
   </data>

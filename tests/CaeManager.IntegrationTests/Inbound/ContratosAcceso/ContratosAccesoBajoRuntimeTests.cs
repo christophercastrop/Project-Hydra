@@ -916,7 +916,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         {
             // El índice único solo cuenta las activas: la Anulada no impide volver a darla de alta.
             var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
-            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(1));
+            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar);
             await contexto.SaveChangesAsync();
         }
 

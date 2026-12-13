@@ -75,7 +75,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 
         contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy, _usuarioLector, DateTime.UtcNow);
         await db.SaveChangesAsync();
-        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(1));
+        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar);
         await db.SaveChangesAsync();
         var participaciones = await db.ParticipacionesContratoAcceso.AsNoTracking()
             .Where(p => p.ContratoAccesoId == contrato.Id).ToListAsync();

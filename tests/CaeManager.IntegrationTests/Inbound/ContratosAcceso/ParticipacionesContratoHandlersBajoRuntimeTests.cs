@@ -135,7 +135,15 @@ public partial class ContratosAccesoBajoRuntimeTests
         retirada.EsExitoso.Should().BeTrue(because: Motivo(retirada));
         await SalirAsync(retirada.Valor, anular: false);
         // El alta debe seguir siendo futura cuando el disparador consulte el día de PostgreSQL.
-        var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), (await LeerAsync()).Version);
+        var trasRetirada = await LeerAsync();
+        foreach (var opcion in new TratamientoRequisitosReingreso?[] { null, TratamientoRequisitosReingreso.Rechazar, TratamientoRequisitosReingreso.Limpiar })
+        {
+            var intento = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), trasRetirada.Version, opcion);
+            intento.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+            await ComprobarSinCambiosAsync(trasRetirada);
+        }
+        var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(2), trasRetirada.Version,
+            TratamientoRequisitosReingreso.Conservar);
         anulada.EsExitoso.Should().BeTrue(because: Motivo(anulada));
         await SalirAsync(anulada.Valor, anular: true);
 
@@ -156,14 +164,15 @@ public partial class ContratosAccesoBajoRuntimeTests
             resultado.Error.Codigo.Should().Be(ContratoAccesoErrores.NoEncontrado.Codigo);
         }
 
-        async Task<Result<Guid>> AnadirAsync(Guid contrato, Guid empresa, DateOnly fecha, Guid version)
+        async Task<Result<Guid>> AnadirAsync(Guid contrato, Guid empresa, DateOnly fecha, Guid version,
+            TratamientoRequisitosReingreso? tratamiento = null)
         {
             await using var db = ContextoAuditado(propia, usuario, _administrador);
             await VerificarIdentidadAsync(db);
             var alcance = new AlcanceDatosService(db, usuario, propia, new SesionPrivilegiadaAusente());
             var alta = new AnadirParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(db), db, db, alcance, usuario, propia, db, autorizacion);
-            return await alta.Handle(new(contrato, empresa, fecha, version), CancellationToken.None);
+            return await alta.Handle(new(contrato, empresa, fecha, version, tratamiento), CancellationToken.None);
         }
 
         async Task SalirAsync(Guid id, bool anular)

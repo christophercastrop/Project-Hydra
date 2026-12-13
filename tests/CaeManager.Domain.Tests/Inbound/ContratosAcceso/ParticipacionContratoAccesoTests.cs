@@ -238,7 +238,7 @@ public class ParticipacionContratoAccesoTests
         contrato.AnadirParticipacion(Guid.NewGuid(), Inicio).TenantContratistaId.Should().BeNull();
         contrato.RetirarParticipacion(primera, Inicio.AddDays(2), Usuario, Ahora);
 
-        var vuelve = contrato.AnadirParticipacion(primera, Inicio.AddDays(3));
+        var vuelve = contrato.AnadirParticipacion(primera, Inicio.AddDays(3), TratamientoRequisitosReingreso.Conservar);
 
         vuelve.TenantContratistaId.Should().Be(tenantTec);
     }
@@ -284,6 +284,38 @@ public class ParticipacionContratoAccesoTests
         contrato.Participaciones.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void El_reingreso_exige_una_decision_sin_tocar_la_salida_ni_el_relevo(bool anulada)
+    {
+        var empresa = Guid.NewGuid();
+        var contrato = Contrato(Guid.NewGuid());
+        var relevo = contrato.Participaciones.Single();
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(empresa, Inicio, TratamientoRequisitosReingreso.Conservar))
+            .Should().Throw<InvalidOperationException>().WithMessage("*no tiene una Participación anterior*");
+        var anterior = contrato.AnadirParticipacion(empresa, anulada ? Inicio.AddDays(15) : Inicio);
+        if (anulada)
+            contrato.AnularParticipacion(empresa, Usuario, Ahora);
+        else
+            contrato.RetirarParticipacion(empresa, Inicio.AddDays(2), Usuario, Ahora);
+
+        var version = contrato.Version;
+        var salida = (anterior.Estado, anterior.FechaRetirada, anterior.RetiradaPorUsuarioId, anterior.RetiradaEnUtc);
+        var alta = Inicio.AddDays(4);
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(empresa, alta))
+            .Should().Throw<InvalidOperationException>().WithMessage("*requisitos*");
+        contrato.Version.Should().Be(version);
+        contrato.Participaciones.Should().Equal(relevo, anterior);
+
+        var nueva = contrato.AnadirParticipacion(empresa, alta, TratamientoRequisitosReingreso.Conservar);
+        nueva.Id.Should().NotBe(anterior.Id);
+        contrato.Version.Should().NotBe(version);
+        contrato.Participaciones.Should().Equal(relevo, anterior, nueva);
+        (anterior.Estado, anterior.FechaRetirada, anterior.RetiradaPorUsuarioId, anterior.RetiradaEnUtc).Should().Be(salida);
+        relevo.EstaActiva.Should().BeTrue();
+    }
+
     [Fact]
     public void Anadir_rechaza_una_Empresa_que_ya_participa_y_admite_que_vuelva_una_retirada()
     {
@@ -298,7 +330,7 @@ public class ParticipacionContratoAccesoTests
             .Should().Throw<InvalidOperationException>("la primera participación cuenta igual que las añadidas");
 
         contrato.RetirarParticipacion(segunda, Inicio.AddDays(2), Usuario, Ahora);
-        var vuelta = contrato.AnadirParticipacion(segunda, Inicio.AddDays(3));
+        var vuelta = contrato.AnadirParticipacion(segunda, Inicio.AddDays(3), TratamientoRequisitosReingreso.Conservar);
 
         vuelta.EstaActiva.Should().BeTrue();
         contrato.Participaciones.Where(p => p.EmpresaContratistaId == segunda).Select(p => p.Estado)
@@ -432,7 +464,7 @@ public class ParticipacionContratoAccesoTests
             .Should().Throw<ArgumentException>().WithMessage("*día siguiente a su última retirada*");
         contrato.Participaciones.Should().NotContain(p => p.EmpresaContratistaId == segunda && p.VigenteEn(diaRetirada));
 
-        var reingreso = contrato.AnadirParticipacion(segunda, diaRetirada.AddDays(1));
+        var reingreso = contrato.AnadirParticipacion(segunda, diaRetirada.AddDays(1), TratamientoRequisitosReingreso.Conservar);
         reingreso.EstaActiva.Should().BeTrue();
         contrato.Participaciones.Count(p => p.EmpresaContratistaId == segunda && p.VigenteEn(diaRetirada.AddDays(1)))
             .Should().Be(1);
@@ -478,7 +510,7 @@ public class ParticipacionContratoAccesoTests
         anulada.RetiradaEnUtc.Should().Be(Ahora);
 
         // Vuelve con una participación nueva, también antes de la fecha de alta anulada.
-        contrato.AnadirParticipacion(futura, hoy.AddDays(1)).EstaActiva.Should().BeTrue();
+        contrato.AnadirParticipacion(futura, hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar).EstaActiva.Should().BeTrue();
         contrato.Participaciones.Where(p => p.EmpresaContratistaId == futura).Select(p => p.Estado)
             .Should().Equal(EstadoParticipacionContrato.Anulada, EstadoParticipacionContrato.Activa);
     }
