@@ -248,13 +248,9 @@ internal sealed class RegistradorAcceso(
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
             return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
 
-        // Tras leer la última fila tomamos un solo instante para la vigencia y el registro. Si el reloj retrocede,
-        // RegistrarSalida conserva la hora de la entrada y marca la corrección.
-        var ultimo = tipo == TipoRegistroAcceso.Salida
-            ? await registros.UltimoDelTrabajadorEnCentroAsync(
-                solicitud.CentroId, delToken.TenantOrigenId, delToken.TrabajadorOrigenId, cancellationToken)
-            : null;
-        // En línea, la hora del evento es la del servidor; la del dispositivo llega con la sincronización sin conexión (AF-12).
+        // Ambos movimientos se ordenan bajo el mismo cerrojo. La vigencia siempre usa la hora real del servidor.
+        var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
+            solicitud.CentroId, delToken.TenantOrigenId, delToken.TrabajadorOrigenId, cancellationToken);
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var hoy = DiaDeNegocio.De(ahora);
 
@@ -274,7 +270,7 @@ internal sealed class RegistradorAcceso(
         var sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, credencial.SujetoNombre);
         var veredicto = Veredicto(comprobada.Resultado);
 
-        RegistroAcceso registro;
+        RegistroAcceso.LugarRegistroAcceso? lugarEntrada = null;
         if (tipo == TipoRegistroAcceso.Entrada)
         {
             // Sin participación vigente no hay aptitud (parte 2c1); que falte aquí con aptitud es imposible y falla cerrado.
@@ -283,11 +279,8 @@ internal sealed class RegistradorAcceso(
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
 
             // El contrato de acceso y la participación que dan el estado: los que amparan la entrada (IN-44, parte 2c2).
-            var lugar = new RegistroAcceso.LugarRegistroAcceso(
+            lugarEntrada = new RegistroAcceso.LugarRegistroAcceso(
                 solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId, participacionId);
-            registro = RegistroAcceso.Registrar(
-                TipoRegistroAcceso.Entrada, solicitud.Medio, lugar, sujeto, veredicto, ahora, ahora, usuarioId, null,
-                solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
         }
         else
         {
@@ -297,12 +290,10 @@ internal sealed class RegistradorAcceso(
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
             if (!RegistroAcceso.EsEntradaAbierta(ultimo))
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
-
-            registro = RegistroAcceso.RegistrarSalida(
-                ultimo, solicitud.Medio, sujeto, veredicto, ahora, ahora, usuarioId, null, solicitud.ClaveIdempotencia,
-                solicitud.FechaDatosInstantaneaUtc);
         }
 
+        var registro = RegistroAcceso.RegistrarEnPorteria(ultimo, tipo, solicitud.Medio, lugarEntrada, sujeto,
+            veredicto, ahora, usuarioId, solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
         registros.Agregar(registro);
         // false: el índice único rechazó la clave (23505). La fila ganadora se lee fuera, después de deshacer esta transacción.
         return await registros.GuardarAsync(cancellationToken) ? Result.Exito(Dto(registro, yaRegistrado: false)) : null;

@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
@@ -161,8 +162,44 @@ public partial class ComprobarCredencialTests
 
         var cerrojo = $"cerrojo:{_credencial.TenantId}:{_centro}:{_tenantContratista}:{_trabajador}";
         _registros.Traza.Should().ContainSingle(t => t == cerrojo);
-        _registros.Traza.Should().ContainInOrder("abre", cerrojo, "clave", "hora", "guarda", "confirma");
+        _registros.Traza.Should().ContainInOrder("abre", cerrojo, "clave", "ultimo", "hora", "guarda", "confirma");
         _registros.Traza.Count(t => t == "hora").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_reentrada_tras_una_salida_corregida_se_puede_cerrar_aunque_el_reloj_siga_atrasado()
+    {
+        EnRegla();
+        var token = Token();
+        Task<Result<RegistroAccesoDto>> SalirA(DateTimeOffset hora) =>
+            Registrar(new RegistrarSalidaCommand(token, _centro, Guid.NewGuid()), null, null, null, hora);
+
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        (await SalirA(Ahora.AddMinutes(-2))).Valor.HoraCorregida.Should().BeTrue();
+        var horaReal = Ahora.AddMinutes(-1);
+        var clave = Guid.NewGuid();
+        var reentrada = (await Entrar(token, clave, horaDelServidor: horaReal)).Valor;
+        reentrada.HoraCorregida.Should().BeTrue();
+        reentrada.OcurridoEnUtc.Should().Be(Ahora.UtcDateTime.AddMicroseconds(1));
+        _registros.Filas.Last().RegistradoEnUtc.Should().Be(horaReal.UtcDateTime);
+        (await Entrar(token, clave)).Valor.Should().Be(reentrada with { YaRegistrado = true });
+
+        var cierre = (await SalirA(horaReal.AddMinutes(-1))).Valor;
+        cierre.OcurridoEnUtc.Should().Be(Ahora.UtcDateTime.AddMicroseconds(2));
+        (await SalirA(Ahora)).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+    }
+
+    [Fact]
+    public async Task Dos_entradas_en_el_mismo_microsegundo_se_conservan_y_la_salida_cierra_la_segunda()
+    {
+        EnRegla();
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        var segunda = (await Entrar(token, horaDelServidor: Ahora.AddTicks(1))).Valor;
+        segunda.OcurridoEnUtc.Should().Be(Ahora.UtcDateTime.AddMicroseconds(1));
+        _registros.Filas.Should().HaveCount(2);
+        (await Salir(token)).Valor.OcurridoEnUtc.Should().Be(Ahora.UtcDateTime.AddMicroseconds(2));
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
     }
 
     // La autorización decidida antes del cerrojo no basta: si mientras se esperaba se retira la asignación del Centro a la
@@ -733,9 +770,9 @@ public partial class ComprobarCredencialTests
             Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
         {
             Traza.Add("ultimo");
-            return Task.FromResult(Filas
+            return Task.FromResult(Filas.AsQueryable()
                 .Where(f => f.CentroId == centroId && f.TenantOrigenId == tenantOrigenId && f.TrabajadorOrigenId == trabajadorOrigenId)
-                .OrderBy(f => f.OcurridoEnUtc).LastOrDefault());
+                .MasRecientesPrimero().FirstOrDefault());
         }
 
         public void Agregar(RegistroAcceso registro) => _pendiente = registro;

@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -24,10 +25,7 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking()
             .Where(r => r.CentroId == centroId && r.TenantOrigenId == tenantOrigenId && r.TrabajadorOrigenId == trabajadorOrigenId)
-            .OrderByDescending(r => r.OcurridoEnUtc)
-            .ThenByDescending(r => r.HoraCorregida)
-            .ThenByDescending(r => r.RegistradoEnUtc)
-            .ThenByDescending(r => r.Id)
+            .MasRecientesPrimero()
             .FirstOrDefaultAsync(cancellationToken);
 
     /// <remarks>
