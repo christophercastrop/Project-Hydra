@@ -1,19 +1,20 @@
 @page "/inbound/gobierno"
 @* Pantalla 20 de la maqueta de Inbound, «Gobierno de Inbound»: los ajustes del Tenant TCE, solo para su Administrador (el rol Administrador tal
-   como lo comprueban las demás pantallas de configuración; no se crea ninguna capacidad nueva). Hoy contiene la convalidación entre
-   Tenants TCE (CA-21), que activa solo el Administrador; la validación automática por tipo de documento llega en la ola siguiente y se enseña
-   como «Próximamente». Sin backend fusionado (B-36): el servicio responde «no disponible» y la pantalla no pinta ningún ajuste.
-   Es una vista previa: lo que se cambia no se guarda, y el aviso de la cabecera y los controles deshabilitados lo dicen. *@
+   como lo comprueban las demás pantallas de configuración; no se crea ninguna capacidad nueva). Las cadenas y su historial se
+   consultan en solo lectura. La vista previa de la convalidación entre Tenants TCE (CA-21) sigue sin backend. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.Components
 @using CaeManager.Web.Features.Inbound.Configuracion
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using CaeManager.Web.Features.Inbound.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosInboundVistaPrevia> TextosVistaPrevia
 @inject IServicioGobiernoInbound Servicio
+@inject IConfiguracionCadenasInbound ServicioCadenas
+@inject IStringLocalizer<TextosCadenasInbound> Textos
 @inject ToastService ToastService
 @inject AuthenticationStateProvider EstadoAutenticacion
 
@@ -23,11 +24,101 @@
 
 <div class="contenedor-pagina lista-design gb">
     <CabeceraListado Titulo="Reglas de validación" />
-    @if (VistaPrevia)
+    @if (VistaPrevia && _datos is not null)
     {
         <AvisoVistaPrevia />
     }
     <p class="gb-subtitulo">Ajustes de @NombreConPunto Solo los ve su Administrador.</p>
+
+    @if (_cadenas is null && _cargandoCadenas)
+    {
+        <EstadoCargando Filas="4" />
+    }
+    else if (_cadenas is null && _errorCadenas)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCarga"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="UltimosCambiosAsync">@Textos["Reintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (_cadenas is { } datos)
+    {
+        <section class="gb-sec" aria-labelledby="gb-t-cadenas" data-pieza="cadenas">
+            <h2 id="gb-t-cadenas">@Textos["Titulo"]</h2>
+            <div class="gb-mut">
+                @Textos["VersionActual", datos.Version]
+                @(datos.EsPorOmision ? Textos["PorOmision"] : Textos["Guardada"])
+            </div>
+            <div class="gb-desplazable">
+                <table class="tabla-datos" aria-labelledby="gb-t-cadenas">
+                    <thead><tr>
+                        <th scope="col">@Textos["Situacion"]</th>
+                        <th scope="col">@Textos["Modo"]</th>
+                        <th scope="col">@Textos["Funcionamiento"]</th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var cadena in datos.Cadenas)
+                    {
+                        <tr @key="cadena.Id">
+                            <td>@cadena.Situacion</td>
+                            <td><span class="gb-b gb-b-sin">@cadena.Modo</span></td>
+                            <td>@cadena.Funcionamiento</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="gb-sec" aria-labelledby="gb-t-historial" data-pieza="historial-cadenas">
+            <h2 id="gb-t-historial">@Textos["Historial"]</h2>
+            @if (datos.Historial.Count == 0)
+            {
+                <div class="gb-mut">@Textos["SinCambios"]</div>
+            }
+            else
+            {
+                <div class="gb-desplazable">
+                    <table class="tabla-datos" aria-labelledby="gb-t-historial">
+                        <thead><tr>
+                            <th scope="col">@Textos["Version"]</th>
+                            <th scope="col">@Textos["Cuando"]</th>
+                            <th scope="col">@Textos["Ajuste"]</th>
+                            <th scope="col">@Textos["Antes"]</th>
+                            <th scope="col">@Textos["Despues"]</th>
+                        </tr></thead>
+                        <tbody>
+                        @{ var claves = new ClavesDeHermanos(); }
+                        @foreach (var cambio in datos.Historial)
+                        {
+                            <tr @key="claves.De(cambio.Version)">
+                                <td>@cambio.Version</td>
+                                <td class="gb-cifras">@Cuando(cambio.CuandoUtc)</td>
+                                <td>@cambio.Ajuste</td><td>@cambio.Antes</td><td>@cambio.Despues</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (_errorCadenas)
+            {
+                <AvisoFormulario Mensaje="@Textos["ErrorHistorial"].Value" />
+            }
+            @if (MostrarRecientes || datos.AntesDeVersion is not null)
+            {
+                <div class="gb-barra">
+                    @if (MostrarRecientes)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" Cargando="@(_cargandoCadenas && _antesDeVersion is null)" OnClick="UltimosCambiosAsync">@Textos["Recientes"]</Boton>
+                    }
+                    @if (datos.AntesDeVersion is { } version)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_cargandoCadenas" OnClick="() => CargarCadenasAsync(version)">@Textos["Anteriores"]</Boton>
+                    }
+                </div>
+            }
+        </section>
+    }
 
     @if (_reservada)
     {
@@ -44,10 +135,13 @@
             <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton></Accion>
         </EstadoVacio>
     }
+    else if (_datos is null && (_cadenas is not null || _errorCadenas || _cargandoCadenas))
+    {
+        <p class="gb-mut">@Textos["ConvalidacionPendiente"]</p>
+    }
     else if (_datos is null)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="Las reglas de validación no están disponibles"
-                     Descripcion="Todavía no se pueden consultar estos ajustes. Cuando estén disponibles, aparecerán aquí." />
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["AjustesNoDisponibles"]" />
     }
     else
     {
@@ -182,6 +276,12 @@
     private string? MotivoVistaPrevia => VistaPrevia ? TextosVistaPrevia["AvisoVistaPrevia"].Value : null;
 
     private GobiernoInbound? _datos;
+    private ConfiguracionCadenasInbound? _cadenas;
+    private bool _cargandoCadenas;
+    private bool _errorCadenas;
+    private int? _antesDeVersion;
+    private int _solicitudCadenas;
+    private bool MostrarRecientes => _antesDeVersion is not null || _errorCadenas || _cargandoCadenas;
     private bool _cargando = true;
     private bool _error;
     private bool _reservada;
@@ -215,7 +315,33 @@
         // La página se reserva ella misma: PaginasExcluidasDelEncargo (Núcleo) no puede nombrar una página de Inbound (ADR-013 § 4.1, regla 3).
         var usuario = (await EstadoAutenticacion.GetAuthenticationStateAsync()).User;
         _reservada = CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(usuario);
-        if (!_reservada) await CargarAsync();
+        if (_reservada) return;
+
+        await CargarAsync();
+        await UltimosCambiosAsync();
+    }
+
+    private Task UltimosCambiosAsync() => CargarCadenasAsync(null);
+
+    private async Task CargarCadenasAsync(int? antesDeVersion)
+    {
+        // Volver a los cambios recientes puede adelantar a una consulta de cambios anteriores.
+        var solicitud = ++_solicitudCadenas;
+        _antesDeVersion = antesDeVersion;
+        _cargandoCadenas = true;
+        _errorCadenas = false;
+        try
+        {
+            var datos = await ServicioCadenas.ObtenerAsync(antesDeVersion);
+            if (solicitud != _solicitudCadenas) return;
+            _cadenas = datos;
+        }
+        catch (Exception)
+        {
+            if (solicitud != _solicitudCadenas) return;
+            _errorCadenas = true;
+        }
+        _cargandoCadenas = false;
     }
 
     private async Task CargarAsync()

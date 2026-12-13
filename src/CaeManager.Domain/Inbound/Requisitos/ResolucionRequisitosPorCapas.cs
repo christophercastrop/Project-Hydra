@@ -50,9 +50,9 @@ public sealed record VigenciaNivel
 }
 
 /// <summary>
-/// Un nivel que se exige a un sujeto, con los valores que cuentan en ese contrato de acceso y los tipos de documento que lo cubren:
-/// el suyo y los de sus equivalencias activas (IN-07). Cada nivel se cumple con su propia vigencia, tolerancia y bloqueo
-/// (DECISION_LOG 2026-11-14).
+/// Un nivel que se exige a un sujeto, con los valores que cuentan en ese contrato de acceso y los tipos que lo cubren.
+/// Son el suyo y los de las equivalencias activas que el llamante aporta para acreditar (IN-07). Cada nivel se cumple con su
+/// propia vigencia, tolerancia y bloqueo (DECISION_LOG 2026-11-14).
 /// <para>
 /// <see cref="Requisito"/> y <see cref="Capa"/> son nulos en el nivel que añade un ajuste «Incluir». <see cref="Vigencias"/> lleva
 /// una sola, salvo en un N1 con un ajuste «Modificar» cuya vigencia endurece o no es comparable con la del requisito: entonces
@@ -136,8 +136,9 @@ public sealed record RequisitoEfectivo(
 /// contratación y su bloqueo de pago (decisión 6); si faltara un valor que decide un bloqueo, bloquea.</item>
 /// <item>«Cubre N niveles»: los niveles que piden el mismo tipo de documento al mismo sujeto forman un solo requisito, que no
 /// fusiona sus atributos: cada nivel conserva vigencia, tolerancia, bloqueo y equivalencias, y quien evalúa toma el peor.</item>
-/// <item>Equivalencias: una <see cref="EquivalenciaDocumental"/> activa añade su tipo a los que cubren el nivel al que apunta, y
-/// solo a ese.</item>
+/// <item>Una <see cref="EquivalenciaDocumental"/> activa solo añade su tipo al nivel al que apunta. La resolución no consulta
+/// el catálogo. El llamante excluye de la acreditación las equivalencias con algún tipo archivado y conserva aparte su
+/// bloqueo por «No apto» vigente.</item>
 /// </list>
 /// </para>
 /// </summary>

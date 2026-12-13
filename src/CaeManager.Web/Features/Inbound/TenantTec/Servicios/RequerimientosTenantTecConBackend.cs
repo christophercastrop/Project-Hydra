@@ -13,8 +13,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). La evidencia Aceptada conserva su propia vigencia.
 /// La fila y el historial distinguen Incompleto cuando la causa es visible. La base oculta causa y motivo en salud.
 /// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado, venció o falta confirmar
-/// la vigencia de su evidencia Aceptada. Sin lectura automática. Los
-/// errores suben a la pantalla, que los enseña como aviso sin el mensaje.
+/// la vigencia de su evidencia Aceptada. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
+/// Un fallo de la consulta de entrega conserva la lista y la posibilidad de subir.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
     : IRequerimientosTenantTec
@@ -24,10 +24,14 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
     public async Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default)
     {
         var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), ct);
-        return filas.Select(Mapear).ToList();
+        if (filas.Count == 0)
+            return [];
+
+        var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, ct);
+        return filas.Select(f => Mapear(f, entrega.ParaContrato(f.ContratoAccesoId))).ToList();
     }
 
-    private RequerimientoTec Mapear(RequerimientoTecDto f)
+    private RequerimientoTec Mapear(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
         var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
         var evidenciaAceptada = f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && f.EstadoDocumento is not null;
@@ -38,7 +42,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,
             EstadoVeredictoTec.Rechazada when veredicto is { EsIncompleto: true } => EstadoRequerimientoTec.Incompleto,
             EstadoVeredictoTec.Rechazada => EstadoRequerimientoTec.Rechazado,
-            _ => conDocumento ? EstadoRequerimientoTec.PendienteDeValidar : EstadoRequerimientoTec.PendienteDeSubir,
+            _ when !conDocumento => EstadoRequerimientoTec.PendienteDeSubir,
+            _ when entrega == EstadoEntregaTec.LecturaVigente => EstadoRequerimientoTec.PendienteDeValidar,
+            _ => EstadoRequerimientoTec.Guardado,
         };
         var rechazo = veredicto is { Estado: EstadoVeredictoTec.Rechazada } ? veredicto : null;
         var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
@@ -71,7 +77,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             [
                 new VersionDocumentoTec(rechazo.DocumentoOrigenId, rechazo.FechaVeredictoUtc, estado,
                     SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: rechazo.MotivoRechazo, Emision: null),
-            ]);
+            ],
+            Entrega: entrega);
     }
 
     /// <summary>
