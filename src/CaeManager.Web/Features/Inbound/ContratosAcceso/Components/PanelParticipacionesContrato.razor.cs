@@ -22,7 +22,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private enum Accion { Anadir, Retirar, Anular }
 
         [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
-        [Parameter] public string? EmpresaInicial { get; set; }
+        [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
         [Parameter] public bool PuedeEscribir { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
 
@@ -48,7 +48,6 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         protected override void OnInitialized()
         {
             // La excepción A-2 del selector de alta nunca sirve para completar nombres en la ficha.
-            // shortcut: solo la primera Empresa contratista tiene nombre de presentación, usar los demás cuando los dé la consulta Inbound
             foreach (var fila in Contrato.Participaciones)
                 _numeros[fila.Id] = _numeros.Count + 1;
 
@@ -57,8 +56,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         }
 
         private string Nombre(ParticipacionContratoAccesoDto fila) =>
-            fila.EmpresaContratistaId == Contrato.EmpresaContratistaId && EmpresaInicial is not null
-                ? EmpresaInicial
+            NombresPorParticipacion is not null && NombresPorParticipacion.TryGetValue(fila.Id, out var nombre)
+                ? nombre
                 : Textos["SinNombre", _numeros[fila.Id]];
 
         private (string, TonoBadge) EstadoDe(ParticipacionContratoAccesoDto fila) => fila.Estado switch

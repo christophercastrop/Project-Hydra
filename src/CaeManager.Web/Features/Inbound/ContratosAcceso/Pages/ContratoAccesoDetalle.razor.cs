@@ -44,6 +44,7 @@ public partial class ContratoAccesoDetalle
     [Inject] private ToastService ToastService { get; set; } = default!;
 
     private ContratoAccesoFila? _fila;
+    private IReadOnlyDictionary<Guid, string>? _nombresPorParticipacion;
     private ActividadDeContrato? _actividad;
     private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
     private bool _asignacionesReleidas;
@@ -233,10 +234,11 @@ public partial class ContratoAccesoDetalle
                 // Fuera de alcance o inexistente: la Query devuelve null y la página no distingue una cosa de la otra.
                 _noEncontrado = true;
                 _fila = null;
+                _nombresPorParticipacion = null;
                 return;
             }
 
-            var fila = (await Resolutor.ResolverAsync([contrato])).FirstOrDefault();
+            var (fila, nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
             if (lectura != _lecturaFicha) return;
             if (fila is null)
             {
@@ -263,6 +265,7 @@ public partial class ContratoAccesoDetalle
 
             if (lectura != _lecturaFicha) return;
             _fila = fila;
+            _nombresPorParticipacion = nombresPorParticipacion;
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
             _asignaciones = asignaciones;
@@ -307,8 +310,10 @@ public partial class ContratoAccesoDetalle
         try
         {
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
-            if (contrato is not null)
-                _fila = (await Resolutor.ResolverAsync([contrato])).FirstOrDefault() ?? _fila;
+            if (contrato is null) return;
+            var ficha = await Resolutor.ResolverFichaAsync(contrato);
+            if (ficha.Fila is not null)
+                (_fila, _nombresPorParticipacion) = ficha;
         }
         catch (Exception)
         {

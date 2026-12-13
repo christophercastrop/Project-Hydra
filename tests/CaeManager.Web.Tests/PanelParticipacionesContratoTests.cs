@@ -52,6 +52,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         _mediador.Contrato = new ContratoAccesoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), _primera.EmpresaContratistaId,
             _primera.FechaAlta, null, abierto ? null : _hoy, abierto, abierto, null, Guid.NewGuid(),
             abierto ? EstadoContratoAcceso.Activo : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas);
+        _mediador.NombresPorParticipacion[_primera.Id] = "Montajes";
         _mediador.Opciones = [
             new(_primera.EmpresaContratistaId, "Montajes", "B12345674"),
             new(_segunda.EmpresaContratistaId, "Andamios", "B10380186"),
@@ -82,13 +83,15 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _segunda.EmpresaContratistaId.ToString() });
         await FechaAsync(cut, _segunda.FechaAlta);
         _mediador.Contrato = inicial with { Version = Guid.NewGuid(), Participaciones = [_primera, _segunda] };
+        _mediador.NombresPorParticipacion[_segunda.Id] = "Andamios del Ebro";
         await PulsarAsync(cut, "Añadir Participación", ".modal-pie");
 
         _mediador.Enviadas.OfType<AnadirParticipacionContratoAccesoCommand>().Should().ContainSingle()
             .Which.Should().Be(new AnadirParticipacionContratoAccesoCommand(inicial.Id, _segunda.EmpresaContratistaId, _segunda.FechaAlta, inicial.Version));
         cut.FindAll($"{Panel} tbody tr").Should().HaveCount(2);
         cut.Find($"{Panel} tbody tr:first-child").TextContent.Should().Contain("Montajes");
-        cut.Find($"{Panel} tbody tr:last-child").TextContent.Should().Contain(MascaraFecha.Formatear(_segunda.FechaAlta));
+        cut.Find($"{Panel} tbody tr:last-child").TextContent.Should().Contain("Andamios del Ebro")
+            .And.Contain(MascaraFecha.Formatear(_segunda.FechaAlta));
     }
 
     [Fact]
@@ -125,16 +128,19 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     public async Task Una_Participacion_futura_no_cubre_la_retirada_de_la_que_ya_empezo_y_se_anula_por_su_Id()
     {
         var futura = _segunda with { FechaAlta = _hoy.AddDays(2) };
+        _mediador.NombresPorParticipacion[futura.Id] = "Andamios del Ebro";
         var cut = await AbrirAsync([_primera, futura]);
         var contrato = _mediador.Contrato;
         cut.Find(Panel).TextContent.Should().Contain("Futura").And.NotContain("Retirar Participación");
         await PulsarAsync(cut, "Anular Participación");
+        cut.Find(".modal-contenido").TextContent.Should().Contain("Andamios del Ebro · Alta prevista");
         _mediador.Contrato = contrato with { Version = Guid.NewGuid(), Participaciones = [_primera, futura with { Estado = EstadoParticipacionContrato.Anulada }] };
         await PulsarAsync(cut, "Anular Participación", ".modal-pie");
 
         _mediador.Enviadas.OfType<AnularParticipacionContratoAccesoCommand>().Should().ContainSingle()
             .Which.Should().Be(new AnularParticipacionContratoAccesoCommand(contrato.Id, futura.Id, contrato.Version));
         cut.Find(Panel).TextContent.Should().Contain("Anulada").And.NotContain("Anular Participación");
+        cut.Find($"{Panel} tbody tr:last-child").TextContent.Should().Contain("Andamios del Ebro");
     }
 
     [Fact]
@@ -193,7 +199,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     {
         var cut = await AbrirAsync([_primera, _segunda]);
         var segunda = cut.Find($"{Panel} tbody tr:last-child");
-        segunda.TextContent.Should().Contain("Empresa no disponible").And.Contain(MascaraFecha.Formatear(_segunda.FechaAlta));
+        segunda.TextContent.Should().Contain("Empresa no disponible · Participación 2").And.Contain(MascaraFecha.Formatear(_segunda.FechaAlta));
         _mediador.Enviadas.OfType<ObtenerEmpresasContratistasQuery>().Should().BeEmpty();
         await PulsarAsync(cut, "Añadir Participación");
         cut.Markup.Should().NotContain("Andamios").And.NotContain("B10380186").And.NotContain(_segunda.EmpresaContratistaId.ToString());
@@ -218,6 +224,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     private sealed class Mediador : IMediator, ICurrentUserService
     {
         public ContratoAccesoDto Contrato { get; set; } = default!;
+        public Dictionary<Guid, string> NombresPorParticipacion { get; } = [];
         public IReadOnlyList<EmpresaContratistaOpcionDto> Opciones { get; set; } = [];
         public Result ResultadoSalida { get; set; } = Result.Exito();
         public string Rol { get; set; } = Roles.GestorCae;
@@ -229,7 +236,13 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
-                ObtenerDatosDeFilasContratoAccesoQuery => new DatosFilaContratoAccesoDto[] { new(Contrato.Id, "Montajes", "B12345674", "Nave", "Logística") },
+                ObtenerDatosDeFilasContratoAccesoQuery { IncluirNombresDeParticipaciones: true } => new DatosFilaContratoAccesoDto[]
+                {
+                    new(Contrato.Id, "Montajes", "B12345674", "Nave", "Logística")
+                    {
+                        NombresPorParticipacion = new Dictionary<Guid, string>(NombresPorParticipacion)
+                    }
+                },
                 ObtenerEmpresasContratistasQuery => Opciones,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 AnadirParticipacionContratoAccesoCommand => Result.Exito(Guid.NewGuid()),
