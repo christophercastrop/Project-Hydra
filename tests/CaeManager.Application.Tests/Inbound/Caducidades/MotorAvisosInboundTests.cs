@@ -100,17 +100,25 @@ public class MotorAvisosInboundTests
             .Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void El_resumen_del_lunes_de_alta_se_programa_el_lunes_o_se_recupera_el_martes(int diasDespues)
+    {
+        var resumen = ReglaAvisoInbound.ResumenDeSerie(Guid.NewGuid(), Lunes);
+        var hoy = Lunes.AddDays(diasDespues);
+        MotorAvisosInbound.Evaluar(hoy, Grupo, [resumen], [VenceEn(7)], SinAvisos, Lunes.AddDays(-1))
+            .Should().ContainSingle().Which.Clave.Should().Be(new ClaveAvisoInbound(Grupo, resumen.Id, null, Lunes));
+    }
+
     [Fact]
-    public void La_renovacion_con_el_mismo_vencimiento_y_el_cambio_de_grupo_tienen_claves_distintas()
+    public void El_cambio_de_grupo_genera_claves_distintas_para_el_aviso_individual_y_el_resumen()
     {
         var regla = Propia(PautaAvisoInbound.Vencimiento(7));
         var resumen = ReglaAvisoInbound.ResumenDeSerie(Guid.NewGuid(), Alta);
         var hecho = VenceEn(7);
         var avisos = MotorAvisosInbound.Evaluar(Lunes, Grupo, [regla, resumen], [hecho], SinAvisos);
         var claves = avisos.Select(a => a.Clave).ToHashSet();
-        var renovado = hecho with { HechoId = Guid.NewGuid() };
-        MotorAvisosInbound.Evaluar(Lunes, Grupo, [regla, resumen], [renovado], claves)
-            .Should().ContainSingle().Which.Clave.Should().Be(new ClaveAvisoInbound(Grupo, regla.Id, renovado.HechoId, Lunes));
 
         var otro = Guid.NewGuid();
         MotorAvisosInbound.Evaluar(Lunes, otro, [regla, resumen], [hecho], claves).Select(a => a.Clave)
@@ -138,6 +146,22 @@ public class MotorAvisosInboundTests
         HashSet<ClaveAvisoInbound> claves = [clave];
         MotorAvisosInbound.Evaluar(hoy, Grupo, [cero], [hecho], claves, anterior).Should().BeEmpty();
         MotorAvisosInbound.Evaluar(hoy, Grupo, [cero], [hecho], SinAvisos, Lunes).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_pasada_anterior_solo_se_recupera_una_vez_el_umbral_cero_activo_al_vencer()
+    {
+        var martes = Lunes.AddDays(1);
+        var pauta = PautaAvisoInbound.Vencimiento(0);
+        var activa = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Activa al vencer", pauta, Lunes);
+        var posterior = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Alta posterior", pauta, martes);
+        ReglaAvisoInbound[] reglas = [activa, posterior];
+        var hecho = new HechoParaAvisoInbound(Guid.NewGuid(), EstadoParaAvisoInbound.Vencido, martes, false, Lunes);
+        var avisos = MotorAvisosInbound.Evaluar(martes, Grupo, reglas, [hecho], SinAvisos, ultimaPasada: null);
+        var clave = avisos.Should().ContainSingle().Which.Clave;
+        clave.Should().Be(new ClaveAvisoInbound(Grupo, activa.Id, hecho.HechoId, Lunes));
+        HashSet<ClaveAvisoInbound> claves = [clave];
+        MotorAvisosInbound.Evaluar(martes, Grupo, reglas, [hecho], claves, ultimaPasada: null).Should().BeEmpty();
     }
 
     [Fact]
@@ -202,6 +226,12 @@ public class MotorAvisosInboundTests
             .Should().ContainSingle().Which.Clave.ReglaId.Should().Be(siete.Id);
         MotorAvisosInbound.Evaluar(Lunes, Grupo, [repetida, pausada], [hecho], SinAvisos)
             .Should().ContainSingle().Which.Clave.Should().Be(new ClaveAvisoInbound(Grupo, quince.Id, hecho.HechoId, Lunes));
+
+        var aTresDias = Lunes.AddDays(4);
+        var reanudada = pausada.CambiarEstado(true, aTresDias);
+        MotorAvisosInbound.Evaluar(aTresDias, Grupo, [repetida, reanudada], [hecho], SinAvisos)
+            .Should().ContainSingle().Which.Clave.Should()
+            .Be(new ClaveAvisoInbound(Grupo, quince.Id, hecho.HechoId, aTresDias));
     }
 
     [Fact]

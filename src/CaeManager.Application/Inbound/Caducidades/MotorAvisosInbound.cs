@@ -24,7 +24,8 @@ public sealed record AvisoProgramableInbound(ClaveAvisoInbound Clave, DateOnly? 
 /// <summary>
 /// Una evaluación por grupo de destino del mismo Tenant TCE, con sus reglas aplicables y sus claves ya programadas.
 /// Recupera solo la última ocurrencia debida. La clave conserva el día previsto aunque la pasada llegue tarde.
-/// El umbral cero se recupera tras vencer si la última pasada fue anterior al vencimiento.
+/// El umbral cero se recupera una sola vez si la regla ya estaba activa el día del vencimiento
+/// y la última pasada fue anterior a ese día o no hubo pasada anterior.
 /// Sin una pasada anterior, el resumen empieza el primer día de la semana configurado que se observe.
 /// </summary>
 public static class MotorAvisosInbound
@@ -46,9 +47,10 @@ public static class MotorAvisosInbound
             var dias = hecho.Vencimiento?.DayNumber - hoy.DayNumber;
             hayResumen |= hecho.Estado != EstadoParaAvisoInbound.Vigente || dias <= horizonteResumen;
 
-            // Como en IN-42, de las olas de serie vencidas solo interesa la más próxima. Las propias son independientes.
+            // Solo la ola de serie más próxima con una ocurrencia válida corta las repeticiones de las anteriores.
             var ola = hecho.Estado == EstadoParaAvisoInbound.Vigente
-                ? individuales.Where(r => r.DeSerie && Cubre(r.Pauta, dias)).Min(r => (int?)r.Pauta.DiasUmbral)
+                ? individuales.Where(r => r.DeSerie && OcurrenciaDeVencimiento(hoy, r.Pauta, dias) >= r.ActivaDesde)
+                    .Min(r => (int?)r.Pauta.DiasUmbral)
                 : null;
 
             foreach (var regla in individuales)
@@ -58,10 +60,9 @@ public static class MotorAvisosInbound
                 {
                     DisparadorAvisoInbound.Vencimiento when pauta.DiasUmbral == 0
                         && hecho.Estado is (EstadoParaAvisoInbound.Vencido or EstadoParaAvisoInbound.EnTolerancia)
-                        && hecho.Vencimiento > ultimaPasada => hecho.Vencimiento,
-                    DisparadorAvisoInbound.Vencimiento when hecho.Estado == EstadoParaAvisoInbound.Vigente && dias is { } faltan
-                        && Cubre(pauta, faltan) && (!regla.DeSerie || pauta.DiasUmbral == ola) =>
-                        UltimaOcurrencia(hoy, pauta.DiasUmbral - faltan, pauta.RepetirCadaDias),
+                        && (ultimaPasada is null || hecho.Vencimiento > ultimaPasada) => hecho.Vencimiento,
+                    DisparadorAvisoInbound.Vencimiento when hecho.Estado == EstadoParaAvisoInbound.Vigente
+                        && (!regla.DeSerie || pauta.DiasUmbral == ola) => OcurrenciaDeVencimiento(hoy, pauta, dias),
                     DisparadorAvisoInbound.EstadoDelRequerimiento when pauta.Estados.Contains(hecho.Estado) =>
                         UltimaOcurrencia(hoy, hoy.DayNumber - hecho.Desde.DayNumber, pauta.RepetirCadaDias),
                     DisparadorAvisoInbound.DocumentoNuevo when hecho.Estado == EstadoParaAvisoInbound.PendienteDeValidar =>
@@ -105,9 +106,11 @@ public static class MotorAvisosInbound
         _ => false,
     };
 
-    private static bool Cubre(PautaAvisoInbound pauta, int? dias) =>
-        pauta.Disparador == DisparadorAvisoInbound.Vencimiento
-        && (pauta.DiasUmbral == 0 ? dias == 0 : dias > 0 && dias <= pauta.DiasUmbral);
+    private static DateOnly? OcurrenciaDeVencimiento(DateOnly hoy, PautaAvisoInbound pauta, int? dias) =>
+        pauta.Disparador == DisparadorAvisoInbound.Vencimiento && dias is { } faltan
+        && (pauta.DiasUmbral == 0 ? faltan == 0 : faltan > 0 && faltan <= pauta.DiasUmbral)
+            ? UltimaOcurrencia(hoy, pauta.DiasUmbral - faltan, pauta.RepetirCadaDias)
+            : null;
 
     private static DateOnly UltimaOcurrencia(DateOnly hoy, int transcurridos, int intervalo) =>
         hoy.AddDays(-(intervalo == 0 ? transcurridos : transcurridos % intervalo));
