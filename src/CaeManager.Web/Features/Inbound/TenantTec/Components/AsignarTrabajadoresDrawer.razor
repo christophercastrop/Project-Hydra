@@ -56,7 +56,7 @@
         <span>
             @if (Detalle.Entrega != EstadoEntregaTec.SinEntrega)
             {
-                <text>@Textos["AcAvisoPendientes", Detalle.Cliente] </text>
+                <text>@Textos["AcAvisoPendientes", Detalle.Cliente]@(" ")</text>
             }
             @PresentacionTenantTec.AvisoEntrega(Textos, Detalle.Entrega)
         </span>

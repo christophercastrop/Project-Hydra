@@ -1443,6 +1443,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         else
             texto.Should().Contain("se guardan en tu organización").And.Contain(aviso)
                 .And.NotContain("Fallo de lectura");
+        if (lectura is null)
+            texto.Should().MatchRegex(@"la asignación\.\s+Los documentos", "las dos frases van separadas");
         Marcar(cut, MarcosId);
         Primario(cut).HasAttribute("disabled").Should().BeFalse();
     }
