@@ -95,7 +95,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private (string, TonoBadge) EstadoDe(ActividadContratoDto fila)
         {
             if (fila.Anulada) return (Textos["Anulada"], TonoBadge.Neutro);
-            if (!Contrato.EstaAbierto || UltimoDia(fila) < Hoy) return (Textos["Pasada"], TonoBadge.Neutro);
+            var ultimoDia = UltimoDia(fila);
+            if (ultimoDia < fila.PrimerDia) return (Textos["FueraDeVigencia"], TonoBadge.Neutro);
+            if (!Contrato.EstaAbierto || ultimoDia < Hoy) return (Textos["Pasada"], TonoBadge.Neutro);
             if (fila.PrimerDia > Hoy) return (Textos["Prevista"], TonoBadge.Info);
             return (Textos["Vigente"], TonoBadge.Exito);
         }

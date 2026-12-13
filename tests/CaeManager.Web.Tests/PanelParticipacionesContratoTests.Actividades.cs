@@ -140,6 +140,7 @@ public sealed partial class PanelParticipacionesContratoTests
         _mediador.Contrato = _mediador.Contrato with { FechaFin = _hoy.AddDays(2) };
         cut.FindComponent<PanelActividadesContrato>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
 
+        cut.Find($"{Actividades} tbody td:nth-child(2)").TextContent.Trim().Should().Be("Fuera de vigencia");
         cut.Find($"{Actividades} tbody td:nth-child(4)").TextContent.Should().Be("—");
         cut.FindAll($"{Actividades} tbody button").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Anular Actividad");
         await PulsarAsync(cut, "Anular Actividad", Actividades);

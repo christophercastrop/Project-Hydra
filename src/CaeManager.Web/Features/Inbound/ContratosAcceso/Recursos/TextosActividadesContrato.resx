@@ -72,6 +72,9 @@
   <data name="Prevista" xml:space="preserve">
     <value>Prevista</value>
   </data>
+  <data name="FueraDeVigencia" xml:space="preserve">
+    <value>Fuera de vigencia</value>
+  </data>
   <data name="Pasada" xml:space="preserve">
     <value>Pasada</value>
   </data>
