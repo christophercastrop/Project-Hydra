@@ -122,7 +122,7 @@ public partial class ContratoAccesoDetalle
     private bool EsReintento => _invitacion?.Estado == EstadoInvitacionAltaTecInbound.Fallida;
     private string BotonInvitacion => EsReintento ? Textos["InvReintentar"] : Textos["InvEnviar"];
     private bool FaltaContacto => PuedeVincular && _invitacion is
-        { SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
+    { SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
     private bool MostrarInvitacion => _puedeEscribir && !Coordenada.HaySeleccionada
         && (_avisoInvitacion is not null || _invitacion?.Estado is not null || PuedeInvitar || FaltaContacto);
 
