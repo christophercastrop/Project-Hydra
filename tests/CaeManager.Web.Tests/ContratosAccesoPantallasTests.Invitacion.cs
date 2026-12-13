@@ -148,7 +148,7 @@ public partial class ContratosAccesoPantallasTests
 
     [Theory]
     [InlineData("es-ES", EnviarInvitacion, "Cancelar el envío", "La invitación no vincula el contrato", "No podemos confirmar si se ha enviado")]
-    [InlineData("ca-ES", "Envia la invitació a l'alta", "Cancel·la l'enviament", "La invitació no vincula el contracte", "No podem confirmar si s'ha enviat")]
+    [InlineData("ca-ES", "Envia la invitació a l’alta", "Cancel·la l’enviament", "La invitació no vincula el contracte", "No podem confirmar si s’ha enviat")]
     public async Task La_confirmacion_y_el_resultado_incierto_se_localizan_sin_ofrecer_reenvio(
         string cultura, string enviar, string cancelar, string explicacion, string incierta)
     {
@@ -169,7 +169,7 @@ public partial class ContratosAccesoPantallasTests
 
     [Theory]
     [InlineData("es-ES", "La invitación al alta no se ha enviado.", "Actualiza la ficha para consultar el estado de la invitación.", "Actualizar la ficha")]
-    [InlineData("ca-ES", "La invitació a l'alta no s'ha enviat.", "Actualitza la fitxa per consultar l'estat de la invitació.", "Actualitza la fitxa")]
+    [InlineData("ca-ES", "La invitació a l’alta no s’ha enviat.", "Actualitza la fitxa per consultar l’estat de la invitació.", "Actualitza la fitxa")]
     public async Task Una_excepcion_del_comando_pide_actualizar_y_la_relectura_decide_si_se_puede_enviar(
         string cultura, string pendiente, string aviso, string actualizar)
     {
@@ -263,12 +263,20 @@ public partial class ContratosAccesoPantallasTests
             return lectura.Task;
         };
         var actualizar = cut.Find($"{Invitacion} button").ClickAsync(new MouseEventArgs());
-        await iniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        cut.Render(p => p.Add(c => c.Id, otro));
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=vinculo-contrato]"));
-        lectura.SetResult(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
-        await actualizar;
+        try
+        {
+            await iniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cut.Render(p => p.Add(c => c.Id, otro));
+            cut.FindAll(Invitacion).Should().BeEmpty();
+            mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, ContratoId);
+        }
+        finally
+        {
+            lectura.SetResult(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
+            await actualizar;
+        }
 
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=vinculo-contrato]"));
         cut.FindAll(Invitacion).Should().BeEmpty();
         mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Select(q => q.ContratoAccesoId)
             .Should().Equal(ContratoId, ContratoId, otro);
@@ -305,9 +313,9 @@ public partial class ContratosAccesoPantallasTests
             mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle();
             mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, ContratoId);
             cut.Render(p => p.Add(c => c.Id, otro.Id));
-            cut.WaitForAssertion(() => cut.Find($"{Invitacion} button"));
             cut.FindAll("[role=dialog]").Should().BeEmpty();
-            await AbrirInvitacionAsync(cut);
+            cut.FindAll(Invitacion).Should().BeEmpty();
+            mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, ContratoId);
         }
         finally
         {
@@ -315,6 +323,10 @@ public partial class ContratosAccesoPantallasTests
             await vinculo;
         }
 
+        cut.WaitForAssertion(() => cut.Find($"{Invitacion} button"));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().OnlyContain(q => q.IncluirActividades);
+        await AbrirInvitacionAsync(cut);
         PrincipalDelDialogo(cut).TextContent.Trim().Should().Be(EnviarInvitacion);
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
         var envio = mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle().Which;

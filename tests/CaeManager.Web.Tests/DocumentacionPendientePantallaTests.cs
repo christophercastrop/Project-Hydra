@@ -113,9 +113,11 @@ public class DocumentacionPendientePantallaTests : BunitContext
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
-    private MediadorDePrueba Preparar(params ReclamacionEmpresaContratistaDto[] empresas)
+    private MediadorDePrueba Preparar(params ReclamacionEmpresaContratistaDto[] empresas) => Preparar(0, empresas);
+
+    private MediadorDePrueba Preparar(int sinValorar, params ReclamacionEmpresaContratistaDto[] empresas)
     {
-        var mediador = new MediadorDePrueba(new ReclamacionRequisitosInboundDto(empresas));
+        var mediador = new MediadorDePrueba(new ReclamacionRequisitosInboundDto(empresas, sinValorar));
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -206,8 +208,37 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.Markup.Should().Contain("No hay documentación pendiente en tu cartera")
             .And.Contain("Aquí solo aparecen las Empresas contratistas de tu cartera")
             .And.NotContain("al día").And.NotContain("cumplid");
+        cut.FindAll("[data-pieza=sin-valorar]").Should().BeEmpty();
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
         cut.FindComponents<CampoTexto>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_una_Participacion_queda_sin_valorar_y_no_hay_filas_no_se_afirma_que_no_falta_documentacion()
+    {
+        Preparar(1);
+
+        var cut = Cargada();
+
+        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("1 Participación de Empresa contratista sin valorar");
+        cut.Markup.Should().NotContain("No hay documentación pendiente").And.NotContain("Aquí solo aparecen");
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        cut.FindComponents<CampoTexto>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_aviso_de_Participaciones_sin_valorar_se_mantiene_con_filas_y_al_filtrarlas()
+    {
+        Preparar(3, Moncayo());
+        var cut = Cargada();
+
+        cut.FindAll("tbody[data-empresa]").Should().ContainSingle();
+        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("3 Participaciones de Empresas contratistas sin valorar");
+
+        await Buscar(cut, "zzz");
+
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("3 Participaciones de Empresas contratistas sin valorar");
     }
 
     [Fact]
@@ -527,8 +558,11 @@ public class DocumentacionPendientePantallaTests : BunitContext
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            Preparar(Moncayo());
+            Preparar(2, Moncayo());
             var cut = Cargada();
+            cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain(cultura == "ca-ES"
+                ? "2 Participacions d'Empreses contractistes sense valorar"
+                : "2 Participaciones de Empresas contratistas sin valorar");
             await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
 
             var pagina = cut.Find(".contenedor-pagina");

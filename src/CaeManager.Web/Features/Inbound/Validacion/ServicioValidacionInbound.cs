@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -44,6 +45,17 @@ public sealed class ColaEnCursoValidacion
     public IReadOnlyList<Guid> Ids => _ids;
 
     public void Fijar(IEnumerable<Guid> ids) => _ids = [.. ids];
+
+    public bool AbrirPrimero(IReadOnlyList<DocumentoPorValidar> documentos, NavigationManager navegacion)
+    {
+        if (documentos.Count == 0)
+            return false;
+
+        var ordenados = LogicaValidacionInbound.Ordenar(documentos);
+        Fijar(ordenados.Select(d => d.Id));
+        navegacion.NavigateTo($"/inbound/validacion/{ordenados[0].Id}");
+        return true;
+    }
 
     public void Quitar(Guid id) => _ids = [.. _ids.Where(x => x != id)];
 }

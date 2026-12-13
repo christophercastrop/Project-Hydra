@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumen
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.Senales;
+using CaeManager.Application.Tests.BandejaSalida;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Reportes;
@@ -174,7 +175,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
             new LectorVeredictosTecFalso { Prohibido = true });
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
-            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, _bloqueo, mediador, _senalizador,
+            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, _bloqueo, mediador,
+            new BandejaSalidaFalsa(), _senalizador,
             registro ?? NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
         return (handler, mediador, lector);
     }
@@ -249,6 +251,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
         public List<CancellationToken> Tokens { get; } = [];
 
         public Action? AlSenalar { get; set; }
+
+        public Task RecuperarSenalAsync(Guid eventoId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Solo el despachador recupera señales.");
 
         public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {
@@ -493,7 +498,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), peticion.Token);
 
-        // Mata: pasar al senalizador el token de la petición (cancelado, la señal de un Documento ya creado se perdería).
+        // Mata: pasar al señalizador el token cancelado de la petición e impedir el aviso inmediato.
         resultado.EsExitoso.Should().BeTrue();
         peticion.IsCancellationRequested.Should().BeTrue("control: la petición sí quedó cancelada");
         _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto]);

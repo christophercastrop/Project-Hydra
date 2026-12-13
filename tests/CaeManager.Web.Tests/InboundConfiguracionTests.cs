@@ -837,7 +837,7 @@ public class InboundConfiguracionTests : BunitContext
 
         // La pestaña «Requerimientos» del detalle del contrato monta el panel: lo fija el marcado, y no un test que renderice el panel suelto.
         var detalle = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src/CaeManager.Web/Features/Inbound/ContratosAcceso/Pages/ContratoAccesoDetalle.razor"));
-        detalle.Should().Contain("<PanelRequerimientosContrato ContratoId=\"@contrato.Id\" FechaFin=\"@contrato.FechaFin\"");
+        detalle.Should().Contain("<PanelRequerimientosContrato @key=\"claves.De(contrato.Id)\" ContratoId=\"@contrato.Id\" FechaFin=\"@contrato.FechaFin\"");
     }
 
     private static string RaizDelRepositorio()

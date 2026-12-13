@@ -14,7 +14,7 @@ public record EquivalenciaDocumentalDto(
 }
 
 public record EquivalenciasDocumentalesDto(
-    IReadOnlyList<EquivalenciaDocumentalDto> Activas, bool PuedeEditar, bool AdmiteAlta);
+    IReadOnlyList<EquivalenciaDocumentalDto> Activas, bool PuedeEditar, bool AdmiteAlta, bool TipoRequisitoArchivado = false);
 
 /// <summary>Equivalencias activas de un requisito. Nula si el requisito no existe o su plantilla no es visible.</summary>
 [AreaDelEncargo("TiposDocumento")]
@@ -38,16 +38,18 @@ public class ObtenerEquivalenciasDocumentalesQueryHandler(
             from p in PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro)
             join r in contexto.RequisitosPlantilla on p.Id equals r.PlantillaId
             where r.Id == request.RequisitoId && p.Tipo != TipoPlantillaRequisitos.PorPuesto
+            let tipoRequisitoArchivado = archivados.Contains(r.TipoDocumentoId)
             select new
             {
                 Plantilla = p,
                 Requisito = r,
+                TipoRequisitoArchivado = tipoRequisitoArchivado,
                 // Aunque ya no acredite, la equivalencia sigue activa y se puede retirar.
                 Activas = contexto.EquivalenciasDocumentales
                     .Where(e => e.RequisitoId == r.Id && e.Activa)
                     .OrderBy(e => e.Id)
                     .Select(e => new EquivalenciaDocumentalDto(e.Id, e.TipoDocumentoId, e.Version,
-                        archivados.Contains(r.TipoDocumentoId), archivados.Contains(e.TipoDocumentoId)))
+                        tipoRequisitoArchivado, archivados.Contains(e.TipoDocumentoId)))
                     .ToList()
             }).FirstOrDefaultAsync(cancellationToken);
         if (visible is null)
@@ -57,6 +59,7 @@ public class ObtenerEquivalenciasDocumentalesQueryHandler(
         var puedeEditar = visible.Plantilla.Activa && visible.Requisito.Activo
             && await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
             && await PlantillaRequisitosAutorizacion.PuedeEscribirAsync(visible.Plantilla, alcanceDatos, cancellationToken);
-        return new(visible.Activas, puedeEditar, puedeEditar && EquivalenciaDocumental.AdmiteEquivalencias(visible.Requisito));
+        var admiteAlta = puedeEditar && !visible.TipoRequisitoArchivado && EquivalenciaDocumental.AdmiteEquivalencias(visible.Requisito);
+        return new(visible.Activas, puedeEditar, admiteAlta, visible.TipoRequisitoArchivado);
     }
 }

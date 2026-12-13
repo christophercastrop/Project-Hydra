@@ -820,6 +820,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorPerfilesInbound, LectorPerfilesInboundEnBase>();
         // Señal sin datos X-3 (B-12): app_inbound_senalar, la emite el Tenant TEC tras subir un Documento o declarar un perfil.
         services.AddScoped<CaeManager.Application.Inbound.Senales.ISenalizadorInbound, CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase>();
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Infrastructure.Inbound.Senales.SuscriptorSenalesInbound>();
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound, CotejoCifInboundEnBase>();
         // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, con transacción propia.

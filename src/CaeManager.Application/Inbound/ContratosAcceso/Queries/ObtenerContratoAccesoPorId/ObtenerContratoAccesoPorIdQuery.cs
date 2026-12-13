@@ -8,7 +8,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerContratoAccesoPorIdQuery(Guid Id) : IRequest<ContratoAccesoDto?>;
+public record ObtenerContratoAccesoPorIdQuery(Guid Id) : IRequest<ContratoAccesoDto?>
+{
+    public bool IncluirActividades { get; init; }
+}
 
 /// <summary>
 /// Mismo criterio de alcance que <c>ObtenerProyectoPorIdQuery</c>: el contrato existe para quien ve su Cliente
@@ -32,6 +35,16 @@ public class ObtenerContratoAccesoPorIdQueryHandler(
         var conNotaInterna = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
-        return ContratoAccesoDto.Desde(contrato, hoy, conNotaInterna);
+        var ficha = ContratoAccesoDto.Desde(contrato, hoy, conNotaInterna);
+        if (!request.IncluirActividades) return ficha;
+
+        var actividades = await contratosContext.ActividadesContrato
+            .Where(a => a.ContratoAccesoId == contrato.Id)
+            .Select(a => new ActividadContratoDto(a.Id, a.ActividadId,
+                a.VigenteDesde.HasValue && a.VigenteDesde.Value > contrato.FechaInicio ? a.VigenteDesde.Value : contrato.FechaInicio,
+                a.VigenteHasta, a.CerradaEnUtc != null && a.VigenteHasta == null, a.Version))
+            .ToListAsync(cancellationToken);
+
+        return ficha with { Actividades = actividades.OrderBy(a => a.PrimerDia).ThenBy(a => a.Id).ToArray() };
     }
 }

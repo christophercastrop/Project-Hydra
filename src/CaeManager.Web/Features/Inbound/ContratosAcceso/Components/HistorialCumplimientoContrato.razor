@@ -1,0 +1,106 @@
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+@if (_errorAcceso)
+{
+    <p role="alert">@Textos["HistorialErrorAcceso"]</p>
+}
+else if (_permitido && _opciones.Count > 0)
+{
+    <section aria-labelledby="historial-titulo" data-pieza="historial-cumplimiento">
+        <h2 id="historial-titulo">@Textos["HistorialTitulo"]</h2>
+        <p class="inbound-secundario">@Textos["HistorialAviso"]</p>
+        @if (_cargando)
+        {
+            <EstadoCargando Filas="2" />
+        }
+        else if (_tipos is null)
+        {
+            @if (_error)
+            {
+                <p role="alert">@Textos["HistorialErrorTipos"]</p>
+            }
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarTiposAsync">@Textos["HistorialAbrir"]</Boton>
+        }
+        else
+        {
+            @if (_tipos.Inclusiones.Count > 0)
+            {
+                <p class="inbound-secundario">@Textos["HistorialAvisoInclusiones"]</p>
+            }
+            <div class="historial-campos">
+                <CampoSelect Etiqueta="@Textos["HistorialParticipacion"]" Valor="@_participacion" ValorChanged="CambiarParticipacionAsync" Deshabilitado="_consultando">
+                    @foreach (var opcion in _opciones)
+                    {
+                        <option value="@opcion.Id">@opcion.Nombre</option>
+                    }
+                </CampoSelect>
+                <CampoSelect Etiqueta="@Textos["HistorialSujeto"]" Valor="@_sujeto" ValorChanged="CambiarSujeto" Deshabilitado="_consultando">
+                    <option value="">@Textos["HistorialEmpresa"]</option>
+                    @foreach (var trabajador in Trabajadores)
+                    {
+                        <option value="@trabajador.TrabajadorId">@trabajador.Nombre @trabajador.Apellidos</option>
+                    }
+                    <option value="@Otro">@Textos["HistorialOtroTrabajador"]</option>
+                </CampoSelect>
+                @if (_sujeto == Otro)
+                {
+                    <CampoTexto Etiqueta="@Textos["HistorialIdTrabajador"]" @bind-Valor="_otroTrabajador" @bind-Valor:after="Limpiar" Deshabilitado="_consultando" />
+                }
+                <CampoSelect Etiqueta="@Textos["HistorialTipo"]" @bind-Valor="_tipo" @bind-Valor:after="Limpiar" Deshabilitado="_consultando">
+                    <option value="">@Textos["HistorialElegirTipo"]</option>
+                    @foreach (var tipo in TiposDelSujeto)
+                    {
+                        <option value="@tipo.TipoDocumentoId">@tipo.TipoDocumentoNombre</option>
+                    }
+                    <option value="@Otro">@Textos["HistorialOtroTipo"]</option>
+                </CampoSelect>
+                @if (_tipo == Otro)
+                {
+                    <CampoTexto Etiqueta="@Textos["HistorialIdTipo"]" @bind-Valor="_otroTipo" @bind-Valor:after="Limpiar" Deshabilitado="_consultando" />
+                }
+                <CampoFecha Etiqueta="@Textos["HistorialFecha"]" @bind-Valor="_fecha" @bind-Valor:after="Limpiar" @bind-NoValido="_fechaNoValida" />
+            </div>
+            @if (FechaFutura)
+            {
+                <p role="alert">@Textos["HistorialFuturo"]</p>
+            }
+            @if (IdentificadorInvalido)
+            {
+                <p role="alert">@Textos["HistorialIdInvalido"]</p>
+            }
+            <Boton Variante="VarianteBoton.Secundario" OnClick="ConsultarAsync" Deshabilitado="@(_consultando || Peticion() is null)">@Textos["HistorialConsultar"]</Boton>
+            @if (_consultando)
+            {
+                <EstadoCargando Filas="1" />
+            }
+            else if (_error)
+            {
+                <p role="alert">@Textos["HistorialError"]</p>
+            }
+            else if (_consultado)
+            {
+                <div role="status">
+                    @if (_resultado is null)
+                    {
+                        <p>@Textos["HistorialSinDatos"]</p>
+                    }
+                    else
+                    {
+                        var estado = Textos[ClaveEstado(_resultado.Estado)].Value;
+                        <p>@Textos["HistorialResultado", ContratoAccesoUi.Fecha(_fecha), estado]</p>
+                        @if (ClaveCausa(_resultado.Causa) is { } clave)
+                        {
+                            <p>@Textos[clave]</p>
+                        }
+                        @if (_resultado.Vencimiento is { } vencimiento)
+                        {
+                            <p>@Textos["HistorialVencimiento", ContratoAccesoUi.Fecha(vencimiento)]</p>
+                        }
+                    }
+                </div>
+            }
+        }
+    </section>
+}

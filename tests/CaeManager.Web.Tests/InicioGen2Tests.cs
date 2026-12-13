@@ -11,6 +11,8 @@ using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesSinRespuesta;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -54,7 +56,7 @@ namespace CaeManager.Web.Tests;
 /// pintado ni deje consultas trabajando para nadie al retirarse la pantalla.
 /// </para>
 /// </summary>
-public class InicioGen2Tests : BunitContext
+public partial class InicioGen2Tests : BunitContext
 {
     private static readonly Guid Refrielectric = Guid.NewGuid();
     private static readonly Guid MontajesEbro = Guid.NewGuid();
@@ -274,9 +276,14 @@ public class InicioGen2Tests : BunitContext
 
     private sealed class AlertaMudaDeInicio : IAlertaOperativa
     {
-        public void Emitir(string mensaje, NivelAlertaOperativa nivel) { }
-        public void CapturarExcepcion(Exception excepcion) { }
-        public void DejarMigaDePan(string mensaje) { }
+        public List<Exception> Capturadas { get; } = [];
+        public List<(Exception Excepcion, string Codigo)> CapturadasSinMensaje { get; } = [];
+        public List<string> Mensajes { get; } = [];
+        public void Emitir(string mensaje, NivelAlertaOperativa nivel) => Mensajes.Add(mensaje);
+        public void CapturarExcepcion(Exception excepcion) => Capturadas.Add(excepcion);
+        public void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) =>
+            CapturadasSinMensaje.Add((excepcion, codigo));
+        public void DejarMigaDePan(string mensaje) => Mensajes.Add(mensaje);
         public IDisposable IniciarAmbitoDeCaptura() => new Nada();
         private sealed class Nada : IDisposable { public void Dispose() { } }
     }
@@ -1521,12 +1528,12 @@ public class InicioGen2Tests : BunitContext
 
     private IRenderedComponent<Inicio> Renderizar(MediadorDeInicio mediador, ActividadUsuarioService? actividad = null,
         AuthenticationStateProvider? autenticacion = null, Guid? tenantActivo = null, string rol = Roles.GestorCae,
-        string? ruta = null, bool interactivo = true)
+        string? ruta = null, bool interactivo = true, string cultura = "es-ES")
     {
         // La aplicación fija es-ES en Program.cs; aquí se fija en el flujo del
         // propio test, que es donde renderiza bUnit.
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("es-ES");
-        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-ES");
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultura);
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
 
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<PuertaAccesoDatos>();
@@ -1728,12 +1735,26 @@ public class InicioGen2Tests : BunitContext
         /// <summary>Empresas que el Gestor CAE puede pedir añadir a su cartera (el aviso de alcance cero de FS-06).</summary>
         public IReadOnlyList<CandidatoIncorporacionCarteraDto> Candidatos { get; init; } = [];
 
+        public List<DocumentoPendienteInboundDto> ColaInbound { get; } = [];
+        public Task<IReadOnlyList<DocumentoPendienteInboundDto>>? RespuestaColaInbound { get; set; }
+        public CancellationToken TokenColaInbound { get; private set; }
+        public List<Type> OperacionesValidacion { get; } = [];
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             TokensDeCarga.Add(cancellationToken);
 
             switch (request)
             {
+                case MaterializarVeredictosInboundCommand:
+                    OperacionesValidacion.Add(request.GetType());
+                    return Task.FromResult((TResponse)(object)Result.Exito(0));
+                case ObtenerColaValidacionInboundQuery:
+                    OperacionesValidacion.Add(request.GetType());
+                    TokenColaInbound = cancellationToken;
+                    return RespuestaColaInbound is { } respuesta
+                        ? (Task<TResponse>)(object)respuesta
+                        : Task.FromResult((TResponse)(object)ColaInbound);
                 case ObtenerNombreCuentaQuery consulta:
                     IdNombreConsultado = consulta.UsuarioId;
                     if (NombreNoRegistrado)

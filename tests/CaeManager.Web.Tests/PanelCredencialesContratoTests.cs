@@ -526,6 +526,100 @@ public class PanelCredencialesContratoTests : BunitContext
             "la fila sigue la decisión de la consulta, no el documento validado");
     }
 
+    [Theory]
+    [InlineData("Emitir credencial", false)]
+    [InlineData("Emitir credencial", true)]
+    [InlineData("Regenerar credencial", false)]
+    [InlineData("Regenerar credencial", true)]
+    [InlineData("Revocar credencial", false)]
+    [InlineData("Revocar credencial", true)]
+    public async Task El_aviso_de_otra_ficha_identifica_el_contrato_y_no_ofrece_emitir(string accion, bool falla)
+    {
+        _mediador.Lectura = Ficha();
+        if (falla)
+        {
+            _mediador.RespuestaEmitir = Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
+            _mediador.RespuestaRegenerar = Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
+            _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.Conflicto);
+        }
+        _mediador.AlRevocar = () => _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1))]);
+        var otraFicha = false;
+        _mediador.TrasComando = () =>
+        {
+            otraFicha = true;
+            // La relectura cierra la confirmación de emitir y el error ya se muestra en un aviso.
+            if (falla && accion == "Emitir credencial")
+                _mediador.Lectura = Ficha(puedeGestionar: false);
+        };
+        var cut = Panel();
+        cut.Render(p => p.Add(c => c.AvisoDeOtraFicha, mensaje => otraFicha ? $"Contrato con Montajes — {mensaje}" : null));
+        if (accion == "Emitir credencial")
+            await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+        else
+            await AbrirMenuYElegirAsync(cut, Sara, accion);
+
+        await PulsarAsync(cut, accion);
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which;
+        aviso.Mensaje.Should().StartWith("Contrato con Montajes — ");
+        if (falla && accion != "Revocar credencial")
+            aviso.Mensaje.Should().EndWith(CredencialAccesoErrores.NoEncontrada.Mensaje);
+        aviso.Tono.Should().Be(falla ? TonoToast.Error : TonoToast.Exito);
+        aviso.TextoAccion.Should().BeNull();
+        aviso.OnAccion.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Desmontar_el_panel_retira_el_aviso_de_revocacion_que_ofrecia_emitir()
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.AlRevocar = () => _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1))]);
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+        await PulsarAsync(cut, "Revocar credencial");
+        var toasts = Services.GetRequiredService<ToastService>();
+        toasts.Mensajes.Should().ContainSingle().Which.TextoAccion.Should().Be("Emitir credencial");
+
+        await DisposeComponentsAsync();
+
+        toasts.Mensajes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_revocacion_que_termina_tras_desmontar_el_panel_avisa_sin_ofrecer_emitir(bool otraFicha)
+    {
+        _mediador.Lectura = Ficha();
+        var iniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.PuertaRevocar = puerta;
+        _mediador.AlRevocar = () =>
+        {
+            _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+                [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1))]);
+            iniciada.SetResult();
+        };
+        var cut = Panel();
+        cut.Render(p => p.Add(c => c.AvisoDeOtraFicha, mensaje => otraFicha ? $"Contrato con Montajes — {mensaje}" : null));
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+        var revocacion = PulsarAsync(cut, "Revocar credencial");
+        await iniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await DisposeComponentsAsync();
+        puerta.SetResult();
+        await revocacion;
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which;
+        var prefijo = otraFicha ? "Contrato con Montajes — " : "";
+        aviso.Mensaje.Should().Be($"{prefijo}Credencial revocada por pérdida o extravío.");
+        aviso.Tono.Should().Be(TonoToast.Exito);
+        aviso.TextoAccion.Should().BeNull();
+        aviso.OnAccion.Should().BeNull();
+    }
+
     /// <summary>Si la relectura que sigue a la revocación no deja emitir a ese Trabajador, el aviso no ofrece «Emitir credencial».</summary>
     [Theory]
     [InlineData(false, true, true)]
@@ -666,6 +760,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
         /// <summary>Retiene la emisión hasta que el test la suelta: deja una operación en vuelo.</summary>
         public TaskCompletionSource? PuertaEmitir { get; set; }
+        public TaskCompletionSource? PuertaRevocar { get; set; }
 
         public ListaSegura<object> Enviadas { get; } = [];
 
@@ -683,6 +778,8 @@ public class PanelCredencialesContratoTests : BunitContext
                 RevocarCredencialCommand => Revocar(),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             };
+            if (request is RevocarCredencialCommand && PuertaRevocar is { } revocacion)
+                await revocacion.Task;
             if (request is not ObtenerCredencialesContratoAccesoQuery)
                 TrasComando?.Invoke();
             return (TResponse)respuesta;
