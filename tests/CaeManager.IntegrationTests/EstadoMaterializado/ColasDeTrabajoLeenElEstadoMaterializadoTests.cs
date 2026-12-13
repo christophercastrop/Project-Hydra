@@ -26,7 +26,7 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class ColasDeTrabajoLeenElEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     private static IEnumerable<string> NombresDeTenants => CatalogoPilotoOutbound.Tenants.Select(t => t.Nombre);
 
@@ -123,7 +123,6 @@ public class ColasDeTrabajoLeenElEstadoMaterializadoTests(EstadoMaterializadoPil
     [Fact]
     public async Task Sin_Tenant_completo_o_sin_fila_fiable_Alertas_calcula_como_siempre()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var nombre = CatalogoPilotoOutbound.NombreTenantC;
         var tenantId = await fixture.Arnes.TenantIdAsync(nombre);
 

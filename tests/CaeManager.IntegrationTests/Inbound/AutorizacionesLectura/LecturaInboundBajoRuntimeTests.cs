@@ -64,7 +64,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     private ContratoAcceso _otroDestinatario = null!;
     private ContratoAcceso _cerrado = null!;
     private ContratoAcceso _eliminado = null!;
-    private ContratoAcceso _futuro = null!;
     private ContratoAcceso _sinEmpresa = null!;
     private ContratoAcceso _autHastaHoy = null!;
     private ContratoAcceso _autDesdeHoy = null!;
@@ -142,8 +141,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             _cerrado.Finalizar(_hoy.AddDays(-1));
             _eliminado = Contrato(_hoy.AddDays(-10));
             _eliminado.MarcarComoEliminado(_usuarioLector);
-            // Las lecturas de documentos abren su propia transacción. El contrato debe seguir siendo futuro mañana.
-            _futuro = Contrato(_hoy.AddDays(2));
             var cierreHoy = Contrato(_hoy.AddDays(-10));
             cierreHoy.Finalizar(_hoy);
             var cierreManana = Contrato(_hoy.AddDays(-10));
@@ -154,8 +151,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             var pendiente = Contrato(_hoy.AddDays(-10), pendiente: true);
             // Se conservan los bordes exactos de inicio, fin y cierre incluso si la lectura empieza al día siguiente.
             _bordes.AddRange([
-                _vigente, _cerrado, _eliminado, _futuro, cierreHoy, suspendido, pendiente,
-                cierreManana, Contrato(_hoy.AddDays(1)), Contrato(_hoy.AddDays(-10), _hoy.AddDays(1)),
+                _vigente, _cerrado, _eliminado, Contrato(_hoy.AddDays(1)), cierreHoy, suspendido, pendiente,
+                cierreManana, Contrato(_hoy.AddDays(2)), Contrato(_hoy.AddDays(-10), _hoy.AddDays(1)),
                 Contrato(_hoy), Contrato(_hoy.AddDays(-10), _hoy), Contrato(_hoy.AddDays(-10), _hoy.AddDays(-1))]);
             _sinEmpresa = Contrato(_hoy.AddDays(-10));
             _autHastaHoy = Contrato(_hoy.AddDays(-10));
@@ -424,14 +421,17 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
+        // Documentos y archivo exigen transacciones propias. Elegimos el inicio de mañana justo antes de leer.
+        var manana = (await DiaDeLecturaAsync(contexto)).AddDays(1);
 
         foreach (var (contrato, motivo) in new[]
                  {
+                     (_bordes.Single(c => c.FechaInicio == manana), "contrato que empieza mañana"),
                      (_sinVinculo, "sin vínculo"), (_cerrado, "contrato cerrado"), (_eliminado, "contrato eliminado"),
-                     (_futuro, "contrato futuro"),
                  })
         {
             (await lector.DocumentosAutorizadosAsync(contrato.Id)).Should().BeEmpty(motivo);
+            (await lector.ArchivoAutorizadoAsync(contrato.Id, _deEmpresa)).Should().BeNull(motivo);
             (await lector.ArchivoAutorizadoAsync(contrato.Id, _deTrabajador)).Should().BeNull(motivo);
             (await lector.AutorizacionDelContratoAsync(contrato.Id)).Should().BeNull(motivo);
         }

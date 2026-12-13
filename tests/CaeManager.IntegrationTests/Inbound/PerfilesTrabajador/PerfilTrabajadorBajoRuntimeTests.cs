@@ -305,18 +305,22 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Aplicacion_deja_auditoria_de_alta_y_edicion_en_el_Tenant_propietario_con_el_actor_real()
     {
-        var vigente = await GuardarPerfilAsync();
         await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var repositorio = new RepositorioConDiaObservado(tec);
+        var primera = await Handler(tec, repositorio).Handle(Solicitud(), CancellationToken.None);
+        primera.EsExitoso.Should().BeTrue();
+        var vigente = primera.Valor;
         var deHoy = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync();
-        deHoy.VigenteDesde.Should().Be(DiaDeNegocio.Hoy(), "la primera declaración vale desde hoy");
+        deHoy.VigenteDesde.Should().Be(repositorio.Dia, "la primera declaración vale desde hoy");
 
         // Primer cambio: alta de la versión de mañana. Segundo, el mismo día: la sustituye (Modificado).
-        var alta = await Handler(tec).Handle(Solicitud() with { Version = deHoy.Version, CodigoPuesto = "electricista" }, CancellationToken.None);
+        var alta = await Handler(tec, repositorio).Handle(Solicitud() with { Version = deHoy.Version, CodigoPuesto = "electricista" }, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         var perfil = alta.Valor;
         perfil.Should().NotBe(vigente);
         var anterior = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == perfil);
-        var resultado = await Handler(tec).Handle(Solicitud() with
+        anterior.VigenteDesde.Should().Be(repositorio.Dia.AddDays(1));
+        var resultado = await Handler(tec, repositorio).Handle(Solicitud() with
         {
             Version = anterior.Version,
             CodigoPuesto = "soldador",
@@ -324,7 +328,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(perfil);
         var guardado = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == perfil);
-        guardado.VigenteDesde.Should().Be(DiaDeNegocio.Hoy().AddDays(1));
+        guardado.VigenteDesde.Should().Be(repositorio.Dia.AddDays(1));
         guardado.Version.Should().NotBe(anterior.Version);
         guardado.CodigoPuesto.Should().Be("soldador");
         guardado.CodigoConvenio.Should().Be(Convenio);
@@ -420,13 +424,15 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         versiones.Should().ContainSingle(p => p.Id == confirmada.Id && p.Version == confirmada.Version);
     }
 
-    [Fact]
-    public async Task Un_commit_confirmado_sin_respuesta_no_pisa_la_declaracion_que_otro_confirma_antes_del_reintento()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_commit_confirmado_sin_respuesta_no_pisa_la_declaracion_que_otro_confirma_antes_del_reintento(bool conVersionFutura)
     {
         // Revisión Codex de la #383: las tres solicitudes llevan Version vacía, así que ningún token protege a la tercera.
         var deHoy = await GuardarPerfilAsync();
-        // Ambas escrituras deben sustituir la misma versión aunque el disparador ya vea el día siguiente.
-        await GuardarVersionAsync(DiaDeNegocio.Hoy().AddDays(2), "soldador");
+        // Sin sucesora, la segunda da de alta la versión de mañana. Con sucesora, la sustituye.
+        var futura = conVersionFutura ? await GuardarVersionAsync(DiaDeNegocio.Hoy().AddDays(2), "soldador") : null;
         PerfilTrabajador? tercera = null;
         var fallo = new PerderRespuestaDelCommit("gruista", async () =>
         {
@@ -441,6 +447,10 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
 
         fallo.VersionConfirmada.Should().NotBeNull("control: la segunda confirmó y perdió la respuesta");
         tercera.Should().NotBeNull("control: la tercera confirmó antes del reintento");
+        if (futura is not null)
+            fallo.VersionConfirmada!.Value.Id.Should().Be(futura.Id);
+        else
+            fallo.VersionConfirmada!.Value.Id.Should().NotBe(deHoy);
         tercera!.Id.Should().Be(fallo.VersionConfirmada!.Value.Id, "control: sustituyó en el sitio la versión futura que confirmó la segunda");
         tercera.Version.Should().NotBe(fallo.VersionConfirmada.Value.Version);
         resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
@@ -706,13 +716,28 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
 
     private DeclararPerfilTrabajadorCommand Solicitud() => new(_trabajador, "montador", ["soldadura"], ["polvo"], Convenio);
 
-    private DeclararPerfilTrabajadorCommandHandler Handler(CaeManagerDbContext contexto)
+    // El repositorio lee clock_timestamp() después del cerrojo. Observar esa misma lectura evita
+    // comparar la vigencia con otro reloj o con un now() anterior a la espera.
+    private sealed class RepositorioConDiaObservado(CaeManagerDbContext contexto)
+        : PerfilTrabajadorRepository(contexto), IPerfilTrabajadorRepository
+    {
+        public DateOnly Dia { get; private set; }
+
+        async Task<DateOnly?> IPerfilTrabajadorRepository.BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
+        {
+            var dia = await base.BloquearYObtenerHoyAsync(trabajadorId, cancellationToken);
+            Dia = dia ?? throw new InvalidOperationException("No se encontró el Trabajador de la prueba.");
+            return dia;
+        }
+    }
+
+    private DeclararPerfilTrabajadorCommandHandler Handler(CaeManagerDbContext contexto, IPerfilTrabajadorRepository? repositorio = null)
     {
         var usuario = Usuario(_tec.Id, _usuarioTec);
         // La señal real (IN-43b). En este fixture no hay contratos de acceso y el handler registra y sigue si la señal falla,
         // así que aquí no se observa: la emisión la prueba LecturaInboundBajoRuntimeTests.Perfiles.
         return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(),
-            new PerfilTrabajadorRepository(contexto), contexto, new TransaccionDeComando(contexto),
+            repositorio ?? new PerfilTrabajadorRepository(contexto), contexto, new TransaccionDeComando(contexto),
             new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
     }

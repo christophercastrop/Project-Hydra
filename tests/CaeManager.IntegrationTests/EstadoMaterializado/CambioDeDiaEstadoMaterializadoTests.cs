@@ -30,7 +30,7 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     [Fact]
     public async Task La_pasada_del_dia_siguiente_deja_las_tablas_como_el_relleno_y_repetirla_no_hace_nada()
@@ -79,9 +79,10 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
         // Tres días después del próximo cambio: el servidor estuvo parado esas medianoches.
         var dia = (await ProximoDiaDeCambioAsync(tenant)).AddDays(3);
 
-        using var _ = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(DiaDeNegocio.InicioEnUtc(dia).AddHours(9)));
+        var reloj = new RelojEn(DiaDeNegocio.InicioEnUtc(dia).AddHours(9));
+        using var _ = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
         var alerta = new AlertaFalsa();
-        var resultados = await CicloAsync(alerta);
+        var resultados = await CicloAsync(alerta, reloj);
 
         resultados.Keys.Should().BeEquivalentTo(fixture.Tenants, "el ciclo recorre todos los Tenants y ninguno falla");
         resultados.Values.Should().OnlyContain(r => r.Estado == EstadoCambioDeDia.Hecho);
@@ -94,14 +95,13 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
             marca.Should().Be(dia, $"la marca del Tenant {t} queda en hoy");
         }
 
-        var segundo = await CicloAsync(alerta);
+        var segundo = await CicloAsync(alerta, reloj);
         segundo.Values.Should().OnlyContain(r => r.Estado == EstadoCambioDeDia.YaProcesado, "con la marca al día el ciclo no hace nada");
     }
 
     [Fact]
     public async Task El_cotejo_encuentra_lo_que_el_detector_no_vio_lo_corrige_y_avisa_sin_datos_personales()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -164,7 +164,6 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task Un_documento_cambiado_sin_pasar_por_el_detector_lo_corrige_el_cotejo_por_sus_raices()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -204,7 +203,6 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task Las_filas_de_otra_version_de_la_regla_con_los_mismos_valores_se_reescriben_sin_aviso()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -238,7 +236,6 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
     [Fact]
     public async Task Con_la_cola_pendiente_el_cambio_de_dia_se_aplaza_sin_marca_y_el_siguiente_ciclo_lo_completa()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasCambiosProgramadosAsync();
         await ReiniciarAsync(tenant);
         var hoy = DiaDeNegocio.Hoy();
@@ -302,12 +299,12 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
             ActivatorUtilities.CreateInstance<CambioDeDiaEstadoMaterializado>(sp, alerta).ProcesarTenantAsync(hoy, CancellationToken.None));
 
     /// <summary>Un ciclo del servicio de fondo sobre todos los Tenants, sin la elección de líder ni la espera.</summary>
-    private Task<IReadOnlyDictionary<Guid, ResultadoCambioDeDia>> CicloAsync(IAlertaOperativa alerta)
+    private Task<IReadOnlyDictionary<Guid, ResultadoCambioDeDia>> CicloAsync(IAlertaOperativa alerta, TimeProvider reloj)
     {
         var servicios = fixture.Arnes.Servicios;
         var servicio = new CambioDeDiaEstadoMaterializadoHostedService(
             servicios.GetRequiredService<IServiceScopeFactory>(), servicios.GetRequiredService<IEleccionLiderService>(),
-            TimeProvider.System, alerta, servicios.GetRequiredService<ILogger<CambioDeDiaEstadoMaterializadoHostedService>>());
+            reloj, alerta, servicios.GetRequiredService<ILogger<CambioDeDiaEstadoMaterializadoHostedService>>());
         return servicio.ProcesarAsync(CancellationToken.None);
     }
 

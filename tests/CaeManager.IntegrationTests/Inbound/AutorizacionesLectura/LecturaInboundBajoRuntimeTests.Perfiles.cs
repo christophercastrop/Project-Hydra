@@ -42,10 +42,11 @@ public partial class LecturaInboundBajoRuntimeTests
         await using var contexto = Contexto(_contratista.Id);
         // Luis es el único Trabajador de Y que no es Ana, Eva ni Iker (el nombre puede ir cifrado: no se filtra por él).
         var luis = await contexto.Trabajadores.Where(t => t.Id != _ana && t.Id != _eva && t.Id != _iker).Select(t => t.Id).SingleAsync();
+        var hoy = await DiaDeLecturaAsync(contexto);
         foreach (var trabajador in new[] { _ana, _eva, luis })
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
                 trabajador, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"], "12345678901234",
-                CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
+                hoy));
         await contexto.SaveChangesAsync();
         return luis;
     }
@@ -262,14 +263,17 @@ public partial class LecturaInboundBajoRuntimeTests
             (await borrar.ExecuteNonQueryAsync()).Should().Be(1, "solo existía la versión futura");
         }
 
+        await using var control = await tec.Database.BeginTransactionAsync();
+        var diaControl = await DiaDeLecturaAsync(tec);
         await using (var contexto = Contexto(_contratista.Id))
         {
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
-                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
+                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", diaControl));
             await contexto.SaveChangesAsync();
         }
 
-        await SenalarPerfilAsync(_ana);
+        await SenalarPerfilAsync(tec, _ana);
+        await control.CommitAsync();
         (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: con una versión vigente hoy, sí");
     }
 

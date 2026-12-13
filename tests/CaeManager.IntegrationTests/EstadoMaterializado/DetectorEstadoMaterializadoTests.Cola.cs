@@ -25,7 +25,6 @@ public partial class DetectorEstadoMaterializadoTests
     [Fact]
     public async Task La_cola_procesa_raices_y_Tenant_entero_y_deja_las_tablas_como_el_relleno()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasAsignacionesAsync();
         var hoy = DiaDeNegocio.Hoy();
         var (trabajador, documento) = await DocumentoDeTrabajadorAsignadoAsync(tenant);
@@ -116,7 +115,6 @@ public partial class DetectorEstadoMaterializadoTests
     [Fact]
     public async Task Un_Tenant_sin_version_se_rellena_en_la_cola_y_pierde_las_filas_huerfanas()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasAsignacionesAsync();
         await VaciarColaAsync(tenant);
         var huerfano = Guid.NewGuid();
@@ -174,7 +172,6 @@ public partial class DetectorEstadoMaterializadoTests
     [Fact]
     public async Task Un_cambio_mientras_el_Tenant_se_recalcula_entero_no_espera_y_acaba_en_la_cola()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var tenant = await TenantConMasAsignacionesAsync();
         var hoy = DiaDeNegocio.Hoy();
         var (trabajador, documento) = await DocumentoDeTrabajadorAsignadoAsync(tenant);

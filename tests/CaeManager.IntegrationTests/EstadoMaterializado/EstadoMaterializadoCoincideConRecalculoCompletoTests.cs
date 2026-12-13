@@ -23,9 +23,9 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
     internal Dictionary<Guid, ResultadoRecalculoEstado> Relleno { get; } = [];
 
     // xUnit comparte el fixture, pero el AsyncLocal de InitializeAsync no pasa al flujo de cada prueba.
-    private readonly DateOnly _dia = DiaDeNegocio.Hoy();
+    internal DateOnly Dia { get; } = DiaDeNegocio.Hoy();
 
-    internal IDisposable FijarReloj() => FijarDia(_dia);
+    internal IDisposable FijarReloj() => FijarDia(Dia);
 
     internal static IDisposable FijarDia(DateOnly dia) =>
         DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(dia.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Utc)));
@@ -50,6 +50,13 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
     public async Task DisposeAsync() => await Arnes.DisposeAsync();
 }
 
+// En xUnit 2.9.3 TestInvoker.RunAsync construye la instancia en el flujo que invoca la prueba
+// y llama a Dispose en el finally. Así el AsyncLocal cubre también los reinicios y la limpieza.
+public abstract class PruebaConRelojDelPiloto(IDisposable reloj) : IClassFixture<EstadoMaterializadoPilotoFixture>, IDisposable
+{
+    void IDisposable.Dispose() => reloj.Dispose();
+}
+
 /// <summary>
 /// Diseño del estado materializado, § 7.1 (primera parte): lo materializado coincide con el recálculo completo de hoy. El
 /// estado de cada Centro, derivado de sus dos columnas, es el de <c>ICalculoEstadoCentroService</c>; el de cada Trabajador
@@ -58,7 +65,7 @@ public sealed class EstadoMaterializadoPilotoFixture : IAsyncLifetime
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     [Fact]
     public async Task El_relleno_rellena_cada_Tenant_con_filas_y_su_version()
@@ -80,7 +87,6 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task El_estado_materializado_coincide_con_el_recalculo_completo()
     {
-        using var reloj = fixture.FijarReloj();
         var diferencias = new List<string>();
         foreach (var tenant in fixture.Tenants)
             diferencias.AddRange(await fixture.Arnes.EnTenantAsync(tenant, (db, sp) => CompararAsync(db, sp)));
@@ -91,7 +97,6 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task Un_recalculo_acotado_y_un_relleno_repetido_dejan_las_tablas_igual()
     {
-        using var reloj = fixture.FijarReloj();
         foreach (var tenant in fixture.Tenants)
         {
             await fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
@@ -133,7 +138,6 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task ProximoCambioEl_nunca_llega_tarde()
     {
-        using var reloj = fixture.FijarReloj();
         var hoy = DiaDeNegocio.Hoy();
         var tardias = new List<string>();
         foreach (var tenant in fixture.Tenants)
@@ -187,7 +191,6 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task Tras_cada_cambio_el_recalculo_de_sus_raices_deja_lo_mismo_que_el_relleno()
     {
-        using var reloj = fixture.FijarReloj();
         var hoy = DiaDeNegocio.Hoy();
         var activasPorTenant = new Dictionary<Guid, int>();
         foreach (var t in fixture.Tenants)
@@ -388,7 +391,6 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task El_recalculo_de_un_titular_no_toca_los_pares_de_los_demas_titulares()
     {
-        using var relojDelPiloto = fixture.FijarReloj();
         var hoy = DiaDeNegocio.Hoy();
         string? probado = null;
         foreach (var tenant in fixture.Tenants)
@@ -448,7 +450,6 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     [Fact]
     public async Task Los_pares_por_titular_son_exactamente_el_subconjunto_de_los_completos()
     {
-        using var reloj = fixture.FijarReloj();
         var comparados = (Trabajador: 0, Empresa: 0);
         foreach (var tenant in fixture.Tenants)
         {

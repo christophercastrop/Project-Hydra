@@ -112,20 +112,24 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
     public async Task El_cierre_impide_alargar_el_ajuste_pero_permite_acortarlo(bool sinFin)
     {
         var ajuste = await PrepararAjusteAsync(Hoy);
-        await ExigirRechazoPorCierreAsync(c => AcabarAsync(c, sinFin ? null : Hoy.AddDays(30)));
-
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        // El disparador usa now() de esta transacción. En READ COMMITTED veremos el cierre una vez confirmado.
+        await using var reduccion = await contexto.Database.BeginTransactionAsync();
+        var diaCierre = await contexto.Database.SqlQueryRaw<DateOnly>(
+            "SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"").SingleAsync();
+        var relojCierre = new RelojFijo(DiaDeNegocio.InicioEnUtc(diaCierre));
+        await ExigirRechazoPorCierreAsync(c => AcabarAsync(c, sinFin ? null : diaCierre.AddDays(30)), diaCierre: diaCierre);
+
         (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(ajuste.VigenteHasta);
-        // El fin sigue siendo anterior al original (+5) y no queda en el pasado para el disparador.
-        var finReducido = Hoy.AddDays(2);
-        var reducido = await AcabarAsync(contexto, finReducido);
+        var reducido = await AcabarAsync(contexto, diaCierre);
         reducido.EsExitoso.Should().BeTrue(reducido.Error.Mensaje);
-        (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(finReducido);
+        await reduccion.CommitAsync();
+        (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(diaCierre);
 
         Task<Result> AcabarAsync(CaeManagerDbContext c, DateOnly? fin) =>
             new AcabarAjusteRequisitoContratoCommandHandler(new AjusteRequisitoContratoRepository(c),
                 new ContratoAccesoRepository(c), new AlcanceDatosServiceFalso(), new TransaccionDeComando(c),
-                c, Reloj, new AutorizacionQuePermite())
+                c, relojCierre, new AutorizacionQuePermite())
                 .Handle(new AcabarAjusteRequisitoContratoCommand(ajuste.Id, fin, ajuste.Version), CancellationToken.None);
     }
 
@@ -221,14 +225,14 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
     }
 
     private async Task ExigirRechazoPorCierreAsync(Func<CaeManagerDbContext, Task<Result>> escribir, string codigo = ContratoNoAjustable,
-        Func<CaeManagerDbContext, Task>? antesDeEscribir = null)
+        Func<CaeManagerDbContext, Task>? antesDeEscribir = null, DateOnly? diaCierre = null)
     {
         // El cierre, ya escrito y sin confirmar, retiene la fila del contrato. La escritura, en otra conexión de
         // cae_app_runtime, espera al pedir FOR SHARE; solo entonces se confirma el cierre.
         await using var cierre = Contexto(_tceX.Id, _usuarioX);
         await using var transaccion = await cierre.Database.BeginTransactionAsync();
         var contrato = await cierre.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
-        contrato.Finalizar(Hoy, Hoy);
+        contrato.Finalizar(diaCierre ?? Hoy, diaCierre ?? Hoy);
         await cierre.SaveChangesAsync();
 
         await using var escritor = Contexto(_tceX.Id, _usuarioX);
