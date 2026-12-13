@@ -31,7 +31,7 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
                  OR ("TratamientoCorte" IN ('Rechazar', 'Limpiar') AND "CorteRequisitosEnUtc" IS NOT NULL
                      AND ("TratamientoReingreso" = 'Conservar'
                           OR ("TratamientoReingreso" = "TratamientoCorte" AND "ReingresoEnUtc" = "CorteRequisitosEnUtc")))) IS TRUE
-                """);
+                """.ReplaceLineEndings("\n"));
             // Solo una Retirada tiene fecha de retirada. Una Retirada o una Anulada registra quién y cuándo la sacó; una
             // Activa, no.
             t.HasCheckConstraint(

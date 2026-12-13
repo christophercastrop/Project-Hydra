@@ -36,7 +36,7 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
              OR ("TratamientoCorte" IN ('Rechazar', 'Limpiar') AND "CorteRequisitosEnUtc" IS NOT NULL
                  AND ("TratamientoReingreso" = 'Conservar'
                       OR ("TratamientoReingreso" = "TratamientoCorte" AND "ReingresoEnUtc" = "CorteRequisitosEnUtc")))) IS TRUE
-            """);
+            """.ReplaceLineEndings("\n"));
         migrationBuilder.AddColumn<DateTime>(
             name: "SubidoEnUtc", table: "EvidenciasInbound",
             type: "timestamp with time zone", nullable: true);
