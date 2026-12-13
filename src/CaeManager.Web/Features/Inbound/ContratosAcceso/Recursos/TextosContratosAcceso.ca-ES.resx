@@ -186,6 +186,57 @@
   <data name="PendienteRequerimientos" xml:space="preserve">
     <value>{0} requeriments</value>
   </data>
+  <data name="EditarFinYNotas" xml:space="preserve">
+    <value>Edita la data de fi i les notes</value>
+  </data>
+  <data name="EditarFin" xml:space="preserve">
+    <value>Edita la data de fi contractada</value>
+  </data>
+  <data name="EditarNotas" xml:space="preserve">
+    <value>Edita les notes</value>
+  </data>
+  <data name="FinContratado" xml:space="preserve">
+    <value>Data de fi contractada</value>
+  </data>
+  <data name="AvisoFinPasado" xml:space="preserve">
+    <value>En desar aquesta data de fi, el contracte deixarà d’estar vigent.</value>
+  </data>
+  <data name="GuardarCambios" xml:space="preserve">
+    <value>Desa els canvis</value>
+  </data>
+  <data name="CambiosGuardados" xml:space="preserve">
+    <value>S’han desat els canvis del contracte.</value>
+  </data>
+  <data name="NotasOcultas" xml:space="preserve">
+    <value>Les notes del contracte estan ocultes per a tu.</value>
+  </data>
+  <data name="NotasActuales" xml:space="preserve">
+    <value>Notes desades al contracte: {0}</value>
+  </data>
+  <data name="CambioNotasDenegado" xml:space="preserve">
+    <value>En intentar desar els canvis no tenies accés a les notes. No s’ha desat cap canvi.</value>
+  </data>
+  <data name="EdicionNoDisponible" xml:space="preserve">
+    <value>El contracte ja no admet aquesta edició. No s’han desat els canvis.</value>
+  </data>
+  <data name="RecargaNecesaria" xml:space="preserve">
+    <value>Torna a carregar el contracte abans de desar els canvis.</value>
+  </data>
+  <data name="RecargarContrato" xml:space="preserve">
+    <value>Torna a carregar el contracte</value>
+  </data>
+  <data name="ConflictoEdicion" xml:space="preserve">
+    <value>El contracte ha canviat. Revisa les dades actualitzades i el que has escrit abans de desar els canvis.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>No hi ha canvis per desar.</value>
+  </data>
+  <data name="FinInvalido" xml:space="preserve">
+    <value>Indica una data vàlida a partir de l’inici del contracte o deixa la data de fi en blanc.</value>
+  </data>
+  <data name="FinAnteriorAParticipacion" xml:space="preserve">
+    <value>No es pot escurçar el contracte d’accés: la Participació de {0} comença el {1}, després de la nova data de fi. Anul·la-la o retira-la abans.</value>
+  </data>
   <data name="AccionEditar" xml:space="preserve">
     <value>Editar</value>
   </data>
