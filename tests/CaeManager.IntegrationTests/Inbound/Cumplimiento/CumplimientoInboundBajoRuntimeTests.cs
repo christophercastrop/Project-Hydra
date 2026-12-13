@@ -63,7 +63,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         filas.Should().OnlyContain(f => f.TenantId == tce.Id && f.ParticipacionId == contrato.Participaciones.Single().Id);
         var alcance = new AlcanceDatosServiceFalso();
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(contexto, contexto, contexto, contexto,
-            alcance, contrato.CentroId, hoy, CancellationToken.None)).Single().Requisitos;
+            alcance, contrato.CentroId, hoy, soloTrabajadoresConfirmados: false, CancellationToken.None)).Single().Requisitos;
         alVuelo.Should().HaveCount(5);
         foreach (var requisito in alVuelo)
         {
@@ -252,7 +252,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         var alcance = new AlcanceDatosServiceFalso(clienteIds: [contratoA.ClienteEmpresarialId]);
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(contexto, contexto, contexto, contexto, alcance,
-            contratoA.CentroId, hoy, CancellationToken.None)).Single(c => c.Contrato.Id == contratoB.Id)
+            contratoA.CentroId, hoy, soloTrabajadoresConfirmados: false, CancellationToken.None)).Single(c => c.Contrato.Id == contratoB.Id)
             .Requisitos.Single(r => r.TipoDocumentoId == tipo.Id).Valorado.Resultado;
         alVuelo.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         var fila = await FilaBAsync();

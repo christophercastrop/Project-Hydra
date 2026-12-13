@@ -38,7 +38,8 @@ internal sealed record ContratoValoradoInbound(ContratoAcceso Contrato, IReadOnl
 internal sealed record ParticipacionValoradaInbound(Guid EmpresaContratistaId, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
 
 /// <summary>
-/// Recorrido por Centro que comparten el informe de cumplimiento (IN-53a) y el selector de reclamación (IN-52a): el universo de
+/// Recorrido por Centro que comparten el informe de cumplimiento (IN-53a), el selector de reclamación (IN-52a) y las
+/// caducidades (IN-42). Cada llamador indica si exige asignación confirmada y vigente. El recorrido resuelve el universo de
 /// Centros, el recorte por Asignación de Cartera y, por cada contrato visible, el valor de cada requisito por sujeto. Es una capa
 /// fina sobre <see cref="ValoradorRequisitoInbound"/>: no decide qué se exige ni qué está al día (eso lo hacen
 /// <see cref="ValoradorRequisitoInbound.ExigidosAsync"/>, <see cref="ExigenciasDelCentro.De"/> y
@@ -83,10 +84,11 @@ internal static class ValoracionCumplimientoInbound
     public static async Task<List<ContratoValoradoInbound>> ValorarCentroAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
-        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+        Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
     {
         var datos = await CargarCentroAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
+            soloTrabajadoresConfirmados, cancellationToken);
         if (datos is null)
             return [];
 
@@ -101,10 +103,11 @@ internal static class ValoracionCumplimientoInbound
     public static async Task<List<ParticipacionValoradaInbound>> ValorarPorParticipacionAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
-        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+        Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
     {
         var datos = await CargarCentroAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
+            soloTrabajadoresConfirmados, cancellationToken);
         if (datos is null)
             return [];
 
@@ -133,7 +136,7 @@ internal static class ValoracionCumplimientoInbound
     private static async Task<DatosCentro?> CargarCentroAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
-        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+        Guid centroId, DateOnly hoy, bool soloTrabajadoresConfirmados, CancellationToken cancellationToken)
     {
         var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
         var contratos = new List<ContratoAcceso>();
@@ -147,13 +150,18 @@ internal static class ValoracionCumplimientoInbound
             return null;
 
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
+        var evidenciasDelCentro = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .ToListAsync(cancellationToken);
         var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
+            contratosContext, evidenciasContext, centroId, candidatos, evidenciasDelCentro, null,
             contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
             cancellationToken);
+        var evidencias = soloTrabajadoresConfirmados
+            ? await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
+                contratosContext, evidenciasDelCentro, centroId, null, cancellationToken)
+            : evidenciasDelCentro;
+
         // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
         // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por
         // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale del valorador

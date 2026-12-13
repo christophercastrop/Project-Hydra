@@ -404,8 +404,9 @@ public class AptitudEInformeCumplimientoCoincidenTests
             .EvaluarAsync(_centro.Id, null, CancellationToken.None);
         var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
                 _contratos, evidencias, _plantillasConsulta, _tipos, _centros, _empresas, new AlcanceDatosServiceFalso(),
-                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
-            .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
+                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), new MediatorFalso { Respuesta = true })
+            .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
+            ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
 
         var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto;
         var estado = fila.Estado;
