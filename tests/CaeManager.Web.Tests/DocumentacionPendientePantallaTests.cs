@@ -64,6 +64,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     private sealed class MediadorDePrueba(ReclamacionRequisitosInboundDto datos) : IMediator
     {
         public bool Falla { get; set; }
+        public bool SinLineaVigente { get; set; }
 
         /// <summary>Retiene la respuesta hasta que el test la suelta.</summary>
         public TaskCompletionSource? Compuerta { get; set; }
@@ -79,6 +80,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
             return (TResponse)(request switch
             {
                 ObtenerReclamacionRequisitosInboundQuery when Falla => throw new InvalidOperationException("sin selector"),
+                ObtenerReclamacionRequisitosInboundQuery when SinLineaVigente => null!,
                 ObtenerReclamacionRequisitosInboundQuery => (object)datos,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
@@ -459,17 +461,23 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("tbody[data-empresa]").Should().HaveCount(1), TimeSpan.FromSeconds(5));
     }
 
-    [Fact]
-    public void Si_la_lectura_falla_lo_dice_sin_pintar_datos_y_reintentar_vuelve_a_pedirla()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Si_la_lectura_falla_o_falta_la_linea_no_muestra_cero_pendientes_y_permite_reintentar(bool sinLineaVigente)
     {
         var mediador = Preparar(Moncayo());
-        mediador.Falla = true;
+        mediador.Falla = !sinLineaVigente;
+        mediador.SinLineaVigente = sinLineaVigente;
 
         var cut = Cargada();
 
-        cut.Markup.Should().Contain("No se pudo cargar la documentación pendiente");
+        cut.Markup.Should().Contain("No se pudo cargar la documentación pendiente")
+            .And.NotContain("No hay documentación pendiente en tu cartera");
+        cut.FindAll("[data-pieza='resumen']").Should().BeEmpty();
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
         mediador.Falla = false;
+        mediador.SinLineaVigente = false;
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar la carga").Click();
         cut.WaitForAssertion(() => cut.FindAll("tbody[data-empresa]").Should().HaveCount(1), TimeSpan.FromSeconds(5));
         mediador.Enviadas.Should().HaveCount(2);

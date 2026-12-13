@@ -194,6 +194,30 @@ public class EvaluadorAptitudInboundTests
         filtrada.Trabajadores.Single().Dto.Should().BeEquivalentTo(completa.Trabajadores.Single().Dto);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_No_apto_de_otro_contrato_activo_bloquea_con_asignacion_pendiente_o_retirada(bool retirada)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        var asignacion = _contratos.SembrarAsignacion(otro, _tenantContratista, pilar,
+            retirada ? EstadoAsignacionTrabajadorContrato.Confirmada : EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        if (retirada)
+            asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+
+        Dar(pilar, "Pilar", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, otro, asignar: false);
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
+
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.ContratoOrigenAjenoId.Should().Be(otro.Id);
+    }
+
     [Fact]
     public async Task Con_filtro_un_NoApto_de_otro_contrato_que_cuenta_bloquea_igual_que_en_la_lista_completa()
     {

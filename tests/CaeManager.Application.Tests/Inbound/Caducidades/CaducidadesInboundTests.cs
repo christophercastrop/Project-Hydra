@@ -301,6 +301,7 @@ public class CaducidadesInboundTests
         Dar(formacion, venc: Hoy.AddDays(-2), trabajador: pilar);
         // Fija 12 meses: vence emision + 12 meses.
         Dar(aptitud, emision: Hoy.AddMonths(-12).AddDays(diasHastaElVencimiento), conclusion: ConclusionAptitud.Apto, trabajador: pilar);
+        _contratos.AlLeerAsignaciones = _ => throw new InvalidOperationException("Caducidades no tiene usuario firmado.");
 
         var resultado = await Emitir();
 
@@ -351,6 +352,78 @@ public class CaducidadesInboundTests
     }
 
     // ── Fin de la tolerancia ────────────────────────────────────────────────────
+
+    private (TipoDocumento Carne, TipoDocumento Aptitud) CarneConEquivalenteMedicoArchivado()
+    {
+        Encender(ModoCadena.Activa);
+        Dar(_seguro, venc: Hoy.AddDays(100));
+        var carne = Tipo("Carné de montador", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        var requisito = Requisito(carne, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 15);
+        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, requisito));
+        aptitud.Archivar(sustituto: null);
+        return (carne, aptitud);
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.Apto)]
+    [InlineData(ConclusionAptitud.NoApto)]
+    public async Task El_carne_en_tolerancia_emite_su_caducidad_con_fecha_aunque_haya_un_equivalente_medico_archivado(
+        ConclusionAptitud conclusion)
+    {
+        var (carne, aptitud) = CarneConEquivalenteMedicoArchivado();
+        var pilar = Guid.NewGuid();
+        Dar(carne, venc: Hoy.AddDays(-7), trabajador: pilar);
+        Dar(aptitud, venc: Hoy.AddDays(conclusion == ConclusionAptitud.Apto ? 30 : -30), conclusion: conclusion, trabajador: pilar);
+
+        (await Emitir()).Should().Be(new ResultadoEmisionCaducidades(false, 1, 0, 0));
+
+        var hecho = _bandeja.Registrados.Should().ContainSingle().Subject.Evento.Should().BeOfType<DocumentoCaducado>().Subject;
+        hecho.TipoDocumentoId.Should().Be(carne.Id);
+        hecho.TrabajadorOrigenId.Should().Be(pilar);
+        hecho.EnTolerancia.Should().BeTrue();
+        hecho.Vencimiento.Should().Be(Hoy.AddDays(-7));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Ni_los_avisos_ni_el_historial_delatan_un_No_apto_del_equivalente_archivado(bool ajeno, bool vigente)
+    {
+        var (carne, aptitud) = CarneConEquivalenteMedicoArchivado();
+        var otro = ContratoAcceso.Crear(_contrato.ClienteEmpresarialId, _contrato.CentroId, Guid.NewGuid(), Hoy, null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        otro.Suspender();
+        _contratos.ListaContratos.Add(otro);
+        var identidad = Tipo("Otro carné", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        // Parejas con y sin conclusión. El carné fuera de tolerancia daría un aviso si se filtrase la diferencia.
+        foreach (var vencido in new[] { false, true })
+        {
+            foreach (var conConclusion in new[] { false, true })
+            {
+                var trabajador = Guid.NewGuid();
+                Dar(vencido ? carne : identidad, venc: Hoy.AddDays(-30), trabajador: trabajador);
+                if (conConclusion)
+                    Dar(aptitud, venc: Hoy.AddDays(vigente ? 10 : -10), conclusion: ConclusionAptitud.NoApto,
+                        trabajador: trabajador, contrato: ajeno ? otro : _contrato);
+            }
+        }
+
+        (await Emitir()).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0));
+        _bandeja.Registrados.Should().BeEmpty();
+        var contexto = new CumplimientoFalso();
+        await CrearSuscriptor(contexto).ProcesarAsync(new EventoBandejaSalidaLeido(Guid.NewGuid(),
+            RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
+
+        var filas = contexto.Actuales.Where(e => e.TipoDocumentoId == carne.Id).ToList();
+        filas.Should().HaveCount(4).And.OnlyContain(e => e.Estado == nameof(EstadoAptitudInbound.NoApto)
+            && e.SoloEstadoActual && e.Causa == null && e.Vencimiento == null && e.Revision == 1);
+        contexto.Historial.Should().NotContain(c => filas.Any(e => e.Id == c.EstadoCumplimientoId));
+    }
 
     [Fact]
     public async Task Con_tolerancia_emite_un_caducado_al_vencer_y_otro_fuera_de_tolerancia_al_acabar_esta()
@@ -478,7 +551,8 @@ public class CaducidadesInboundTests
             1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
 
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
-            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy, CancellationToken.None))
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
+            soloTrabajadoresConfirmados: false, CancellationToken.None))
             .Single().Requisitos;
         alVuelo.Should().HaveCount(2).And.OnlyContain(r => r.Valorado.Resultado.Estado == EstadoAptitudInbound.Apto);
         contexto.Actuales.Should().HaveCount(4);
@@ -696,9 +770,9 @@ public class CaducidadesInboundTests
 
     private void Dar(
         TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
-        Guid? trabajador = null) =>
+        Guid? trabajador = null, ContratoAcceso? contrato = null) =>
         _evidencias.Add(EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
