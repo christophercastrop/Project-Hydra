@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
 
@@ -55,6 +56,7 @@ public partial class ValidacionDocumento
     private readonly HashSet<Guid> _destinos = [];
 
     private DocumentoAValidar? _doc;
+    private ConclusionAptitud? _conclusion;
     private ColaValidacion? _cola;
     private IReadOnlyList<Guid> _ids = [];
     private Guid _cargadoId;
@@ -104,8 +106,9 @@ public partial class ValidacionDocumento
     private bool PuedeActuar => _doc is not null && !_resuelto && !_cargando && !_terminado && !_error && !_enviando;
 
     // D-12: quien subió la versión no la valida, pero sí puede rechazarla. El servidor lo vuelve a decidir
-    // (RegistrarVeredictoInboundCommand, y otra vez al materializarse); esta guarda solo evita ofrecer lo que rechazaría.
-    private bool PuedeValidar => PuedeActuar && _doc is { Propio: false };
+    // al registrar la evidencia o el veredicto previo.
+    private bool PuedeValidar => PuedeActuar && _doc is { Propio: false } && !FaltaConclusion;
+    private bool FaltaConclusion => _doc is { SoloConclusionAptitud: true } && _conclusion is null;
 
     private IReadOnlyList<PaginaDocumento> PaginasVisibles => _anterior?.Paginas ?? _doc?.Paginas ?? [];
 
@@ -172,6 +175,7 @@ public partial class ValidacionDocumento
         {
             if (_modo == ModoVeredicto.Rechazando) return TextosValidacion["AyudaRechazar"];
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
+            if (!_resuelto && FaltaConclusion) return TextosValidacion["AptitudConConclusion"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
             return Lectura switch
@@ -253,6 +257,7 @@ public partial class ValidacionDocumento
 
     private void ReiniciarFormulario()
     {
+        _conclusion = null;
         _modo = ModoVeredicto.Ninguno;
         _explicacion = string.Empty;
         _destinos.Clear();
@@ -345,7 +350,7 @@ public partial class ValidacionDocumento
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _emision, _vencimiento, confirmado, [.. _destinos])),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _emision, _vencimiento, confirmado, [.. _destinos], _conclusion)),
             confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
         _confirmandoValidar = false;
     }
@@ -353,7 +358,7 @@ public partial class ValidacionDocumento
     // Rechazar y Marcar incompleto piden doble pulsación: la primera abre el formulario; la segunda confirma.
     private async Task RechazarPulsado()
     {
-        if (!PuedeActuar || _enviando) return;
+        if (!PuedeActuar || FaltaConclusion) return;
         if (_modo != ModoVeredicto.Rechazando)
         {
             _modo = ModoVeredicto.Rechazando;
@@ -374,7 +379,7 @@ public partial class ValidacionDocumento
         }
 
         await Registrar(
-            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _emision, _vencimiento)),
+            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _emision, _vencimiento, _conclusion)),
             null);
     }
 
@@ -443,6 +448,7 @@ public partial class ValidacionDocumento
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
             if (documentoId != Id) return;
 
+            _conclusion = null;
             var siguiente = SiguienteId;
             if (_pasarAlSiguiente)
             {

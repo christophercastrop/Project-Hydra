@@ -7,7 +7,22 @@
     <value>2.0</value>
   </resheader>
   <data name="AptitudConConclusion" xml:space="preserve">
-    <value>Un certificado de aptitud se registra con su conclusión, que esta pantalla todavía no recoge.</value>
+    <value>Selecciona la conclusión del certificado</value>
+  </data>
+  <data name="ConclusionCertificado" xml:space="preserve">
+    <value>Conclusión de aptitud</value>
+  </data>
+  <data name="Apto" xml:space="preserve">
+    <value>Apto</value>
+  </data>
+  <data name="AptoConRestricciones" xml:space="preserve">
+    <value>Apto con restricciones</value>
+  </data>
+  <data name="NoApto" xml:space="preserve">
+    <value>No apto</value>
+  </data>
+  <data name="AyudaTranscripcion" xml:space="preserve">
+    <value>Transcribe solo la conclusión del certificado. No incluyas datos médicos en el motivo del rechazo. La decisión se registra al instante y no se puede deshacer.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
     <value>Descargar</value>

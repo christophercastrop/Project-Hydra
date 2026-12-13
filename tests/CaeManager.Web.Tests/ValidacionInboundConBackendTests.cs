@@ -21,7 +21,8 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// Las pantallas de validación del Tenant TCE sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b):
 /// <see cref="ServicioValidacionInboundConBackend"/> con un mediador falso. Fija lo que cambia de comportamiento al
-/// cablearlas: la cola pinta los pendientes reales, Validar y Rechazar mandan <see cref="RegistrarVeredictoInboundCommand"/>
+/// cablearlas: la cola pinta los pendientes reales, los certificados de solo conclusión se transcriben directamente y
+/// para los demás documentos Validar y Rechazar mandan <see cref="RegistrarVeredictoInboundCommand"/>
 /// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, el veredicto previo ofrece Deshacer durante 10 s y el
 /// documento resuelto deja la cola. Datos ficticios.
 /// </summary>
@@ -225,6 +226,58 @@ public class ValidacionInboundConBackendTests : BunitContext
         descargar.GetAttribute("href").Should().Be($"/inbound/validacion/contratos/{Contrato}/documentos/{DocA}/archivo");
         descargar.HasAttribute("download").Should().BeTrue();
         cut.Markup.Should().NotContain("El documento todavía no se puede mostrar ni descargar aquí.");
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.Apto, false)]
+    [InlineData(ConclusionAptitud.AptoConRestricciones, false)]
+    [InlineData(ConclusionAptitud.NoApto, true)]
+    public void El_certificado_exige_transcribir_la_conclusion_y_se_registra_sin_Deshacer(
+        ConclusionAptitud conclusion, bool rechazar)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true, TipoDocumentoNombre = "Certificado de aptitud" };
+        var cut = Detalle(DocA);
+
+        cut.Find("a.vd-descargar").GetAttribute("href").Should().Be(ArchivoValidacionInboundEndpoints.Ruta(Contrato, DocA));
+        foreach (var accion in new[] { "Validar", "Rechazar" })
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#vd-conclusion").Change(conclusion.ToString());
+        if (rechazar)
+        {
+            Pulsar(cut, "Rechazar");
+            cut.Find("textarea").Input("No se lee la fecha.");
+            Pulsar(cut, "Rechazar");
+        }
+        else
+        {
+            Pulsar(cut, "Validar");
+            _mediador.Transcripciones.Should().BeEmpty();
+            Confirmar(cut);
+        }
+
+        var comando = _mediador.Transcripciones.Should().ContainSingle().Subject;
+        comando.Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
+            new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
+            rechazar ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha.") : null));
+        _mediador.Comandos.Should().BeEmpty();
+        cut.FindAll("#vd-conclusion").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Deshacer (");
+    }
+
+    [Fact]
+    public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Cola[1] = _mediador.Cola[1] with { SoloConclusionAptitud = true, SubidoPorQuienValida = true };
+        var cut = Detalle(DocA);
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.NoApto));
+
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
@@ -460,6 +513,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     {
         public List<DocumentoPendienteInboundDto> Cola { get; } = [];
         public List<RegistrarVeredictoInboundCommand> Comandos { get; } = [];
+        public List<RegistrarEvidenciaInboundCommand> Transcripciones { get; } = [];
         public List<DeshacerVeredictoInboundCommand> Deshechos { get; } = [];
         public List<string> Orden { get; } = [];
         public Result RespuestaDeshacer { get; set; } = Result.Exito();
@@ -484,6 +538,7 @@ public class ValidacionInboundConBackendTests : BunitContext
                 MaterializarVeredictosInboundCommand => Materializar(),
                 ObtenerColaValidacionInboundQuery => Consultar(),
                 RegistrarVeredictoInboundCommand comando => Registrar(comando),
+                RegistrarEvidenciaInboundCommand transcripcion => Transcribir(transcripcion),
                 DeshacerVeredictoInboundCommand deshacer => Deshacer(deshacer),
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
@@ -504,6 +559,12 @@ public class ValidacionInboundConBackendTests : BunitContext
             if (RespuestaDeshacer.EsExitoso)
                 _enVentana.Remove(comando.VeredictoId);
             return RespuestaDeshacer;
+        }
+
+        private Result<Guid> Transcribir(RegistrarEvidenciaInboundCommand comando)
+        {
+            Transcripciones.Add(comando);
+            return Respuesta;
         }
 
         private Result<Guid> Registrar(RegistrarVeredictoInboundCommand comando)
