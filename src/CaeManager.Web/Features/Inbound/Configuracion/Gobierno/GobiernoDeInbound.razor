@@ -30,14 +30,14 @@
     }
     <p class="gb-subtitulo">Ajustes de @NombreConPunto Solo los ve su Administrador.</p>
 
-    @if (_cargandoCadenas)
+    @if (_cadenas is null && _cargandoCadenas)
     {
         <EstadoCargando Filas="4" />
     }
-    else if (_errorCadenas)
+    else if (_cadenas is null && _errorCadenas)
     {
         <EstadoVacio Titulo="@Textos["ErrorCarga"]">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarCadenasAsync">@Textos["Reintentar"]</Boton></Accion>
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="UltimosCambiosAsync">@Textos["Reintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (_cadenas is { } datos)
@@ -100,16 +100,20 @@
                     </table>
                 </div>
             }
-            @if (_antesDeVersion is not null || datos.AntesDeVersion is not null)
+            @if (_errorCadenas)
+            {
+                <AvisoFormulario Mensaje="@Textos["ErrorHistorial"].Value" />
+            }
+            @if (MostrarRecientes || datos.AntesDeVersion is not null)
             {
                 <div class="gb-barra">
-                    @if (_antesDeVersion is not null)
+                    @if (MostrarRecientes)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="UltimosCambiosAsync">@Textos["Recientes"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Cargando="@(_cargandoCadenas && _antesDeVersion is null)" OnClick="UltimosCambiosAsync">@Textos["Recientes"]</Boton>
                     }
                     @if (datos.AntesDeVersion is { } version)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarCadenasAsync(version)">@Textos["Anteriores"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_cargandoCadenas" OnClick="() => CargarCadenasAsync(version)">@Textos["Anteriores"]</Boton>
                     }
                 </div>
             }
@@ -137,8 +141,7 @@
     }
     else if (_datos is null)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="Las reglas de validación no están disponibles"
-                     Descripcion="Todavía no se pueden consultar estos ajustes. Cuando estén disponibles, aparecerán aquí." />
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["AjustesNoDisponibles"]" />
     }
     else
     {
@@ -277,6 +280,8 @@
     private bool _cargandoCadenas;
     private bool _errorCadenas;
     private int? _antesDeVersion;
+    private int _solicitudCadenas;
+    private bool MostrarRecientes => _antesDeVersion is not null || _errorCadenas || _cargandoCadenas;
     private bool _cargando = true;
     private bool _error;
     private bool _reservada;
@@ -317,20 +322,23 @@
     }
 
     private Task UltimosCambiosAsync() => CargarCadenasAsync(null);
-    private Task ReintentarCadenasAsync() => CargarCadenasAsync(_antesDeVersion);
 
     private async Task CargarCadenasAsync(int? antesDeVersion)
     {
+        // Volver a los cambios recientes puede adelantar a una consulta de cambios anteriores.
+        var solicitud = ++_solicitudCadenas;
         _antesDeVersion = antesDeVersion;
         _cargandoCadenas = true;
         _errorCadenas = false;
-        _cadenas = null;
         try
         {
-            _cadenas = await ServicioCadenas.ObtenerAsync(antesDeVersion);
+            var datos = await ServicioCadenas.ObtenerAsync(antesDeVersion);
+            if (solicitud != _solicitudCadenas) return;
+            _cadenas = datos;
         }
         catch (Exception)
         {
+            if (solicitud != _solicitudCadenas) return;
             _errorCadenas = true;
         }
         _cargandoCadenas = false;
