@@ -52,7 +52,10 @@ public record DocumentoPendienteInboundDto(
     DateOnly? FechaVencimiento,
     EstadoVigenciaDocumento EstadoVigencia,
     bool SoloConclusionAptitud,
-    bool SubidoPorQuienValida);
+    bool SubidoPorQuienValida)
+{
+    public GrupoValidacionInboundDto? GrupoElegible { get; init; }
+}
 
 public class ObtenerColaValidacionInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext,
@@ -64,7 +67,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
     IEmpresasQueryContext empresasContext,
     ICentrosQueryContext centrosContext,
     IAutorizacionInbound autorizacionInbound,
-    IVeredictosInboundQueryContext veredictosContext)
+    IVeredictosInboundQueryContext veredictosContext,
+    IAcreditacionLoteInbound? acreditacion = null,
+    IActorAuditoria? actorAuditoria = null)
     : IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>
 {
     public async Task<IReadOnlyList<DocumentoPendienteInboundDto>> Handle(
@@ -80,7 +85,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(
             contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null), alcanceDatos, currentUser, cancellationToken);
         var contratos = await legibles
-            .Select(c => new { c.Id, c.CentroId, c.EmpresaContratistaId })
+            .Select(c => new { c.Id, c.TenantId, c.CentroId, c.EmpresaContratistaId })
             .ToListAsync(cancellationToken);
         if (contratos.Count == 0)
             return [];
@@ -132,6 +137,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
             .ToDictionary(c => c.Id, c => c.Nombre);
 
         var cola = new List<DocumentoPendienteInboundDto>();
+        var lecturaLote = actorAuditoria is not null && acreditacion is not null && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
+            ? acreditacion : null;
+        var candidatos = new List<(int Fila, ElementoLoteValidacionInbound Elemento, AcreditacionLoteInbound Datos)>();
         foreach (var contrato in contratos)
         {
             if (await lector.AutorizacionDelContratoAsync(contrato.Id, cancellationToken) is not { VigenteHoy: true })
@@ -169,6 +177,44 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     // Basta con que lo sea el original o el tipo del Tenant TCE: el Command pediría la conclusión.
                     documento.SoloConclusionAptitud || tipo?.SoloConclusionAptitud == true,
                     documento.SubidoPorQuienLee));
+
+                if (lecturaLote is null || tipo is null || !deTrabajador || cola[^1].SoloConclusionAptitud || documento.SubidoPorQuienLee)
+                    continue;
+
+                var elemento = new ElementoLoteValidacionInbound(contrato.TenantId, contrato.CentroId, contrato.Id,
+                    documento.DocumentoId, documento.TrabajadorId, tipo.Id);
+                var datos = await lecturaLote.ObtenerAsync(elemento, cancellationToken);
+                if (datos is not null && datos.Admite(elemento))
+                    candidatos.Add((cola.Count - 1, elemento, datos));
+            }
+        }
+
+        foreach (var grupo in candidatos.GroupBy(c => new
+        {
+            c.Elemento.TenantTceId,
+            c.Elemento.DocumentoOrigenId,
+            c.Elemento.TrabajadorId,
+            c.Elemento.TipoDocumentoId,
+            c.Datos.PlantillaId,
+            c.Datos.RequisitoId,
+            c.Datos.HuellaOriginal,
+            cola[c.Fila].FechaEmision,
+            cola[c.Fila].FechaVencimiento
+        }))
+        {
+            // Q1: el primer contrato de cada Centro va en la primera tanda, el segundo en la siguiente, etc.
+            var tandas = grupo.OrderBy(c => c.Elemento.ContratoAccesoId)
+                .GroupBy(c => c.Elemento.CentroId)
+                .SelectMany(centro => centro.Select((candidato, tanda) => (candidato, tanda)))
+                .GroupBy(c => c.tanda, c => c.candidato);
+            foreach (var lote in tandas.SelectMany(tanda => tanda.Chunk(AcreditacionLoteInbound.Maximo)))
+            {
+                if (!ReglaLoteValidacionInbound.EsLoteValido(lote.Select(c => c.Elemento).ToArray()))
+                    continue;
+                var dto = new GrupoValidacionInboundDto(grupo.Key.TrabajadorId!.Value, grupo.Key.PlantillaId,
+                    grupo.Key.RequisitoId, lote.Select(c => c.Elemento.ContratoAccesoId).ToArray());
+                foreach (var candidato in lote)
+                    cola[candidato.Fila] = cola[candidato.Fila] with { GrupoElegible = dto };
             }
         }
 
