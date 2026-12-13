@@ -4,6 +4,7 @@ using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Web.Documentos;
 using FluentAssertions;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -109,7 +110,15 @@ public class ConversorArchivosPdfTests
     [Fact]
     public async Task El_rechazo_ocurre_sin_que_PdfSharp_llegue_a_abrir_el_documento()
     {
-        var bombaIlegible = System.Text.Encoding.Latin1.GetBytes(
+        var convertir = async () => await ConversorArchivosPdf.UnificarAsync(
+            [(CrearPdfSinTablaDeReferencias(), "bomba.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
+
+        var excepcion = await convertir.Should().ThrowAsync<InvalidDataException>();
+        excepcion.Which.Message.Should().Contain("2000 páginas");
+    }
+
+    private static byte[] CrearPdfSinTablaDeReferencias() =>
+        System.Text.Encoding.Latin1.GetBytes(
             "%PDF-1.4\n" +
             "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n" +
             "2 0 obj\n<</Type/Pages/Count 999999/Kids[]>>\nendobj\n" +
@@ -117,28 +126,35 @@ public class ConversorArchivosPdfTests
             "trailer\n<</Root 1 0 R/Size 3>>\n" +
             "startxref\n0\n%%EOF");
 
-        var convertir = async () => await ConversorArchivosPdf.UnificarAsync(
-            [(bombaIlegible, "bomba.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
-
-        var excepcion = await convertir.Should().ThrowAsync<InvalidDataException>();
-        excepcion.Which.Message.Should().Contain("2000 páginas");
-    }
-
     [Fact]
     public async Task El_conversor_entrega_el_PDF_sin_abrirlo_ni_validarlo_en_el_proceso_web()
     {
-        var ilegible = "%PDF-1.4\nsin estructura"u8.ToArray();
-        var resultado = await ConversorArchivosPdf.UnificarAsync([(ilegible, "uno.pdf")],
-            new ConversorWordFalso(), new Eco());
+        var ilegible = CrearPdfSinTablaDeReferencias();
+        using var flujo = new MemoryStream(ilegible, writable: false);
+        Action abrir = () =>
+        {
+            using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        };
+        abrir.Should().Throw<PdfReaderException>();
 
+        var combinador = new Eco();
+        var resultado = await ConversorArchivosPdf.UnificarAsync([(ilegible, "uno.pdf")],
+            new ConversorWordFalso(), combinador);
+
+        combinador.Recibido.Should().Equal(CrearPdfSinTablaDeReferencias());
         Assert.Same(ilegible, resultado);
     }
 
     private sealed class Eco : ICombinadorPdfSubida
     {
-        public Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
-            bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken) =>
-            obtenerPdf(0, cancellationToken);
+        public byte[] Recibido { get; private set; } = [];
+
+        public async Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+            bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
+        {
+            Recibido = await obtenerPdf(0, cancellationToken);
+            return Recibido;
+        }
     }
 
     [Theory]

@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Globalization;
 using CaeManager.Infrastructure.HerramientasPdf;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using PdfSharp.Pdf.IO;
 using static CaeManager.Infrastructure.HerramientasPdf.ProtocoloProcesoHerramientasPdf;
 
 namespace CaeManager.Web.Tests.HerramientasPdf;
@@ -22,7 +24,24 @@ public class ProtocoloSubidaPdfTests
         pdf.AsSpan().StartsWith("%PDF-"u8).Should().BeTrue();
         BinaryPrimitives.ReadInt32LittleEndian(respuesta.AsSpan(^sizeof(int))).Should().Be(pdf.Length);
 
-        (await LeerAsync(respuesta)).Should().Equal(pdf);
+        var devuelto = await LeerAsync(respuesta);
+        devuelto.Should().Equal(pdf);
+
+        // Las posiciones se cuentan desde el primer byte del PDF, sin la confirmación de incorporación.
+        var marca = devuelto.AsSpan().LastIndexOf("startxref"u8);
+        marca.Should().BePositive();
+        var tabla = devuelto.AsSpan(0, marca).LastIndexOf("xref"u8);
+        tabla.Should().BePositive();
+        var inicio = marca + "startxref"u8.Length;
+        var fin = devuelto.AsSpan().LastIndexOf("%%EOF"u8);
+        fin.Should().BeGreaterThan(inicio);
+        var posicion = int.Parse(devuelto.AsSpan(inicio, fin - inicio), NumberStyles.Integer, CultureInfo.InvariantCulture);
+        posicion.Should().Be(tabla);
+
+        using var flujo = new MemoryStream(devuelto);
+        using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        documento.PageCount.Should().Be(1);
+
         Func<Task> truncada = () => LeerAsync(respuesta[..^1]);
         await truncada.Should().ThrowAsync<InvalidDataException>();
         Func<Task> fallo = () => LeerAsync(respuesta, ProcesoHerramientasPdf.CodigoFalloGuardado);
