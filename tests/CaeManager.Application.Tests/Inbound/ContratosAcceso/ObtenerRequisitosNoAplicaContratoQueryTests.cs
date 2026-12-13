@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
@@ -225,6 +226,211 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     }
 
     [Fact]
+    public async Task El_ajuste_sustituye_solo_su_nivel_en_su_contrato_y_conserva_la_Version()
+    {
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var segundaCapa = Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), Hoy, null, null);
+        _contratosConsulta.ListaContratos.Add(otro);
+        var ajuste = Ajustar(requisito, Hoy);
+
+        var lectura = (await Leer())!;
+        var fila = lectura.Requisitos.Single(r => r.RequisitoId == requisito.Id);
+        fila.Ajustes.Single().Should().Be(new AjusteContratoDto(ajuste.Id, ajuste.Version, Hoy, null, ajuste.Motivo,
+            new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), null));
+        fila.BloqueaAcceso.Should().BeTrue("el dato original de la plantilla sigue intacto");
+        fila.NivelHoy!.Vigencias.Single().Meses.Should().Be(6);
+        fila.NivelHoy.BloqueaAcceso.Should().BeFalse();
+        fila.NivelHoy.CubreNiveles.Should().Be(2);
+        fila.NivelHoy.BloqueaAccesoConjunto.Should().BeTrue("la segunda capa sigue bloqueando");
+        lectura.Requisitos.Single(r => r.RequisitoId == segundaCapa.Id).NivelHoy!.Vigencias.Single().Meses.Should().Be(12);
+
+        var otraFila = (await Leer(contratoId: otro.Id))!.Requisitos.Single(r => r.RequisitoId == requisito.Id);
+        otraFila.Ajustes.Should().BeEmpty();
+        otraFila.NivelHoy!.Vigencias.Single().Meses.Should().Be(12);
+        otraFila.NivelHoy.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_ajuste_de_una_plantilla_invisible_no_sale_ni_suma_un_nivel_del_mismo_tipo()
+    {
+        var oculto = Ajustar(Requisito(PlantillaRequisitos.ParaCentro(_centro)), Hoy);
+        var visible = Ajustar(Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente)), Hoy);
+        var acotada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: []);
+
+        var fila = (await Leer(acotada))!.Requisitos.Single();
+        fila.Ajustes.Single().AjusteId.Should().Be(visible.Id);
+        fila.NivelHoy!.CubreNiveles.Should().BeNull();
+        fila.NivelHoy.BloqueaAccesoConjunto.Should().BeNull();
+        (await Leer())!.Requisitos.SelectMany(r => r.Ajustes).Select(a => a.AjusteId)
+            .Should().BeEquivalentTo([visible.Id, oculto.Id], "con ambos requisitos visibles se leen los dos ajustes");
+    }
+
+    [Fact]
+    public async Task Con_cartera_acotada_dos_niveles_visibles_no_revelan_si_un_Centro_fuera_de_cartera_bloquea()
+    {
+        Ajustar(Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente)), Hoy);
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, null, false,
+            TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
+            _contrato.Id, _formacion, atributos, "Control adicional", _usuario, Hoy, null, Hoy));
+        var acotada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: []);
+        var sinCentro = (await Leer(acotada))!;
+
+        Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var conCentro = (await Leer(acotada))!;
+
+        conCentro.Should().BeEquivalentTo(sinCentro);
+        foreach (var nivel in new[] { conCentro.Requisitos.Single().NivelHoy!, conCentro.Inclusiones.Single().NivelHoy! })
+        {
+            nivel.BloqueaAcceso.Should().BeFalse();
+            nivel.CubreNiveles.Should().BeNull();
+            nivel.BloqueaAccesoConjunto.Should().BeNull();
+        }
+        var completo = (await Leer())!.Inclusiones.Single().NivelHoy!;
+        completo.CubreNiveles.Should().Be(3);
+        completo.BloqueaAccesoConjunto.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_cartera_del_Tenant_entero_sin_acceso_total_ve_el_bloqueo_conjunto()
+    {
+        Ajustar(Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente)), Hoy);
+        Requisito(PlantillaRequisitos.ParaCentro(_centro));
+
+        var lectura = (await Leer(new CarteraUniversal(_cliente, _centro)))!;
+
+        var nivel = lectura.Requisitos.Single(r => r.NivelOrigen == NivelExigencia.N3).NivelHoy!;
+        nivel.BloqueaAcceso.Should().BeFalse();
+        nivel.CubreNiveles.Should().Be(2);
+        nivel.BloqueaAccesoConjunto.Should().BeTrue();
+    }
+
+    private sealed class CarteraUniversal(Guid clienteEmpresarial, Guid centro)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarial], centroIdsVisibles: [centro]),
+            IAlcanceDatosService
+    {
+        public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task Una_inclusion_sin_tipo_legible_conserva_su_nivel_y_el_mismo_texto_que_la_plantilla()
+    {
+        Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, null, true,
+            TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
+            _contrato.Id, _formacion, atributos, "Control adicional", _usuario, Hoy, null, Hoy));
+        _tipos.ListaTiposDocumento.Clear();
+
+        var lectura = (await Leer())!;
+        var incluida = lectura.Inclusiones.Single();
+        incluida.TipoDocumentoNombre.Should().Be("Requisito sin nombre").And.Be(lectura.Requisitos.Single().TipoDocumentoNombre);
+        incluida.NivelHoy!.CubreNiveles.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task El_pais_distingue_la_causa_sin_quitar_la_fila_ni_el_No_aplica()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var tipo = new TipoDocumento("Certificado fiscal", 12, true, 2, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var requisito = plantilla.AnadirRequisito(tipo, new RequisitoBase("b11l-pais", "Base fiscal", "Convenio", NivelExigencia.N2),
+            Atributos(OrigenRequisito.Convenio) with { SePideA = DestinatarioRequisito.Extranjeros });
+        _plantillas.Plantillas.Add(plantilla);
+        _contrato.FijarPaisEmpresaContratista("ES");
+        var nacional = (await Leer())!.Requisitos.Single();
+        nacional.ExcluidoPorPais.Should().BeTrue();
+        nacional.NivelHoy.Should().BeNull();
+        nacional.AdmiteNoAplica.Should().BeTrue();
+
+        _contrato.FijarPaisEmpresaContratista("FR");
+        (await Leer())!.Requisitos.Single().NivelHoy.Should().NotBeNull();
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, requisito, null, "Exención", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario, Hoy, null, Hoy));
+        var exenta = (await Leer())!.Requisitos.Single();
+        exenta.ExcluidoPorPais.Should().BeFalse();
+        exenta.NivelHoy.Should().BeNull();
+        exenta.NoAplica.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_fin_de_hoy_es_inclusivo_el_futuro_no_sustituye_aun_y_el_anulado_y_el_vencido_desaparecen()
+    {
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var pasado = Hoy.AddDays(-2);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(_contrato.Id, requisito, _formacion,
+            new ValoresModificadosRequisito(null, null, null, false), "Anterior", _usuario, pasado, Hoy.AddDays(-1), pasado));
+        var actual = Ajustar(requisito, Hoy);
+        actual.Acabar(Hoy, Hoy);
+        var futuro = Ajustar(requisito, Hoy.AddDays(1));
+        futuro.EditarModificacion(requisito, _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, null, null),
+            "Nuevo periodo", Hoy.AddDays(1), null, Hoy);
+
+        var fila = (await Leer())!.Requisitos.Single();
+        fila.Ajustes.Select(a => a.AjusteId).Should().Equal(actual.Id, futuro.Id);
+        fila.Ajustes.First().VigenteHasta.Should().Be(Hoy);
+        fila.Ajustes.Last().Valores!.VigenciaMeses.Should().Be(3);
+        fila.NivelHoy!.Vigencias.Single().Meses.Should().Be(6);
+
+        futuro.Anular("Se cancela la ampliación", _usuario, Ahora.UtcDateTime);
+        (await Leer())!.Requisitos.Single().Ajustes.Single().AjusteId.Should().Be(actual.Id);
+    }
+
+    [Fact]
+    public async Task La_inclusion_conserva_el_ajuste_e_indica_si_su_tipo_se_archivo_despues()
+    {
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, null, true,
+            TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+        var ajuste = AjusteRequisitoContrato.Incluir(_contrato.Id, _formacion, atributos, "Exigencia local", _usuario, Hoy, null, Hoy);
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        (await Leer())!.Inclusiones.Single().TipoArchivado.Should().BeFalse();
+
+        _formacion.Archivar(null);
+
+        var incluida = (await Leer())!.Inclusiones.Single();
+        incluida.TipoArchivado.Should().BeTrue();
+        incluida.Ajuste.AjusteId.Should().Be(ajuste.Id);
+    }
+
+    [Fact]
+    public async Task La_inclusion_conserva_sus_atributos_y_suma_un_nivel_sin_crear_otra_fila_de_No_aplica()
+    {
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, 7, true, TiposContratacion.Todos,
+            true, "Documento completo", AmbitoDocumentoRequisito.EspecificoCentro);
+        var ajuste = AjusteRequisitoContrato.Incluir(_contrato.Id, _formacion, atributos, "Exigencia local", _usuario, Hoy, null, Hoy);
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        var sinPlantilla = (await Leer())!;
+        sinPlantilla.Requisitos.Should().BeEmpty();
+        var incluida = sinPlantilla.Inclusiones.Single();
+        incluida.TipoDocumentoId.Should().Be(_formacion.Id);
+        incluida.AdmiteTolerancia.Should().BeTrue();
+        incluida.Ajuste.Should().Be(new AjusteContratoDto(ajuste.Id, ajuste.Version, Hoy, null, ajuste.Motivo, null, atributos));
+        incluida.NivelHoy!.Vigencias.Single().Meses.Should().Be(4);
+        incluida.NivelHoy.ToleranciaDias.Should().Be(7);
+        incluida.NivelHoy.CubreNiveles.Should().Be(1);
+
+        _formacion.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var conPlantilla = (await Leer())!;
+        conPlantilla.Inclusiones.Single().AdmiteTolerancia.Should().BeFalse();
+        conPlantilla.Inclusiones.Single().NivelHoy!.ToleranciaDias.Should().Be(0, "la formación obligatoria no admite tolerancia");
+        conPlantilla.Inclusiones.Single().Ajuste.Atributos!.ToleranciaDias.Should().Be(7, "el ajuste conserva lo registrado");
+        var fila = conPlantilla.Requisitos.Single();
+        fila.RequisitoId.Should().Be(requisito.Id);
+        fila.Ajustes.Should().BeEmpty();
+        fila.NivelHoy!.CubreNiveles.Should().Be(2);
+    }
+
+    private AjusteRequisitoContrato Ajustar(RequisitoPlantilla requisito, DateOnly desde)
+    {
+        var ajuste = AjusteRequisitoContrato.Modificar(_contrato.Id, requisito, _formacion,
+            new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), "Revisión semestral", _usuario, desde, null, Hoy);
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        return ajuste;
+    }
+
+    [Fact]
     public async Task Un_contrato_finalizado_se_lee_marcado_como_cerrado()
     {
         Requisito(PlantillaRequisitos.ParaCentro(_centro));
@@ -354,7 +560,9 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
 
     private EditarNoAplicaRequisitoCommandHandler Editar() =>
         new(new ExcepcionesFalsas(_plantillasConsulta.Excepciones), _contratos, _documentos, new AlcanceDatosServiceFalso(),
-            new TransaccionDeComandoFalsa(), _unitOfWork, new RelojFijo(Ahora), new AutorizacionInboundQuePermite());
+            new TransaccionDeComandoFalsa(), _unitOfWork, new RelojFijo(Ahora), new AutorizacionInboundQuePermite(),
+            new EmisorRequisitosNoAplica(new(_contratosConsulta, _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(),
+                new RelojFijo(Ahora), new AutorizacionInboundQuePermite(), _documentos)));
 
     private MarcarNoAplicaRequisitoCommand Peticion(Guid requisitoId) =>
         new(_contrato.Id, requisitoId, null, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", _respaldo.Id);

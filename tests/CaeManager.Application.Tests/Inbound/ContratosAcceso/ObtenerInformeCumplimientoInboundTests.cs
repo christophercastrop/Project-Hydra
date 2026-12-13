@@ -90,7 +90,7 @@ public class ObtenerInformeCumplimientoInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var recuento = (await Consultar()).Total;
 
@@ -155,6 +155,68 @@ public class ObtenerInformeCumplimientoInboundTests
         informe.Total.Should().Be(new RecuentoCumplimientoInbound(2, 1, 1, 1));
         informe.Total.TotalAlDia.Should().Be(3);
         informe.Total.TotalNoAlDia.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Dos_Tenants_TEC_en_el_mismo_contrato_cuentan_solo_sus_evidencias_en_su_Empresa_contratista()
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var conUna = (await Consultar()).Centros.Single().EmpresasContratistas.Single();
+        conUna.EmpresaContratistaId.Should().Be(_montajes.Id);
+        conUna.Recuento.Should().Be(new RecuentoCumplimientoInbound(1, 0, 1, 0));
+
+        var otroTenantTec = Guid.NewGuid();
+        var cimentaciones = AnadirEmpresaParticipante(otroTenantTec);
+        Dar(Guid.NewGuid(), "Iván Bescós Lacasa", _formacion, new DateOnly(2025, 1, 1), tenantTecId: otroTenantTec);
+
+        var informe = await Consultar();
+
+        var centro = informe.Centros.Single();
+        centro.EmpresasContratistas.Should().HaveCount(2).And.Contain(conUna);
+        var otra = centro.EmpresasContratistas.Single(e => e.EmpresaContratistaId == cimentaciones.Id);
+        otra.EmpresaContratista.Should().Be(cimentaciones.RazonSocial);
+        otra.Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 0, 1));
+        centro.Total.Should().Be(new RecuentoCumplimientoInbound(1, 1, 1, 1));
+        informe.Total.Should().Be(centro.Total);
+    }
+
+    [Fact]
+    public async Task La_participacion_retirada_hoy_no_aporta_evidencias_y_la_vigente_sin_evidencias_debe_el_seguro()
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        var cimentaciones = AnadirEmpresaParticipante(Guid.NewGuid());
+        _contrato.RetirarParticipacion(_montajes.Id, DateOnly.FromDateTime(Ahora.UtcDateTime), _usuario, Ahora.UtcDateTime);
+
+        var informe = await Consultar();
+
+        var unica = informe.Centros.Single().EmpresasContratistas.Single();
+        unica.EmpresaContratistaId.Should().Be(cimentaciones.Id);
+        unica.Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 0, 0));
+        informe.Total.Should().Be(unica.Recuento);
+    }
+
+    [Fact]
+    public async Task El_Centro_cuenta_con_una_participacion_vinculada_aunque_el_contrato_no_tenga_el_vinculo_de_compatibilidad()
+    {
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.TenantContratistaId))!.SetValue(_contrato, null);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var informe = await Consultar();
+
+        informe.Centros.Single().CentroId.Should().Be(_centro.Id);
+        informe.Total.Should().Be(new RecuentoCumplimientoInbound(1, 0, 0, 0));
+    }
+
+    [Fact]
+    public async Task Dos_participaciones_vigentes_del_mismo_Tenant_TEC_no_permiten_elegir_una_Empresa_contratista()
+    {
+        AnadirEmpresaParticipante(_tenantContratista);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        (await Consultar()).Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio);
     }
 
     [Fact]
@@ -447,6 +509,17 @@ public class ObtenerInformeCumplimientoInboundTests
         return contrato;
     }
 
+    private Empresa AnadirEmpresaParticipante(Guid tenantTecId)
+    {
+        var empresa = new Empresa("Cimentaciones Cinca S.A.");
+        _empresas.ListaEmpresas.Add(empresa);
+        var participacion = _contrato.AnadirParticipacion(empresa.Id, new DateOnly(2026, 6, 1));
+        // El dominio solo vincula hoy a la primera Empresa contratista. Simulamos el segundo vínculo en memoria.
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(participacion, tenantTecId);
+        return empresa;
+    }
+
     private TipoDocumento Tipo(
         string nombre, AmbitoAplicacion ambito, GrupoTipoDocumento grupo,
         SensibilidadDocumental sensibilidad = SensibilidadDocumental.SinDatosPersonales)
@@ -467,17 +540,18 @@ public class ObtenerInformeCumplimientoInboundTests
 
     private EvidenciaInbound Dar(
         Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ContratoAcceso? contrato = null, DateOnly? venc = null,
-        ConclusionAptitud? conclusion = null)
+        ConclusionAptitud? conclusion = null, Guid? tenantTecId = null)
     {
+        var tenantOrigenId = tenantTecId ?? _tenantContratista;
         var evidencia = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, tenantOrigenId, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
         if (trabajador is { } trabajadorId)
-            _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, trabajadorId);
+            _contratos.SembrarAsignacion(contrato ?? _contrato, tenantOrigenId, trabajadorId);
         return evidencia;
     }
 

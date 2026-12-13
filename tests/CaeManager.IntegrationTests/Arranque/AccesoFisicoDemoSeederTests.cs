@@ -98,11 +98,11 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
     // Mutaciones S01: reinsertar originales, ignorar rechazos, omitir el contrato o corregir siempre el certificado.
     [Theory]
     [InlineData(null, false)]
-    [InlineData(EstadoAcreditacion.Aceptada, false)]
-    [InlineData(EstadoAcreditacion.Rechazada, false)]
-    [InlineData(EstadoAcreditacion.Aceptada, true)]
+    [InlineData(EstadoEvidenciaInbound.Aceptada, false)]
+    [InlineData(EstadoEvidenciaInbound.Rechazada, false)]
+    [InlineData(EstadoEvidenciaInbound.Aceptada, true)]
     public async Task Completa_solo_las_evidencias_ausentes_y_respeta_la_decision_y_el_original(
-        EstadoAcreditacion? previa, bool enOtroContrato)
+        EstadoEvidenciaInbound? previa, bool enOtroContrato)
     {
         const string tipo = "Certificado de estar al corriente con la Seguridad Social";
         using var ambito = _lote.Arnes.Servicios.CreateScope();
@@ -136,7 +136,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
                     false, null, new("manual.pdf", new string('b', EvidenciaInbound.LongitudHuellaSha256)), gestora, DateTime.UtcNow);
                 db.EvidenciasInbound.Add(manual);
                 await db.SaveChangesAsync();
-                if (previa == EstadoAcreditacion.Rechazada)
+                if (previa == EstadoEvidenciaInbound.Rechazada)
                 {
                     manual.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", gestora, DateTime.UtcNow);
                     await db.SaveChangesAsync();
@@ -168,7 +168,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             }
             if (!conservarOriginal)
             {
-                certificado.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+                certificado.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
                 certificado.FechaVencimiento.Should().Be(certificado.FechaEmision.AddMonths(1));
             }
             (await db.CredencialesAcceso.CountAsync(c => c.TenantOrigenId == tecId)).Should().Be(1);

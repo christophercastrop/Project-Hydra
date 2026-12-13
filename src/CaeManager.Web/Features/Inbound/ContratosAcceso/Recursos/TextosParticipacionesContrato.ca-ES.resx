@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Pestana" xml:space="preserve">
+    <value>Participacions</value>
+  </data>
+  <data name="Titulo" xml:space="preserve">
+    <value>Participacions d’Empreses contractistes</value>
+  </data>
+  <data name="SinParticipaciones" xml:space="preserve">
+    <value>No hi ha Participacions en aquest contracte</value>
+  </data>
+  <data name="Empresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="FechaAlta" xml:space="preserve">
+    <value>Data d’alta</value>
+  </data>
+  <data name="FechaRetirada" xml:space="preserve">
+    <value>Data de retirada</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="Activa" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="Futura" xml:space="preserve">
+    <value>Futura</value>
+  </data>
+  <data name="Retirada" xml:space="preserve">
+    <value>Retirada</value>
+  </data>
+  <data name="Anulada" xml:space="preserve">
+    <value>Anul·lada</value>
+  </data>
+  <data name="Anadir" xml:space="preserve">
+    <value>Afegir Participació</value>
+  </data>
+  <data name="Retirar" xml:space="preserve">
+    <value>Retirar Participació</value>
+  </data>
+  <data name="Anular" xml:space="preserve">
+    <value>Anul·lar Participació</value>
+  </data>
+  <data name="Descartar" xml:space="preserve">
+    <value>Descartar els canvis</value>
+  </data>
+  <data name="MensajeAnadir" xml:space="preserve">
+    <value>Tria l’Empresa contractista i la data d’alta. La vinculació del contracte per CIF es manté sense canvis.</value>
+  </data>
+  <data name="MensajeRetirar" xml:space="preserve">
+    <value>{0} · Alta del {1}. La Participació deixarà de comptar el mateix dia de la retirada.</value>
+  </data>
+  <data name="MensajeAnular" xml:space="preserve">
+    <value>{0} · Alta prevista per al {1}. La Participació quedarà anul·lada i es conservarà a l’historial.</value>
+  </data>
+  <data name="SinRelevo" xml:space="preserve">
+    <value>Cal que quedi una altra Participació activa.</value>
+  </data>
+  <data name="SinOpciones" xml:space="preserve">
+    <value>No hi ha altres Empreses contractistes disponibles per afegir al contracte.</value>
+  </data>
+  <data name="AltaInvalida" xml:space="preserve">
+    <value>Indica una data d’alta dins del contracte i posterior a l’última retirada, si n’hi va haver.</value>
+  </data>
+  <data name="RetiradaInvalida" xml:space="preserve">
+    <value>Tria una data des de l’alta fins avui, dins del contracte i amb una altra Participació activa aquell dia.</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>S’ha actualitzat la Participació.</value>
+  </data>
+  <data name="SinNombre" xml:space="preserve">
+    <value>Empresa no disponible · Participació {0}</value>
+  </data>
+</root>

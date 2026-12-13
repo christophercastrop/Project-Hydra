@@ -34,6 +34,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.IntegrationTests.Operaciones;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -491,7 +492,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 "el listado previo al bloqueo confirma su traza y Registrar también hace un listado inicial");
         var evidencias = await contexto.EvidenciasInbound.AsNoTracking().ToListAsync();
         if (revalidar)
-            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         else
             evidencias.Should().BeEmpty();
     }
@@ -549,7 +550,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await veredicto).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         var evidencias = await contexto.EvidenciasInbound.AsNoTracking().ToListAsync();
         if (revalidar)
-            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
         else
             evidencias.Should().BeEmpty();
         var trazas = await AccesosEnElTenantPropietarioAsync();
@@ -602,7 +603,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await veredicto).EsExitoso.Should().BeTrue();
         (await guardado!).Should().BeGreaterThan(0);
         var evidencia = await contexto.EvidenciasInbound.AsNoTracking().SingleAsync();
-        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.FechaVencimiento.Should().Be(fechasVistas.Vencimiento);
         if (soloConclusion)
         {
@@ -915,7 +916,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
         var vista = await LeerEvidenciaAsync(evidencia);
-        var rechazo = new RechazarEvidenciaInboundCommand(evidencia, CausaRechazoAcreditacion.DatosErroneos,
+        var rechazo = new RechazarEvidenciaInboundCommand(evidencia, CausaRechazoEvidenciaInbound.DatosErroneos,
             "El nombre no coincide", vista.Version);
 
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
@@ -930,7 +931,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             versionRechazada = guardada.Version;
             versionRechazada.Should().NotBe(vista.Version);
             (guardada.Estado, guardada.CausaRechazo, guardada.MotivoRechazo, guardada.RechazadaPorUsuarioId)
-                .Should().Be((EstadoAcreditacion.Rechazada, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide", _usuarioLector));
+                .Should().Be((EstadoEvidenciaInbound.Rechazada, CausaRechazoEvidenciaInbound.DatosErroneos, "El nombre no coincide", _usuarioLector));
             (await new ValidarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(contexto), contexto, Alcance(), Usuario(), contexto, TimeProvider.System, new AutorizacionInboundQuePermite(),
                     SerializarFechas(contexto), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
                     .Handle(new(evidencia, Vistas(_formacion), versionRechazada), CancellationToken.None))
@@ -940,7 +941,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
             var actual = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia);
-            actual.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+            actual.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
             actual.Version.Should().NotBe(versionRechazada).And.NotBe(vista.Version);
             (await CrearRechazo(contexto).Handle(rechazo, CancellationToken.None)).Error.Codigo.Should()
                 .Be(ConcurrenciaOptimista.CodigoConflicto);
@@ -983,7 +984,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
             var vista = await LeerEvidenciaAsync(evidencia);
-            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoAcreditacion.DatosErroneos,
+            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
                     "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
@@ -995,14 +996,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         porteria.ChangeTracker.Entries().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
+    private async Task<(Guid Evidencia, Guid Portero, CredencialAcceso Credencial)> PrepararEntradaAutorizadaAsync(int? serieAnterior = null)
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
         var portero = Guid.NewGuid();
         var centro = _contrato.CentroId;
         var credencial = CredencialAcceso.Emitir(new(_contratista.Id, _ana, "Ana Pérez", "12345678Z"),
-            _usuarioLector, DateTime.UtcNow, null);
+            _usuarioLector, DateTime.UtcNow, serieAnterior);
         await using (var contexto = Contexto(_lector.Id))
         {
             var rol = await contexto.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
@@ -1019,6 +1019,73 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
+        return (evidencia, portero, credencial);
+    }
+
+    [Theory]
+    [InlineData("sin cambios")]
+    [InlineData("retirada de la asignación")]
+    [InlineData("baja durante la espera")]
+    [InlineData("baja al guardar")]
+    public async Task La_entrada_se_serializa_y_no_se_guarda_si_gana_la_retirada_o_la_baja_del_Centro(string cambio)
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        var centro = _contrato.CentroId;
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
+        var registrar = new RegistrarEntradaCommandHandler(
+            new FirmanteQueAcepta(credencial, centro), new CredencialAccesoRepository(porteria),
+            new UsuarioControlAccesoCentroRepository(porteria), porteria, porteria, porteria, porteria,
+            Alcance(), usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(porteria),
+            new TransaccionDeComando(porteria), TimeProvider.System);
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        await using var transaccion = await gestion.Database.BeginTransactionAsync();
+        // Sin el cerrojo del Trabajador, la entrada llega hasta el guardado y espera a la vigencia del Centro.
+        if (cambio != "baja al guardar")
+            await new RegistroAccesoRepository(gestion).BloquearDelTrabajadorEnCentroAsync(
+                _lector.Id, centro, _contratista.Id, _ana);
+        if (cambio is "baja durante la espera" or "baja al guardar")
+        {
+            var entidad = await gestion.Centros.SingleAsync(c => c.Id == centro);
+            entidad.MarcarComoEliminado(_usuarioLector);
+            await new CentroRepository(gestion).GuardarBajasAsync([centro], ct => gestion.SaveChangesAsync(ct), default);
+        }
+
+        var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
+        var pendiente = registrar.Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
+        Result<RegistroAccesoDto> entrada;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, pendiente,
+                "la entrada tiene que esperar al Trabajador o a la baja del Centro antes de insertar");
+            if (cambio == "retirada de la asignación")
+            {
+                var asignaciones = new UsuarioControlAccesoCentroRepository(gestion);
+                await asignaciones.BloquearDeUsuarioAsync(_lector.Id, portero);
+                asignaciones.Retirar((await asignaciones.ObtenerDeUsuarioAsync(portero)).Single());
+                await gestion.SaveChangesAsync();
+            }
+        }
+        finally
+        {
+            await transaccion.CommitAsync();
+            entrada = await pendiente;
+        }
+
+        if (cambio == "sin cambios")
+            entrada.EsExitoso.Should().BeTrue();
+        else
+            entrada.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        await using var control = Contexto(_lector.Id);
+        (await control.RegistrosAcceso.CountAsync()).Should().Be(cambio == "sin cambios" ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
+    {
+        var (evidencia, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        var centro = _contrato.CentroId;
         await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
         var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
         var autorizacion = new AutorizacionInbound(usuario);
@@ -1036,13 +1103,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
             var vista = await LeerEvidenciaAsync(evidencia);
-            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoAcreditacion.DatosErroneos,
+            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
                     "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
 
         var registrar = new RegistrarEntradaCommandHandler(firmante, credenciales, asignaciones,
-            porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros, TimeProvider.System);
+            porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros,
+            new TransaccionDeComando(porteria), TimeProvider.System);
         var entrada = await registrar.Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
 
         entrada.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
@@ -1311,7 +1379,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private static int Pid(CaeManagerDbContext contexto) =>
         ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
 
-    private async Task<bool> EsperaAlBloqueanteAsync(int bloqueante)
+    private async Task<bool> EsperaAlBloqueanteAsync(int bloqueante, Task? operacion = null)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -1329,7 +1397,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 return true;
             await Task.Delay(100);
         }
-        while (DateTime.UtcNow < limite);
+        while (operacion?.IsCompleted != true && DateTime.UtcNow < limite);
 
         return false;
     }
@@ -1478,12 +1546,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, params Guid[] centros) : IFirmanteCredencialAcceso
     {
         public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
 
         public CredencialVerificada Verificar(string? token) =>
-            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+            new("k1", credencial.Id, credencial.Serie,
+                centros.Select(id => new CentroConFechaMaxima(id, DiaDeNegocio.Hoy().AddDays(30))).ToArray());
 
         public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
     }

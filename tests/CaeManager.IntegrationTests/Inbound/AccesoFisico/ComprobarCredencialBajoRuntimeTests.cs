@@ -3,8 +3,10 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -12,7 +14,9 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.EstadoMaterializado;
 using CaeManager.Infrastructure.Identity;
@@ -117,6 +121,79 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             .Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
         (await control.RegistrosAuditoria.CountAsync(r => r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial
             && r.EntidadId == id)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_Centro_de_baja_solo_aparece_si_la_entrada_sigue_abierta(bool conSalidaCorregida)
+    {
+        await using (var datos = Contexto(_tceX.Id))
+        {
+            var ahora = DateTime.UtcNow;
+            var operacion = AsignacionOperacion.Raiz(_tceX.Id, ServicioCae.Outbound, ahora, ahora);
+            datos.AsignacionesOperacion.Add(operacion);
+            datos.AsignacionesCartera.Add(AsignacionCartera.Interna(
+                operacion, _gestor, AmbitoAsignacion.Universal, ahora, null, ahora));
+            await datos.SaveChangesAsync();
+        }
+
+        await using (var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            var entrada = Entrada(_asignado, Guid.NewGuid());
+            porteria.RegistrosAcceso.Add(entrada);
+            await porteria.SaveChangesAsync();
+
+            if (conSalidaCorregida)
+            {
+                var horaRecibida = entrada.OcurridoEnUtc.AddMinutes(-1);
+                var sujeto = new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez");
+                var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+                    VeredictoRegistroAcceso.Autorizado, horaRecibida, horaRecibida, _portero, null, Guid.NewGuid());
+                salida.OcurridoEnUtc.Should().Be(entrada.OcurridoEnUtc);
+                salida.HoraCorregida.Should().BeTrue();
+                salida.RegistradoEnUtc.Should().BeBefore(entrada.RegistradoEnUtc);
+                porteria.RegistrosAcceso.Add(salida);
+                await porteria.SaveChangesAsync();
+            }
+        }
+
+        await using (var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
+            await DarDeBajaAsync(gestion);
+
+        await using var lectura = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var centros = await new UsuarioControlAccesoCentroRepository(lectura)
+            .CentrosDeBajaConEntradasAbiertasAsync([_asignado.CentroId]);
+        if (conSalidaCorregida)
+            centros.Should().NotContainKey(_asignado.CentroId);
+        else
+            centros.Should().ContainKey(_asignado.CentroId);
+
+        // Ambos pueden retirar la asignación. La cartera universal mantiene el filtro por contrato en la bitácora.
+        await ComprobarAvisoAsync(Guid.NewGuid(), Roles.Administrador, esperaAviso: !conSalidaCorregida);
+        await ComprobarAvisoAsync(_gestor, Roles.GestorCae, esperaAviso: false);
+
+        async Task ComprobarAvisoAsync(Guid usuarioId, string rol, bool esperaAviso)
+        {
+            var actor = new CurrentUserServiceFalso(usuarioId, rol, _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+            var tenant = new TenantActualAmbiental { TenantId = _tceX.Id };
+            await using var contexto = Contexto(tenant, actor);
+            var cartera = new AlcanceDatosService(contexto, actor, tenant, new SesionPrivilegiadaAusente());
+            var autorizacion = new AutorizacionInbound(actor);
+            (await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, default)).Should().BeTrue();
+            (await cartera.AlcanzaElTenantEnteroAsync()).Should().BeTrue();
+            if (rol == Roles.GestorCae)
+                (await cartera.ClientesEmpresarialesVisiblesAsync()).Should().NotBeNullOrEmpty();
+            else
+                (await cartera.ClientesEmpresarialesVisiblesAsync()).Should().BeNull();
+
+            var consulta = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+                new UsuarioControlAccesoCentroRepository(contexto), contexto, cartera, autorizacion);
+            var asignado = (await consulta.Handle(new(_portero), default)).Should().ContainSingle().Which;
+            asignado.CentroId.Should().Be(_asignado.CentroId);
+            asignado.SoloSalida.Should().BeTrue();
+            asignado.HayEntradasAbiertas.Should().Be(esperaAviso, "el rol es {0}", rol);
+        }
     }
 
     [Fact]
@@ -296,7 +373,11 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae, bool reintentar = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
-        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        return Contexto(new TenantActualAmbiental { TenantId = tenantId }, usuarioActual, reintentar);
+    }
+
+    private CaeManagerDbContext Contexto(TenantActualAmbiental tenant, ICurrentUserService? usuarioActual, bool reintentar = false)
+    {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n =>

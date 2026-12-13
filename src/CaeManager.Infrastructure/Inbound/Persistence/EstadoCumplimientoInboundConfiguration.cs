@@ -31,6 +31,7 @@ public sealed class CambioCumplimientoInboundConfiguration : IEntityTypeConfigur
     {
         builder.ToTable("CambiosCumplimientoInbound");
         builder.HasKey(c => c.Id);
+        builder.Property(c => c.FechadoAlProcesar).HasDefaultValue(false);
         builder.Property(c => c.Estado).HasMaxLength(30);
         builder.Property(c => c.Causa).HasMaxLength(30);
         builder.HasOne<EstadoCumplimientoInbound>().WithMany()
@@ -39,5 +40,21 @@ public sealed class CambioCumplimientoInboundConfiguration : IEntityTypeConfigur
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CambiosCumplimientoInbound_Estado");
         builder.HasIndex(c => new { c.TenantId, c.EstadoCumplimientoId, c.Revision })
             .IsUnique().HasDatabaseName("UX_CambiosCumplimientoInbound_Revision");
+    }
+}
+
+public sealed class VigenciaCumplimientoInboundConfiguration : IEntityTypeConfiguration<VigenciaCumplimientoInbound>
+{
+    public void Configure(EntityTypeBuilder<VigenciaCumplimientoInbound> builder)
+    {
+        builder.ToTable("VigenciasCumplimientoInbound");
+        builder.HasKey(v => v.Id);
+        // Permite la retirada de un Tenant de demostración por el superusuario de la ranura anterior.
+        builder.HasOne<ContratoAcceso>().WithMany()
+            .HasForeignKey(v => new { v.TenantId, v.ContratoAccesoId })
+            .HasPrincipalKey(c => new { c.TenantId, c.Id })
+            .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_VigenciasCumplimientoInbound_Contrato");
+        builder.HasIndex(v => new { v.TenantId, v.ContratoAccesoId, v.Revision })
+            .IsUnique().HasDatabaseName("UX_VigenciasCumplimientoInbound_Revision");
     }
 }

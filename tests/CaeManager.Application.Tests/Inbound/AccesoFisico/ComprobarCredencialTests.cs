@@ -61,6 +61,8 @@ public partial class ComprobarCredencialTests
 
     public ComprobarCredencialTests()
     {
+        _credenciales.Traza = _registros.Traza;
+        _asignaciones.Traza = _registros.Traza;
         var empresa = new Empresa("Montajes Moncayo S.L.");
         _empresas.ListaEmpresas.Add(empresa);
         _contrato = ContratoAcceso.Crear(_cliente, _centro, empresa.Id, new DateOnly(2026, 1, 1), null, null);
@@ -744,6 +746,8 @@ public partial class ComprobarCredencialTests
 
     private sealed class CredencialesFalsas : ICredencialAccesoRepository
     {
+        public List<string> Traza { get; set; } = [];
+
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
             Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
@@ -755,8 +759,11 @@ public partial class ComprobarCredencialTests
         public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Comprobar lee sin seguimiento: una copia rastreada seguiría Emitida tras revocarla.");
 
-        public Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Filas.SingleOrDefault(c => c.Id == id));
+        public Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            Traza.Add($"lee:{id}");
+            return Task.FromResult(Filas.SingleOrDefault(c => c.Id == id));
+        }
 
         public Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(
             Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
@@ -779,8 +786,15 @@ public partial class ComprobarCredencialTests
 
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
     {
+        public List<string> Traza { get; set; } = [];
         public Guid? CentroEliminado { get; set; }
         public bool ConEntradasAbiertas { get; set; }
+
+        public Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> centroIds) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
             IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
@@ -801,8 +815,11 @@ public partial class ComprobarCredencialTests
 
         public void Retirar(UsuarioControlAccesoCentro asignacion) => Cambios++;
 
-        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default)
+        {
+            Traza.Add($"usuario:{tenantId}:{usuarioId}");
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class UsuarioActual(Guid? id) : ICurrentUserService
@@ -814,9 +831,16 @@ public partial class ComprobarCredencialTests
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
-    private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
+    private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias, List<string>? traza = null) : IEvidenciasInboundQueryContext
     {
-        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+        public IQueryable<EvidenciaInbound> EvidenciasInbound
+        {
+            get
+            {
+                traza?.Add("evalua");
+                return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+            }
+        }
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider

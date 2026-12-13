@@ -25,12 +25,12 @@ namespace CaeManager.IntegrationTests.EstadoMaterializado;
 ///
 /// <para>
 /// Fixture propia (otra base sembrada): estos tests mueven el reloj y estropean filas a propósito. Cada test parte de un
-/// relleno con el reloj real, la marca a NULL y la cola vacía.
+/// relleno inicial, la marca a NULL y la cola vacía.
 /// </para>
 /// </summary>
 [Collection(ColeccionPilotoOutbound.Nombre)]
 public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixture fixture, ITestOutputHelper salida)
-    : IClassFixture<EstadoMaterializadoPilotoFixture>
+    : PruebaConRelojDelPiloto(fixture.FijarReloj())
 {
     [Fact]
     public async Task La_pasada_del_dia_siguiente_deja_las_tablas_como_el_relleno_y_repetirla_no_hace_nada()
@@ -79,9 +79,10 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
         // Tres días después del próximo cambio: el servidor estuvo parado esas medianoches.
         var dia = (await ProximoDiaDeCambioAsync(tenant)).AddDays(3);
 
-        using var _ = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojEn(DiaDeNegocio.InicioEnUtc(dia).AddHours(9)));
+        var reloj = new RelojEn(DiaDeNegocio.InicioEnUtc(dia).AddHours(9));
+        using var _ = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
         var alerta = new AlertaFalsa();
-        var resultados = await CicloAsync(alerta);
+        var resultados = await CicloAsync(alerta, reloj);
 
         resultados.Keys.Should().BeEquivalentTo(fixture.Tenants, "el ciclo recorre todos los Tenants y ninguno falla");
         resultados.Values.Should().OnlyContain(r => r.Estado == EstadoCambioDeDia.Hecho);
@@ -94,7 +95,7 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
             marca.Should().Be(dia, $"la marca del Tenant {t} queda en hoy");
         }
 
-        var segundo = await CicloAsync(alerta);
+        var segundo = await CicloAsync(alerta, reloj);
         segundo.Values.Should().OnlyContain(r => r.Estado == EstadoCambioDeDia.YaProcesado, "con la marca al día el ciclo no hace nada");
     }
 
@@ -298,16 +299,16 @@ public class CambioDeDiaEstadoMaterializadoTests(EstadoMaterializadoPilotoFixtur
             ActivatorUtilities.CreateInstance<CambioDeDiaEstadoMaterializado>(sp, alerta).ProcesarTenantAsync(hoy, CancellationToken.None));
 
     /// <summary>Un ciclo del servicio de fondo sobre todos los Tenants, sin la elección de líder ni la espera.</summary>
-    private Task<IReadOnlyDictionary<Guid, ResultadoCambioDeDia>> CicloAsync(IAlertaOperativa alerta)
+    private Task<IReadOnlyDictionary<Guid, ResultadoCambioDeDia>> CicloAsync(IAlertaOperativa alerta, TimeProvider reloj)
     {
         var servicios = fixture.Arnes.Servicios;
         var servicio = new CambioDeDiaEstadoMaterializadoHostedService(
             servicios.GetRequiredService<IServiceScopeFactory>(), servicios.GetRequiredService<IEleccionLiderService>(),
-            TimeProvider.System, alerta, servicios.GetRequiredService<ILogger<CambioDeDiaEstadoMaterializadoHostedService>>());
+            reloj, alerta, servicios.GetRequiredService<ILogger<CambioDeDiaEstadoMaterializadoHostedService>>());
         return servicio.ProcesarAsync(CancellationToken.None);
     }
 
-    /// <summary>Relleno con el reloj real, marca a NULL y cola vacía.</summary>
+    /// <summary>Relleno con el reloj del flujo, marca a NULL y cola vacía.</summary>
     private Task ReiniciarAsync(Guid tenant) =>
         fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
         {

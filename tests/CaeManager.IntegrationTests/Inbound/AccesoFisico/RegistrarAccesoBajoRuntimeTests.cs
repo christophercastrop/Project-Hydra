@@ -14,6 +14,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -166,6 +167,114 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.Select(r => r.Id).ToListAsync()).Should().BeEquivalentTo([entrada.Id, salida.Id]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dos_salidas_del_mismo_ingreso_se_serializan_y_solo_la_primera_cierra_la_entrada(bool mismaClave)
+    {
+        await SembrarEntradaAsync();
+        // Con claves distintas también cambia la cuenta. El candado de asignaciones no puede ocultar la falta
+        // del cerrojo común a los dos puestos.
+        var otroPortero = mismaClave ? _portero : Guid.NewGuid();
+        if (!mismaClave)
+        {
+            await using var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae);
+            gestion.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(otroPortero, _asignado.CentroId));
+            await gestion.SaveChangesAsync();
+        }
+
+        var clave = Guid.NewGuid();
+        await using var primero = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        await using var transaccion = await primero.Database.BeginTransactionAsync();
+        var primera = await Salida(primero, _asignado.CentroId, clave);
+        primera.EsExitoso.Should().BeTrue();
+
+        await using var segundo = Contexto(_tceX.Id, otroPortero, Roles.ControlAcceso);
+        var pendiente = Salida(segundo, _asignado.CentroId, mismaClave ? clave : Guid.NewGuid(), portero: otroPortero);
+        var segunda = await ConfirmarTrasEsperaAsync(primero, pendiente);
+
+        if (mismaClave)
+            (segunda.Valor.RegistroId, segunda.Valor.YaRegistrado).Should().Be((primera.Valor.RegistroId, true));
+        else
+            segunda.Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_salida_relee_la_asignacion_tras_esperar_al_Trabajador_o_a_la_retirada(bool esperaAlTrabajador)
+    {
+        await SembrarEntradaAsync();
+        await using var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae);
+        await using var transaccion = await gestion.Database.BeginTransactionAsync();
+        var asignaciones = new UsuarioControlAccesoCentroRepository(gestion);
+        // Si el puesto espera al Trabajador, la retirada aún debe poder tomar el candado de la cuenta.
+        if (esperaAlTrabajador)
+            await new RegistroAccesoRepository(gestion).BloquearDelTrabajadorEnCentroAsync(
+                _tceX.Id, _asignado.CentroId, _tecT.Id, _trabajador);
+        else
+            await asignaciones.BloquearDeUsuarioAsync(_tceX.Id, _portero);
+
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var pendiente = Salida(puesto, _asignado.CentroId, Guid.NewGuid());
+        var resultado = await ConfirmarTrasEsperaAsync(gestion, pendiente, async () =>
+        {
+            if (esperaAlTrabajador)
+                await asignaciones.BloquearDeUsuarioAsync(_tceX.Id, _portero);
+            asignaciones.Retirar((await asignaciones.ObtenerDeUsuarioAsync(_portero)).Single());
+            await gestion.SaveChangesAsync();
+        });
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.Select(r => r.Tipo).ToListAsync()).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    private async Task SembrarEntradaAsync()
+    {
+        await using var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        contexto.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid()));
+        await contexto.SaveChangesAsync();
+    }
+
+    private async Task<Result<RegistroAccesoDto>> ConfirmarTrasEsperaAsync(
+        CaeManagerDbContext primero, Task<Result<RegistroAccesoDto>> pendiente, Func<Task>? antesDeConfirmar = null)
+    {
+        var pid = ((NpgsqlConnection)primero.Database.GetDbConnection()).ProcessID;
+        Result<RegistroAccesoDto> resultado;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, pendiente,
+                "la salida debe esperar a que se confirme la operación concurrente");
+            if (antesDeConfirmar is not null)
+                await antesDeConfirmar();
+        }
+        finally
+        {
+            await primero.Database.CommitTransactionAsync();
+            resultado = await pendiente;
+        }
+        return resultado;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_cerrojo_exige_una_transaccion_con_lecturas_actualizadas(bool conInstantaneaPrevia)
+    {
+        await using var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+
+        await using var transaccion = conInstantaneaPrevia
+            ? await contexto.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead)
+            : null;
+
+        await FluentActions.Awaiting(() => new RegistroAccesoRepository(contexto).BloquearDelTrabajadorEnCentroAsync(
+                _tceX.Id, _asignado.CentroId, _tecT.Id, _trabajador, CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+    }
+
     [Fact]
     public async Task La_portería_no_registra_en_un_Centro_que_no_tiene_asignado()
     {
@@ -252,14 +361,15 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
             .Should().Be(EstadoCredencialAcceso.Revocada, "registrar la salida no toca la credencial");
     }
 
-    private async Task<Result<RegistroAccesoDto>> Salida(CaeManagerDbContext contexto, Guid centroId, Guid clave, int diasFechaMaxima = 30)
+    private async Task<Result<RegistroAccesoDto>> Salida(
+        CaeManagerDbContext contexto, Guid centroId, Guid clave, int diasFechaMaxima = 30, Guid? portero = null)
     {
-        var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        var usuario = new CurrentUserServiceFalso(portero ?? _portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
         var handler = new RegistrarSalidaCommandHandler(
             new FirmanteQueAcepta(_credencial, centroId, diasFechaMaxima), new CredencialAccesoRepository(contexto),
             new UsuarioControlAccesoCentroRepository(contexto), contexto, contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(), usuario, new AutorizacionInbound(usuario),
-            new RegistroAccesoRepository(contexto), TimeProvider.System);
+            new RegistroAccesoRepository(contexto), new TransaccionDeComando(contexto), TimeProvider.System);
         return await handler.Handle(new RegistrarSalidaCommand("token", centroId, clave), CancellationToken.None);
     }
 

@@ -381,7 +381,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         }
         filas[1].QuerySelectorAll(".badge-neutro").Length.Should().Be(propioArchivado ? 1 : 0);
 
-        await cut.Find(RetirarEquivalencia).ClickAsync(new());
+        await cut.WaitForElement(RetirarEquivalencia).ClickAsync(new());
         mediador.Enviadas.OfType<RetirarEquivalenciaDocumentalCommand>().Should()
             .Equal(new RetirarEquivalenciaDocumentalCommand(fila.Id, fila.Version));
     }
@@ -1206,7 +1206,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         cut.Find(".pl-fila-t").TextContent.Should().Contain("Almacén Sur");
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
-        cut.Find("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
+        cut.WaitForElement("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
     }
 
     // Mutación: ofrecer todos los niveles y todos los Centros visibles, o seleccionar Actividad por defecto.
