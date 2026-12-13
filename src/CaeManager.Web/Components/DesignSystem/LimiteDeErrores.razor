@@ -46,7 +46,7 @@
     precondición para pintar una página sana.
 *@
 
-@if (CurrentException is null && Raiz?.FalloDeRaiz != true)
+@if (CurrentException is null && Raiz?.FalloDeRaiz != true && Islote?.CargaNoDisponible != true)
 {
     @ChildContent
 }
@@ -57,7 +57,7 @@ else if (Islote is not null)
           title="@comunes["LimiteErroresCompactoDescripcion"]">
         <Icono Nombre="error-circulo" Tamano="TamanoIcono.Pequeno" />
         <span>@comunes["LimiteErroresCompacto"]</span>
-        @if (RendererInfo.IsInteractive && !Islote.FalloDeRaiz)
+        @if (RendererInfo.IsInteractive && !Islote.FalloDeRaiz && !Islote.CargaNoDisponible)
         {
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="Recover">@comunes["Reintentar"]</Boton>
         }

@@ -128,7 +128,8 @@ function actualizarTooltips() {
             const texto = rotulo?.textContent.trim();
             const cortado = rotulo !== null && rotulo.scrollWidth > rotulo.clientWidth;
             if (texto && (compacto || cortado)) {
-                enlace.setAttribute('data-tooltip', texto);
+                const pendientes = enlace.querySelector('.nav-asignaciones-pendientes')?.getAttribute('aria-label');
+                enlace.setAttribute('data-tooltip', pendientes ? `${texto} · ${pendientes}` : texto);
             } else {
                 enlace.removeAttribute('data-tooltip');
             }
@@ -243,12 +244,16 @@ let pendiente = 0;
 new MutationObserver(function (cambios) {
     const nuevo = cambios.some(c => [...c.addedNodes].some(n =>
         n.nodeType === 1 && (n.matches('.nav-principal') || n.querySelector('.nav-principal'))));
+    // El contador interactivo puede aparecer, cambiar de cifra o desaparecer sin navegación.
+    if (!nuevo && cambios.some(c => c.target.closest?.('[data-enlace="inbound-contratos"]'))) {
+        actualizarTooltips();
+    }
     if (!nuevo || pendiente) return;
     pendiente = requestAnimationFrame(() => {
         pendiente = 0;
         refrescarTodo();
     });
-}).observe(document.body, { childList: true, subtree: true });
+}).observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-label'] });
 
 refrescarTodo();
 

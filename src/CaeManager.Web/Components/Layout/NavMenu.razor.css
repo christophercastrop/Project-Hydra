@@ -533,9 +533,29 @@ html[data-menu-compacto] .barra-lateral .nav-principal ::deep .nav-item {
     padding: 0;
 }
 
-html[data-menu-compacto] .barra-lateral .nav-fila ::deep .nav-asignaciones-pendientes,
 html[data-menu-compacto] .barra-lateral .nav-item-texto {
     display: none;
+}
+
+/* Conservar en el nombre del enlace tanto el rótulo como la cifra localizada del indicador. */
+html[data-menu-compacto] .barra-lateral .nav-fila[data-enlace="inbound-contratos"] .nav-item-texto {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+}
+
+html[data-menu-compacto] .barra-lateral .nav-fila ::deep .nav-asignaciones-pendientes {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    width: var(--space-2);
+    height: var(--space-2);
+    padding: 0;
+    overflow: hidden;
+    background: var(--color-primary-700);
+    font-size: 0;
 }
 
 /* Los rótulos y el cierre de línea se ocultan en compacto pero siguen en el DOM: la separación entre grupos también cuenta a través de ellos. */

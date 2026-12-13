@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
@@ -458,6 +459,7 @@ public class NavMenuCaracterizacionTests
         ctx.Services.AddScoped<ContextoMarcoDelAmbito>();
         if (pendientes is not null)
         {
+            ctx.Services.AddSingleton(pendientes.Puerta);
             ctx.Services.AddSingleton<IAutorizacionInbound>(pendientes);
             ctx.Services.AddScoped<IContadorAsignacionesPendientesMenu, ContadorAsignacionesPendientesConBackend>();
             ctx.Services.AddScoped<RefrescoContadoresMenu>();
@@ -505,6 +507,16 @@ public class NavMenuCaracterizacionTests
 
         cut.FindAll(".nav-asignaciones-pendientes").Should().BeEmpty();
         pendientes.Consultas.Should().Be(0);
+    }
+
+    [Fact]
+    public void La_capacidad_se_comprueba_dentro_de_la_puerta_y_se_libera_antes_de_MediatR()
+    {
+        var pendientes = new PendientesDePrueba();
+        PintarConLineaInbound(true, pendientes: pendientes);
+
+        pendientes.CapacidadDentro.Should().BeTrue();
+        pendientes.ConsultaDentro.Should().BeFalse();
     }
 
     [Fact]
@@ -923,11 +935,23 @@ public class NavMenuCaracterizacionTests
         public bool Fallar { get; set; }
         public int Consultas { get; private set; }
 
-        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
-            Task.FromResult(capacidad == CapacidadInbound.GestionarInbound && Gestionar);
+        public PuertaAccesoDatos Puerta { get; } = new();
+        public bool? CapacidadDentro { get; private set; }
+        public bool? ConsultaDentro { get; private set; }
+
+        // La retención solo se concede al flujo que tiene la puerta.
+        private bool DentroDeLaPuerta() =>
+            Puerta.RetenerHastaSalir(new object(), () => { }, () => ValueTask.CompletedTask);
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+        {
+            CapacidadDentro = DentroDeLaPuerta();
+            return Task.FromResult(capacidad == CapacidadInbound.GestionarInbound && Gestionar);
+        }
 
         public int Leer()
         {
+            ConsultaDentro = DentroDeLaPuerta();
             Consultas++;
             return Fallar ? throw new InvalidOperationException() : Total;
         }

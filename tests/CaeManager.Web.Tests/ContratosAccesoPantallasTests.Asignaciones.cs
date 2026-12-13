@@ -13,10 +13,12 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests;
@@ -159,6 +161,25 @@ public partial class ContratosAccesoPantallasTests
             await PulsarAsignacionAsync(cut, "Emitir credencial", "[data-pieza=credenciales-contrato]");
             cut.Find(Dialogo).TextContent.Should().Contain("Ana Sanz");
         }
+    }
+
+    [Fact]
+    public async Task Confirmar_desde_la_ficha_solicita_el_recuento_del_menu()
+    {
+        var contador = new ContadorMenuDePrueba();
+        Services.AddSingleton<IContadorAsignacionesPendientesMenu>(contador);
+        Services.AddScoped<RefrescoContadoresMenu>();
+        var cut = await TrabajadoresAsync(new MediadorDePrueba
+        {
+            Asignaciones = [Asignacion("Ana")],
+            DecidirAsync = _ => Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada))
+        });
+        var publicados = new List<int?>();
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += publicados.Add;
+
+        await PulsarAsignacionAsync(cut, "Confirmar asignación");
+
+        publicados.Should().Equal((int?)1);
     }
 
     [Fact]

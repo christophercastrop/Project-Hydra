@@ -43,6 +43,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     private readonly MediadorQueCuenta _mediador = new();
     private readonly RelojConTemporizadorManual _reloj = new();
     private readonly JsConVisibilidad _js = new();
+    private readonly ContadorMenuDePrueba _contador = new();
 
     public CampanaAvisosVisibilidadTests()
     {
@@ -53,6 +54,8 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgerySinToken());
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<TimeProvider>(_reloj);
+        Services.AddSingleton<IContadorAsignacionesPendientesMenu>(_contador);
+        Services.AddScoped<RefrescoContadoresMenu>();
         Services.AddSingleton<IJSRuntime>(_js);
         SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
     }
@@ -92,8 +95,29 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         _reloj.Temporizador.Disparar();
         Esperar(() => _js.Preguntas == 4, "el tick 4 no preguntó por la visibilidad");
 
+        _contador.Lecturas.Should().Be(0, "sin el enlace de Contratos de acceso no hay suscriptores ni consultas");
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2,
             "arranque (5) + ticks ocultos (0) + tick visible (5) + ticks ocultos (0): un tick con la pestaña oculta no debe leer");
+    }
+
+    [Fact]
+    public void El_reloj_pide_el_contador_aunque_fallen_el_arranque_y_un_ciclo_y_vuelve_a_leer()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        _mediador.Fallar = true;
+        var campana = MontarYEsperarAlReloj();
+        campana.Find("[data-limite-errores-compacto]");
+        _contador.Lecturas.Should().Be(1, "el fallo inicial también debe pedir el contador");
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _contador.Lecturas == 2, "el ciclo fallido también debe pedir el contador");
+        _mediador.Consultas.Should().HaveCount(2);
+
+        _mediador.Fallar = false;
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 3, "el reloj debe seguir tras el fallo");
+        _mediador.Consultas.Should().HaveCount(2 + FuentesPorCarga);
+        campana.WaitForAssertion(() => campana.FindAll("[data-limite-errores-compacto]").Should().BeEmpty());
     }
 
     [Fact]
@@ -181,6 +205,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     {
         private readonly List<Type> _consultas = [];
         private readonly object _cerrojo = new();
+        public volatile bool Fallar;
 
         public IReadOnlyList<Type> Consultas
         {
@@ -190,6 +215,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             lock (_cerrojo) _consultas.Add(request.GetType());
+            if (Fallar) throw new InvalidOperationException("Fallo de la campana");
             object respuesta = request switch
             {
                 ObtenerAvisosCampanaQuery => new AvisosCampanaDto([], [], new PropuestasApoyoPendientesDto([], []), AlertaDePrincipal.Ninguna),
