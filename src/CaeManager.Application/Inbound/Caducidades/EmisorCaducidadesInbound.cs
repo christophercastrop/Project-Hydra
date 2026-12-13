@@ -57,7 +57,8 @@ public readonly record struct ResultadoEmisionCaducidades(bool CadenaApagada, in
 /// </para>
 ///
 /// <para>
-/// <b>Huecos declarados.</b> (1) La unidad es el requisito por sujeto y contrato de acceso, como el selector: el valorador
+/// <b>Huecos declarados.</b> (1) La unidad es el requisito por sujeto y contrato de acceso; el selector de
+/// reclamación, en cambio, valora por Participación vigente. El valorador
 /// devuelve el vencimiento del documento que fija el resultado, no su identificador. Un documento nuevo con otro vencimiento da
 /// otra clave. (2) No aplica el filtro IN-D7 del selector (lo subido sin validar no se reclama): el hecho es que vence, y qué
 /// hacer si ya hay una renovación subida es de la reacción. (3) Al activar C-1 en un Tenant con documentos vencidos de antes,

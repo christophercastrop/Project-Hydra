@@ -277,6 +277,62 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             await LeeAsync([_deEmpresa, _deLuis]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_el_seguro_del_Tenant_TEC_de_la_Participacion_vigente_convierte_el_pendiente_en_aviso(bool propio)
+    {
+        var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        await using (var escritura = Contexto(_tce.Id))
+        {
+            var contrato = await escritura.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            var otra = Empresa.CrearComoContraparte("Cimentaciones Cinca", "B10380210");
+            escritura.Empresas.Add(otra);
+            escritura.TiposDocumento.Add(tipo);
+            await escritura.SaveChangesAsync();
+            contrato.AnadirParticipacion(otra.Id, _hoy);
+            var plantilla = PlantillaRequisitos.ParaCentro(contrato.CentroId);
+            plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+                ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            escritura.PlantillasRequisitos.Add(plantilla);
+            // Una procedencia sin vínculo es posible en la evidencia. La segunda Participación sigue sin Tenant TEC.
+            escritura.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                new EvidenciaInbound.Procedencia(_contrato, propio ? _tec.Id : Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
+                tipo.Id, new EvidenciaInbound.Sujeto(null, "Empresa de origen", null), _hoy.AddDays(-2), _hoy.AddDays(7),
+                false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+                _gestorTce, DateTime.UtcNow));
+            await escritura.SaveChangesAsync();
+        }
+
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+            .BuildServiceProvider();
+        var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
+        var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            usuario, new Mediator(servicios))
+            .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
+            ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
+
+        reclamacion.ParticipacionesSinValorar.Should().Be(1, "la segunda Participación sigue sin vínculo con un Tenant TEC");
+        var empresa = reclamacion.EmpresasContratistas.Should().ContainSingle().Which;
+        empresa.EmpresaContratistaId.Should().Be(_contratistaEnTce);
+        if (propio)
+        {
+            empresa.Pendientes.Should().BeEmpty();
+            empresa.Avisos.Should().ContainSingle().Which.Ola.Should().Be(OlaAvisoVencimientoInbound.Dias7);
+        }
+        else
+        {
+            empresa.Avisos.Should().BeEmpty();
+            empresa.Pendientes.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(tipo.Id);
+        }
+    }
+
     [Fact]
     public async Task Informe_y_reclamacion_siguen_la_asignacion_del_contrato_incluso_tras_la_reincorporacion()
     {
