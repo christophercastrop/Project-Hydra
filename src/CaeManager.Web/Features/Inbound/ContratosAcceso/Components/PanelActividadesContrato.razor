@@ -56,7 +56,7 @@
                                 <td>@nombre</td>
                                 <td><Badge Tono="tono">@estado</Badge></td>
                                 <td>@ContratoAccesoUi.Fecha(fila.PrimerDia)</td>
-                                <td>@(UltimoDia(fila) is { } fin && fin >= fila.PrimerDia ? ContratoAccesoUi.Fecha(fin) : "—")</td>
+                                <td>@TextoUltimoDia(fila)</td>
                                 @if (Editable)
                                 {
                                     <td>

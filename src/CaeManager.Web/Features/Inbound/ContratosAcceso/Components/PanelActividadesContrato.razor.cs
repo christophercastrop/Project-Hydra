@@ -89,6 +89,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             return fila.UltimoDia is { } ultimo && (fin is null || ultimo < fin) ? ultimo : fin;
         }
 
+        private string TextoUltimoDia(ActividadContratoDto fila) =>
+            UltimoDia(fila) is { } fin && fin >= fila.PrimerDia ? ContratoAccesoUi.Fecha(fin) : "—";
+
         private (string, TonoBadge) EstadoDe(ActividadContratoDto fila)
         {
             if (fila.Anulada) return (Textos["Anulada"], TonoBadge.Neutro);
