@@ -54,6 +54,16 @@ public class VeredictoInboundTests
     }
 
     [Theory]
+    [InlineData((CausaRechazoEvidenciaInbound)99)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public void El_veredicto_previo_no_admite_causas_desconocidas_ni_Incompleto_durante_el_relevo(CausaRechazoEvidenciaInbound causa)
+    {
+        var registrar = () => VeredictoInbound.Rechazar(Objeto(), ViaVeredictoInbound.Manual, causa, "Falta una página.", Gestor, Ahora);
+
+        registrar.Should().Throw<ArgumentException>().WithParameterName("causa");
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     public void Un_rechazo_sin_motivo_no_se_registra(string motivo)

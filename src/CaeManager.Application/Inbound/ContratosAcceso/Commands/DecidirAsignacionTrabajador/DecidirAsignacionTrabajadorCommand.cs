@@ -43,7 +43,7 @@ public enum ResultadoDecisionAsignacionTrabajador
 /// sin escribir, salvo con <paramref name="SuperarCupo"/>, la confirmación explícita (D4: avisa, no bloquea). El rechazo
 /// no lleva motivo en la v1 (D2). Pedir el estado que ya tiene responde <see cref="ResultadoDecisionAsignacionTrabajador.SinCambios"/>.
 /// </summary>
-/// <param name="ContratoAccesoId">El contrato de acceso del Tenant TCE: sobre él se comprueba la cartera, y la asignación tiene que ser suya.</param>
+/// <param name="ContratoAccesoId">El contrato de acceso del Tenant TCE cuya visibilidad se comprueba. La asignación debe ser suya.</param>
 /// <param name="AsignacionId">La asignación, del Tenant TEC.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record DecidirAsignacionTrabajadorCommand(
@@ -63,7 +63,7 @@ public class DecidirAsignacionTrabajadorCommandValidator : AbstractValidator<Dec
 /// <summary>Errores de la decisión sobre una asignación. Los ve el Gestor CAE del Tenant TCE: sin jerga interna.</summary>
 public static class DecisionAsignacionTrabajadorErrores
 {
-    /// <summary>Un único error para «no existe», «fuera de cartera», «de otro contrato» y «de otro Tenant»: no sirve de oráculo.</summary>
+    /// <summary>Un único error para «no existe», «fuera del ámbito efectivo», «de otro contrato» y «de otro Tenant»: no sirve de oráculo.</summary>
     public static readonly Error NoEncontrada = Error.Crear(
         "AsignacionTrabajador.NoEncontrada", "No encontramos esta asignación entre las de tus contratos de acceso.");
 
@@ -90,11 +90,11 @@ public static class DecisionAsignacionTrabajadorErrores
 /// <summary>
 /// Autoridad, en este orden y antes de leer nada que filtre existencia: la capacidad <see cref="CapacidadInbound.GestionarInbound"/>;
 /// el lado de gestión (un usuario de portal se rechaza igual que sin capacidad); ninguna Sesión Privilegiada de plataforma,
-/// revalidada, y ninguna impersonación (Usuario simulado distinto del Actor real), como D3; y la cartera, por el Cliente
-/// empresarial del contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>), con el mismo error para un contrato
-/// fuera de cartera que para una asignación que no existe. La cartera va aquí porque la base no conoce las Asignaciones de
-/// Cartera; la autoridad de Tenant, la línea Inbound, el vínculo de la asignación con el contrato y el cupo los comprueba la
-/// función (<see cref="IDecisorAsignacionTrabajadorTce"/>), que no se fía de la aplicación. La transición y su fila de
+/// revalidada, y ninguna impersonación (Usuario simulado distinto del Actor real), como D3. Se comprueba el ámbito efectivo
+/// sobre el Cliente empresarial del contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>). Un contrato no visible
+/// da el mismo error que una asignación inexistente. Con papel Inbound en una petición Inbound (Q25), la cartera Inbound
+/// solo fija la cola por defecto. La función (<see cref="IDecisorAsignacionTrabajadorTce"/>) comprueba por sí misma el Tenant
+/// TCE, la línea Inbound, el vínculo de la asignación con el contrato y el cupo. La transición y su fila de
 /// auditoría en el Tenant TCE van en una sola transacción: si la auditoría no se guarda, la asignación no cambia. La fila
 /// del Tenant TEC no guarda quién decidió (P-4).
 /// <para>

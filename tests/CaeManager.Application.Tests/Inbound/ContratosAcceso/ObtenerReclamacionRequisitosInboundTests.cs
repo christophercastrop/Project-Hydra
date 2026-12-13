@@ -147,7 +147,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
 
         var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
@@ -349,7 +349,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var olas = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.OlasDelDia);
         var rango = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
@@ -518,7 +518,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         // IN-D7: un veredicto saca la entrada del índice; lo rechazado vuelve a reclamarse.
         var ivan = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(ivan, _formacion).ResolverConVeredicto(Ahora.UtcDateTime);
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
 
@@ -533,9 +533,9 @@ public class ObtenerReclamacionRequisitosInboundTests
         var ivan = Guid.NewGuid();
         var pilar = Guid.NewGuid();
         Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1))
-            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(pilar, _formacion);
 
         var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject;
