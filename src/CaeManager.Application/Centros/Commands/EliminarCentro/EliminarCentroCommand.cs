@@ -37,7 +37,7 @@ public class EliminarCentroCommandHandler(
 
         centro.MarcarComoEliminado(usuarioId.Value);
         await CierreDeAsignaciones.PorCentroEliminadoAsync(asignaciones, centro.Id, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await repositorio.GuardarBajasAsync([centro.Id], ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito();
     }

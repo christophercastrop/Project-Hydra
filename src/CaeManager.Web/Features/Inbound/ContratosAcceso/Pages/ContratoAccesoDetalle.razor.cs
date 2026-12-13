@@ -1,9 +1,12 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using MediatR;
@@ -42,6 +45,28 @@ public partial class ContratoAccesoDetalle
 
     private ContratoAccesoFila? _fila;
     private ActividadDeContrato? _actividad;
+    private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
+    private bool _asignacionesReleidas;
+    private bool _errorAsignaciones;
+    private ResultadoAsignaciones? _resultadoAsignaciones;
+    // El resultado de la decisión se conserva. El total solo describe la lectura visible.
+    private ResultadoAsignaciones? ResultadoPanel =>
+        _resultadoAsignaciones?.ConfirmadasEnBloque is { } cantidad && _asignacionesReleidas
+            ? _resultadoAsignaciones with { Avisos = [Textos["AsigBloqueConTotal", cantidad, TotalConfirmadas]] }
+            : _resultadoAsignaciones;
+    private int _revisionTrabajadores;
+    private int Pendientes => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ?? 0;
+    private int Rechazadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada) ?? 0;
+    private string TotalConfirmadas
+    {
+        get
+        {
+            var confirmadas = _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
+            return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
+        }
+    }
+    private int _lecturaFicha;
+    private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private string _pestanaActiva = PestanaSolicitudes;
     private bool _cargando = true;
@@ -160,7 +185,6 @@ public partial class ContratoAccesoDetalle
             _pestanas =
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
-                // Trabajadores con su credencial (tablero 3.1): lee ObtenerCredencialesContratoAccesoQuery.
                 new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
@@ -170,18 +194,36 @@ public partial class ContratoAccesoDetalle
         if (_idCargado != Id)
         {
             _idCargado = Id;
+            _resultadoAsignaciones = null;
             await CargarAsync();
         }
     }
 
-    private async Task CargarAsync()
+    private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
+
+    // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
+    private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
     {
-        _cargando = true;
+        if (resultado.ContratoId != Id) return Task.CompletedTask;
+        _resultadoAsignaciones = resultado;
+        return ActualizarTrabajadoresAsync(resultado.ContratoId);
+    }
+
+    private Task ActualizarTrabajadoresAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
+
+    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto)
+    {
+        if (Id != contratoId) return;
+        var lectura = ++_lecturaFicha;
+        // Mientras se relee la ficha, las filas visibles pueden ser anteriores a la decisión.
+        _asignacionesReleidas = false;
+        _cargando = mostrarEsqueleto;
         _noEncontrado = false;
         _errorCarga = false;
         try
         {
-            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
+            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId));
+            if (lectura != _lecturaFicha) return;
             if (contrato is null)
             {
                 // Fuera de alcance o inexistente: la Query devuelve null y la página no distingue una cosa de la otra.
@@ -190,15 +232,44 @@ public partial class ContratoAccesoDetalle
                 return;
             }
 
-            _fila = (await Resolutor.ResolverAsync([contrato])).FirstOrDefault();
-            if (_fila is null)
+            var fila = (await Resolutor.ResolverAsync([contrato])).FirstOrDefault();
+            if (lectura != _lecturaFicha) return;
+            if (fila is null)
             {
                 _errorCarga = true;
                 return;
             }
 
-            _actividad = (await Actividad.ObtenerAsync([contrato.Id])).TryGetValue(contrato.Id, out var actividad) ? actividad : null;
-            _puedeEscribir = await PuedeEscribirAsync();
+            var actividades = await Actividad.ObtenerAsync([contrato.Id]);
+            var puedeEscribir = await PuedeEscribirAsync();
+            IReadOnlyList<AsignacionContratoAccesoDto>? asignaciones = null;
+            var errorAsignaciones = false;
+            // La consulta de asignaciones exige GestionarInbound, también para leer las filas.
+            if (puedeEscribir && contrato.Vinculado)
+            {
+                try
+                {
+                    asignaciones = await Mediator.Send(new ObtenerAsignacionesContratoAccesoQuery(contrato.Id));
+                }
+                catch (Exception)
+                {
+                    errorAsignaciones = true;
+                }
+            }
+
+            if (lectura != _lecturaFicha) return;
+            _fila = fila;
+            _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
+            _puedeEscribir = puedeEscribir;
+            _asignaciones = asignaciones;
+            _asignacionesReleidas = asignaciones is { Count: > 0 };
+            _errorAsignaciones = errorAsignaciones;
+            _horaAsignaciones = DiaDeNegocio.AhoraEnHoraPeninsular().ToString("HH:mm");
+            _revisionTrabajadores++;
+            _pestanas = _pestanas.Select(p => p.Id != PestanaTrabajadores ? p : p with
+            {
+                Contador = Pendientes > 0 ? new ContadorPestana(Pendientes, Textos["AsigPorDecidir"]) : null,
+            }).ToArray();
 
             // ?editar=true solo abre la edición a quien puede escribir: la autoridad es la del Command, pero la pantalla no ofrece lo que no puede ejecutar.
             if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && _puedeEscribir)
@@ -209,11 +280,11 @@ public partial class ContratoAccesoDetalle
         }
         catch (Exception)
         {
-            _errorCarga = true;
+            if (lectura == _lecturaFicha) _errorCarga = true;
         }
         finally
         {
-            _cargando = false;
+            if (lectura == _lecturaFicha) _cargando = false;
         }
     }
 

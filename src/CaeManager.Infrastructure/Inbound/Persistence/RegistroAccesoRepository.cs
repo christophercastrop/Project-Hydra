@@ -33,7 +33,14 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            var centrosDeEntrada = dbContext.ChangeTracker.Entries<RegistroAcceso>()
+                .Where(e => e.State == EntityState.Added && e.Entity.Tipo == TipoRegistroAcceso.Entrada)
+                .Select(e => e.Entity.CentroId).Distinct().ToArray();
+            if (centrosDeEntrada.Length == 0)
+                await dbContext.SaveChangesAsync(cancellationToken);
+            else
+                await dbContext.ConVigenciaDeCentrosAsync(centrosDeEntrada, paraEntrada: true,
+                    ct => dbContext.SaveChangesAsync(ct), cancellationToken);
             return true;
         }
         // Solo el índice único de la clave, no cualquier 23505: otra violación de unicidad es un error real y se propaga

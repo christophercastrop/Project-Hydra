@@ -112,7 +112,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
             await contexto.SaveChangesAsync();
         }
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(Solicitud(), default)))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -148,7 +148,20 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("consentimiento revocado");
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v2"), default)))
+        // Mutante: sin EsPropia, la contraparte convierte la única Empresa propia en dos candidatas.
+        await using (var siembra = Contexto(_tec.Id))
+        {
+            siembra.Empresas.Add(Empresa.CrearComoContraparte("Empresa contraparte", "B10380236"));
+            await siembra.SaveChangesAsync();
+        }
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var panorama = await Quien(contexto, Usuario(_tec.Id, _usuarioTec), _tec.Id).Handle(new ObtenerQuienLeeQuery(), default);
+            panorama!.Autorizante.Should().Be(new EmpresaAutorizanteTec("Empresa contratista", "B10380194"));
+        }
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(Solicitud(), default)))
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("la revocación del Tenant TCE sigue vigente con el consentimiento nuevo");
 
@@ -158,14 +171,37 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     }
 
     [Fact]
+    public async Task Con_solo_una_Empresa_contraparte_no_hay_autorizante_ni_se_puede_conceder()
+    {
+        // Mutante: usar la única Empresa del Tenant TEC cuando no hay ninguna propia.
+        await using (var siembra = Contexto(_otroTec.Id))
+        {
+            siembra.Empresas.Add(Empresa.CrearComoContraparte("Empresa contraparte", "B10380236"));
+            await siembra.SaveChangesAsync();
+        }
+
+        await using var contexto = Contexto(_otroTec.Id, _usuarioOtroTec);
+        var usuario = Usuario(_otroTec.Id, _usuarioOtroTec);
+        var panorama = await Quien(contexto, usuario, _otroTec.Id).Handle(new ObtenerQuienLeeQuery(), default);
+        panorama!.Autorizante.Should().BeNull();
+        panorama.DatosEmpresaIncompletos.Should().BeTrue();
+        var solicitud = new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version,
+            new EmpresaAutorizanteTec("Empresa contraparte", "B10380236"));
+        var resultado = await Dar(contexto, usuario, _otroTec.Id).Handle(solicitud, default);
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
+        (await contexto.ConsentimientosLecturaDocumental.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Un_Tenant_TEC_no_escribe_ni_revoca_el_consentimiento_de_otro_ni_revoca_a_un_Tenant_TCE_sin_contrato()
     {
+        await SembrarPropiaDelOtroTecAsync();
         var revocar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(revocar, default)))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinConsentimiento.Codigo, "el consentimiento de TEC no existe para OTRO_TEC");
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo, "OTRO_TEC no tiene ningún contrato con TCE");
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(SolicitudOtraEmpresa(), default)))
             .EsExitoso.Should().BeTrue("el consentimiento de OTRO_TEC es suyo: no choca con el de TEC");
 
         await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
@@ -178,7 +214,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
                 "la política de RLS no deja escribir en el Tenant TEC desde otro Tenant");
         }
 
-        (await ConsentimientosAsync(_tec.Id)).Should().ContainSingle().Which.Should().Be(("v1", false),
+        (await ConsentimientosAsync(_tec.Id)).Should().ContainSingle().Which.Should().Be((TextoAutorizacionUnica.Vigente.Version, false),
             "el consentimiento de TEC sigue siendo el suyo, sin revocar");
         await LeeAsync("nada de lo que hizo OTRO_TEC toca la lectura que da TEC");
     }
@@ -208,7 +244,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         var revocar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
         var resultados = new[]
         {
-            await EjecutarAsync(_tec.Id, usuario, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v9"), default), tenantDeLaSesion),
+            await EjecutarAsync(_tec.Id, usuario, (c, u, t) => Dar(c, u, t).Handle(Solicitud(), default), tenantDeLaSesion),
             await EjecutarAsync(_tec.Id, usuario, (c, u, t) => RevocarGlobal(c, u, t).Handle(revocar, default), tenantDeLaSesion),
             await EjecutarAsync(_tec.Id, usuario, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default), tenantDeLaSesion),
             await EjecutarAsync(_tec.Id, usuario, (c, u, t) => Restablecer(c, u, t).Handle(new RestablecerLecturaTenantTceCommand(_tce.Id, Guid.NewGuid()), default), tenantDeLaSesion),
@@ -217,7 +253,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         foreach (var resultado in resultados)
             resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
 
-        (await ConsentimientosAsync(_tec.Id)).Should().ContainSingle().Which.Should().Be(("v1", false),
+        (await ConsentimientosAsync(_tec.Id)).Should().ContainSingle().Which.Should().Be((TextoAutorizacionUnica.Vigente.Version, false),
             "ni se dio otro consentimiento ni se revocó el de TEC");
         (await RevocacionesAsync(_tec.Id)).Should().Be(0, "no se revocó a ningún Tenant TCE");
         await LeeAsync("la lectura que da TEC sigue igual");
@@ -231,7 +267,8 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     [Fact]
     public async Task El_panorama_bajo_el_runtime_no_mezcla_lo_de_otro_Tenant_TEC()
     {
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("otro-v7"), default)))
+        await SembrarPropiaDelOtroTecAsync();
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(SolicitudOtraEmpresa(), default)))
             .EsExitoso.Should().BeTrue();
         await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
         {
@@ -248,7 +285,9 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
         deTec.Should().NotBeNull();
         deTec!.TieneCuentaPropiaAdministradora.Should().BeTrue();
-        deTec.Consentimiento!.VersionTexto.Should().Be("v1", "el consentimiento de OTRO_TEC no es el de TEC");
+        deTec.Consentimiento!.VersionTexto.Should().Be(TextoAutorizacionUnica.Vigente.Version);
+        deTec.Consentimiento.ConsentimientoId.Should().Be(await ConsentimientoVigenteAsync(),
+            "aunque la versión coincida, el consentimiento del otro Tenant TEC no es el propio");
         var tceDesdeTec = deTec.TenantsTce.Should().ContainSingle().Subject;
         tceDesdeTec.TenantTceId.Should().Be(_tce.Id);
         tceDesdeTec.RevocadaEnUtc.Should().BeNull("la revocación de OTRO_TEC no es de TEC");
@@ -261,7 +300,8 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
             deOtro = await Quien(contexto, Usuario(_otroTec.Id, _usuarioOtroTec), _otroTec.Id).Handle(new ObtenerQuienLeeQuery(), default);
 
-        deOtro!.Consentimiento!.VersionTexto.Should().Be("otro-v7");
+        deOtro!.Consentimiento!.VersionTexto.Should().Be(TextoAutorizacionUnica.Vigente.Version);
+        deOtro.Consentimiento.ConsentimientoId.Should().NotBe(deTec.Consentimiento.ConsentimientoId);
         var tceDesdeOtro = deOtro.TenantsTce.Should().ContainSingle().Subject;
         tceDesdeOtro.Contratos.Should().BeEmpty("el contrato de TCE con TEC no es de OTRO_TEC");
         tceDesdeOtro.Nombre.Should().BeNull();
@@ -306,9 +346,23 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         }
     }
 
+    private static DarConsentimientoLecturaCommand Solicitud() =>
+        new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Empresa contratista", "B10380194"));
+
+    private static DarConsentimientoLecturaCommand SolicitudOtraEmpresa() =>
+        new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec("Otra Empresa contratista", "B10380236"));
+
+    private async Task SembrarPropiaDelOtroTecAsync()
+    {
+        await using var contexto = Contexto(_otroTec.Id);
+        contexto.Empresas.Add(new Empresa("Otra Empresa contratista", "B10380236"));
+        await contexto.SaveChangesAsync();
+    }
+
     private static DarConsentimientoLecturaCommandHandler Dar(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
         new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
-            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), c, new TransaccionDeComando(c),
+            new DisponibilidadAutorizacionUnica("Development", () => "true"));
 
     private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(
         CaeManagerDbContext c, ICurrentUserService u, Guid tenant, IConsentimientoLecturaRepository? repositorio = null) =>
@@ -326,7 +380,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
     private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
         new(c, new LectorContratosVinculadosTecEnBase(c), c, new DirectorioSinNombres(), u, new PuertaQuePermite(),
-            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), new DisponibilidadAutorizacionUnica("Development", () => "true"));
 
     /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
     private static AdministradorDelTenantPropietarioEnBase Cuentas(CaeManagerDbContext c, Guid tenant) =>

@@ -18,13 +18,13 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConse
 /// Tenant TEC.
 /// </summary>
 /// <remarks>
-/// Hoy no tiene llamador en Web, a propósito: el plan (B9-1) no publica la concesión sin el texto legal versionado y
-/// aprobado. Lo conecta B-09c con ese texto; hasta entonces «Quién lee mis documentos» responde «no disponible» al
-/// conceder y no envía este Command.
+/// El servidor vuelve a comprobar la publicación, la versión y la identificación de la Empresa propia
+/// en la transacción de concesión (B9-1), también para llamadas directas y diálogos abiertos antes de un cambio.
 /// </remarks>
-/// <param name="VersionTexto">La versión del texto del consentimiento que se mostró y se aceptó. El texto legal no vive aquí (B9-1).</param>
+/// <param name="VersionTexto">La versión de la autorización única que se mostró y se aceptó.</param>
+/// <param name="AutorizanteMostrada">La razón social y el CIF que figuraban en el texto leído.</param>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record DarConsentimientoLecturaCommand(string VersionTexto) : ICommand;
+public record DarConsentimientoLecturaCommand(string VersionTexto, EmpresaAutorizanteTec AutorizanteMostrada) : ICommand;
 
 public class DarConsentimientoLecturaCommandValidator : AbstractValidator<DarConsentimientoLecturaCommand>
 {
@@ -48,7 +48,10 @@ public class DarConsentimientoLecturaCommandHandler(
     IAutorizacionInbound autorizacionInbound,
     IDescarteCambiosPendientes descarteCambios,
     ITenantActual tenantActual,
-    IAdministradorDelTenantPropietario administradorDelTenant)
+    IAdministradorDelTenantPropietario administradorDelTenant,
+    IConsentimientoLecturaQueryContext contexto,
+    ITransaccionDeComando transaccion,
+    DisponibilidadAutorizacionUnica? publicacion = null)
     : IRequestHandler<DarConsentimientoLecturaCommand, Result>
 {
     public async Task<Result> Handle(DarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
@@ -63,6 +66,19 @@ public class DarConsentimientoLecturaCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
                 currentUserService, tenantActual, administradorDelTenant, cancellationToken))
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
+
+        return await transaccion.EjecutarAsync(ct => ConcederAsync(request, usuarioId, ct), cancellationToken);
+    }
+
+    private async Task<Result> ConcederAsync(DarConsentimientoLecturaCommand request, Guid usuarioId, CancellationToken cancellationToken)
+    {
+        if (publicacion?.Disponible != true)
+            return Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
+
+        if (request.VersionTexto != TextoAutorizacionUnica.Vigente.Version
+            || await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken) is not { } propia
+            || propia != request.AutorizanteMostrada)
+            return Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
 
         // El índice único filtrado IX_ConsentimientosLectura_UnoSinRevocarPorTenant cierra la carrera entre dos altas.
         if (await repositorio.ObtenerConsentimientoSinRevocarAsync(cancellationToken) is not null)

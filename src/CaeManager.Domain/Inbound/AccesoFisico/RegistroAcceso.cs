@@ -348,7 +348,8 @@ public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
     /// Guarda lo añadido. <c>false</c> si otra fila con la misma clave de idempotencia se escribió antes (violación del índice
     /// único, 23505): el lote fallido se descarta y quien llama lee la fila ganadora. Si la base rechaza la participación del
     /// registro (la Empresa contratista no participa en el contrato, o la participación citada no es de ese contrato y esa
-    /// Empresa o está anulada), descarta el lote y lanza <see cref="RegistroSinParticipacionException"/>. Cualquier otro error se propaga.
+    /// Empresa o está anulada), descarta el lote y lanza <see cref="RegistroSinParticipacionException"/>. Si el Centro dejó
+    /// de estar vigente antes de guardar una entrada, lanza <see cref="EntradaEnCentroDeBajaException"/>.
     /// </summary>
     Task<bool> GuardarAsync(CancellationToken cancellationToken = default);
 }
@@ -359,3 +360,6 @@ public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
 /// </summary>
 public sealed class RegistroSinParticipacionException(Exception causa)
     : InvalidOperationException("Ninguna participación del contrato de acceso ampara el registro.", causa);
+
+public sealed class EntradaEnCentroDeBajaException()
+    : InvalidOperationException("El Centro dejó de estar vigente antes de registrar la entrada.");

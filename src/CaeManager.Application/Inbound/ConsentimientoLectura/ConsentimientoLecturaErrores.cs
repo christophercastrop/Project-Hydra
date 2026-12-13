@@ -15,6 +15,12 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// </summary>
 public static class ConsentimientoLecturaErrores
 {
+    public static readonly Error NoDisponible = Error.Crear(
+        "ConsentimientoLectura.NoDisponible", "La autorización única todavía no está disponible.");
+
+    public static readonly Error TextoCambiado = Error.Crear(
+        "ConsentimientoLectura.TextoCambiado", "El texto ha cambiado. Vuelve a leerlo antes de dar permiso.");
+
     public static readonly Error YaDado = Error.Crear(
         "ConsentimientoLectura.YaDado",
         "Ya has autorizado la lectura de tus documentos: para volver a autorizarla, retira antes la autorización vigente.");

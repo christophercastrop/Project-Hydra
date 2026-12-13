@@ -235,6 +235,10 @@ internal sealed class RegistradorAcceso(
             if (await registros.GuardarAsync(cancellationToken))
                 return Result.Exito(Dto(registro, yaRegistrado: false));
         }
+        catch (EntradaEnCentroDeBajaException) when (tipo == TipoRegistroAcceso.Entrada)
+        {
+            return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+        }
         catch (RegistroSinParticipacionException) when (tipo == TipoRegistroAcceso.Entrada)
         {
             // Defensa en profundidad (IN-44, parte 2c2): la base no admite la participación citada. Hoy no tiene camino, porque

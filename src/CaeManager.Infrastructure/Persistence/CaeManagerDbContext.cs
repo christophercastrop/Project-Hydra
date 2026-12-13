@@ -392,6 +392,10 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.AcusesInformacionCentro => AcusesInformacionCentro.AsNoTracking();
     // B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su confirmación y su revocación por Tenant TCE. Los lee
     // «Quién lee mis documentos» (B-09b, IConsentimientoLecturaQueryContext).
+    IQueryable<CaeManager.Application.Inbound.ConsentimientoLectura.EmpresaAutorizanteTec> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.EmpresasAutorizantes =>
+        Empresas.Where(e => e.EsPropia && !e.EstaEliminado)
+            .Select(e => new CaeManager.Application.Inbound.ConsentimientoLectura.EmpresaAutorizanteTec(e.RazonSocial, e.Cif));
+
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.AsignacionesTrabajadorContratoAcceso => AsignacionesTrabajadorContratoAcceso;
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce> ConfirmacionesTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce>();
