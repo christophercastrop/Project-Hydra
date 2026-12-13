@@ -351,7 +351,7 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         await using (var tec = ContextoConUsuario(tecId, administrador))
         {
             var autorizacion = new AutorizacionInbound(administrador);
-            var menu = new TieneContratoAccesoVinculadoQueryHandler(new LectorContratosVinculadosTecEnBase(tec), autorizacion);
+            var menu = new TieneContratoAccesoVinculadoQueryHandler(new LectorContratosVinculadosTecEnBase(tec), autorizacion, tec);
             (await menu.Handle(new TieneContratoAccesoVinculadoQuery(), CancellationToken.None)).Should().BeTrue();
 
             var consulta = new ObtenerRequerimientosTecQueryHandler(

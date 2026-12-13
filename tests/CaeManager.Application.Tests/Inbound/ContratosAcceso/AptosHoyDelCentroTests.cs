@@ -362,7 +362,7 @@ public class AptosHoyDelCentroTests
         var t = Guid.NewGuid();
         var rechazada = Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
-        rechazada.Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
         var fila = (await Consultar()).Should().ContainSingle("quien solo tiene evidencia rechazada sigue saliendo, como NoApto").Subject;
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
@@ -634,7 +634,7 @@ public class AptosHoyDelCentroTests
         var rechazado = Guid.NewGuid();
         Dar(rechazado, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
         Dar(rechazado, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 6, 1), conclusion: ConclusionAptitud.NoApto)
-            .Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Mal transcrito", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Mal transcrito", _usuario, Ahora.UtcDateTime);
         Dar(rechazado, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
         var caducado = Guid.NewGuid();
         Dar(caducado, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1));
@@ -995,7 +995,7 @@ public class AptosHoyDelCentroTests
         Dar(vencido, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2025, 9, 1), conclusion: ConclusionAptitud.Apto);
         Dar(noApto, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.NoApto);
         Dar(rechazado, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto)
-            .Rechazar(CausaRechazoAcreditacion.DatosErroneos, "No es legible", _usuario, Ahora.UtcDateTime);
+            .Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "No es legible", _usuario, Ahora.UtcDateTime);
 
         var filas = await Consultar();
 
@@ -1134,7 +1134,7 @@ public class AptosHoyDelCentroTests
     {
         var t = Guid.NewGuid();
         var rechazada = Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.NoApto);
-        rechazada.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Informe médico: hipoacusia severa", _usuario, Ahora.UtcDateTime);
+        rechazada.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Informe médico: hipoacusia severa", _usuario, Ahora.UtcDateTime);
         Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
 
         var json = JsonSerializer.Serialize(await Consultar());

@@ -495,6 +495,13 @@ public sealed class InboundTenantTecTests : BunitContext
         public bool Disponible => true;
 
         public List<Guid> Revocados { get; } = [];
+        public List<Guid> AutorizacionesRevocadas { get; } = [];
+
+        public Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default)
+        {
+            AutorizacionesRevocadas.Add(consentimientoId);
+            return Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
+        }
 
         public List<string> Versiones { get; } = [];
         public List<EmpresaAutorizanteTec> Autorizantes { get; } = [];
@@ -515,7 +522,8 @@ public sealed class InboundTenantTecTests : BunitContext
         public bool RegistroDisponible { get; init; } = true;
 
         /// <summary>Lo que responde revocar; por defecto, hecho.</summary>
-        public RespuestaAccionTec RespuestaRevocar { get; init; } = ResultadoAccionTec.Hecho;
+        public Task<RespuestaAccionTec> RespuestaRevocar { get; init; } =
+            Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
 
         public int VecesObtenido { get; private set; }
 
@@ -538,7 +546,7 @@ public sealed class InboundTenantTecTests : BunitContext
         public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
         {
             Revocados.Add(clienteEmpresarialId);
-            return Task.FromResult(RespuestaRevocar);
+            return RespuestaRevocar;
         }
     }
 
@@ -621,12 +629,74 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("table").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void QuienLee_sin_contratos_solo_la_cuenta_propia_puede_confirmar_la_revocacion_del_consentimiento_visto(bool propia)
+    {
+        var id = Guid.NewGuid();
+        var doble = new QuienLeeDoble(new PanoramaLecturaTec(
+            new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null, id), [], TieneCuentaPropiaAdministradora: propia));
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        var boton = cut.FindAll("button").SingleOrDefault(b => b.TextContent.Trim() == "Revocar la autorización única");
+        if (!propia)
+        {
+            boton.Should().BeNull();
+            return;
+        }
+
+        boton!.Click();
+        doble.AutorizacionesRevocadas.Should().BeEmpty();
+        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+        doble.AutorizacionesRevocadas.Should().Equal(id);
+        doble.Revocados.Should().BeEmpty();
+        doble.VecesObtenido.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task QuienLee_al_cerrar_durante_el_envio_no_se_abre_otro_dialogo_con_el_error_de_la_primera_fila()
+    {
+        var pendiente = new TaskCompletionSource<RespuestaAccionTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var panorama = Panorama() with
+        {
+            Autorizacion = new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null, Guid.NewGuid()),
+        };
+        var doble = new QuienLeeDoble(panorama) { RespuestaRevocar = pendiente.Task };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        var otraFila = $"tr[data-cliente='{ClienteRevocadoId}'] .req-accion button";
+
+        cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] .req-accion button").Click();
+        var envio = cut.Find("[role=dialog] .boton-destructivo").ClickAsync(new MouseEventArgs());
+        try
+        {
+            cut.WaitForAssertion(() => doble.Revocados.Should().Equal(OtroClienteEmpresarialId));
+            cut.Find("[role=dialog] .modal-cerrar").Click();
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            cut.Find(otraFila).Click();
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            cut.Find(".ql-autorizacion button").Click();
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+        }
+        finally
+        {
+            pendiente.SetResult(new RespuestaAccionTec(ResultadoAccionTec.Error, "Error de la primera fila"));
+            await envio;
+        }
+
+        cut.Find("[role=alert]").TextContent.Should().Contain("Error de la primera fila");
+        cut.Find(otraFila).Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+    }
+
     [Fact]
     public void QuienLee_un_fallo_de_negocio_al_revocar_muestra_su_motivo_y_recarga_el_panorama()
     {
         var doble = new QuienLeeDoble(Panorama())
         {
-            RespuestaRevocar = new RespuestaAccionTec(ResultadoAccionTec.Error, "Ya habías revocado la lectura a este Cliente."),
+            RespuestaRevocar = Task.FromResult(new RespuestaAccionTec(ResultadoAccionTec.Error, "Ya habías revocado la lectura a este Cliente.")),
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
@@ -756,6 +826,9 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L.")).QuerySelectorAll("button")
             .Single(b => b.TextContent.Trim() == "Autorizar").Click();
 
+        doble.Restablecidos.Should().BeEmpty();
+        cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
+        cut.Find("[role=dialog] .boton-primario, [role=alertdialog] .boton-primario").Click();
         doble.Restablecidos.Should().Equal((ClienteRevocadoId, RevocacionMostradaId));
     }
 

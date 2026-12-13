@@ -19,9 +19,12 @@ public enum ResultadoDecisionContratoTec
     Rechazado,
 
     /// <summary>
-    /// La función devolvió NULL: el contrato no existe, el Tenant TEC del contexto no tiene una Participación visible, ya no está
-    /// Pendiente de confirmar, el Tenant TCE no tiene la línea Inbound vigente (DN-7) o, al aceptar, el par Tenant TEC–Tenant
-    /// TCE está rechazado (regla n.º 2, R1-05). No cambió nada.
+    /// La función devolvió NULL. El contrato no existe o ya no está Pendiente de confirmar, el Tenant TEC del contexto
+    /// no tiene una Participación visible, el Tenant TCE no tiene la línea Inbound vigente (DN-7) o, al aceptar,
+    /// el par Tenant TEC–Tenant TCE está rechazado (regla n.º 2, R1-05). No cambió nada.
+    /// Además de la Participación visible, se sigue exigiendo que <c>TenantContratistaId</c> del contrato identifique
+    /// al Tenant TEC del contexto. El disparador <c>TR_ParticipacionesContratoAcceso_TenantContratista</c> impide que
+    /// ese identificador difiera entre el contrato y la Participación de la Empresa contratista.
     /// </summary>
     NadaQueDecidir,
 

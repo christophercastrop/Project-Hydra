@@ -455,15 +455,16 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         (await Contratos()).Should().BeEmpty("una participación Anulada nunca da lectura, tampoco con el alta ya pasada");
 
         // La Empresa contratista vuelve con una participación nueva: nace con el Tenant TEC del contrato (disparador de la parte 2b1).
-        await Participaciones(
+        Task NuevaParticipacionActiva() => Participaciones(
             $"""
             INSERT INTO public."ParticipacionesContratoAcceso"
                 ("Id", "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", "Estado", "FechaAlta", "TenantId",
                  "Version", "CreadoEnUtc", "EstaEliminado")
             SELECT gen_random_uuid(), "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", 'Activa', {hoy}, "TenantId",
                    gen_random_uuid(), now(), false
-              FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato
+              FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Anulada'
             """);
+        await NuevaParticipacionActiva();
         (await Contratos()).Should().Equal([_activo], "la participación nueva, Activa desde hoy, vuelve a dar lectura");
         (await leer(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty("y solo a su Tenant TEC");
 
@@ -476,7 +477,12 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         if (diasHastaRetirada == 0)
             (await Contratos()).Should().BeEmpty("el día de su retirada la Participación deja de contar");
         else
+        {
             (await Contratos()).Should().Equal([_activo], "una retirada con efecto mañana aún permite ver el contrato");
+            await NuevaParticipacionActiva();
+            (await Contratos()).Should().Equal([_activo],
+                "la Participación Retirada con efecto mañana y la Activa desde hoy dan una sola fila del contrato");
+        }
 
         (await EstadoDelContratoAsync(_activo)).Should().Be(("Activo", false, false, (Guid?)_tec.Id),
             "control: el contrato sigue Activo, sin cierre, sin baja y con su columna en el Tenant TEC; lo decide la participación");

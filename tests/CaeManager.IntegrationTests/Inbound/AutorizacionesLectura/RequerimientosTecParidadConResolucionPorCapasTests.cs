@@ -22,21 +22,17 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
-/// Paridad de la regla de capas entre la base y el dominio (decisión X-2, opción A; segundo corte del 2026-12-04): la regla vive
-/// dos veces, en plpgsql (<c>app_inbound_tec_requerimientos()</c>, migración
-/// <c>LecturaRequerimientosTecConInclusionesYEquivalencias</c>) y en C# (<see cref="ResolucionRequisitosPorCapas"/>, la que usa
+/// Paridad de la regla de capas entre la base y el dominio (decisión X-2, opción A): la regla vive
+/// dos veces, en plpgsql (<c>app_inbound_tec_requerimientos()</c>) y en C# (<see cref="ResolucionRequisitosPorCapas"/>, la que usa
 /// la aptitud del Tenant TCE a través de <c>ValoradorRequisitoInbound</c>), y esta prueba vigila que no se separen. Sobre una
 /// sola siembra, lo que la función devuelve leída con <c>cae_app_runtime</c> y el contexto firmado del Tenant TEC se compara con
 /// lo que resuelve el dominio sobre los mismos datos, cargados con el contexto del Tenant TCE: por cada contrato de acceso y
 /// nivel (de plantilla o de un «Incluir»), la entidad, el tipo de documento, la capa, las vigencias, la tolerancia, el bloqueo y
 /// los nombres de los tipos equivalentes; y, por cada Trabajador del Tenant TEC, los niveles que un «No aplica» le quita.
 /// <para>
-/// Las capas que alcanzan a cada contrato se seleccionan aquí con el mismo criterio que <c>ValoradorRequisitoInbound</c>
-/// (privado en Application): la plantilla activa del Centro, las exigencias de su Cliente empresarial, las de sus Actividades y
-/// las de sus riesgos Validados, con los requisitos activos que no son de un vehículo o máquina (el valorador los excluye al
-/// cargar; la función no los filtra, y esta siembra no tiene ninguno). La resolución, que es lo que se vigila, es la de Domain
-/// sin copiar nada; la selección de capas, en cambio, es una copia: si el criterio privado del valorador cambia, esta prueba no
-/// lo detecta.
+/// <see cref="ValoradorRequisitoInbound.ExigidosAsync"/> carga las capas y filtra las equivalencias como en la aptitud.
+/// <see cref="ExigenciasDelCentro.Resolver"/> conserva incluso los requisitos sin niveles tras un «No aplica».
+/// La siembra no incluye requisitos de vehículo o máquina, que el valorador excluye al cargar.
 /// </para>
 /// <para>
 /// Lo que el dominio no deja crear (un «Modificar» que relaja un N1, vigencias ya vencidas, borrados lógicos) se fuerza al final
@@ -53,7 +49,9 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// devuelve la máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
 /// </para>
 /// <para>
-/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>): ninguna divergencia conocida. Una Actividad cerrada, una anulada
+/// Si se archiva el tipo propio o el equivalente, el valorador conserva la equivalencia solo para el bloqueo.
+/// Aquí se comparan los tipos que acreditan el requisito, que conserva su tipo propio.
+/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>). Una Actividad cerrada, una anulada
 /// y una que empieza después de hoy no las cuenta ninguna de las dos reglas desde L3 (la aptitud las filtra con
 /// <c>ValoradorRequisitoInbound.ActividadCuentaEn</c>, que esta prueba usa para cargar las capas): entran en la comparación y
 /// las fija además <see cref="Una_Actividad_que_no_cuenta_hoy_no_la_exigen_ni_la_resolucion_ni_la_funcion"/>, con un contrato
@@ -543,6 +541,37 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         noBloquea.NoAplicaQuitaUnBloqueo.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("equivalente activo")]
+    [InlineData("equivalencia activa")]
+    public async Task Archivar_el_tipo_equivalente_o_el_propio_conserva_el_requisito_y_excluye_las_equivalencias_afectadas(string clave)
+    {
+        const string requisito = "equivalencia activa";
+        async Task<Leida> LeerRequisitoAsync() =>
+            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec))
+                .Single(f => f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos[requisito]);
+
+        (await LeerRequisitoAsync()).TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo", "Tipo equivalente activo 2");
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var tipoId = _tipos[clave];
+            var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == tipoId);
+            tipo.Archivar(null);
+            await contexto.SaveChangesAsync();
+        }
+
+        var leido = await LeerRequisitoAsync();
+        leido.TipoDocumentoId.Should().Be(_tipos[requisito]);
+        if (clave == requisito)
+            leido.TiposEquivalentesNombres.Should().BeEmpty("el tipo propio archivado descarta ambas equivalencias");
+        else
+            leido.TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo 2");
+
+        var dominio = Resolver(await CargarComoTceAsync(_tec.Id), sujetoId: null)
+            .Single(n => n.Contrato == _espana && n.Clave == requisito);
+        Niveles([leido]).Single().Should().Be(dominio, "el archivo debe excluir las mismas equivalencias en ambas lecturas");
+    }
+
     [Fact]
     public async Task Una_equivalencia_activa_sale_como_texto_y_no_cambia_lo_que_se_pide()
     {
@@ -571,28 +600,27 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     [Theory]
     [InlineData("equivalente activo")]
     [InlineData("equivalencia activa")]
-    public async Task Archivar_el_tipo_equivalente_o_el_propio_conserva_el_requisito_y_excluye_las_equivalencias_afectadas(string clave)
+    public async Task El_valorador_del_Tenant_TCE_descarta_solo_las_equivalencias_afectadas_por_el_archivo(string clave)
     {
-        const string requisito = "equivalencia activa";
-        async Task<Leida> LeerRequisitoAsync() =>
-            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec))
-                .Single(f => f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos[requisito]);
-
-        (await LeerRequisitoAsync()).TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo", "Tipo equivalente activo 2");
-        await using (var contexto = Contexto(_tce.Id))
+        await using (var escritura = Contexto(_tce.Id))
         {
             var tipoId = _tipos[clave];
-            var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == tipoId);
-            tipo.Archivar(null);
-            await contexto.SaveChangesAsync();
+            var tipo = await escritura.TiposDocumento.SingleAsync(t => t.Id == tipoId);
+            tipo.Archivar(sustituto: null);
+            await escritura.SaveChangesAsync();
         }
 
-        var leido = await LeerRequisitoAsync();
-        leido.TipoDocumentoId.Should().Be(_tipos[requisito]);
-        if (clave == requisito)
-            leido.TiposEquivalentesNombres.Should().BeEmpty("el tipo propio archivado descarta ambas equivalencias");
-        else
-            leido.TiposEquivalentesNombres.Should().Equal("Tipo equivalente activo 2");
+        await using var lectura = Contexto(_tce.Id);
+        var contrato = await lectura.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _espana);
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            lectura, lectura, lectura, contrato.CentroId, [contrato], _hoy, false, CancellationToken.None);
+        var pedido = exigencias.Pedidos(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, null)
+            .Single(r => r.TipoDocumentoId == _tipos["equivalencia activa"]);
+
+        var esperados = new List<Guid> { pedido.TipoDocumentoId };
+        if (clave == "equivalente activo")
+            esperados.Add(_tipos["equivalente activo 2"]);
+        pedido.Niveles.Single().TiposQueLoCubren.Should().BeEquivalentTo(esperados);
     }
 
     [Fact]
@@ -768,8 +796,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 
     /// <summary>Lo que la resolución lee, cargado con el contexto del Tenant TCE para los contratos en que participa un Tenant TEC.</summary>
     private sealed record DatosTce(
-        List<ContratoAcceso> Contratos, Dictionary<Guid, List<RequisitoEnCapa>> CapasPorContrato, List<ExcepcionRequisito> Excepciones,
-        List<EquivalenciaDocumental> Equivalencias, List<AjusteRequisitoContrato> Ajustes, Dictionary<Guid, string> NombresTipo);
+        List<ContratoAcceso> Contratos, ExigenciasDelCentro Exigencias, List<AjusteRequisitoContrato> Ajustes);
 
     private static string Vigencias(IEnumerable<VigenciaNivel> vigencias) =>
         string.Join(" | ", vigencias.Select(v => $"{v.Modo}:{v.Meses}").Distinct().Order(StringComparer.Ordinal));
@@ -796,10 +823,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             yield return new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(fila.ModoVigenciaAdicional), fila.VigenciaMesesAdicional);
     }
 
-    private IReadOnlyList<RequisitoEfectivo> ResolverContrato(DatosTce datos, ContratoAcceso contrato, EntidadRequisito entidad, Guid? sujetoId) =>
-        ResolucionRequisitosPorCapas.ResolverConNoAplica(
-            datos.CapasPorContrato[contrato.Id], contrato.Id, contrato.PaisEmpresaContratista, datos.Excepciones, datos.Equivalencias,
-            datos.Ajustes, entidad, entidad == EntidadRequisito.Empresa ? null : sujetoId, tipoContratacion: null, _hoy);
+    private static IReadOnlyList<RequisitoEfectivo> ResolverContrato(DatosTce datos, ContratoAcceso contrato, EntidadRequisito entidad, Guid? sujetoId) =>
+        datos.Exigencias.Resolver(contrato.Id, contrato.PaisEmpresaContratista, entidad, entidad == EntidadRequisito.Empresa ? null : sujetoId);
 
     /// <summary>
     /// Los niveles que la resolución exige en cada contrato y entidad. Sin modelo de contratación, como la aptitud. El nivel de
@@ -819,7 +844,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                nivel.Requisito is { } requisito ? Clave(requisito.Id) : Clave(Inclusion(datos, contrato.Id, efectivo.TipoDocumentoId)),
                efectivo.Entidad.ToString(), efectivo.TipoDocumentoId, nivel.Capa?.ToString() ?? CapaIncluidoEnContrato,
                Vigencias(nivel.Vigencias), nivel.ToleranciaDias, nivel.BloqueaAcceso,
-               Equivalentes(nivel.TiposQueLoCubren.Where(t => t != efectivo.TipoDocumentoId).Select(t => datos.NombresTipo[t]))),
+               Equivalentes(nivel.TiposQueLoCubren.Where(t => t != efectivo.TipoDocumentoId).Select(t => datos.Exigencias.Tipo(t)!.Nombre))),
     ];
 
     private Guid Inclusion(DatosTce datos, Guid contrato, Guid tipo) =>
@@ -847,43 +872,14 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             .Where(c => c.Participaciones.Any(p => p.TenantContratistaId == tenantTec && p.VigenteEn(_hoy)))
             .ToList();
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var contratoPorId = contratos.ToDictionary(c => c.Id);
-        // La regla de vigencia de la Actividad es la de la aptitud, no una copia: si cambia, esta prueba lo ve.
-        var actividades = (await contexto.ActividadesContrato.AsNoTracking().Where(a => contratoIds.Contains(a.ContratoAccesoId))
-                .ToListAsync())
-            .Where(a => ValoradorRequisitoInbound.ActividadCuentaEn(
-                a, contratoPorId[a.ContratoAccesoId], _hoy, ignorarInicioDelContrato: false))
-            .ToLookup(a => a.ContratoAccesoId, a => a.ActividadId);
-        var riesgos = (await contexto.RiesgosContrato.AsNoTracking().Where(r => contratoIds.Contains(r.ContratoAccesoId) && r.Validado)
-                .ToListAsync())
-            .ToLookup(r => r.ContratoAccesoId, r => r.RiesgoId);
-        var plantillas = await contexto.PlantillasRequisitos.AsNoTracking().Where(p => p.Activa).ToDictionaryAsync(p => p.Id);
-        // Copia del criterio privado de ValoradorRequisitoInbound (también excluye al cargar los de vehículo o máquina): si ese
-        // criterio cambia, esta prueba no lo ve.
-        var requisitos = await contexto.RequisitosPlantilla.AsNoTracking()
-            .Where(r => r.Activo && r.Entidad != EntidadRequisito.VehiculoOMaquina).ToListAsync();
+        var centroId = contratos.Select(c => c.CentroId).Distinct().Single();
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            contexto, contexto, contexto, centroId, contratos, _hoy, ignorarInicioDelContrato: false, CancellationToken.None);
 
-        bool Alcanza(PlantillaRequisitos p, ContratoAcceso c) => p.Tipo switch
-        {
-            TipoPlantillaRequisitos.DeCentro => p.CentroId == c.CentroId,
-            TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => p.ClienteEmpresarialId == c.ClienteEmpresarialId,
-            TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } actividad && actividades[c.Id].Contains(actividad),
-            TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } riesgo && riesgos[c.Id].Contains(riesgo),
-            _ => false,
-        };
-        var capas = contratos.ToDictionary(
-            c => c.Id,
-            c => requisitos
-                .Where(r => plantillas.TryGetValue(r.PlantillaId, out var p) && Alcanza(p, c))
-                .Select(r => new RequisitoEnCapa(r, plantillas[r.PlantillaId].Tipo))
-                .ToList());
-
-        return new DatosTce(
-            contratos, capas,
-            await contexto.ExcepcionesRequisito.AsNoTracking().Where(e => contratoIds.Contains(e.ContratoAccesoId)).ToListAsync(),
-            await contexto.EquivalenciasDocumentales.AsNoTracking().ToListAsync(),
-            await contexto.AjustesRequisitoContrato.AsNoTracking().Where(a => contratoIds.Contains(a.ContratoAccesoId)).ToListAsync(),
-            await contexto.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Nombre));
+        // Solo para identificar el nivel «Incluir» por el id del ajuste que devuelve la función.
+        var ajustes = await contexto.AjustesRequisitoContrato.AsNoTracking()
+            .Where(a => contratoIds.Contains(a.ContratoAccesoId)).ToListAsync();
+        return new DatosTce(contratos, exigencias, ajustes);
     }
 
     private async Task<List<Leida>> LeerComoRuntimeAsync(Guid tenant, Guid usuario)

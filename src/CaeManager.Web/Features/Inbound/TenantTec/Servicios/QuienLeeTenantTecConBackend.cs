@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
@@ -34,6 +35,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         [ConsentimientoLecturaErrores.TextoCambiado.Codigo] = "QlTextoCambiado",
         [ConsentimientoLecturaErrores.LecturaYaRevocada.Codigo] = "QlErrorYaRevocada",
         [ConsentimientoLecturaErrores.SinRevocacion.Codigo] = "QlErrorSinRevocacion",
+        [ConsentimientoLecturaErrores.DecisionCambiada.Codigo] = "QlErrorDecisionCambiada",
+        [ConsentimientoLecturaErrores.SinConsentimiento.Codigo] = "QlErrorSinConsentimiento",
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "QlErrorSinContrato",
         [AutorizacionLecturaAutoridad.SoloAdministrador.Codigo] = "QlErrorSinPermiso",
         // B9-2: el Administrador que opera la organización desde otra (Operador CAE externo, encargo) no la decide.
@@ -59,10 +62,22 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             consentimiento?.ConsentimientoId,
             consentimiento?.OtorgadoEnUtc);
 
+        // La confirmación sigue distinguiendo al Tenant TCE aunque su lectura pase al grupo de revocadas.
+        var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null).ToList();
+        var confirmaciones = FechasVisibles(anonimas.Select(t => t.ConfirmadaEnUtc));
+        var revocaciones = FechasVisibles(anonimas.Select(t => t.RevocadaEnUtc));
+        var sinNombre = anonimas
+            .GroupBy(t => RotuloSinNombre(t, autorizacion.Fecha, confirmaciones, revocaciones))
+            .SelectMany(grupo => grupo.OrderBy(t => t.TenantTceId).Select((t, indice) => new
+            {
+                t.TenantTceId,
+                Rotulo = grupo.Count() == 1 ? grupo.Key : textos["QlLecturaOrdinal", grupo.Key, indice + 1].Value,
+            }))
+            .ToDictionary(t => t.TenantTceId, t => t.Rotulo);
         var clientes = panorama.TenantsTce
             .Select(t => new LecturaClienteTec(
                 t.TenantTceId,
-                t.Nombre ?? textos["QlClienteSinNombre"].Value,
+                t.Nombre ?? sinNombre[t.TenantTceId],
                 t.Contratos.Count(c => c.EnVigor),
                 t.Contratos.Where(c => c.EnVigor && c.CentroNombre is not null)
                     .Select(c => c.CentroNombre!).Distinct().ToList(),
@@ -83,6 +98,52 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
+    private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas)
+    {
+        var visibles = new Dictionary<DateTime, string>();
+        foreach (var dia in fechas.OfType<DateTime>().GroupBy(utc => DateOnly.FromDateTime(APeninsular(utc))))
+        {
+            if (dia.Count() == 1)
+            {
+                visibles[dia.Single()] = PresentacionTenantTec.Fecha(dia.Key);
+                continue;
+            }
+
+            // Solo un empate de instantes justifica el ordinal, incluso cuando se repite la hora en octubre.
+            foreach (var minuto in dia.Distinct().GroupBy(PresentacionTenantTec.FechaHoraPeninsular))
+            {
+                var mostrarSegundos = minuto.Count() > 1;
+                foreach (var utc in minuto)
+                {
+                    var local = APeninsular(utc);
+                    var hora = minuto.Key;
+                    if (mostrarSegundos)
+                        hora += local.ToString("':'ss.FFFFFFF", System.Globalization.CultureInfo.InvariantCulture);
+                    if (DiaDeNegocio.Zona.IsAmbiguousTime(local))
+                    {
+                        var desfase = DiaDeNegocio.Zona.GetUtcOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+                        hora += $" (UTC+{desfase:hh\\:mm})";
+                    }
+                    visibles[utc] = hora;
+                }
+            }
+        }
+        return visibles;
+    }
+
+    private string RotuloSinNombre(TenantTceQuienLeeDto t, DateOnly? autorizacion,
+        IReadOnlyDictionary<DateTime, string> confirmaciones, IReadOnlyDictionary<DateTime, string> revocaciones)
+    {
+        var partes = new List<string> { textos["QlClienteSinNombre"].Value };
+        if (autorizacion is { } fecha)
+            partes.Add(textos["QlAutorizacionEl", PresentacionTenantTec.Fecha(fecha)].Value);
+        if (t.ConfirmadaEnUtc is { } confirmada)
+            partes.Add(textos["QlConfirmadoEl", confirmaciones[confirmada]].Value);
+        if (t.RevocadaEnUtc is { } revocada)
+            partes.Add(textos["QlRevocadoEl", revocaciones[revocada]].Value);
+        return string.Join(" · ", partes);
+    }
+
     public async Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
         string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default)
     {
@@ -101,6 +162,9 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
     public async Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         Traducir(await mediator.Send(new RevocarLecturaTenantTceCommand(clienteEmpresarialId), ct));
+
+    public async Task<RespuestaAccionTec> RevocarAutorizacionUnicaAsync(Guid consentimientoId, CancellationToken ct = default) =>
+        Traducir(await mediator.Send(new RevocarConsentimientoLecturaCommand(consentimientoId), ct));
 
     private RespuestaAccionTec Traducir(Result resultado)
     {

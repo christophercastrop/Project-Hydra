@@ -18,7 +18,7 @@ public sealed record ContratoVinculadoTecDto(
     DateOnly? FechaCierreReal);
 
 /// <summary>
-/// Los contratos de acceso de los Tenants TCE vinculados con el Tenant TEC activo, en cualquier estado. Viven en los
+/// Los contratos de acceso visibles por Participación del Tenant TEC activo, sin filtrar por el estado del contrato. Viven en los
 /// Tenants TCE y RLS los oculta, como debe, a la conexión del Tenant TEC: los da la función <c>SECURITY DEFINER</c>
 /// <c>app_inbound_tec_contratos_vinculados()</c>, que toma el Tenant TEC del contexto firmado (B-09a2) y solo lista los
 /// de Tenants TCE con la línea Inbound vigente en los que ese Tenant TEC tiene una Participación sin eliminar,

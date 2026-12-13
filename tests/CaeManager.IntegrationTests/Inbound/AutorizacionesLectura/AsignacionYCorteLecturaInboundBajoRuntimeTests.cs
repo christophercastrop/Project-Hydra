@@ -439,9 +439,10 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id, _adminTce))
         {
             // La aplicación solo registra retiradas hasta hoy. La base admite también una con efecto mañana.
+            var fechaRetirada = DiaDeNegocio.Hoy().AddDays(diasHastaRetirada);
             (await contexto.ParticipacionesContratoAcceso.Where(p => p.ContratoAccesoId == _pendiente)
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.Estado, EstadoParticipacionContrato.Retirada)
-                    .SetProperty(p => p.FechaRetirada, _hoy.AddDays(diasHastaRetirada))
+                    .SetProperty(p => p.FechaRetirada, fechaRetirada)
                     .SetProperty(p => p.RetiradaPorUsuarioId, _adminTce)
                     .SetProperty(p => p.RetiradaEnUtc, DateTime.UtcNow))).Should().Be(1);
         }

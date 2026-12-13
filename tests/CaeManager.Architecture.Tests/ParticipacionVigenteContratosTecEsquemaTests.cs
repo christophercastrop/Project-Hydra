@@ -27,7 +27,9 @@ public class ParticipacionVigenteContratosTecEsquemaTests
     private static string Where(string cuerpo)
     {
         var normalizado = Normalizar(cuerpo);
-        var inicio = normalizado.IndexOf("WHERE c.\"TenantContratistaId\"", StringComparison.Ordinal);
+        var desde = normalizado.IndexOf("FROM public.\"ContratosAcceso\" c", StringComparison.Ordinal);
+        desde.Should().BeGreaterThan(-1);
+        var inicio = normalizado.IndexOf("WHERE ", desde, StringComparison.Ordinal);
         inicio.Should().BeGreaterThan(-1);
         return normalizado[inicio..normalizado.IndexOf(" ORDER BY ", inicio, StringComparison.Ordinal)];
     }
@@ -57,13 +59,17 @@ public class ParticipacionVigenteContratosTecEsquemaTests
     }
 
     [Fact]
-    public void Lista_los_mismos_contratos_que_contratos_vinculados_y_solo_devuelve_el_id_y_un_booleano()
+    public void La_vigencia_usa_la_columna_de_compatibilidad_y_la_lista_exige_Participacion_visible_con_los_demas_filtros_comunes()
     {
         var cuerpo = Cuerpo(Funcion, "app_inbound_tec_participacion_vigente");
-        var vinculados = Cuerpo(AnadeAsignacionYCorteLecturaInbound.FuncionesTec, "app_inbound_tec_contratos_vinculados");
+        var migracion = new ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec();
+        var vinculados = Cuerpo(migracion.UpOperations.OfType<SqlOperation>().First().Sql, "app_inbound_tec_contratos_vinculados");
 
-        Where(cuerpo).Should().Be(Where(vinculados),
-            "el panel cruza las dos listas por contrato: el mismo filtro de Tenant TEC, baja y línea Inbound del Tenant TCE");
+        var compatibilidad = Where(cuerpo);
+        compatibilidad.Should().StartWith("WHERE c.\"TenantContratistaId\" = v_tec AND ");
+        Where(vinculados).Should().Be(compatibilidad.Replace(LecturaInboundPorParticipacion.FiltroPorContrato,
+            Normalizar(LecturaInboundPorParticipacion.ParticipacionVisibleDelTenantTec), StringComparison.Ordinal),
+            "solo cambia el vínculo del Tenant TEC, se conservan los filtros de otro Tenant, baja y línea Inbound");
         Normalizar(cuerpo).Should()
             .Contain("RETURNS TABLE(\"ContratoAccesoId\" uuid, \"ParticipacionVigente\" boolean)")
             .And.Contain("v_tec := public.app_ctx_tenant_id();")

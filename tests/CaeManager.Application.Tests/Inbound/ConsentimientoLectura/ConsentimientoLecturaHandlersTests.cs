@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerL
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
@@ -603,6 +604,54 @@ public class ConsentimientoLecturaHandlersTests
 
     // ── Panorama ──────────────────────────────────────────────────────────────────────
 
+    private Task<bool> MenuAsync() =>
+        new TieneContratoAccesoVinculadoQueryHandler(_lector, new AutorizacionInboundQuePermite(), new QueryContextFalso(_repositorio))
+            .Handle(new TieneContratoAccesoVinculadoQuery(), default);
+
+    [Fact]
+    public async Task Sin_contratos_la_autorizacion_unica_se_puede_ver_y_revocar_y_solo_la_vigente_abre_el_menu()
+    {
+        _lector.Contratos.Clear();
+        var admin = Admin();
+        var vigente = PrepararConsentimiento();
+        (await MenuAsync()).Should().BeTrue();
+        var panorama = await Quien(admin, new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), default);
+        panorama!.TenantsTce.Should().BeEmpty();
+        panorama.Consentimiento!.ConsentimientoId.Should().Be(vigente.Id);
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(panorama.Consentimiento.ConsentimientoId), default))
+            .EsExitoso.Should().BeTrue();
+        (await MenuAsync()).Should().BeFalse();
+
+        var revocacion = PrepararRevocacionVigente(_otroTce);
+        (await MenuAsync()).Should().BeTrue("todavía se puede restablecer");
+        revocacion.Restablecer(Guid.NewGuid(), DateTime.UtcNow);
+        (await MenuAsync()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_contrato_ni_consentimiento_basta_la_relacion_propia_que_permite_revocar(bool porConfirmacion)
+    {
+        if (porConfirmacion)
+            _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        else
+        {
+            Asignar(_tenantTce, _lector.Contratos.Single(), NuevoTrabajador());
+            _repositorio.Asignaciones.Single().Retirar(Guid.NewGuid(), DateTime.UtcNow);
+        }
+        _lector.Contratos.Clear();
+
+        (await MenuAsync()).Should().BeTrue();
+        var admin = Admin();
+        var panorama = await Quien(admin, new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), default);
+        var tce = panorama!.TenantsTce.Should().ContainSingle().Subject;
+        tce.TenantTceId.Should().Be(_tenantTce);
+        tce.Contratos.Should().BeEmpty();
+        (await RevocarTce(admin).Handle(new RevocarLecturaTenantTceCommand(tce.TenantTceId), default))
+            .EsExitoso.Should().BeTrue();
+    }
+
     [Fact]
     public async Task El_panorama_da_el_consentimiento_visto_y_cada_Tenant_TCE_con_su_revocacion_confirmacion_y_contratos()
     {
@@ -678,6 +727,8 @@ public class ConsentimientoLecturaHandlersTests
 
         var tce = panorama!.TenantsTce.Should().ContainSingle().Subject;
         tce.Estado.Should().Be(esperado);
+        (tce.ConfirmadaEnUtc is not null).Should().Be(caso is not (Caso.SinConfirmar or Caso.Rechazado),
+            "rechazar al Tenant TCE no es darle una confirmación");
         (tce.RevocadaEnUtc is not null).Should().Be(caso == Caso.Revocada, "la revocación se conserva aparte para poder restablecerla");
     }
 
@@ -748,7 +799,8 @@ public class ConsentimientoLecturaHandlersTests
         _lector.Contratos.Add(sinParticipacion);
         _lector.ContratosSinLecturaActual.Add(sinParticipacion.ContratoAccesoId);
         PrepararConsentimiento();
-        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        var confirmadaEn = DateTime.UtcNow.AddDays(-3);
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), confirmadaEn));
         Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
 
         var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
@@ -762,7 +814,13 @@ public class ConsentimientoLecturaHandlersTests
 
         _lector.Contratos.Clear();
         var recarga = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
-        recarga!.TenantsTce.Should().BeEmpty("las asignaciones y la confirmación no restituyen un contrato oculto");
+        var revocable = recarga!.TenantsTce.Should().ContainSingle().Subject;
+        revocable.TenantTceId.Should().Be(_tenantTce);
+        revocable.Nombre.Should().BeNull();
+        revocable.ConfirmadaEnUtc.Should().Be(confirmadaEn);
+        revocable.Contratos.Should().BeEmpty();
+        revocable.TrabajadoresAsignados.Should().Be(0);
+        revocable.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
 
         // Control: con la Participación vigente, el mismo contrato da lectura y cuenta su Trabajador.
         _lector.Contratos.Add(sinParticipacion);

@@ -247,8 +247,8 @@
             }
         }
 
-        // Gate del grupo «Mis Clientes» (Tenant TEC, bloqueo n.º 4, opción A): al menos un contrato de acceso vinculado con el
-        // Tenant activo, en cualquier estado (IEsTenantTecInbound). Independiente de la línea Inbound; misma forma y mismo fallo cerrado.
+        // «Mis Clientes» se conserva si el Tenant TEC tiene contratos visibles o lectura documental que gestionar.
+        // IEsTenantTecInbound es independiente de la línea Inbound y falla cerrado.
         var esTenantTecInbound = false;
         if (Servicios.GetService<IEsTenantTecInbound>() is { } tenantTec)
         {

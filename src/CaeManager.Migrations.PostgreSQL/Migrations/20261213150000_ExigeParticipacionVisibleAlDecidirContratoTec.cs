@@ -8,6 +8,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
     /// El Tenant TEC solo puede decidir mientras su Participación siga visible en la lista de contratos vinculados.
+    /// Se sigue exigiendo que <c>TenantContratistaId</c> del contrato identifique al mismo Tenant TEC.
+    /// El disparador <c>TR_ParticipacionesContratoAcceso_TenantContratista</c> impide que ese identificador
+    /// difiera entre el contrato y la Participación de la Empresa contratista.
     /// CREATE OR REPLACE conserva el propietario y los permisos de la función en ambos sentidos.
     /// </summary>
     public partial class ExigeParticipacionVisibleAlDecidirContratoTec : Migration
