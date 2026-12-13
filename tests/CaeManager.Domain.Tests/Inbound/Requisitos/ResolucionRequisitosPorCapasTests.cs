@@ -45,6 +45,20 @@ public class ResolucionRequisitosPorCapasTests
             capas, Contrato, pais, excepciones ?? [], equivalencias ?? [], ajustes ?? [], entidad, sujeto, tipoContratacion, Hoy);
 
     [Fact]
+    public void La_resolucion_del_contrato_no_reparte_el_nivel_por_puesto()
+    {
+        var tipo = Tipo();
+        var plantilla = PlantillaRequisitos.ParaPuesto(PuestoCatalogo.Nuevo("montaje", "Montaje"));
+        var individual = plantilla.AnadirRequisito(tipo, null, Basicos with { BloqueaAcceso = true });
+        var comun = _centro.AnadirRequisito(tipo, null, Basicos);
+
+        var resultado = Resolver([EnCapa(_centro, comun), EnCapa(plantilla, individual)], sujeto: Guid.NewGuid());
+
+        resultado.Should().ContainSingle().Which.Niveles.Should().ContainSingle().Which.Requisito.Should().Be(comun);
+        resultado.Single().BloqueaAcceso.Should().BeFalse();
+    }
+
+    [Fact]
     public void Un_tipo_que_piden_el_Centro_y_el_Cliente_sale_una_vez_con_sus_dos_niveles_y_bloquea_si_alguno_bloquea()
     {
         var tipo = Tipo();

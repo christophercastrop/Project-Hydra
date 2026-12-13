@@ -2143,13 +2143,16 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario ni usuarioActual: identidad propietaria (siembra y lectura de control). Con cualquiera de los dos:
     // cae_app_runtime con contexto firmado, salvo con propietarioFirmado: identidad propietaria con el mismo contexto firmado,
     // para las funciones que aún no conceden EXECUTE a cae_app_runtime (app_inbound_perfiles_del_contrato hasta la PR 2b).
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null, bool propietarioFirmado = false)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null,
+        bool propietarioFirmado = false, IActorAuditoria? actorAuditoria = null)
     {
         usuarioActual ??= usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (actorAuditoria is not null)
+            opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(actorAuditoria));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

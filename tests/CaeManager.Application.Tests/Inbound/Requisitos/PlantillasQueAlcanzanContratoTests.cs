@@ -83,6 +83,7 @@ public class PlantillasQueAlcanzanContratoTests
     [InlineData("de otro Centro")]
     [InlineData("de las exigencias de otro Cliente empresarial")]
     [InlineData("de una Actividad que el contrato no tiene")]
+    [InlineData("de un puesto individual")]
     [InlineData("de un riesgo del contrato sin validar")]
     [InlineData("de un riesgo que el contrato no tiene")]
     public async Task Una_plantilla_ajena_al_contrato_no_le_alcanza_ni_en_los_ajustes_ni_en_la_aptitud(string caso)
@@ -92,6 +93,7 @@ public class PlantillasQueAlcanzanContratoTests
             "de otro Centro" => PlantillaRequisitos.ParaCentro(Guid.NewGuid()),
             "de las exigencias de otro Cliente empresarial" => PlantillaRequisitos.ParaExigenciasDe(Guid.NewGuid()),
             "de una Actividad que el contrato no tiene" => PlantillaRequisitos.ParaActividad(_soldadura),
+            "de un puesto individual" => PlantillaRequisitos.ParaPuesto(PuestoCatalogo.Nuevo("montaje", "Montaje")),
             "de un riesgo del contrato sin validar" => ConRiesgo(_contrato, PlantillaRequisitos.ParaRiesgo(_altura), validado: false),
             _ => PlantillaRequisitos.ParaRiesgo(_altura),
         };

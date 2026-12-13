@@ -133,6 +133,8 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         var conPeriodo = ActividadesConPeriodo.ToDictionary(c => c, c => new ActividadCatalogo($"x2-{c.Replace(' ', '-')}", c));
         contexto.CatalogoActividades.AddRange(conPeriodo.Values);
         contexto.CatalogoRiesgos.AddRange(altura, electrico);
+        var puesto = PuestoCatalogo.Nuevo("x2-montaje", "Montaje");
+        contexto.CatalogoPuestos.Add(puesto);
 
         var tipos = new Dictionary<string, TipoDocumento>();
         // R-6 niega la tolerancia a un tipo que revela salud, y el constructor deja por defecto la categoría especial de salud:
@@ -150,7 +152,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         foreach (var clave in new[] { "centro", "actividad", "otra actividad", "riesgo validado", "riesgo propuesto", "no aplica todos",
                      "no aplica sujeto", "no aplica futuro", "modificado", "modificado futuro", "n1 endurece", "n1 relaja", "n1 incomparable",
-                     "modificado anulado", "incluido anulado", "permiso de trabajo" })
+                     "modificado anulado", "incluido anulado", "permiso de trabajo", "puesto" })
             Tipo(clave);
         foreach (var clave in ActividadesConPeriodo)
             Tipo(clave);
@@ -186,7 +188,9 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         Pedir(deAltura, "riesgo validado", Basicos);
         var deElectrico = PlantillaRequisitos.ParaRiesgo(electrico);
         Pedir(deElectrico, "riesgo propuesto", Basicos);
-        contexto.PlantillasRequisitos.AddRange(deCentro, deSoldadura, dePintura, deAltura, deElectrico);
+        var dePuesto = PlantillaRequisitos.ParaPuesto(puesto);
+        Pedir(dePuesto, "puesto", Basicos);
+        contexto.PlantillasRequisitos.AddRange(deCentro, deSoldadura, dePintura, deAltura, deElectrico, dePuesto);
         foreach (var (clave, actividad) in conPeriodo)
         {
             var dePeriodo = PlantillaRequisitos.ParaActividad(actividad);
@@ -306,6 +310,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             .And.NotContain(c => c.Clave == "actividad").And.NotContain(c => c.Clave == "riesgo validado");
         Capas(filas, _sinPais).Should().NotContain(c => c.Capa == "PorActividad" || c.Capa == "PorRiesgo");
         Capas(filas, _espana).Should().Contain(("centro", "DeCentro"), "la capa del Centro sigue contando");
+        filas.Should().NotContain(f => f.RequisitoId == _requisitos["puesto"], "el puesto nunca es una capa común del contrato");
     }
 
     [Theory]

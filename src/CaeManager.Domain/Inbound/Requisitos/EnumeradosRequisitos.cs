@@ -2,7 +2,7 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 
 /// <summary>
 /// Capa de la plantilla de requisitos del Tenant TCE (CA-1; plan backend Inbound § 2.3). Cada plantilla cuelga de una
-/// sola referencia: una Actividad o un riesgo del catálogo base, un Centro propio o un Cliente empresarial propio. Las
+/// sola referencia: una Actividad, un riesgo o un puesto del catálogo base, un Centro propio o un Cliente empresarial propio. Las
 /// capas se resuelven al leer (B-15), nunca se copian al contrato. Se guarda por nombre, con un CHECK que repite la lista.
 /// </summary>
 public enum TipoPlantillaRequisitos
@@ -16,6 +16,9 @@ public enum TipoPlantillaRequisitos
     /// presenta como obligación legal.
     /// </summary>
     ExigenciasClienteEmpresarial = 4,
+
+    /// <summary>Solo aporta requisitos individuales del Trabajador con ese puesto.</summary>
+    PorPuesto = 5,
 }
 
 /// <summary>

@@ -24,6 +24,7 @@ public class PlantillaRequisitosConfiguration : IEntityTypeConfiguration<Plantil
             t.HasCheckConstraint("CK_PlantillasRequisitos_Tipo", ContratoAccesoConfiguration.EnValoresDe<TipoPlantillaRequisitos>(Tipo));
             t.HasCheckConstraint(
                 "CK_PlantillasRequisitos_UnaReferenciaSegunTipo",
+                $"(\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorPuesto)}') = (\"{nameof(PlantillaRequisitos.PuestoId)}\" IS NOT NULL) " +
                 $"(\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorActividad)}') = (\"{nameof(PlantillaRequisitos.ActividadId)}\" IS NOT NULL) " +
                 $"AND (\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.PorRiesgo)}') = (\"{nameof(PlantillaRequisitos.RiesgoId)}\" IS NOT NULL) " +
                 $"AND (\"{Tipo}\" = '{nameof(TipoPlantillaRequisitos.DeCentro)}') = (\"{nameof(PlantillaRequisitos.CentroId)}\" IS NOT NULL) " +
@@ -40,6 +41,8 @@ public class PlantillaRequisitosConfiguration : IEntityTypeConfiguration<Plantil
         builder.Navigation(p => p.Requisitos).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         // Una plantilla activa por referencia y Tenant. La retirada no cuenta: deja crear la que la sustituye.
+        builder.HasIndex(p => new { p.TenantId, p.PuestoId }).IsUnique()
+            .HasFilter($"\"{nameof(PlantillaRequisitos.PuestoId)}\" IS NOT NULL AND \"{nameof(PlantillaRequisitos.Activa)}\"");
         builder.HasIndex(p => new { p.TenantId, p.ActividadId }).IsUnique()
             .HasFilter($"\"{nameof(PlantillaRequisitos.ActividadId)}\" IS NOT NULL AND \"{nameof(PlantillaRequisitos.Activa)}\"");
         builder.HasIndex(p => new { p.TenantId, p.RiesgoId }).IsUnique()
@@ -50,6 +53,7 @@ public class PlantillaRequisitosConfiguration : IEntityTypeConfiguration<Plantil
             .HasFilter($"\"{nameof(PlantillaRequisitos.ClienteEmpresarialId)}\" IS NOT NULL AND \"{nameof(PlantillaRequisitos.Activa)}\"");
 
         // El catálogo base es global (sin Tenant): FK simple. El Centro y el Cliente empresarial, del mismo Tenant.
+        builder.HasOne<PuestoCatalogo>().WithMany().HasForeignKey(p => p.PuestoId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ActividadCatalogo>().WithMany().HasForeignKey(p => p.ActividadId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<RiesgoCatalogo>().WithMany().HasForeignKey(p => p.RiesgoId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Centro>().WithMany()

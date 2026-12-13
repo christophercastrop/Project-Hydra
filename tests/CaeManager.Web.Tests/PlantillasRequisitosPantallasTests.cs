@@ -19,6 +19,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound;
+using CaeManager.Web.Features.Inbound.Plantillas;
 using CaeManager.Web.Features.Inbound.Plantillas.Pages;
 using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
 using FluentAssertions;
@@ -35,6 +36,10 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class PlantillasRequisitosPantallasTests : BunitContext
 {
+    [Fact]
+    public void El_selector_no_ofrece_la_capa_individual_por_puesto() =>
+        PlantillaRequisitosUi.Niveles.Should().NotContain(TipoPlantillaRequisitos.PorPuesto);
+
     private static readonly Guid PlantillaId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid ActividadId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid TipoLegalId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
