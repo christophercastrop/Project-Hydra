@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Inbound.Requisitos;
@@ -19,6 +20,7 @@ using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -380,6 +382,57 @@ public class NoAplicaRequisitoCommandsTests
 
     // ── Editar y retirar ─────────────────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData("Actividad anulada")]
+    [InlineData("plantilla retirada")]
+    [InlineData("requisito retirado")]
+    public async Task Editar_revalida_el_requisito_tras_el_bloqueo_y_no_amplia_un_No_aplica_que_ya_no_sale(string cambio)
+    {
+        var soldadura = new ActividadCatalogo("soldadura-b16", "Soldadura");
+        var actividad = cambio == "Actividad anulada"
+            ? ActividadContrato.Anadir(_contrato, soldadura, _usuario, Hoy.AddDays(1), Hoy)
+            : ActividadContrato.Anadir(_contrato.Id, soldadura, _usuario);
+        _contratosConsulta.ListaActividades.Add(actividad);
+        var plantilla = PlantillaRequisitos.ParaActividad(soldadura);
+        var requisito = Requisito(plantilla, _formacion, OrigenRequisito.Convenio);
+        _plantillas.Agregar(plantilla);
+        var excepcion = ExcepcionRequisito.Marcar(
+            _contrato.Id, requisito, null, "Tarea prevista", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario,
+            Hoy, Hoy.AddDays(7), Hoy);
+        _plantillasConsulta.Excepciones.Add(excepcion);
+
+        var editar = Editar();
+        if (cambio != "Actividad anulada")
+        {
+            // Un cierre con último día conserva el requisito incluso después de ese día.
+            actividad.Cerrar(_contrato, Hoy.AddDays(-1), "Tarea terminada", _usuario, Ahora.AddDays(-1).UtcDateTime);
+            var control = await editar.Handle(Edicion(excepcion, Hoy.AddDays(10)), CancellationToken.None);
+            control.EsExitoso.Should().BeTrue(control.Error.Mensaje);
+            excepcion.VigenteHasta.Should().Be(Hoy.AddDays(10));
+        }
+
+        var guardados = _unitOfWork.VecesGuardado;
+        var lectura = await Consulta().Handle(new ObtenerRequisitosNoAplicaContratoQuery(_contrato.Id), CancellationToken.None);
+        var leido = lectura!.Requisitos.Single(r => r.RequisitoId == requisito.Id).NoAplica.Single();
+        _contratos.CierreMientrasEspera = cambio switch
+        {
+            "Actividad anulada" => contrato => actividad.Anular(contrato, "Se cancela la tarea", _usuario, Ahora.UtcDateTime),
+            "plantilla retirada" => _ => plantilla.Retirar(),
+            "requisito retirado" => _ => plantilla.RetirarRequisito(requisito.Id),
+            _ => throw new ArgumentOutOfRangeException(nameof(cambio))
+        };
+
+        var resultado = await editar.Handle(
+            Edicion(excepcion, Hoy.AddDays(30)) with { Version = leido.Version, Motivo = "Ampliación" }, CancellationToken.None);
+
+        resultado.Error.Should().Be(NoAplicaRequisitoErrores.NoEncontrado);
+        excepcion.Motivo.Should().Be(leido.Motivo);
+        excepcion.VigenteHasta.Should().Be(leido.VigenteHasta);
+        excepcion.Version.Should().Be(leido.Version);
+        _unitOfWork.VecesGuardado.Should().Be(guardados);
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
     [Fact]
     public async Task Editar_con_fin_hoy_lo_retira_y_conserva_el_inicio()
     {
@@ -507,9 +560,18 @@ public class NoAplicaRequisitoCommandsTests
             _transaccion, _unitOfWork, usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
 
-    private EditarNoAplicaRequisitoCommandHandler Editar(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
-        new(_excepciones, _contratos, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _transaccion, _unitOfWork,
-            new RelojFijo(Ahora), autorizacion ?? new AutorizacionInboundQuePermite());
+    private ObtenerRequisitosNoAplicaContratoQueryHandler Consulta(
+        AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new(_contratosConsulta, _plantillasConsulta, _tipos, alcance ?? new AlcanceDatosServiceFalso(), new RelojFijo(Ahora),
+            autorizacion ?? new AutorizacionInboundQuePermite(), _documentos);
+
+    private EditarNoAplicaRequisitoCommandHandler Editar(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null)
+    {
+        alcance ??= new AlcanceDatosServiceFalso();
+        autorizacion ??= new AutorizacionInboundQuePermite();
+        return new(_excepciones, _contratos, _documentos, alcance, _transaccion, _unitOfWork,
+            new RelojFijo(Ahora), autorizacion, new EmisorRequisitosNoAplica(Consulta(alcance, autorizacion)));
+    }
 
     private static DbUpdateException Solape() => new("exclusión", new ExcepcionPostgres("23P01"));
 
@@ -596,4 +658,23 @@ public class NoAplicaRequisitoCommandsTests
     {
         public override DateTimeOffset GetUtcNow() => ahora;
     }
+}
+
+internal sealed class EmisorRequisitosNoAplica(ObtenerRequisitosNoAplicaContratoQueryHandler consulta) : ISender
+{
+    public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+        request is ObtenerRequisitosNoAplicaContratoQuery lectura
+            ? (Task<TResponse>)(object)consulta.Handle(lectura, cancellationToken)
+            : throw new NotSupportedException();
+
+    public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+        throw new NotSupportedException();
+
+    public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 }

@@ -399,6 +399,9 @@ public class ReglasDeNegocioSinCopiasTests
 
     private static readonly Dictionary<string, int> LectoresDeDocumentosSinFiltroOperativo = new()
     {
+        // Unicidad de la clave del PDF subido por el Tenant TEC: cuenta también el historial, porque un archivo ya referenciado por
+        // una versión sustituida no puede respaldar otro Documento. No decide estado ni cifras.
+        ["src/CaeManager.Application/Inbound/AutorizacionesLectura/Commands/SubirDocumentoRequerimientoTec/SubirDocumentoRequerimientoTecCommand.cs"] = 1,
         // --- El historial se ve a propósito (PR 9 del diseño: «Incluir historial»). La lista de Documentos
         //     (ObtenerDocumentosQuery) ya muestra solo los operativos desde la PR 4 (Renovar sustituye y el anterior
         //     pasaría a salir duplicado); la búsqueda global sigue sin filtrar hasta la PR 9. ---

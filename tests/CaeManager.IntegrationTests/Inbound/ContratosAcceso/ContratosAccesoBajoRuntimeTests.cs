@@ -36,6 +36,7 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly DateOnly _diaDeSiembra = DiaDeNegocio.Hoy();
     private readonly Tenant _propietario = new("Tenant propietario del Cliente empresarial");
     private readonly Tenant _ajeno = new("Tenant propietario ajeno");
     private readonly Guid _administrador = Guid.NewGuid();
@@ -52,7 +53,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = _diaDeSiembra;
         await using (var contexto = Contexto(_propietario.Id))
         {
             await contexto.Database.MigrateAsync();
@@ -514,7 +515,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         // Lo que vio Codex en la ronda 3: un contrato cuyo fin fue ayer se finaliza con cierre futuro (la ranura nueva lo
         // admite) y después el Actualizar de la ranura anterior, que no mira el cierre, amplía FechaFin. Sin el disparador,
         // la auxiliar volvería a dar lectura entre Tenants hasta el cierre.
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = _diaDeSiembra;
         await using (var contexto = Contexto(_propietario.Id, _administrador))
         {
             var caducado = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoCaducado);
@@ -721,7 +722,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Renovar_bajo_runtime_guarda_el_historial_y_otro_Tenant_no_lo_ve_ni_lo_escribe()
     {
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = _diaDeSiembra;
         await using (var contexto = Contexto(_propietario.Id, _administrador))
         {
             var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);

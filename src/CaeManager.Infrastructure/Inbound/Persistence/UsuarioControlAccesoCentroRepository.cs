@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Infrastructure.Persistence;
@@ -23,13 +24,11 @@ public class UsuarioControlAccesoCentroRepository(CaeManagerDbContext dbContext)
 
         // El mismo último movimiento que decide la salida, por Centro y Trabajador de cada Tenant TEC.
         var registros = dbContext.RegistrosAcceso;
+        var ordenados = registros.MasRecientesPrimero();
         var conEntrada = await registros
             .Where(e => centrosAsignados.Contains(e.CentroId) && e.Tipo == TipoRegistroAcceso.Entrada)
-            .Where(e => e.Id == registros
+            .Where(e => e.Id == ordenados
                 .Where(x => x.CentroId == e.CentroId && x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
-                .OrderByDescending(x => x.OcurridoEnUtc)
-                .ThenByDescending(x => x.RegistradoEnUtc)
-                .ThenByDescending(x => x.Id)
                 .Select(x => x.Id).First())
             .Select(e => e.CentroId).Distinct().ToListAsync(cancellationToken);
 
