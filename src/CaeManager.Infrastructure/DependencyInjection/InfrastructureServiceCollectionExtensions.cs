@@ -46,6 +46,7 @@ using CaeManager.Infrastructure.Email;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Importacion;
+using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Integraciones;
@@ -512,6 +513,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IProyectoTecnicoRepository, ProyectoTecnicoRepository>();
         services.AddScoped<IProyectoRequisitoRepository, ProyectoRequisitoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IContratoAccesoRepository, ContratoAccesoRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IInvitacionAltaTecRepository, InvitacionAltaTecRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.IPerfilTrabajadorRepository, PerfilTrabajadorRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IConsentimientoLecturaRepository, ConsentimientoLecturaRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IDecisionesTenantTecRepository, DecisionesTenantTecRepository>();
@@ -1205,6 +1207,18 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<SmtpEmailService>();
         services.AddScoped<IEmailService>(sp =>
             ActivatorUtilities.CreateInstance<GuardaEnvioEmailService>(sp, sp.GetRequiredService<SmtpEmailService>()));
+
+        services.Configure<OpcionesInvitacionAltaTec>(configuration.GetSection(OpcionesInvitacionAltaTec.Seccion));
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.ICorreoInvitacionAltaTec>(sp =>
+        {
+            var invitacion = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesInvitacionAltaTec>>().Value;
+            var alta = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaeManager.Application.AltaAutonoma.AltaAutonomaOptions>>().Value;
+            var smtp = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SmtpEmailOptions>>().Value;
+            return new CorreoInvitacionAltaTec(
+                sp.GetRequiredService<IEmailService>(),
+                invitacion.Habilitada && alta.Habilitada,
+                UrlBasePublica.Normalizar(smtp.UrlBasePublica, exigirHttps: !entorno.IsDevelopment()));
+        });
 
         // Guarda de envío (C-04, decisión D-2): cerrada por defecto en todo entorno, porque staging
         // arranca como Production. Vale para SMTP y para Microsoft 365. Un valor inválido impide arrancar.

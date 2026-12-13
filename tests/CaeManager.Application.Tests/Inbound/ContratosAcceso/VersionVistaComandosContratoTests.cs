@@ -10,6 +10,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
@@ -47,6 +48,7 @@ public class VersionVistaComandosContratoTests
         typeof(CancelarContratoAccesoCommand),
         typeof(EliminarContratoAccesoCommand),
         typeof(VincularTenantContratistaCommand),
+        typeof(InvitarAlAltaTecCommand),
         typeof(VincularComoEnContratoCommand),
         typeof(AnadirParticipacionContratoAccesoCommand),
         typeof(RetirarParticipacionContratoAccesoCommand),
@@ -138,6 +140,7 @@ public class VersionVistaComandosContratoTests
             nameof(CancelarContratoAccesoCommand) => new CancelarContratoAccesoCommand(contrato.Id, Guid.Empty),
             nameof(EliminarContratoAccesoCommand) => new EliminarContratoAccesoCommand(contrato.Id, Guid.Empty),
             nameof(VincularTenantContratistaCommand) => new VincularTenantContratistaCommand(contrato.Id, Guid.Empty),
+            nameof(InvitarAlAltaTecCommand) => new InvitarAlAltaTecCommand(contrato.Id, Guid.Empty),
             nameof(VincularComoEnContratoCommand) => new VincularComoEnContratoCommand(contrato.Id, Guid.Empty),
             nameof(AnadirParticipacionContratoAccesoCommand) => new AnadirParticipacionContratoAccesoCommand(contrato.Id, Guid.NewGuid(), hoy, Guid.Empty),
             nameof(RetirarParticipacionContratoAccesoCommand) => new RetirarParticipacionContratoAccesoCommand(contrato.Id, Guid.NewGuid(), hoy, Guid.Empty),
@@ -197,6 +200,9 @@ public class VersionVistaComandosContratoTests
         servicios.AddSingleton<IBloqueoEmpresaContratistaDelAtajo>(new VincularTenantContratistaCommandTests.BloqueoEmpresaFalso());
         servicios.AddSingleton<ITenantTecDeReferenciaElegible>(new VincularTenantContratistaCommandTests.ElegibilidadFalsa(elegible: true));
         servicios.AddSingleton<IInvalidadorAlcance>(new InvalidadorAlcanceInerte());
+        servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComandoFalsa());
+        servicios.AddSingleton<IInvitacionAltaTecRepository>(new InvitarAlAltaTecCommandTests.InvitacionesFalsas());
+        servicios.AddSingleton<ICorreoInvitacionAltaTec>(new InvitarAlAltaTecCommandTests.CorreoFalso());
         return servicios.BuildServiceProvider();
     }
 

@@ -96,6 +96,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Commands.RenovarContratoAcceso.RenovarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.RetirarParticipacionContratoAcceso.RetirarParticipacionContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.VincularTenantContratista.VincularTenantContratistaCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Commands.InvitarAlAltaTec.InvitarAlAltaTecCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec.ObtenerEstadoInvitacionAltaTecQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.VincularTenantContratista.VincularComoEnContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo.ObtenerContratosReferenciaVinculoQueryHandler"] = CapacidadInbound.GestionarInbound,

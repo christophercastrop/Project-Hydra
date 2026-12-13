@@ -34,6 +34,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequ
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasContratistas;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
@@ -536,6 +537,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new VincularComoEnContratoCommand(id, c.Version));
         yield return new(c.Id, VinculoTenantContratistaErrores.NoEncontrado,
             id => new VincularTenantContratistaCommand(id, c.Version));
+        yield return new(
+            c.Id,
+            VinculoTenantContratistaErrores.NoEncontrado,
+            id => new InvitarAlAltaTecCommand(id, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new AnadirParticipacionContratoAccesoCommand(id, _empresaContratistaLocal, _hoy, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
@@ -665,6 +670,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         {
             ["ConnectionStrings:CaeManagerDb"] = _escenario.Cadena,
             ["ConnectionStrings:CaeManagerDbRuntime"] = BaseDatosPostgresDePruebas.CadenaComoRuntime(_escenario.Cadena),
+            ["Inbound:InvitacionAltaTec:Habilitada"] = "true",
+            ["AltaAutonoma:Habilitada"] = "true",
+            ["Smtp:UrlBasePublica"] = "https://ejemplo.test",
             ["DataProtection:PermitirClavesSinCifrar"] = "true",
             ["AlmacenamientoArchivos:Ruta"] = Path.Combine(Path.GetTempPath(), $"respuestas-inbound-{Guid.NewGuid():N}"),
         });

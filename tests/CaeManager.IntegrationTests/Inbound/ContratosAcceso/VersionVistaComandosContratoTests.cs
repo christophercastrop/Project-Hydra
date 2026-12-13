@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
@@ -22,8 +23,10 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
@@ -119,6 +122,7 @@ public partial class ContratosAccesoBajoRuntimeTests
     [InlineData("cancelar")]
     [InlineData("eliminar")]
     [InlineData("vincular por CIF")]
+    [InlineData("invitar al alta")]
     [InlineData("vincular como en contrato")]
     [InlineData("añadir participación")]
     [InlineData("retirar participación")]
@@ -170,6 +174,7 @@ public partial class ContratosAccesoBajoRuntimeTests
 
         async Task<Result> EjecutarAsync(Guid version) => accion switch
         {
+            "invitar al alta" => await InvitarAsync(version),
             "condiciones" => await new FijarCondicionesContratoAccesoCommandHandler(repo, cartera, pantalla, permiso)
                 .Handle(new(id, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None),
             "cancelar" => await new CancelarContratoAccesoCommandHandler(repo, pantalla, cartera, pantalla, TimeProvider.System, permiso)
@@ -190,6 +195,25 @@ public partial class ContratosAccesoBajoRuntimeTests
                 .Handle(new(id, participacionId, version), CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(accion))
         };
+
+        async Task<Result> InvitarAsync(Guid version)
+        {
+            await using var proveedor = AplicacionInvitaciones(TimeProvider.System, new TransporteInvitacion(this));
+            await using var ambito = proveedor.CreateAsyncScope();
+            var handler = new InvitarAlAltaTecCommandHandler(
+                repo,
+                cartera,
+                permiso,
+                cartera,
+                new BloqueoEmpresaContratistaDelAtajoEnBase(pantalla),
+                new InvitacionAltaTecRepository(pantalla),
+                pantalla,
+                new TransaccionDeComando(pantalla),
+                ambito.ServiceProvider.GetRequiredService<ISender>(),
+                ambito.ServiceProvider.GetRequiredService<ICorreoInvitacionAltaTec>(),
+                TimeProvider.System);
+            return await handler.Handle(new(id, version), CancellationToken.None);
+        }
     }
 
     [Fact]
