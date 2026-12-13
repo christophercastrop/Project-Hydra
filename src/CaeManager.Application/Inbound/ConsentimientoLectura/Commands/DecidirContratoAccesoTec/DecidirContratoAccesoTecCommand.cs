@@ -37,7 +37,7 @@ public class DecidirContratoAccesoTecCommandValidator : AbstractValidator<Decidi
 /// <see cref="ILectorContratosVinculadosTec"/> (vinculado con el Tenant TEC del contexto, Tenant TCE con la línea Inbound
 /// vigente) y Pendiente de confirmar; si no, el mismo error para «no existe» y «no es tuyo». La transición, por
 /// <see cref="IDecisorContratoAccesoTec"/>, y su fila de auditoría van en una sola transacción: si la auditoría no se
-/// guarda, el contrato no cambia. Si entre la lectura y la decisión otro lo decidió, la función devuelve NULL y se responde
+/// guarda, el contrato no cambia. Si entre la lectura y la decisión otro lo decidió o la Participación dejó de ser visible, la función devuelve NULL y se responde
 /// <see cref="DecisionesTenantTecErrores.ContratoNoPendiente"/> sin escribir nada.
 /// <para>
 /// <b>Regla n.º 2 (R1-05, decisión de Chris del 2026-12-10, regla de negocio):</b> con el par Tenant TEC–Tenant TCE
