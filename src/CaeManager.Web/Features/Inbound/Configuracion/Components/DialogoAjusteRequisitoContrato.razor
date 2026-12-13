@@ -1,3 +1,4 @@
+@using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
 @using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato
@@ -260,6 +261,8 @@ else
             var resultado = await EnviarAsync();
             if (resultado.EsExitoso)
                 await AlRecargar.InvokeAsync(null);
+            else if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+                await AlRecargar.InvokeAsync(Comunes["ErrorSinPermiso"].Value);
             else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.Solapado.Codigo)
                 _error = Textos["Solapado"];
             else if (resultado.Error.Codigo == AjusteRequisitoContratoErrores.SinCambios.Codigo)

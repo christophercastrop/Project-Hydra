@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
@@ -398,6 +399,48 @@ public class AjustesContratoPantallaTests : BunitContext
         panel.Find("tbody").TextContent.Should().Contain(tipo.Nombre);
         panel.Find("[data-accion=cambiar-ajuste]").GetAttribute("aria-label").Should().Contain(tipo.Nombre);
         panel.FindAll("[data-accion=marcar]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Si_se_archivo_el_tipo_se_puede_acabar_la_inclusion_y_anularla_solo_si_es_futura(bool futura)
+    {
+        var inicio = futura ? Hoy.AddDays(1) : Hoy;
+        var ajuste = new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), inicio, null, "Exigencia local", null, Atributos(null));
+        var inclusion = new InclusionContratoDto(_mediador.Tipo.Id, _mediador.Tipo.Nombre, EntidadRequisito.Empresa, ajuste)
+        {
+            TipoArchivado = true,
+        };
+        var panel = Panel(Lectura() with { Requisitos = [], Inclusiones = [inclusion] });
+
+        var fila = panel.Find("[data-ajuste]");
+        fila.QuerySelector("[data-accion=cambiar-ajuste]").Should().BeNull();
+        fila.QuerySelector("[data-accion=acabar-ajuste]").Should().NotBeNull();
+        (fila.QuerySelector("[data-accion=anular-ajuste]") is not null).Should().Be(futura);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "No tienes permiso para cambiar los requisitos de este contrato de acceso.")]
+    [InlineData("ca-ES", "No tens permís per canviar els requisits d'aquest contracte d'accés.")]
+    public async Task Al_retirar_el_permiso_con_el_dialogo_abierto_se_explica_y_se_releen_las_acciones(string idioma, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var panel = Panel(Lectura());
+            panel.Find("[data-accion=crear-ajuste]").Click();
+            panel.FindAll("select").Last().Change("no");
+            panel.Find("textarea").Input("Solo aviso");
+            _mediador.Gestionable = false;
+            _mediador.Alta = Task.FromResult(Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad));
+            await GuardarAsync(panel);
+
+            panel.Find("[role=alert]").TextContent.Should().Be(aviso);
+            panel.FindAll("textarea, [data-accion=crear-ajuste], [data-accion=incluir-requisito]").Should().BeEmpty();
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]

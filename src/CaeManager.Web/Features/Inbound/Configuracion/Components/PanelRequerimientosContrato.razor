@@ -313,7 +313,7 @@ else
                 <SoloConEscritura>
                     <div class="na-fila">
                         @if ((a.VigenteDesde > datos.Hoy || (a.VigenteHasta != datos.Hoy && datos.FechaFin != datos.Hoy))
-                            && fila?.Entidad != EntidadRequisito.VehiculoOMaquina)
+                            && fila?.Entidad != EntidadRequisito.VehiculoOMaquina && inclusion?.TipoArchivado != true)
                         {
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="cambiar-ajuste"
                                    aria-label="@EtiquetaAjuste(Operacion.Cambiar, fila, inclusion, a)"

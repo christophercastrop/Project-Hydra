@@ -378,6 +378,22 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     }
 
     [Fact]
+    public async Task La_inclusion_conserva_el_ajuste_e_indica_si_su_tipo_se_archivo_despues()
+    {
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, null, true,
+            TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+        var ajuste = AjusteRequisitoContrato.Incluir(_contrato.Id, _formacion, atributos, "Exigencia local", _usuario, Hoy, null, Hoy);
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        (await Leer())!.Inclusiones.Single().TipoArchivado.Should().BeFalse();
+
+        _formacion.Archivar(null);
+
+        var incluida = (await Leer())!.Inclusiones.Single();
+        incluida.TipoArchivado.Should().BeTrue();
+        incluida.Ajuste.AjusteId.Should().Be(ajuste.Id);
+    }
+
+    [Fact]
     public async Task La_inclusion_conserva_sus_atributos_y_suma_un_nivel_sin_crear_otra_fila_de_No_aplica()
     {
         var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, 7, true, TiposContratacion.Todos,
