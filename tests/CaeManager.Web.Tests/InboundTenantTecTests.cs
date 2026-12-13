@@ -1154,7 +1154,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         var texto = cut.Find("[role=dialog]").TextContent;
         texto.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
-        texto.Should().Contain("Al confirmar, también aceptas sus contratos pendientes.");
+        texto.Should().Contain("Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos.");
         texto.Should().Contain("Planta Zaragoza Norte");
         texto.Should().Contain("Ya tienes 5 de 7 documentos de la Empresa que pide.");
         BotonesDelAviso(cut).Should().Contain(["Más tarde", "Confirmar"]);
