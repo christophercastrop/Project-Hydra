@@ -535,6 +535,25 @@ public sealed class InboundTenantTecTests : BunitContext
         lista.Lecturas.Should().Be(2);
     }
 
+    [Fact]
+    public async Task Volver_a_la_lista_mientras_se_recarga_al_cerrar_Hecho_no_inicia_otra_lectura()
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-hecho");
+
+        var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lista.Lectura = lectura.Task;
+        var cierre = cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lectura.SetResult(lista.Datos);
+        await cierre;
+
+        lista.Lecturas.Should().Be(2);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -544,6 +563,8 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var origen = navegacion.Uri;
+        var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
+        var entradas = cut.FindComponents<InputFile>().Select(c => c.Instance).ToArray();
 
         await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
         cut.FindAll(".modal-pie").Should().ContainSingle();
@@ -553,7 +574,9 @@ public sealed class InboundTenantTecTests : BunitContext
         if (descartar)
         {
             navegacion.Uri.Should().EndWith("/inbound/requerimientos");
-            cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.HayCambios().Should().BeFalse();
+            cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.Should().BeSameAs(panel);
+            panel.HayCambios().Should().BeFalse();
+            cut.FindComponents<InputFile>().Select(c => c.Instance).Should().HaveCount(2).And.NotIntersectWith(entradas);
             cut.FindAll(".sub-archivos li").Should().BeEmpty();
             subida.Envios.Should().Be(0);
             return;
@@ -697,6 +720,46 @@ public sealed class InboundTenantTecTests : BunitContext
             await cut.InvokeAsync(() => guardar.InvokeAsync());
             subida.Envios.Should().Be(1);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reabrir_A_tras_cerrar_con_la_subida_en_curso_bloquea_otro_envio_y_conserva_Hecho_si_falla_la_recarga(bool falla)
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(subida, lista);
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
+        var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
+        await cut.InvokeAsync(() => panel.VisibleChanged.InvokeAsync(false));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+
+        var subir = BotonDelDialogo(cut, "Subir");
+        subir.HasAttribute("disabled").Should().BeTrue();
+        subir.GetAttribute("title").Should().Be("Espera a que termine la subida del documento anterior.");
+        lista.Lecturas.Should().Be(1);
+        if (falla)
+            lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new IOException("Error de lectura"));
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        await envio;
+
+        if (falla)
+        {
+            cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido");
+            var reabierto = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
+            reabierto.MostrarGuardar.Should().BeFalse();
+            await cut.InvokeAsync(() => reabierto.OnGuardar.InvokeAsync());
+        }
+        else
+        {
+            cut.FindAll(".sub-hecho").Should().BeEmpty();
+        }
+        subida.Envios.Should().Be(1);
+        lista.Lecturas.Should().Be(2);
     }
 
     [Theory]

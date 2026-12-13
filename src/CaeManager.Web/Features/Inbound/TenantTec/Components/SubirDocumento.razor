@@ -17,7 +17,7 @@
     var r = Requerimiento;
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
 }
-<DrawerFormulario @key="claves.De(_version)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
+<DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
                   CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
                   HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@_error"
                   TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
@@ -224,6 +224,7 @@
     private string? _anuncio;
     private bool _enfocarSelector;
     private Adjunto? _filaParaEnfocar;
+    private int _versionPanel;
     private int _version;
     private int? _versionEnvio;
 
@@ -259,6 +260,7 @@
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
+            _versionPanel++;
             ReiniciarFormulario();
             if (Requerimiento is not null)
                 _respuesta = _subidas.GetValueOrDefault(Requerimiento.Id);
@@ -440,7 +442,12 @@
             if (_versionEnvio is null || !Visible)
             {
                 if (respuesta.Resultado == ResultadoSubidaTec.Subido)
+                {
+                    _subidas[id] = respuesta;
                     await OnSubidaTrasCierre.InvokeAsync();
+                    if (_subidas.ContainsKey(id) && Requerimiento?.Id == id)
+                        _respuesta = respuesta;
+                }
                 return;
             }
 
