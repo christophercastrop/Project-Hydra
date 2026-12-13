@@ -22,18 +22,22 @@
 
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["ReqTitulo"]"
-                     Contador="@(_cargando || _error || !_disponible ? null : _delCliente.Count)">
+                     Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _delCliente.Count)">
         <Primaria>
             @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. Con encargo de administración no
                pleno el área AutorizacionesLectura está excluida y los Commands y Queries lo niegan: la entrada no se ofrece. *@
-            @if (!_encargoNoPleno)
+            @if (!_encargoNoPleno && !_refresco.SinAcceso)
             {
                 <Boton Variante="VarianteBoton.Secundario" OnClick="IrAInformacionDelCentro" data-accion="firmar-informacion-centro">@Textos["IcTitulo"]</Boton>
             }
         </Primaria>
     </CabeceraListado>
 
-    @if (_cargando)
+    @if (_refresco.SinAcceso)
+    {
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
+    }
+    else if (_cargando)
     {
         <EstadoCargando Filas="4" />
     }
@@ -191,7 +195,7 @@
     [Parameter] public Guid RequerimientoId { get; set; }
 
     private bool SubiendoAhora =>
-        RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
+        !_refresco.SinAcceso && RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
 
@@ -204,7 +208,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _refresco = new(Servicios, Registro, Servicio.ListarAsync, Ocupado, AplicarRefresco);
+        _refresco = new(Servicios, Registro, LeerRefrescoAsync, Ocupado, AplicarRefresco, RetirarDatos);
         _refresco.Iniciar(InvokeAsync);
         if (EstadoDeAutenticacion is not null)
         {
@@ -230,7 +234,7 @@
         try
         {
             _disponible = Servicio.Disponible;
-            _todos = _disponible ? await _refresco.LeerAsync() : [];
+            _todos = _disponible ? Ordenar(await _refresco.LeerAsync(ct => Servicio.ListarAsync(ct: ct))) : [];
             ActualizarOpciones(automatico: false);
         }
         catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
@@ -240,7 +244,7 @@
         catch (Exception excepcion)
         {
             // El detalle va al log; el aviso de la pantalla nunca enseña el mensaje de la excepción.
-            Registro.LogError(excepcion, "No se han podido cargar los requerimientos del Tenant TEC.");
+            _refresco.RegistrarFallo(excepcion, automatico: false);
             _error = true;
         }
         finally
@@ -252,6 +256,26 @@
     }
 
     private bool Ocupado() => _cargando || !_disponible || _detalle is not null || RequerimientoId != Guid.Empty;
+
+    private async Task<IReadOnlyList<RequerimientoTec>> LeerRefrescoAsync(CancellationToken ct)
+    {
+        var filas = await Servicio.ListarAsync(refresco: true, ct);
+        if (filas.Any(f => f.Entrega == EstadoEntregaTec.NoDisponible))
+            throw new InvalidOperationException("No se pudo determinar la entrega documental del listado.");
+        return Ordenar(filas);
+    }
+
+    private static IReadOnlyList<RequerimientoTec> Ordenar(IReadOnlyList<RequerimientoTec> filas) =>
+        filas.OrderBy(f => f.Nombre).ThenBy(f => f.ReferenciaEntidad).ThenBy(f => f.Id).ToList();
+
+    private void RetirarDatos()
+    {
+        _todos = [];
+        _detalle = null;
+        ActualizarOpciones(automatico: false);
+        Recalcular();
+        StateHasChanged();
+    }
 
     private void AplicarRefresco(IReadOnlyList<RequerimientoTec> filas)
     {
@@ -278,7 +302,7 @@
             .ToList();
         if (_pestanas.All(p => p.Id != _cliente))
         {
-            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _todos.FirstOrDefault()?.ClienteEmpresarial ?? string.Empty);
+            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty);
         }
 
         var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
@@ -379,7 +403,7 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
-        if (!_desechado)
+        if (!_desechado && !_refresco.SinAcceso)
         {
             IrASubir(id);
         }

@@ -108,7 +108,7 @@ public interface IRequerimientosTenantTec
     /// <summary>Falso mientras no exista el backend de la lectura: la pantalla avisa en vez de enseñar una lista vacía.</summary>
     bool Disponible { get; }
 
-    Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default);
 }
 
 /// <summary>Sin backend: la pantalla avisa de que no está disponible. Ya no se registra en ejecución; lo usan las pruebas.</summary>
@@ -116,7 +116,7 @@ public sealed class RequerimientosTenantTecSinBackend : IRequerimientosTenantTec
 {
     public bool Disponible => false;
 
-    public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default) =>
+    public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<RequerimientoTec>>([]);
 }
 

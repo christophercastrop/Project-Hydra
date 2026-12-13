@@ -13,8 +13,8 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarne
 /// <summary>
 /// El carné de un Trabajador del Tenant TEC para un Tenant TCE (tarjeta 40): uno por Trabajador y Tenant TCE, nunca
 /// compartido entre Tenants TCE. <see cref="Tokens"/> son los QR firmados (uno, o uno por Centro si no caben, D-8) y solo
-/// llegan con <see cref="Disponible"/>; un carné no disponible no dice por qué. <see cref="FechaDatosUtc"/> es la fecha de
-/// los datos que el carné enseña (D-2). <see cref="ValidoHasta"/> es el último día firmado por algún QR y se usa en el listado.
+/// llegan con <see cref="Disponible"/> si se pidió la firma. Un carné no disponible no dice por qué. <see cref="FechaDatosUtc"/>
+/// es la fecha de los datos (D-2). <see cref="ValidoHasta"/> es la fecha máxima de los QR, incluso al listar sin firmar.
 /// </summary>
 public sealed record CarneTecDto(
     Guid CredencialId,
@@ -50,11 +50,11 @@ public sealed record CentroCarneTecDto(string Nombre, DateOnly? FinAcceso, DateO
 /// <para>
 /// Solo para quien tiene la capacidad ParticipanteTec y es Administrador del Tenant TEC, como
 /// <c>ObtenerRequerimientosTecQuery</c>: su alcance de datos es el Tenant entero, así que no recorta por cartera. Para el
-/// resto, lista vacía.
+/// resto, lista vacía salvo que la pantalla pida distinguir la denegación. La descarga siempre pide la firma.
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerCarnesTecQuery : IRequest<IReadOnlyList<CarneTecDto>>;
+public record ObtenerCarnesTecQuery(bool FirmarQr = true, bool AvisarSinPermiso = false) : IRequest<IReadOnlyList<CarneTecDto>>;
 
 public class ObtenerCarnesTecQueryHandler(
     ILectorCredencialesTec lector,
@@ -74,10 +74,10 @@ public class ObtenerCarnesTecQueryHandler(
     public async Task<IReadOnlyList<CarneTecDto>> Handle(ObtenerCarnesTecQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
-            return [];
+            return request.AvisarSinPermiso ? throw new UnauthorizedAccessException() : [];
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
-            return [];
+            return request.AvisarSinPermiso ? throw new UnauthorizedAccessException() : [];
 
         var filas = await lector.CredencialesAsync(cancellationToken);
         if (filas.Count == 0)
@@ -111,7 +111,7 @@ public class ObtenerCarnesTecQueryHandler(
                 ValidoHastaQr = f.VigenteHasta is { } hasta && hasta < tope ? hasta : tope,
             })
                 .ToList();
-            var tokens = primera.Disponible
+            var tokens = primera.Disponible && request.FirmarQr
                 ? firmante.Firmar(new CredencialParaFirmar(credencial.Key, primera.Serie!.Value,
                     centros.Select(c => new CentroConFechaMaxima(c.CentroId, c.ValidoHastaQr)).ToList()))
                 : [];

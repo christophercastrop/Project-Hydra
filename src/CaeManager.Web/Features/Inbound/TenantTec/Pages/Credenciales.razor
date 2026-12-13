@@ -24,10 +24,14 @@
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["CrTitulo"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design">
-    <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_carnes?.Count)" />
+    <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_refresco.SinAcceso ? null : _carnes?.Count)" />
     <p class="det-sub">@Textos["CrAvisoPresencia"]</p>
 
-    @if (_cargando)
+    @if (_refresco.SinAcceso)
+    {
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
+    }
+    else if (_cargando)
     {
         <EstadoCargando Filas="3" />
     }
@@ -107,7 +111,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _refresco = new(Servicios, Registro, Carnes.ListarAsync, Ocupado, AplicarRefresco);
+        _refresco = new(Servicios, Registro, ct => Carnes.ListarAsync(firmarQr: false, ct), Ocupado, AplicarRefresco, RetirarDatos);
         _refresco.Iniciar(InvokeAsync);
         try
         {
@@ -119,7 +123,7 @@
         }
         catch (Exception excepcion)
         {
-            Registro.LogError(excepcion, "No se han podido cargar los carnés de los Trabajadores del Tenant TEC.");
+            _refresco.RegistrarFallo(excepcion, automatico: false);
             _carnes = null;
         }
         finally
@@ -130,6 +134,13 @@
 
     private bool Ocupado() => _cargando || _descargando;
 
+    private void RetirarDatos()
+    {
+        _carnes = null;
+        _errorDescarga = false;
+        StateHasChanged();
+    }
+
     private void AplicarRefresco(IReadOnlyList<CarneTecDto> filas)
     {
         if (_carnes is not null && RefrescoListado<CarneTecDto>.Iguales(_carnes, filas, MismoCarne)) return;
@@ -137,7 +148,7 @@
         StateHasChanged();
     }
 
-    // El instante de consulta y los QR se renuevan al leer. La descarga siempre vuelve a consultar.
+    // El instante de consulta cambia en cada lectura. Solo la descarga vuelve a consultar con firma.
     private static bool MismoCarne(CarneTecDto a, CarneTecDto b) =>
         a with { Centros = b.Centros, FechaDatosUtc = b.FechaDatosUtc, Tokens = b.Tokens } == b
         && a.Centros.SequenceEqual(b.Centros);
@@ -164,7 +175,7 @@
         _errorDescarga = false;
         try
         {
-            _carnes = await _refresco.LeerAsync();
+            _carnes = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
             var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
             if (carne is not { Disponible: true, ValidoHasta: not null })
             {

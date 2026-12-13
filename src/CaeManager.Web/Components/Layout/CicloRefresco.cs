@@ -16,6 +16,8 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
 
     public CancellationToken Token => _salida.Token;
 
+    public void Detener() => _reloj?.Dispose();
+
     public void Iniciar(Func<Func<Task>, Task> invocar, Func<Task> refrescar)
     {
         _reloj = new PeriodicTimer(TimeSpan.FromSeconds(60), _tiempo);
@@ -106,7 +108,7 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
     {
         if (_salida.IsCancellationRequested) return;
         _salida.Cancel();
-        _reloj?.Dispose();
+        Detener();
         if (_modulo is not null)
         {
             try { await _modulo.DisposeAsync(); }

@@ -1000,6 +1000,8 @@ public class ObtenerRequerimientosTecQueryTests
         var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
 
         (await Leer(Handler(lector, puerta: new PuertaQueNiega()))).Should().BeEmpty();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, puerta: new PuertaQueNiega())
+            .Handle(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), default));
         lector.Llamadas.Should().Be(0);
     }
 
@@ -1014,6 +1016,8 @@ public class ObtenerRequerimientosTecQueryTests
         var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
 
         (await Leer(Handler(lector, rol: rol))).Should().BeEmpty();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, rol: rol)
+            .Handle(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), default));
         lector.Llamadas.Should().Be(0);
     }
 

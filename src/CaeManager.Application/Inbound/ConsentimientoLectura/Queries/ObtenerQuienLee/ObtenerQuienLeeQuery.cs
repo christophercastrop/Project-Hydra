@@ -101,9 +101,11 @@ public sealed record QuienLeeDto(
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
 /// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
 /// panorama. La cuenta propia solo condiciona las acciones que se ofrecen. Los comandos comprueban su propia autoridad.
+/// Con SoloEntrega solo se consultan los datos necesarios para determinar la lectura vigente por contrato.
+/// No se proyectan acciones, nombres de usuarios, recuentos de Trabajadores ni últimas lecturas.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerQuienLeeQuery : IRequest<QuienLeeDto?>;
+public record ObtenerQuienLeeQuery(bool SoloEntrega = false) : IRequest<QuienLeeDto?>;
 
 public class ObtenerQuienLeeQueryHandler(
     IConsentimientoLecturaQueryContext contexto,
@@ -134,6 +136,9 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
+        if (request.SoloEntrega && consentimiento is null)
+            return new QuienLeeDto(null, [], false);
+
         // La lista incluye Participaciones futuras. La segunda consulta exige que tanto la Participación como
         // el contrato estén en vigor para la lectura efectiva del Tenant TCE.
         var contratos = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
@@ -155,33 +160,33 @@ public class ObtenerQuienLeeQueryHandler(
             .ToListAsync(cancellationToken);
 
         // C4: solo una asignación Confirmada por el Tenant TCE le da lectura; una pendiente o rechazada no cuenta aquí.
-        var asignaciones = await contexto.AsignacionesTrabajadorContratoAcceso
+        var asignaciones = request.SoloEntrega ? [] : await contexto.AsignacionesTrabajadorContratoAcceso
             .Where(a => a.RetiradaEnUtc == null && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
             .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
             .ToListAsync(cancellationToken);
 
         // C4: un Trabajador eliminado o anonimizado no se lee aunque su asignación siga vigente.
         var asignados = asignaciones.Select(a => a.TrabajadorId).Distinct().ToList();
-        var trabajadoresLegibles = (await trabajadores.Trabajadores
+        var trabajadoresLegibles = request.SoloEntrega ? [] : (await trabajadores.Trabajadores
                 .Where(t => asignados.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
                 .Select(t => t.Id)
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
-        var ultimas = await contexto.AccesosLecturaInbound
+        var ultimas = request.SoloEntrega ? [] : await contexto.AccesosLecturaInbound
             .GroupBy(a => a.TenantLectorId)
             .Select(g => new { TenantTceId = g.Key, Ultima = g.Max(a => a.MomentoUtc) })
             .ToListAsync(cancellationToken);
 
         string? otorgadoPor = null;
-        if (consentimiento is not null)
+        if (!request.SoloEntrega && consentimiento is not null)
         {
             var nombres = await directorioUsuarios.ObtenerNombresVisiblesAsync([consentimiento.OtorgadoPorUsuarioId], cancellationToken);
             otorgadoPor = nombres.GetValueOrDefault(consentimiento.OtorgadoPorUsuarioId);
         }
 
         // La relación propia permite revocar. Solo los contratos visibles aportan nombre, Centros y Trabajadores.
-        var conRelacionPropia = await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
+        var conRelacionPropia = request.SoloEntrega ? [] : await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
         var tenantsTce = contratos.Select(c => c.TenantTceId)
             .Union(revocaciones.Select(r => r.TenantTceId))
             .Union(conRelacionPropia)
@@ -224,7 +229,7 @@ public class ObtenerQuienLeeQueryHandler(
             .ToList();
 
         // Proyección de B9-2 para las dos pantallas. El rol efectivo también puede venir de un Operador CAE externo.
-        var tieneCuentaPropiaAdministradora = await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+        var tieneCuentaPropiaAdministradora = !request.SoloEntrega && await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
             currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 
         var concesionAbierta = tieneCuentaPropiaAdministradora && consentimiento is null && publicacion?.Disponible == true;
