@@ -8,6 +8,8 @@ namespace CaeManager.Domain.Inbound.PerfilesTrabajador;
 /// Sustitución completa del Perfil del Trabajador para un contrato del Tenant TCE propietario.
 /// Los identificadores de origen corresponden al Tenant TEC. La corrección nunca contiene el convenio.
 /// Cada cambio añade una revisión, incluso si sustituye otra prevista para mañana.
+/// La corrección sobrevive a la anonimización del Trabajador en el Tenant TEC.
+/// Antes de abrir la escritura (IN-43.3) debe decidirse su conservación en el Tenant TCE.
 /// </summary>
 public sealed class CorreccionPerfilTrabajador : EntidadConTenant, IPropiedadesSensiblesAuditoria
 {
