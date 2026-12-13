@@ -18,6 +18,7 @@
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
 }
 <DrawerFormulario @key="claves.De(_version)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
+                  CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
                   HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@_error"
                   TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
                   OnGuardar="SubirAsync" MostrarGuardar="@(_respuesta is null && r is not null)"
@@ -224,7 +225,7 @@
     private bool _enfocarSelector;
     private Adjunto? _filaParaEnfocar;
     private int _version;
-    private int _versionEnvio;
+    private int? _versionEnvio;
 
     // Una subida del requerimiento anterior bloquea la siguiente, pero su espera y su «Hecho» no son de este formulario.
     private bool SubidaPropia => _subiendo && _versionEnvio == _version;
@@ -238,13 +239,11 @@
     private Guid? _requerimientoVisto;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
     private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
-    private bool _cerrado;
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
     [Parameter] public bool Visible { get; set; }
 
-    /// <summary>Se cierra el drawer; el valor dice si se llegó a subir un documento (la lista se recarga).</summary>
-    [Parameter] public EventCallback<bool> OnCerrado { get; set; }
+    [Parameter] public EventCallback OnCerrado { get; set; }
 
     [Parameter] public EventCallback OnSubidaTrasCierre { get; set; }
 
@@ -255,33 +254,41 @@
         && !Path.GetExtension(_archivos[0].Archivo.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase));
     private string TextoConversion => Textos[_archivos.Count > 1 ? "SbCombinacion" : "SbConversion"];
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
-            _cerrado = false;
-            _version++;
-            _archivos.Clear();
-            _selectores.Clear();
-            _selectores.Add(new());
-            _anuncio = null;
-            _enfocarSelector = false;
-            _filaParaEnfocar = null;
-            _emision = null;
-            _vencimiento = null;
-            _comentarios = string.Empty;
-            _error = null;
-            _respuesta = Requerimiento is null ? null : _subidas.GetValueOrDefault(Requerimiento.Id);
+            ReiniciarFormulario();
+            if (Requerimiento is not null)
+                _respuesta = _subidas.GetValueOrDefault(Requerimiento.Id);
         }
+    }
 
-        // Al volver a la lista con «Atrás» no se ejecuta CerrarConSubidasAsync.
-        if (!Visible && _subidas.Count != 0)
-        {
-            _subidas.Clear();
-            _respuesta = null;
-            await OnSubidaTrasCierre.InvokeAsync();
-        }
+    internal bool HaySubidas
+    {
+        get { return _subidas.Count != 0; }
+    }
+
+    internal void ListaRecargada()
+    {
+        _subidas.Clear();
+    }
+
+    private void ReiniciarFormulario()
+    {
+        _version++;
+        _archivos.Clear();
+        _selectores.Clear();
+        _selectores.Add(new());
+        _anuncio = null;
+        _enfocarSelector = false;
+        _filaParaEnfocar = null;
+        _emision = null;
+        _vencimiento = null;
+        _comentarios = string.Empty;
+        _error = null;
+        _respuesta = null;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -412,7 +419,7 @@
 
     private async Task SubirAsync()
     {
-        if (_subiendo || _respuesta is not null || _cerrado || !Visible || Requerimiento is null || MotivoSinSubir is not null)
+        if (_subiendo || _respuesta is not null || !Visible || Requerimiento is null || MotivoSinSubir is not null)
         {
             return;
         }
@@ -430,7 +437,7 @@
                 id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim()));
 
             // La ruta puede haber cambiado incluso de A a B y de vuelta a A durante la espera.
-            if (_cerrado || !Visible)
+            if (_versionEnvio is null || !Visible)
             {
                 if (respuesta.Resultado == ResultadoSubidaTec.Subido)
                     await OnSubidaTrasCierre.InvokeAsync();
@@ -463,7 +470,7 @@
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogError(excepcion, "No se ha podido subir el documento del requerimiento {RequerimientoId}.", id);
-            if (version == _version && !_cerrado && Visible)
+            if (version == _version && Visible)
                 _error = Textos["SbError"];
         }
         finally
@@ -476,8 +483,6 @@
     {
         if (_respuesta?.SiguientePendienteId is { } siguiente)
         {
-            // La página ya recarga la lista al continuar.
-            _subidas.Clear();
             await OnSiguiente.InvokeAsync(siguiente);
             return;
         }
@@ -485,16 +490,20 @@
         await CerrarAsync(false);
     }
 
-    private Task CerrarAsync(bool visible) =>
-        visible ? Task.CompletedTask : CerrarConSubidasAsync();
-
-    private async Task CerrarConSubidasAsync()
+    private Task CerrarAsync(bool visible)
     {
-        // El Router puede tardar en entregar el nuevo parámetro de la página.
-        _cerrado = true;
-        var huboSubida = _subidas.Count != 0;
-        _subidas.Clear();
-        _respuesta = null;
-        await OnCerrado.InvokeAsync(huboSubida);
+        if (visible)
+            return Task.CompletedTask;
+
+        CerrarFormulario();
+        return OnCerrado.InvokeAsync();
+    }
+
+    private void CerrarFormulario()
+    {
+        // El aviso consulta los campos antes de que el Router entregue la nueva ruta.
+        // Un envío pendiente sigue bloqueando otro, pero su resultado ya es para la lista.
+        _versionEnvio = null;
+        ReiniciarFormulario();
     }
 }

@@ -51,7 +51,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         try
         {
             string? error;
-            (archivoUrl, error) = await GuardarPdfAsync(solicitud.Archivos, ct);
+            (archivoUrl, error) = await GuardarPdfAsync(solicitud.RequerimientoId, solicitud.Archivos, ct);
             if (archivoUrl is null)
                 return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: error);
         }
@@ -156,7 +156,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
     }
 
-    private async Task<(string? Clave, string? Error)> GuardarPdfAsync(IReadOnlyList<ArchivoSubidaTec> archivos, CancellationToken ct)
+    private async Task<(string? Clave, string? Error)> GuardarPdfAsync(
+        Guid requerimientoId, IReadOnlyList<ArchivoSubidaTec> archivos, CancellationToken ct)
     {
         if (archivos.Count == 0)
             return (null, textos["SbCheckEspera"]);
@@ -215,11 +216,15 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             catch (FalloConversionWordPdfException ex) when (origen is int indice
                 && ex.Motivo is MotivoFalloConversionWordPdf.Contenido or MotivoFalloConversionWordPdf.TiempoAgotado)
             {
+                registro.LogWarning(
+                    "Ha fallado la conversión de Word del requerimiento {RequerimientoId}: {Motivo}. {Diagnostico}",
+                    requerimientoId, ex.Motivo, DiagnosticoExcepcion.Describir(ex));
                 var motivo = ex.Motivo == MotivoFalloConversionWordPdf.TiempoAgotado
                     ? textos["SbWordTiempoAgotado"] : textos["SbNoConvertido"];
                 return (null, Fallo(indice, motivo));
             }
-            catch (Exception ex) when (origen is int indice && !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo)
+            catch (Exception ex) when (origen is int indice
+                && (ex is InvalidDataException || !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo))
                 && ex is not (OperationCanceledException or OutOfMemoryException or PresupuestoMemoriaAgotadoException))
             {
                 return (null, Fallo(indice, textos["SbNoConvertido"]));

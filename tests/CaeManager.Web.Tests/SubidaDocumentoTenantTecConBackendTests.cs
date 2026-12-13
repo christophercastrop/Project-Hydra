@@ -373,11 +373,29 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Los_datos_invalidos_al_convertir_un_Word_identifican_su_posicion_en_el_lote()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var conversor = new ConversorDePrueba(new InvalidDataException(CorreoPersonal));
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("dos.docx", Word())], null, null, null);
+
+        var respuesta = await Adaptador(mediador, almacen, conversor: conversor).SubirAsync(solicitud);
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Contain("2 (dos.docx)").And.Contain("incorporar al PDF").And.NotContain(CorreoPersonal);
+        almacen.IntentosDeGuardado.Should().Be(0);
+        mediador.Subidas.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(MotivoFalloConversionWordPdf.Contenido, "incorporar al PDF")]
     [InlineData(MotivoFalloConversionWordPdf.TiempoAgotado, "Prueba a subirlo en PDF")]
     [InlineData(MotivoFalloConversionWordPdf.EjecutableNoDisponible, "Inténtalo de nuevo")]
-    public async Task Solo_el_rechazo_del_Word_y_el_tiempo_agotado_identifican_el_archivo(
+    public async Task El_rechazo_del_Word_y_el_tiempo_agotado_identifican_el_archivo_y_registran_el_motivo(
         MotivoFalloConversionWordPdf motivo, string aviso)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
@@ -392,16 +410,19 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
         respuesta.Mensaje.Should().Contain(aviso).And.NotContain(CorreoPersonal);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, "uno.pdf", "dos.docx");
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
         if (motivo == MotivoFalloConversionWordPdf.EjecutableNoDisponible)
         {
             respuesta.Mensaje.Should().NotContain("dos.docx");
-            registro.Entradas.Should().ContainSingle();
-            registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+            entrada.Nivel.Should().Be(LogLevel.Error);
         }
         else
         {
             respuesta.Mensaje.Should().Contain("2 (dos.docx)");
-            registro.Entradas.Should().BeEmpty();
+            entrada.Nivel.Should().Be(LogLevel.Warning);
+            entrada.Contenido.Should().Contain($"RequerimientoId={fila.Id}").And.Contain($"Motivo={motivo}")
+                .And.Contain("Diagnostico=FalloConversionWordPdfException");
         }
         almacen.IntentosDeGuardado.Should().Be(0);
         mediador.Subidas.Should().BeEmpty();

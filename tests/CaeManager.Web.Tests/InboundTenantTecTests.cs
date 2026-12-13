@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -469,6 +470,151 @@ public sealed class InboundTenantTecTests : BunitContext
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("primero.pdf");
     }
 
+    private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/requerimientos/{PendienteId}/subir");
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
+            InputFileContent.CreateFromText("%PDF", "dos.pdf"));
+        cut.FindAll(".sub-campos input")[0].Change("2024-01-02");
+        cut.FindAll(".sub-campos input")[1].Change("2099-01-02");
+        cut.Find(".sub-comentarios textarea").Input("Dos páginas");
+        return cut;
+    }
+
+    [Fact]
+    public async Task Si_falla_el_foco_del_selector_se_puede_subir_el_documento()
+    {
+        var foco = JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true);
+        foco.SetException(new JSException("El elemento ya no existe"));
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+
+        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+
+        JSInterop.VerifyFocusAsyncInvoke(1)[0].Arguments[0].ShouldBeElementReferenceTo(cut.Find(".sub-zona input"));
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-hecho");
+        subida.Envios.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_recarga_tras_el_cierre_no_lee_la_lista_si_la_pagina_ya_se_desecho()
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        var recargar = cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre;
+        lista.Lecturas.Should().Be(1);
+        await cut.InvokeAsync(() => recargar.InvokeAsync());
+        lista.Lecturas.Should().Be(2);
+
+        cut.Instance.Dispose();
+        await cut.InvokeAsync(() => recargar.InvokeAsync());
+
+        lista.Lecturas.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("Cerrar")]
+    [InlineData("Más tarde")]
+    [InlineData("Continuar")]
+    public async Task Tras_Hecho_se_vuelve_a_la_lista_sin_preguntar(string accion)
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-hecho");
+
+        var boton = accion == "Cerrar" ? cut.Find(".drawer-cerrar") : BotonDelDialogo(cut, accion);
+        await boton.ClickAsync(new MouseEventArgs());
+
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/requerimientos");
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cerrar_con_cambios_pregunta_una_vez_y_solo_descartar_vacia_el_formulario(bool descartar)
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var origen = navegacion.Uri;
+
+        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".modal-pie").Should().ContainSingle();
+        await Boton(cut, descartar ? "Descartar cambios" : "Seguir editando").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+
+        if (descartar)
+        {
+            navegacion.Uri.Should().EndWith("/inbound/requerimientos");
+            cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.HayCambios().Should().BeFalse();
+            cut.FindAll(".sub-archivos li").Should().BeEmpty();
+            subida.Envios.Should().Be(0);
+            return;
+        }
+
+        navegacion.Uri.Should().Be(origen);
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-hecho");
+        subida.Envios.Should().Be(1);
+        subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("uno.pdf", "dos.pdf");
+        subida.Recibida.Emision.Should().Be(new DateOnly(2024, 1, 2));
+        subida.Recibida.Vencimiento.Should().Be(new DateOnly(2099, 1, 2));
+        subida.Recibida.Comentarios.Should().Be("Dos páginas");
+    }
+
+    [Fact]
+    public async Task Si_otro_aviso_detiene_el_cierre_tras_descartar_se_puede_subir_un_archivo_nuevo()
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var origen = navegacion.Uri;
+        using var bloqueo = navegacion.RegisterLocationChangingHandler(contexto =>
+        {
+            contexto.PreventNavigation();
+            return ValueTask.CompletedTask;
+        });
+
+        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        await Boton(cut, "Descartar cambios").ClickAsync(new MouseEventArgs());
+        navegacion.Uri.Should().Be(origen);
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "nuevo.pdf"));
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.Find(".sub-hecho");
+        subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("nuevo.pdf");
+        subida.Recibida.Emision.Should().BeNull();
+        subida.Recibida.Vencimiento.Should().BeNull();
+        subida.Recibida.Comentarios.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Atras_y_salir_descartando_reanuda_el_recorrido_una_vez_sin_navegar_por_su_cuenta()
+    {
+        var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
+            new RequerimientosDoble(true, Datos()));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var origen = navegacion.Uri;
+        var salida = JSInterop.Invocations["talvegAvisoSalida.conectar"].Select(i => i.Arguments[0])
+            .OfType<DotNetObjectReference<SalidaDelNavegador>>().Last().Value;
+
+        var consulta = await cut.InvokeAsync(() => salida.ConsultarSalida(navegacion.BaseUri + "inbound/requerimientos", true));
+        consulta.Should().Be(ResultadoConsultaSalida.Detenida);
+        await Boton(cut, "Salir y descartar").ClickAsync(new MouseEventArgs());
+
+        JSInterop.Invocations["talvegAvisoSalida.reanudar"].Should().ContainSingle();
+        navegacion.Uri.Should().Be(origen);
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
@@ -505,6 +651,10 @@ public sealed class InboundTenantTecTests : BunitContext
         if (cerrar)
         {
             await cut.InvokeAsync(() => drawer.Instance.VisibleChanged.InvokeAsync(false));
+            navegacion.Uri.Should().EndWith("/inbound/requerimientos");
+            cut.FindAll(".modal-pie").Should().BeEmpty();
+            await cut.InvokeAsync(() => guardar.InvokeAsync());
+            subida.Envios.Should().Be(1);
             await cut.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos?origen=lista"));
         }
 
@@ -716,6 +866,36 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.Should().NotContain("Gestor CAE");
         dialogo.Should().Contain("Siguiente pendiente: Formación en altura");
         cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain(["Más tarde", "Continuar"]);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_recarga_al_continuar_se_conserva_Hecho_hasta_que_se_lee_la_lista()
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
+        var cut = PrepararSubida(subida, lista);
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lista.Lectura = lectura.Task;
+        var continuar = BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+        lectura.SetException(new IOException("Error de lectura"));
+        await continuar;
+
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.Uri.Should().EndWith($"/inbound/requerimientos/{PendienteId}/subir");
+        cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido");
+        lista.Lecturas.Should().Be(2);
+
+        lista.Lectura = null;
+        await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        navegacion.Uri.Should().EndWith($"/inbound/requerimientos/{RechazadoId}/subir");
+        cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(3);
+        subida.Envios.Should().Be(1);
     }
 
     [Fact]
