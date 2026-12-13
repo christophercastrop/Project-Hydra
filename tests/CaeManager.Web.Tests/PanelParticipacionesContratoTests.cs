@@ -1,8 +1,10 @@
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
@@ -15,6 +17,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAcce
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -37,7 +40,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
-public sealed class PanelParticipacionesContratoTests : BunitContext
+public sealed partial class PanelParticipacionesContratoTests : BunitContext
 {
     private const string Panel = "[data-pieza=participaciones-contrato]";
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
@@ -50,7 +53,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirAsync(
         ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true, bool vinculado = false,
         bool notasVisibles = true, string? notas = null, EstadoContratoAcceso estado = EstadoContratoAcceso.Activo,
-        DateOnly? fin = null)
+        DateOnly? fin = null, IReadOnlyList<ActividadContratoDto>? actividades = null)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura(rol);
@@ -68,7 +71,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             _primera.FechaAlta, fin, abierto ? null : _hoy, abierto, abierto && (fin is null || fin >= _hoy),
             notasVisibles ? notas : null, Guid.NewGuid(),
             abierto ? estado : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas, Vinculado: vinculado)
-        { NotasVisibles = notasVisibles };
+        { NotasVisibles = notasVisibles, Actividades = actividades };
         _mediador.NombresPorParticipacion[_primera.Id] = "Montajes";
         _mediador.Opciones = [
             new(_primera.EmpresaContratistaId, "Montajes", "B12345674"),
@@ -1065,8 +1068,20 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         public IReadOnlyList<EmpresaContratistaOpcionDto> Opciones { get; set; } = [];
         public Result ResultadoSalida { get; set; } = Result.Exito();
         public Result ResultadoEdicion { get; set; } = Result.Exito();
+        public ActividadCatalogoDto Actividad { get; } = new(Guid.NewGuid(), "montaje", "Montaje", []);
+        public bool FalloCatalogo { get; set; }
+        public bool FalloFicha { get; set; }
+        public Result<Guid> ResultadoAltaActividad { get; set; } = Result.Exito(Guid.NewGuid());
+        public IReadOnlyList<RequisitoNoAplicaContratoDto> Requisitos { get; set; }
         public string Rol { get; set; } = Roles.GestorCae;
         public ListaSegura<object> Enviadas { get; } = [];
+
+        public Mediador()
+        {
+            Requisitos = [.. new[] { EntidadRequisito.Empresa, EntidadRequisito.Trabajador }.Select(entidad =>
+                new RequisitoNoAplicaContratoDto(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Tipo,
+                    "Certificado", entidad, TiposContratacion.Todos, OrigenRequisito.LegalN1, NivelExigencia.N1, true, false, []))];
+        }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -1074,15 +1089,20 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             if (Espera is { } espera && espera.Peticion == request.GetType()) await espera.Fin.Task;
             object? respuesta = request switch
             {
-                ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
+                ObtenerContratoAccesoPorIdQuery when FalloFicha => throw new InvalidOperationException(),
+                ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id =>
+                    q.IncluirActividades ? Contrato : Contrato with { Actividades = null },
                 ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
+                ObtenerCatalogoBaseQuery when FalloCatalogo => throw new InvalidOperationException(),
+                ObtenerCatalogoBaseQuery => new CatalogoBaseDto([Actividad], []),
+                AnadirActividadContratoCommand => ResultadoAltaActividad,
+                QuitarActividadContratoCommand => ResultadoSalida,
                 PuedeConsultarHistorialContratoQuery => PermiteHistorial,
                 ObtenerCumplimientoInboundAFechaQuery => LeerHistorial(),
-                ObtenerRequisitosNoAplicaContratoQuery when TiposNulos => null,
-                ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId, false, DiaDeNegocio.Hoy(),
-                    [.. new[] { EntidadRequisito.Empresa, EntidadRequisito.Trabajador }.Select(entidad =>
-                        new RequisitoNoAplicaContratoDto(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Tipo,
-                            "Certificado", entidad, TiposContratacion.Todos, OrigenRequisito.LegalN1, NivelExigencia.N1, true, false, []))]),
+                ObtenerRequisitosNoAplicaContratoQuery q => TiposNulos ? null : new RequisitosNoAplicaContratoDto(q.ContratoAccesoId,
+                    !Contrato.EstaAbierto, DiaDeNegocio.Hoy(), Requisitos)
+                { FechaInicio = Contrato.FechaInicio, FechaFin = Contrato.FechaFin, Inclusiones = Inclusiones },
+                ObtenerRespaldosNoAplicaContratoQuery => Array.Empty<RespaldoNoAplicaDto>(),
                 ObtenerAsignacionesContratoAccesoQuery => Asignaciones,
                 ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),
@@ -1100,8 +1120,6 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
                 AnularParticipacionContratoAccesoCommand or RetirarParticipacionContratoAccesoCommand => ResultadoSalida,
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
-            if (respuesta is RequisitosNoAplicaContratoDto tipos && Inclusiones.Count > 0)
-                respuesta = tipos with { Inclusiones = Inclusiones };
             return (TResponse)respuesta!;
         }
 

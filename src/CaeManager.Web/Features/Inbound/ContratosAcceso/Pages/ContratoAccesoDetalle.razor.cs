@@ -84,6 +84,7 @@ public partial class ContratoAccesoDetalle
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
     private Guid? _participacionHistorial;
+    private PanelActividadesContrato? _actividades;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
@@ -91,6 +92,7 @@ public partial class ContratoAccesoDetalle
     private const string PestanaSolicitudes = "Solicitudes";
     private const string PestanaTrabajadores = "Trabajadores";
     private const string PestanaParticipaciones = "Participaciones";
+    private const string PestanaActividades = "Actividades";
     private const string PestanaEmpresas = "Empresas";
     private const string PestanaRequerimientos = "Requerimientos";
 
@@ -100,7 +102,7 @@ public partial class ContratoAccesoDetalle
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
     private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
-    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true;
+    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true && _actividades?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
 
@@ -204,6 +206,7 @@ public partial class ContratoAccesoDetalle
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaParticipaciones, TextosParticipaciones["Pestana"]),
+                new PestanaDefinicion(PestanaActividades, TextosActividades["Pestana"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];
@@ -221,7 +224,15 @@ public partial class ContratoAccesoDetalle
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
 
-    private Task ActualizarParticipacionesAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
+    private Task ReleerFichaAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
+
+    private Task ActualizarActividadesAsync(Guid contratoId)
+    {
+        if (Id != contratoId) return Task.CompletedTask;
+        // El panel se monta con la ficha releída, también si hubo que reintentar la lectura.
+        _pestanaActiva = PestanaRequerimientos;
+        return ReleerFichaAsync(contratoId);
+    }
 
     // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
     private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
@@ -246,7 +257,7 @@ public partial class ContratoAccesoDetalle
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
             if (lectura != _lecturaFicha) return;
-            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId));
+            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId) { IncluirActividades = true });
             if (lectura != _lecturaFicha) return;
             if (contrato is null)
             {
@@ -332,7 +343,7 @@ public partial class ContratoAccesoDetalle
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
             if (lectura != _lecturaFicha) return;
-            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
+            var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id) { IncluirActividades = true });
             if (contrato is null || lectura != _lecturaFicha) return;
             var ficha = await Resolutor.ResolverFichaAsync(contrato);
             if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
@@ -343,7 +354,10 @@ public partial class ContratoAccesoDetalle
         }
     }
 
-    private void CambiarPestana(string id) => _pestanaActiva = id;
+    private void CambiarPestana(string id)
+    {
+        if (_actividades?.DialogoAbierto != true) _pestanaActiva = id;
+    }
 
     private void IrABreadcrumb(int indice)
     {

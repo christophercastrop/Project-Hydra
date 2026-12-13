@@ -20,6 +20,7 @@ using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Empresas;
@@ -1261,6 +1262,37 @@ public class ContratoAccesoAutorizacionTests
     }
 
     // ── Lecturas ─────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Solo_la_ficha_visible_que_pide_Actividades_recibe_sus_periodos_y_versiones_sin_las_notas()
+    {
+        var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, "Nota");
+        var contexto = new ContratosAccesoQueryContextFalso();
+        contexto.ListaContratos.Add(contrato);
+        var usuario = Guid.NewGuid();
+        var actividad = new ActividadCatalogo("montaje", "Montaje");
+        var anterior = ActividadContrato.Anadir(contrato.Id, actividad, usuario);
+        var ahora = new DateTime(2026, 3, 5, 10, 0, 0, DateTimeKind.Utc);
+        anterior.Cerrar(contrato, Inicio.AddDays(4), "Terminada", usuario, ahora);
+        var prevista = ActividadContrato.Anadir(contrato, actividad, usuario, Inicio.AddDays(7), Inicio);
+        prevista.Anular(contrato, "Error de alta", usuario, ahora);
+        contexto.ListaActividades.AddRange([prevista, ActividadContrato.Anadir(Guid.NewGuid(), actividad, usuario), anterior]);
+
+        var consulta = new ObtenerContratoAccesoPorIdQuery(contrato.Id) { IncluirActividades = true };
+        var fuera = new ObtenerContratoAccesoPorIdQueryHandler(contexto, AlcanceSinAcceso(_otroCliente.Id),
+            new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite());
+        (await fuera.Handle(consulta, CancellationToken.None)).Should().BeNull();
+
+        var dentro = new ObtenerContratoAccesoPorIdQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id),
+            new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite());
+        var sinActividades = await dentro.Handle(new ObtenerContratoAccesoPorIdQuery(contrato.Id), CancellationToken.None);
+        sinActividades!.Actividades.Should().BeNull();
+        var ficha = await dentro.Handle(consulta, CancellationToken.None);
+        ficha!.Notas.Should().BeNull();
+        ficha.Actividades.Should().Equal(
+            new ActividadContratoDto(anterior.Id, actividad.Id, Inicio, Inicio.AddDays(4), false, anterior.Version),
+            new ActividadContratoDto(prevista.Id, actividad.Id, Inicio.AddDays(7), null, true, prevista.Version));
+    }
 
     [Fact]
     public async Task ObtenerPorId_fuera_de_alcance_responde_null_y_dentro_devuelve_el_contrato()
