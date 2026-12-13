@@ -1438,7 +1438,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[role=dialog]").TextContent.Should().NotContain(aviso);
         BotonPie(cut, $"Dar de alta {maximo} contratos de acceso").HasAttribute("disabled").Should().BeFalse();
         await cut.InvokeAsync(() => selector.Instance.OnAlternar.InvokeAsync((adicionales[^1].Id, true)));
-        cut.Find("[role=dialog] .campo-mensaje-error[role=alert]").TextContent.Should().Contain(aviso);
+        cut.Find("[role=dialog] .campo-mensaje-error[aria-live=polite]").TextContent.Should().Contain(aviso);
         BotonPie(cut, $"Dar de alta {maximo + 1} contratos de acceso").HasAttribute("disabled").Should().BeTrue();
         await ForzarGuardadoAltaAsync(cut);
         mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().BeEmpty();
