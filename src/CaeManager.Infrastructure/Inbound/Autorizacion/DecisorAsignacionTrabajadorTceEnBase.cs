@@ -16,6 +16,18 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// </remarks>
 public class DecisorAsignacionTrabajadorTceEnBase(CaeManagerDbContext dbContext) : IDecisorAsignacionTrabajadorTce
 {
+    public async Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+    {
+        // En el Tenant de origen el Coordinador CAE puede decidir por la cartera de su equipo
+        // (AlcanceDatosService.ObtenerCarteraParaCoordinadorAsync). El bloqueo ordena las claves
+        // de todas las cuentas juntas. Solo la relectura del ámbito efectivo decide la autorización.
+        var equipo = await dbContext.Users
+            .Where(u => u.CoordinadorUsuarioId == usuarioId)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        await new BloqueoCarteraUsuario(dbContext).BloquearCompartidoAsync([usuarioId, .. equipo], cancellationToken);
+    }
+
     public async Task<RespuestaDecisionAsignacion> DecidirAsync(
         Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
     {

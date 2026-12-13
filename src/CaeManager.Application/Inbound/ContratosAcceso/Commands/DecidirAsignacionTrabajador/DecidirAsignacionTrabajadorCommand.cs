@@ -98,14 +98,13 @@ public static class DecisionAsignacionTrabajadorErrores
 /// auditoría en el Tenant TCE van en una sola transacción: si la auditoría no se guarda, la asignación no cambia. La fila
 /// del Tenant TEC no guarda quién decidió (P-4).
 /// <para>
-/// <b>La cartera, otra vez bajo el bloqueo de la función.</b> La función bloquea el contrato y la asignación hasta el COMMIT
-/// y puede esperar a otra decisión del mismo contrato. Después de la función, en la misma transacción y con esos bloqueos
-/// tomados, se invalida el alcance memoizado (<see cref="IInvalidadorAlcance"/>) y se vuelve a comprobar la cartera del
-/// Cliente empresarial del contrato: si se retiró mientras se esperaba, la respuesta es
-/// <see cref="DecisionAsignacionTrabajadorErrores.NoEncontrada"/> y la transacción se deshace sin auditoría. Como la
-/// comprobación va dentro de la operación, un reintento de la estrategia de ejecución la repite también, con el alcance que
-/// <see cref="ITransaccionDeComando"/> descarta al empezar cada intento (issue #2118). No cierra la carrera entre esta
-/// comprobación y el COMMIT: quien retira una Asignación de Cartera no toma estos bloqueos.
+/// Orden en cada intento hasta el COMMIT: cartera por usuario (compartido), contrato (FOR NO KEY UPDATE), asignación
+/// (FOR UPDATE) y, al confirmar, Trabajador y después Participación Activa (FOR SHARE cuando proceda).
+/// La retirada toma el exclusivo de cartera sin pedir esas filas. El cierre actualiza el contrato y la baja de Centro
+/// toma el cerrojo de vigencia y actualiza el Centro. La emisión de la credencial bloquea contratos antes que Centros
+/// y asignaciones. Ninguna de estas tres vías pide después la cartera, y la decisión no pide el Centro.
+/// Se relee el ámbito efectivo tras el bloqueo de cartera y tras la función. Con papel Inbound la Asignación de
+/// Operación sigue dando acceso sin exigir una Asignación de Cartera (Q25).
 /// </para>
 /// <para>
 /// El FOR UPDATE de la función sobre la asignación choca con el FOR SHARE que toma la subida del Tenant TEC a un
@@ -151,14 +150,21 @@ public class DecidirAsignacionTrabajadorCommandHandler(
         var decidido = ResultadoDecisionAsignacionTrabajador.SinCambios;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
+            if (actor.ActorRealUsuarioId is { } usuarioId)
+                await decisor.BloquearCarteraAsync(usuarioId, ct);
+
+            // Una retirada que ganó el exclusivo pudo confirmarse durante la espera de este intento.
+            invalidadorAlcance.Invalidar();
+            if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
+                return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+
             var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, request.SuperarCupo, ct);
 
             // Con la negativa de la base la transacción queda abortada en PostgreSQL: no se lee nada más y se deshace.
             if (respuesta == RespuestaDecisionAsignacion.Denegado)
                 return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-            // Bajo los bloqueos que la función acaba de tomar, sin el alcance memoizado de antes de la espera: una cartera
-            // retirada mientras tanto responde como una asignación que no existe, sea cual sea la respuesta de la función.
+            // La función también puede esperar. Volver a comprobar, por ejemplo, una vigencia que haya vencido.
             invalidadorAlcance.Invalidar();
             if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);

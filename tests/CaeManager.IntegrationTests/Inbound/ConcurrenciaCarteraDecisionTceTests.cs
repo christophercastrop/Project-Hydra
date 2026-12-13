@@ -17,6 +17,7 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -35,9 +36,11 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
     public Task DisposeAsync() => _datos.DisposeAsync();
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Solo_la_retirada_anterior_a_la_recomprobacion_deshace_la_decision(bool duranteLaEspera)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task La_decision_y_la_retirada_se_esperan_hasta_el_commit_de_quien_gana(bool ganaRetirada, bool porEquipo)
     {
         var escenario = new EscenarioInbound(_datos);
         await using var control = escenario.Propietario();
@@ -47,51 +50,64 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             .FirstAsync(a => a.ContratoAccesoId == contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
         var cartera = await control.AsignacionesCartera.IgnoreQueryFilters()
             .SingleAsync(c => c.UsuarioId == gestora.Id && c.Estado == EstadoAsignacion.Vigente);
-        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var ct = limite.Token;
-        await using var retirada = await control.Database.BeginTransactionAsync(ct);
-
-        async Task RetirarAsync()
+        var actorId = gestora.Id;
+        if (porEquipo)
         {
-            cartera.Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
-            await control.SaveChangesAsync(ct);
-            await retirada.CommitAsync(ct);
+            // La segunda cuenta del Tenant TCE actúa como Coordinador CAE en el doble de sesión.
+            actorId = await control.Users.IgnoreQueryFilters().Where(u => u.Email == InboundDemoSeeder.EmailAdministradorTce)
+                .Select(u => u.Id).SingleAsync();
+            gestora.CoordinadorUsuarioId = actorId;
+            await control.SaveChangesAsync();
         }
 
-        // Gestora CAE interna en su Tenant de origen. El papel Inbound por Asignación de
-        // Operación externa tiene otra regla y no se autoriza por Asignación de Cartera.
-        var usuario = new CurrentUserServiceFalso(gestora.Id, Roles.GestorCae, contrato.TenantId, papel: PapelActivo.TenantDeOrigen);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var ct = limite.Token;
+        await using var retirada = await control.Database.BeginTransactionAsync(ct);
+        var pidRetirada = ((NpgsqlConnection)control.Database.GetDbConnection()).ProcessID;
+
+        // El comando de retirada de carteras externas no admite la interna del Tenant de origen.
+        // Ejercemos su mismo protocolo de escritura con la fila interna de la Gestora CAE.
+        async Task RetirarAsync()
+        {
+            await new BloqueoCarteraUsuario(control).BloquearExclusivoAsync(gestora.Id, ct);
+            cartera.Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+            await control.SaveChangesAsync(ct);
+        }
+
+        // En el Tenant de origen sí cuenta la cartera. Con papel Inbound rige la Asignación de Operación.
+        var usuario = new CurrentUserServiceFalso(actorId, porEquipo ? Roles.CoordinadorCae : Roles.GestorCae,
+            contrato.TenantId, papel: PapelActivo.TenantDeOrigen);
         var tenant = new TenantActualAmbiental { TenantId = contrato.TenantId };
-        await using var db = escenario.Runtime(tenant, usuario, duranteLaEspera ? null : new AntesDelCommit(RetirarAsync));
-        await db.Database.OpenConnectionAsync(ct);
-        var pid = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+        Task? escritura = null;
+        var antesDelCommit = new AntesDelCommit(async pidDecision =>
+        {
+            // Después de la última relectura y de la auditoría. El COMMIT debe poder liberar al escritor.
+            escritura = RetirarAsync();
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pidDecision, escritura,
+                "la retirada debe esperar al bloqueo compartido hasta el COMMIT de la decisión");
+        });
+        await using var db = escenario.Runtime(tenant, usuario, ganaRetirada ? null : antesDelCommit);
         var sesion = new SinSesionPrivilegiada();
         var alcance = new AlcanceDatosService(db, usuario, tenant, sesion);
         var handler = new DecidirAsignacionTrabajadorCommandHandler(
-            new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(gestora.Id)),
+            new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actorId)),
             new ContratoAccesoRepository(db), new DecisorAsignacionTrabajadorTceEnBase(db),
             new RegistroAccesoDatoSensibleRepository(db, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance),
-            new TransaccionDeComando(db), alcance);
+            new TransaccionDeComando(db, alcance), alcance);
 
-        if (duranteLaEspera)
-            await control.Database.ExecuteSqlAsync(
-                $"SELECT 1 FROM public.\"ContratosAcceso\" WHERE \"Id\" = {contrato.Id} FOR NO KEY UPDATE", ct);
+        if (ganaRetirada)
+            await RetirarAsync();
 
         // Rechazar una asignación confirmada produce una transición y una auditoría observables.
         var decision = handler.Handle(new DecidirAsignacionTrabajadorCommand(
             contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar), ct);
-        if (duranteLaEspera)
+        if (ganaRetirada)
         {
             try
             {
-                while (!await control.Database.SqlQuery<bool>(
-                    $"SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS \"Value\"").SingleAsync(ct))
-                {
-                    if (decision.IsCompleted)
-                        throw new InvalidOperationException($"La decisión terminó sin esperar por el contrato: {(await decision).Error.Codigo}");
-                    await Task.Delay(20, ct);
-                }
-                await RetirarAsync();
+                await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pidRetirada, decision,
+                    "la decisión debe esperar al exclusivo de cartera aunque el contrato esté libre");
+                await retirada.CommitAsync(ct);
             }
             catch
             {
@@ -102,7 +118,13 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             }
         }
 
-        var resultado = await decision;
+        var resultado = await decision.WaitAsync(ct);
+        if (!ganaRetirada)
+        {
+            escritura.Should().NotBeNull("la decisión llegó al COMMIT");
+            await escritura!.WaitAsync(ct);
+            await retirada.CommitAsync(ct);
+        }
         await using var lectura = escenario.Propietario();
         (await lectura.AsignacionesCartera.IgnoreQueryFilters().SingleAsync(c => c.Id == cartera.Id))
             .Estado.Should().Be(EstadoAsignacion.Cerrada);
@@ -111,7 +133,7 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             r.TenantId == contrato.TenantId && r.EntidadId == asignacion.Id &&
             r.Accion == RegistroAuditoria.AccionAsignacionRechazada).Select(r => r.ActorRealUsuarioId).ToListAsync();
 
-        if (duranteLaEspera)
+        if (ganaRetirada)
         {
             resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
             actual.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Confirmada);
@@ -122,16 +144,16 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         {
             resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
             actual.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Rechazada);
-            auditorias.Should().ContainSingle().Which.Should().Be(gestora.Id);
+            auditorias.Should().ContainSingle().Which.Should().Be(actorId);
         }
     }
 
-    private sealed class AntesDelCommit(Func<Task> retirar) : DbTransactionInterceptor
+    private sealed class AntesDelCommit(Func<int, Task> retirar) : DbTransactionInterceptor
     {
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
             DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            await retirar();
+            await retirar(((NpgsqlConnection)transaction.Connection!).ProcessID);
             return result;
         }
     }
