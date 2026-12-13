@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -75,6 +76,38 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         (await RechazoAsync(_tceX.Id, avisoX.Id, gestorY)).ConstraintName.Should().Be("TR_EntregasAvisoInbound_GestorCae");
         (await RechazoAsync(_tceX.Id, avisoX.Id, _usuarioX)).ConstraintName.Should().Be("TR_EntregasAvisoInbound_GestorCae");
         (await RechazoAsync(_tceX.Id, avisoX.Id, gestorX)).ConstraintName.Should().Be("UX_EntregasAvisoInbound_Destinatario");
+    }
+
+    [Fact]
+    public async Task El_Tenant_TCE_ve_al_Gestor_CAE_del_Operador_CAE_externo_por_delegacion_pero_no_puede_asignarle_entregas()
+    {
+        var gestorY = await CrearGestorCaeAsync(_tceY.Id);
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var aviso = await ProgramarAsync(x, await CrearGestorCaeAsync(_tceX.Id));
+        (await x.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == gestorY)).Should().BeFalse();
+
+        await using (var propietario = Contexto(_tceY.Id))
+        {
+            var delegacion = new DelegacionTenant(_tceY.Id, _tceX.Id);
+            propietario.DelegacionesTenant.Add(delegacion);
+            propietario.AsignacionesOperadorDelegadoConRevocadas.Add(
+                new AsignacionOperadorDelegado(delegacion.Id, gestorY, Roles.GestorCae));
+            await propietario.SaveChangesAsync();
+        }
+
+        (await x.Database.SqlQuery<bool>($"""
+            SELECT current_user = 'cae_app_runtime' AND public.app_ctx_tenant_id() = {_tceX.Id} AND EXISTS (
+                SELECT 1 FROM public."AspNetUsers" u
+                JOIN public."AspNetUserRoles" ur ON ur."UserId" = u."Id"
+                JOIN public."AspNetRoles" r ON r."Id" = ur."RoleId"
+                WHERE u."Id" = {gestorY} AND u."TenantId" = {_tceY.Id} AND r."Name" = {Roles.GestorCae}
+            ) AS "Value"
+            """).SingleAsync()).Should().BeTrue();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
+            INSERT INTO "EntregasAvisoInbound" ("Id", "TenantId", "AvisoId", "UsuarioId", "Canal")
+            VALUES ({IdentificadorEntidad.Nuevo()}, {_tceX.Id}, {aviso.Id}, {gestorY}, 'Correo')
+            """));
+        error.ConstraintName.Should().Be("TR_EntregasAvisoInbound_GestorCae");
     }
 
     [Fact]

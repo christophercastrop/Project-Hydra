@@ -463,9 +463,11 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     [Fact]
     public async Task La_pausa_y_la_reanudacion_impiden_reservar_un_aviso_de_la_vigencia_anterior()
     {
+        var gestorCae = await CrearGestorCaeAsync(_tceX.Id);
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, grupo) = await PrepararAsync(x);
         var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
+        aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
         x.Add(aviso);
         await x.SaveChangesAsync();
         foreach (var activa in new[] { false, true })
@@ -478,6 +480,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             error.ConstraintName.Should().Be("TR_AvisosProgramados_Regla");
         }
         var nuevo = AvisoProgramadoInbound.Programar(grupo.Id, regla, aviso.HechoId, Dia.AddDays(1));
+        nuevo.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
         x.Add(nuevo);
         await x.SaveChangesAsync();
         nuevo.Reservar(DateTime.UtcNow);
@@ -490,6 +493,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, grupo) = await PrepararAsync(x);
         var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
+        aviso.AgregarEntrega(regla, await CrearGestorCaeAsync(_tceX.Id), CanalAvisoInbound.Correo);
         x.Add(aviso);
         await x.SaveChangesAsync();
         var sinFecha = await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
