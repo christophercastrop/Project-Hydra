@@ -64,6 +64,25 @@ public class AvisosProgramadosInboundTests
     }
 
     [Fact]
+    public void Pasar_de_todos_los_Centros_a_solo_algunos_exige_ver_todos_los_del_Tenant_TCE()
+    {
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
+        var visible = Guid.NewGuid();
+        var visibles = new HashSet<Guid> { visible };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            regla.EditarCentrosVisibles(false, [visible], visibles, Hoy, visibilidadCompleta: false));
+        regla.TodosLosCentros.Should().BeTrue();
+        regla.Centros.Should().BeEmpty();
+        regla.Revision.Should().Be(1);
+
+        regla.EditarCentrosVisibles(false, [visible], visibles, Hoy, visibilidadCompleta: true);
+        regla.TodosLosCentros.Should().BeFalse();
+        regla.Centros.Single().CentroId.Should().Be(visible);
+        regla.Revision.Should().Be(2);
+    }
+
+    [Fact]
     public void La_seleccion_solo_sustituye_los_Centros_visibles_y_el_orden_no_cambia_la_revision()
     {
         var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
@@ -74,22 +93,22 @@ public class AvisosProgramadosInboundTests
         regla.TodosLosCentros.Should().BeTrue();
         Assert.Throws<ArgumentException>(() => ReglaAvisoTenantInbound.Propia("Carga",
             PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: false));
-        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [], todos, Hoy));
-        regla.EditarCentrosVisibles(false, [a, b], todos, Hoy);
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [], todos, Hoy, visibilidadCompleta: true));
+        regla.EditarCentrosVisibles(false, [a, b], todos, Hoy, visibilidadCompleta: true);
         regla.TodosLosCentros.Should().BeFalse();
         regla.Revision.Should().Be(2);
-        regla.EditarCentrosVisibles(false, [b, a, a], todos, Hoy.AddDays(1));
-        regla.EditarCentrosVisibles(false, [a], parcial, Hoy);
+        regla.EditarCentrosVisibles(false, [b, a, a], todos, Hoy.AddDays(1), visibilidadCompleta: true);
+        regla.EditarCentrosVisibles(false, [a], parcial, Hoy, visibilidadCompleta: false);
         regla.Revision.Should().Be(2);
-        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [b], parcial, Hoy));
-        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles(true, [], parcial, Hoy));
-        regla.EditarCentrosVisibles(false, [], parcial, Hoy);
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [b], parcial, Hoy, visibilidadCompleta: false));
+        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles(true, [], parcial, Hoy, visibilidadCompleta: false));
+        regla.EditarCentrosVisibles(false, [], parcial, Hoy, visibilidadCompleta: false);
         regla.Revision.Should().Be(3);
         regla.ContarCentrosNoVisibles(parcial).Should().Be(1);
-        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [], todos, Hoy));
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [], todos, Hoy, visibilidadCompleta: true));
         regla.Centros.Single().CentroId.Should().Be(b);
         regla.Centros.Single().CreadoEl.Should().Be(Hoy);
-        regla.EditarCentrosVisibles(true, [a], todos, Hoy);
+        regla.EditarCentrosVisibles(true, [a], todos, Hoy, visibilidadCompleta: true);
         regla.TodosLosCentros.Should().BeTrue();
         regla.Centros.Should().BeEmpty();
         regla.Revision.Should().Be(4);
@@ -107,7 +126,30 @@ public class AvisosProgramadosInboundTests
         regla.Revision.Should().Be(2);
         regla.Retirar();
         Assert.Throws<InvalidOperationException>(() => regla.EditarMensaje(true, true, "Otro", "Texto"));
-        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles(true, [], new HashSet<Guid>(), Hoy));
+        Assert.Throws<InvalidOperationException>(() =>
+            regla.EditarCentrosVisibles(true, [], new HashSet<Guid>(), Hoy, visibilidadCompleta: true));
+    }
+
+    [Fact]
+    public void El_nombre_se_valida_en_el_alta_y_la_edicion_con_su_propio_mensaje()
+    {
+        var pauta = PautaAvisoInbound.DocumentoNuevo();
+        var nombre = new string('a', 199) + "\U0001F4E7";
+        var regla = ReglaAvisoTenantInbound.Propia(nombre, pauta, Hoy, todosLosCentros: true);
+        regla.Asunto.Should().Be(nombre);
+        foreach (var invalido in new[] { nombre + "x", "a\tb", "a\n", "\ra", "a\u0085b", "\u00A0" })
+        {
+            var alta = Assert.Throws<ArgumentException>(() =>
+                ReglaAvisoTenantInbound.Propia(invalido, pauta, Hoy, todosLosCentros: true));
+            var edicion = Assert.Throws<ArgumentException>(() => regla.Editar(invalido, pauta, Hoy));
+            foreach (var error in new[] { alta, edicion })
+            {
+                error.ParamName.Should().Be("nombre");
+                error.Message.Should().Contain("El nombre de la regla").And.NotContainEquivalentOf("asunto");
+            }
+        }
+        regla.Nombre.Should().Be(nombre);
+        regla.Revision.Should().Be(1);
     }
 
     [Fact]
@@ -121,8 +163,6 @@ public class AvisosProgramadosInboundTests
             Assert.Throws<ArgumentException>(() => regla.EditarMensaje(true, false, invalido, cuerpo));
         foreach (var invalido in new[] { cuerpo + " ", "a\vb", "a\u007fb", "a\u0085b", " \t\r\n " })
             Assert.Throws<ArgumentException>(() => regla.EditarMensaje(true, false, asunto, invalido));
-        Assert.Throws<ArgumentException>(() => ReglaAvisoTenantInbound.Propia(asunto + "x",
-            PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true));
         regla.Revision.Should().Be(2);
     }
 

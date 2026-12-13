@@ -107,7 +107,7 @@ public sealed class ReglaAvisoInbound
     {
         if (id == Guid.Empty)
             throw new ArgumentException("Falta el identificador de la regla.", nameof(id));
-        ArgumentException.ThrowIfNullOrWhiteSpace(nombre);
+        ValidarNombre(nombre);
         ArgumentNullException.ThrowIfNull(pauta);
         Id = id;
         Nombre = nombre.Trim();
@@ -117,6 +117,12 @@ public sealed class ReglaAvisoInbound
         ActivaDesde = activaDesde;
         TodosLosCentros = todosLosCentros;
         _altasPorCentro = altasPorCentro ?? FrozenDictionary<Guid, DateOnly>.Empty;
+    }
+
+    private static void ValidarNombre(string nombre)
+    {
+        if (string.IsNullOrWhiteSpace(nombre) || nombre.EnumerateRunes().Count() > 200 || nombre.Any(char.IsControl))
+            throw new ArgumentException("El nombre de la regla es obligatorio y admite hasta 200 caracteres sin caracteres de control.", nameof(nombre));
     }
 
     internal static ReglaAvisoInbound Desde(ReglaAvisoTenantInbound fila) =>
@@ -144,13 +150,12 @@ public sealed class ReglaAvisoInbound
 
     public ReglaAvisoInbound Editar(string nombre, PautaAvisoInbound pauta, DateOnly hoy)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nombre);
         ArgumentNullException.ThrowIfNull(pauta);
-        nombre = nombre.Trim();
-        if (DeSerie && (nombre != Nombre || pauta.Disparador != Pauta.Disparador))
-            throw new InvalidOperationException("Las reglas de serie conservan su nombre y su disparador.");
-        return new(Id, nombre, pauta, Pauta.EquivaleA(pauta) ? ActivaDesde : hoy, DeSerie, TodosLosCentros,
+        var editada = new ReglaAvisoInbound(Id, nombre, pauta, Pauta.EquivaleA(pauta) ? ActivaDesde : hoy, DeSerie, TodosLosCentros,
             Activa, _altasPorCentro);
+        if (DeSerie && (editada.Nombre != Nombre || pauta.Disparador != Pauta.Disparador))
+            throw new InvalidOperationException("Las reglas de serie conservan su nombre y su disparador.");
+        return editada;
     }
 
     public ReglaAvisoInbound CambiarEstado(bool activa, DateOnly hoy) =>

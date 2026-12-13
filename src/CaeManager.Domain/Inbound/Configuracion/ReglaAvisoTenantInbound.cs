@@ -38,7 +38,6 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     {
         var fila = new ReglaAvisoTenantInbound { TodosLosCentros = true };
         fila.Aplicar(crear(fila.Id));
-        ValidarAsunto(fila.Nombre);
         fila.Asunto = fila.Nombre;
         fila.Cuerpo = fila.Disparador == DisparadorAvisoInbound.ResumenPeriodico
             ? "Revisa el resumen semanal de requerimientos del Centro {Centro}."
@@ -110,10 +109,13 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     public int ContarCentrosNoVisibles(IReadOnlySet<Guid> visibles) =>
         _centros.Count(c => !visibles.Contains(c.CentroId));
 
-    // El servidor aporta los Centros visibles. Una ausencia en la selección solo da de baja un vínculo visible.
-    public void EditarCentrosVisibles(bool todosLosCentros, IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles, DateOnly hoy)
+    // El servidor determina la visibilidad sobre todos los Centros de Trabajo del Tenant TCE, incluidos los que no tienen vínculo.
+    public void EditarCentrosVisibles(bool todosLosCentros, IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles,
+        DateOnly hoy, bool visibilidadCompleta)
     {
         ExigirEditable();
+        if (TodosLosCentros && !todosLosCentros && !visibilidadCompleta)
+            throw new InvalidOperationException("No puedes limitar la regla mientras haya Centros de Trabajo que no puedes ver.");
         if (AplicarCentros(todosLosCentros, seleccion, visibles, hoy))
             Revision++;
     }

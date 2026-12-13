@@ -16,7 +16,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false),
-                    Nombre = table.Column<string>(type: "text", nullable: false),
+                    Nombre = table.Column<string>(type: "text", maxLength: 200, nullable: false),
                     DeSerie = table.Column<bool>(type: "boolean", nullable: false),
                     Activa = table.Column<bool>(type: "boolean", nullable: false),
                     ActivaDesde = table.Column<DateOnly>(type: "date", nullable: false),
@@ -39,11 +39,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     table.UniqueConstraint("AK_ReglasAvisoInbound_TenantId_Id", x => new { x.TenantId, x.Id });
                     table.CheckConstraint("CK_ReglasAvisoInbound_Configuracion",
                         """
-                        "Revision" > 0 AND btrim("Nombre") <> '' AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
+                        "Revision" > 0 AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
                         AND ("PorCorreo" OR "AlIniciarSesion")
-                        AND char_length("Asunto") <= 200 AND char_length("Cuerpo") <= 4000
+                        AND char_length("Nombre") <= 200 AND char_length("Asunto") <= 200 AND char_length("Cuerpo") <= 4000
+                        AND "Nombre" COLLATE "C" !~ U&'[\0001-\001F\007F-\009F]'
                         AND "Asunto" COLLATE "C" !~ U&'[\0001-\001F\007F-\009F]'
                         AND "Cuerpo" COLLATE "C" !~ U&'[\0001-\0008\000B\000C\000E-\001F\007F-\009F]'
+                        AND "Nombre" COLLATE "C" ~ U&'[^ \00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                         AND "Asunto" COLLATE "C" ~ U&'[^ \00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                         AND "Cuerpo" COLLATE "C" ~ U&'[^ \0009\000A\000D\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                         """.ReplaceLineEndings("\n"));
@@ -241,6 +243,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     SET search_path TO 'pg_catalog', 'pg_temp'
                     AS $$
                 BEGIN
+                    IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" THEN
+                        RAISE EXCEPTION 'Se requiere el contexto firmado del Tenant TCE.' USING ERRCODE = '42501';
+                    END IF;
                     IF TG_OP = 'INSERT' THEN
                         IF NOT EXISTS (
                             SELECT 1 FROM public."ReglasAvisoInbound" r

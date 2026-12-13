@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -54,6 +55,17 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         actuales.Should().OnlyContain(c => !c.Sql.Contains('\r'));
     }
 
+    [Fact]
+    public void El_alta_del_vinculo_y_la_ventana_de_reserva_usan_el_reloj_de_la_sentencia()
+    {
+        var operaciones = new AnadeAvisosProgramadosInbound().UpOperations.OfType<SqlOperation>();
+        var sql = Regex.Replace(string.Join("\n", operaciones.Select(o => o.Sql)), @"\s+", " ");
+        sql.Should().Contain("NEW.\"CreadoEl\" := (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date;")
+            .And.Contain("AND NEW.\"ReservadoEnUtc\" > statement_timestamp() - interval '5 minutes' " +
+                         "AND NEW.\"ReservadoEnUtc\" < statement_timestamp() + interval '5 minutes')")
+            .And.Contain("NEW.\"Estado\" = 'Pendiente' AND OLD.\"ReservadoEnUtc\" <= statement_timestamp() - interval '3 hours'");
+    }
+
     private static async Task<(ReglaAvisoTenantInbound Regla, GrupoDestinoAvisoInbound Grupo)> PrepararAsync(
         CaeManagerDbContext contexto, bool resumen = false)
     {
@@ -73,8 +85,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, grupo) = await PrepararAsync(x);
-        var (centro, _) = await CrearCentrosAsync(_tceX.Id);
-        regla.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro }, Dia);
+        var (centro, segundo) = await CrearCentrosAsync(_tceX.Id);
+        regla.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro, segundo }, Dia, visibilidadCompleta: true);
         var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
         x.Add(aviso);
         await x.SaveChangesAsync();
@@ -220,7 +232,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, _) = await PrepararAsync(x);
         regla.EditarMensaje(false, true, "Asunto editado", "Texto del aviso");
-        regla.EditarCentrosVisibles(false, [visible, oculto], new HashSet<Guid> { visible, oculto }, Dia);
+        regla.EditarCentrosVisibles(false, [visible, oculto], new HashSet<Guid> { visible, oculto }, Dia, visibilidadCompleta: true);
         await x.SaveChangesAsync();
         await using var otro = Contexto(_tceX.Id, _usuarioX);
         var actual = (await new AvisosInboundRepository(otro).ObtenerReglaAsync(regla.Id))!;
@@ -233,16 +245,16 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var lectura = Contexto(_tceX.Id, _usuarioX);
         var repositorio = new AvisosInboundRepository(lectura);
         (await repositorio.ObtenerReglaAsync(regla.Id))!.Centros.Should().HaveCount(2);
-        Assert.Throws<InvalidOperationException>(() => actual.EditarCentrosVisibles(true, [], visibles, Dia));
-        actual.EditarCentrosVisibles(false, [], visibles, Dia);
+        Assert.Throws<InvalidOperationException>(() => actual.EditarCentrosVisibles(true, [], visibles, Dia, visibilidadCompleta: false));
+        actual.EditarCentrosVisibles(false, [], visibles, Dia, visibilidadCompleta: false);
         await otro.SaveChangesAsync();
         var guardada = (await repositorio.ObtenerReglaAsync(regla.Id))!;
         guardada.Revision.Should().Be(regla.Revision + 1);
         guardada.Centros.Single().CentroId.Should().Be(oculto);
         guardada.TodosLosCentros.Should().BeFalse();
         var todos = new HashSet<Guid> { visible, oculto };
-        Assert.Throws<ArgumentException>(() => guardada.EditarCentrosVisibles(false, [], todos, Dia));
-        guardada.EditarCentrosVisibles(true, [], todos, Dia);
+        Assert.Throws<ArgumentException>(() => guardada.EditarCentrosVisibles(false, [], todos, Dia, visibilidadCompleta: true));
+        guardada.EditarCentrosVisibles(true, [], todos, Dia, visibilidadCompleta: true);
         await lectura.SaveChangesAsync();
         var completa = (await new AvisosInboundRepository(otro).ObtenerReglaAsync(regla.Id))!;
         completa.TodosLosCentros.Should().BeTrue();
@@ -258,7 +270,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, _) = await PrepararAsync(x);
         var antes = await DiaEnMadridAsync();
-        regla.EditarCentrosVisibles(false, [primero], new HashSet<Guid> { primero }, Dia.AddYears(-10));
+        regla.EditarCentrosVisibles(false, [primero], new HashSet<Guid> { primero, segundo }, Dia.AddYears(-10), visibilidadCompleta: true);
         await x.SaveChangesAsync();
         var alta = regla.Centros.Single().CreadoEl;
         alta.Should().BeOneOf(antes, await DiaEnMadridAsync());
@@ -285,13 +297,32 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         vacia.Centros.Should().BeEmpty();
         vacia.ParaMotor().TodosLosCentros.Should().BeFalse();
         vacia.ParaMotor().AplicaEl(segundo, DateOnly.MaxValue).Should().BeFalse();
-        vacia.EditarCentrosVisibles(true, [], new HashSet<Guid> { primero, segundo }, Dia);
+        vacia.EditarCentrosVisibles(true, [], new HashSet<Guid> { primero, segundo }, Dia, visibilidadCompleta: true);
         await lectura.SaveChangesAsync();
         (await x.ReglasAvisoInbound.AsNoTracking().SingleAsync()).TodosLosCentros.Should().BeTrue();
 
         Task<DateOnly> DiaEnMadridAsync() => x.Database.SqlQueryRaw<DateOnly>("""
             SELECT (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value"
             """).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Vaciar_el_contexto_tras_pasar_a_todos_los_Centros_con_vinculos_impide_el_COMMIT()
+    {
+        var (centro, _) = await CrearCentrosAsync(_tceX.Id);
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Dia,
+            todosLosCentros: false, [centro], new HashSet<Guid> { centro });
+        x.Add(regla);
+        await x.SaveChangesAsync();
+
+        await using var transaccion = await x.Database.BeginTransactionAsync();
+        (await x.Database.ExecuteSqlAsync($"""
+            UPDATE "ReglasAvisoInbound" SET "TodosLosCentros" = true, "Revision" = "Revision" + 1 WHERE "Id" = {regla.Id}
+            """)).Should().Be(1);
+        await x.Database.ExecuteSqlRawAsync("SELECT set_config('app.contexto', '', true)");
+        var error = await Assert.ThrowsAsync<PostgresException>(() => transaccion.CommitAsync());
+        error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
     [Fact]
@@ -314,26 +345,31 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
-    public async Task El_CHECK_del_mensaje_rechaza_excesos_controles_y_textos_en_blanco()
+    public async Task El_CHECK_del_nombre_y_del_mensaje_rechaza_excesos_controles_y_textos_en_blanco()
     {
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, _) = await PrepararAsync(x);
         var asunto = new string('a', 199) + "\U0001F4E7";
         var cuerpo = new string('b', 3997) + "\r\n\t";
+        regla.Editar(asunto, regla.ParaMotor().Pauta, Dia);
         regla.EditarMensaje(true, false, asunto, cuerpo);
         await x.SaveChangesAsync();
         var guardada = await x.ReglasAvisoInbound.AsNoTracking().SingleAsync();
+        guardada.Nombre.Should().Be(asunto);
         guardada.Asunto.Should().Be(asunto);
         guardada.Cuerpo.Should().Be(cuerpo);
-        foreach (var invalido in new[] { asunto + " ", "a\tb", "a\nb", "a\rb", "a\u0085b", " \t " })
-            await RechazarAsync(invalido, cuerpo);
+        foreach (var invalido in new[] { asunto + " ", "a\tb", "a\nb", "a\rb", "a\u0085b", " \t ", "\u00A0" })
+        {
+            await RechazarAsync(invalido, asunto, cuerpo);
+            await RechazarAsync(asunto, invalido, cuerpo);
+        }
         foreach (var invalido in new[] { cuerpo + " ", "a\vb", "a\u007fb", "a\u0085b", " \t\r\n " })
-            await RechazarAsync(asunto, invalido);
+            await RechazarAsync(asunto, asunto, invalido);
 
-        async Task RechazarAsync(string titulo, string texto)
+        async Task RechazarAsync(string nombre, string titulo, string texto)
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
-                UPDATE "ReglasAvisoInbound" SET "Asunto" = {titulo}, "Cuerpo" = {texto},
+                UPDATE "ReglasAvisoInbound" SET "Nombre" = {nombre}, "Asunto" = {titulo}, "Cuerpo" = {texto},
                     "Revision" = "Revision" + 1 WHERE "Id" = {regla.Id}
                 """));
             error.ConstraintName.Should().Be("CK_ReglasAvisoInbound_Configuracion");
@@ -631,8 +667,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         {
             await using var contexto = Contexto(id, cuenta);
             var (regla, grupo) = await PrepararAsync(contexto);
-            var (centro, _) = await CrearCentrosAsync(id);
-            regla.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro }, Dia);
+            var (centro, segundo) = await CrearCentrosAsync(id);
+            regla.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro, segundo }, Dia, visibilidadCompleta: true);
             contexto.Add(AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia));
             await contexto.SaveChangesAsync();
             (await contexto.ReglasAvisoCentrosInbound.AnyAsync()).Should().BeTrue();

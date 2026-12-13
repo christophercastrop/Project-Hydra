@@ -15,11 +15,13 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
         {
             t.HasCheckConstraint("CK_ReglasAvisoInbound_Configuracion",
                 """
-                "Revision" > 0 AND btrim("Nombre") <> '' AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
+                "Revision" > 0 AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
                 AND ("PorCorreo" OR "AlIniciarSesion")
-                AND char_length("Asunto") <= 200 AND char_length("Cuerpo") <= 4000
+                AND char_length("Nombre") <= 200 AND char_length("Asunto") <= 200 AND char_length("Cuerpo") <= 4000
+                AND "Nombre" COLLATE "C" !~ U&'[\0001-\001F\007F-\009F]'
                 AND "Asunto" COLLATE "C" !~ U&'[\0001-\001F\007F-\009F]'
                 AND "Cuerpo" COLLATE "C" !~ U&'[\0001-\0008\000B\000C\000E-\001F\007F-\009F]'
+                AND "Nombre" COLLATE "C" ~ U&'[^ \00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                 AND "Asunto" COLLATE "C" ~ U&'[^ \00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                 AND "Cuerpo" COLLATE "C" ~ U&'[^ \0009\000A\000D\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                 """.ReplaceLineEndings("\n"));
@@ -50,6 +52,7 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
         builder.Property(r => r.Estados).HasField("_estados").HasColumnType("integer[]").IsRequired();
         builder.Property(r => r.Revision).IsConcurrencyToken();
         builder.Property(r => r.TodosLosCentros).IsRequired();
+        builder.Property(r => r.Nombre).HasColumnType("text").HasMaxLength(200);
         builder.Property(r => r.Asunto).HasColumnType("text").HasMaxLength(200);
         builder.Property(r => r.Cuerpo).HasColumnType("text").HasMaxLength(4000);
         builder.HasIndex(r => new { r.TenantId, r.Nombre }).IsUnique().HasFilter("\"DeSerie\"")
