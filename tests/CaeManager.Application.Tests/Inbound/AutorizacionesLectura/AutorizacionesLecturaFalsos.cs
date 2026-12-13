@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
@@ -7,6 +8,24 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
+
+internal sealed class LectorRequerimientosTecFalso(IReadOnlyList<RequisitoTecDto> filas, Guid tenantTceId) : ILectorRequerimientosTec
+{
+    public int Llamadas { get; private set; }
+
+    public Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
+    {
+        Llamadas++;
+        return Task.FromResult(filas);
+    }
+
+    public async Task<T> ConRequisitosEnInstantaneaAsync<T>(
+        IConsentimientoLecturaQueryContext contexto,
+        LecturaRequerimientosTec<T> lectura,
+        CancellationToken cancellationToken = default) =>
+        await lectura(await RequisitosAsync(cancellationToken),
+            filas.Select(f => f.ContratoAccesoId).Distinct().ToDictionary(id => id, _ => tenantTceId), contexto, cancellationToken);
+}
 
 /// <summary>
 /// Repositorio en memoria. Como el real, solo ve el Tenant actual: una autorización de otro Tenant

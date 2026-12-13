@@ -21,6 +21,7 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
         {
             ["DatosPrueba__Inbound__Activo"] = "true",
             ["DatosPrueba__Inbound__AccesoFisico"] = "true",
+            ["Inbound__Validacion__Habilitado"] = "true",
         };
 }
 
@@ -38,7 +39,7 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
 /// la evidencia la deja como estaba antes de terminar, así que el orden en que corran no cambia el resultado.
 /// </summary>
 [Collection("AppCollectionAccesoFisico")]
-public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
+public partial class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
 {
     private const string EmailUsuarioMoncayo = "usuario.moncayo.inbound@caemanager.local";
     private const string EmailGestoraTce = "gestora.deltasur.inbound@caemanager.local";
@@ -85,20 +86,19 @@ public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
         // El seguro es de la Empresa contratista y su requisito no admite tolerancia: vencido hace tres días, el Trabajador deja de estar
         // acreditado. La interfaz no puede fabricar este estado (el rol de la aplicación no actualiza la fecha de una evidencia),
         // como el paso del tiempo: se pone por SQL con la cadena propietaria de la fixture, y se restaura en el finally.
-        const string vencer =
+        // La misma colección también valida el seguro para otro contrato en Huesca.
+        const string cambiarVencimiento =
             """
             UPDATE "EvidenciasInbound" SET "FechaVencimiento" = CAST(@fecha AS date)
              WHERE "TipoDocumentoId" IN (SELECT "Id" FROM "TiposDocumento" WHERE "Nombre" = @tipo)
                AND "TrabajadorOrigenId" IS NULL
+               AND "ContratoAccesoId" IN (SELECT "Id" FROM "ContratosAcceso" WHERE "CentroId" IN
+                   (SELECT "Id" FROM "Centros" WHERE "Nombre" = @centro))
             """;
-        const string restaurar =
-            """
-            UPDATE "EvidenciasInbound" SET "FechaVencimiento" = CAST(@fecha AS date)
-             WHERE "TipoDocumentoId" IN (SELECT "Id" FROM "TiposDocumento" WHERE "Nombre" = @tipo)
-               AND "TrabajadorOrigenId" IS NULL
-            """;
+        Task<int> CambiarAsync(DateOnly fecha) => fixture.EjecutarSqlAsync(cambiarVencimiento,
+            ("tipo", SeguroResponsabilidadCivil), ("centro", CentroZaragoza), ("fecha", fecha.ToString("yyyy-MM-dd")));
         var hoy = Ayudas.HoyDeNegocio();
-        var filas = await fixture.EjecutarSqlAsync(vencer, ("tipo", SeguroResponsabilidadCivil), ("fecha", hoy.AddDays(-3).ToString("yyyy-MM-dd")));
+        var filas = await CambiarAsync(hoy.AddDays(-3));
         Assert.Equal(1, filas);
         try
         {
@@ -112,7 +112,7 @@ public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
         }
         finally
         {
-            await fixture.EjecutarSqlAsync(restaurar, ("tipo", SeguroResponsabilidadCivil), ("fecha", hoy.AddDays(270).ToString("yyyy-MM-dd")));
+            Assert.Equal(1, await CambiarAsync(hoy.AddDays(270)));
         }
     }
 
@@ -128,9 +128,14 @@ public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
         await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, EmailUsuarioMoncayo, Ayudas.ContrasenaUsuariosPrueba);
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/inbound/credenciales");
 
-        var fila = page.Locator("tr[data-credencial]");
+        var fila = page.Locator("tr[data-credencial]").Filter(new() { Has = page.GetByRole(AriaRole.Cell, new() { Name = CentroZaragoza }) });
         await Expect(fila).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
         await Expect(fila).ToContainTextAsync(Trabajador);
+        return await LeerQrAsync(page, fila);
+    }
+
+    private static async Task<string> LeerQrAsync(IPage page, ILocator fila)
+    {
         var descargar = fila.GetByRole(AriaRole.Button);
         await Expect(descargar).ToBeEnabledAsync(new() { Timeout = EsperaMs });
 
@@ -149,6 +154,11 @@ public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
         await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, EmailPorteriaTce, Ayudas.ContrasenaUsuariosPrueba);
         var centroId = await fixture.LeerValorSqlAsync(
             """SELECT "Id"::text FROM "Centros" WHERE "Nombre" = @nombre""", ("nombre", CentroZaragoza));
+        return await LeerEnPorteriaAsync(page, centroId, token);
+    }
+
+    private async Task<ILocator> LeerEnPorteriaAsync(IPage page, string centroId, string token)
+    {
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/inbound/porteria/{centroId}");
 
         // El bloque de lectura solo se pinta cuando la página terminó de cargar en el circuito: con él, el campo ya recibe eventos.

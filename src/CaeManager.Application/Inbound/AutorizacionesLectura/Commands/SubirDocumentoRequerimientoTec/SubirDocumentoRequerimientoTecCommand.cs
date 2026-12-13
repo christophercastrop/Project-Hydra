@@ -244,8 +244,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
     /// <summary>
     /// Todo lo que decide la subida, y la escritura. Con un Trabajador corre dentro de
-    /// <see cref="IBloqueoAsignacionTrabajadorContrato"/>: cada lectura es posterior a la espera del bloqueo (READ COMMITTED),
-    /// ve la retirada o el rechazo confirmados mientras tanto, y puede repetirse si la estrategia de ejecución reintenta.
+    /// <see cref="IBloqueoAsignacionTrabajadorContrato"/>: cada lectura es posterior a la espera del bloqueo, ve la retirada o el
+    /// rechazo confirmados mientras tanto, y puede repetirse si la estrategia de ejecución reintenta. Los requerimientos salen de
+    /// una sola instantánea REPEATABLE READ en otra conexión; el resto se lee en READ COMMITTED en la transacción de la subida.
     /// </summary>
     private async Task<Result<Guid>> ComprobarYEscribirSinBloqueoAsync(
         SubirDocumentoRequerimientoTecCommand request, Guid reservado, CancellationToken cancellationToken)
