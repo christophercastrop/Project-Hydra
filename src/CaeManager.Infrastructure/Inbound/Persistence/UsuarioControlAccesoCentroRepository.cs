@@ -1,8 +1,11 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
+using CaeManager.Infrastructure.Exportacion;
 using CaeManager.Infrastructure.Persistence;
-using CaeManager.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -47,18 +50,14 @@ public class UsuarioControlAccesoCentroRepository(CaeManagerDbContext dbContext)
     public async Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
         IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default)
     {
-        var bajas = new Dictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>();
-        if (dbContext.TenantPropietarioId is not { } tenantId)
-            return bajas;
+        if (dbContext.TenantPropietarioId is not { } tenantId || centrosAsignados.Count == 0)
+            return new Dictionary<Guid, (string, Guid)>();
 
-        // El filtro ordinario oculta las bajas. La lectura de restauración conserva el Tenant propietario y RLS.
-        var centros = new CentroRepository(dbContext);
-        foreach (var id in centrosAsignados)
-        {
-            if (await centros.ObtenerIncluidoEliminadoActualizadoAsync(id, tenantId, cancellationToken) is { EstaEliminado: true } centro)
-                bajas.Add(id, (centro.Nombre, centro.IdDelClienteEmpresarial()));
-        }
-        return bajas;
+        // ConsultaDeTenant filtra ambas tablas por Tenant propietario, incluso si la Empresa también causó baja.
+        return await ExportacionCompletaTenant.ConsultaDeTenant<Centro>(dbContext, tenantId)
+            .Where(c => centrosAsignados.Contains(c.Id) && c.EstaEliminado)
+            .ConSuClienteEmpresarial(ExportacionCompletaTenant.ConsultaDeTenant<Empresa>(dbContext, tenantId))
+            .ToDictionaryAsync(c => c.CentroId, c => (c.NombreCentro, c.ClienteEmpresarialId), cancellationToken);
     }
 
     public async Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(

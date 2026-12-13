@@ -109,20 +109,22 @@ public class AsignarCentrosControlAccesoCommandHandler(
             .Where(id => alcance is null || alcance.Contains(id))
             .ToList();
 
-        // El mismo cerrojo compartido de las entradas ordena el cotejo y las altas con la baja del Centro.
-        var aBloquear = idsEnAlcance.Union(yaAsignados).ToList();
+        // Sin recorte de cartera, los Ids enviados aún pueden ser ajenos al Tenant propietario.
+        if (alcance is null)
+            idsEnAlcance = await VigentesAsync(idsEnAlcance, cancellationToken);
+        var bajasGestionables = await CentrosDeBajaDePorteria.GestionablesAsync(
+            repositorio, alcanceDatos, yaAsignados.Except(idsEnAlcance).ToArray(), cancellationToken);
+        var aBloquear = idsEnAlcance.Union(bajasGestionables.Keys).ToHashSet();
         if (aBloquear.Count > 0)
             await repositorio.BloquearVigenciaDeCentrosAsync(aBloquear);
-        List<Guid> vigentes = idsEnAlcance.Count == 0
-            ? []
-            : await centros.Centros
-                .Where(c => idsEnAlcance.Contains(c.Id) && !c.EstaEliminado)
-                .Select(c => c.Id)
-                .ToListAsync(cancellationToken);
+
+        // La primera lectura solo elige los cerrojos. El cotejo exige releer tras la espera.
+        var vigentes = await VigentesAsync(idsEnAlcance, cancellationToken);
         var bajas = await CentrosDeBajaDePorteria.GestionablesAsync(
             repositorio, alcanceDatos, yaAsignados.Except(vigentes).ToArray(), cancellationToken);
         var seleccionActual = vigentes.Where(yaAsignados.Contains).Union(bajas.Keys).ToHashSet();
-        if (!seleccionActual.SetEquals(request.CentroIdsDePartida)
+        if (!aBloquear.IsSupersetOf(bajas.Keys)
+            || !seleccionActual.SetEquals(request.CentroIdsDePartida)
             || !bajas.Keys.ToHashSet().SetEquals(request.CentroIdsDeBajaDePartida))
             return Result.Fallo(ControlAccesoErrores.CambioConcurrente);
 
@@ -154,4 +156,12 @@ public class AsignarCentrosControlAccesoCommandHandler(
 
         return Result.Exito();
     }
+
+    private async Task<List<Guid>> VigentesAsync(List<Guid> ids, CancellationToken cancellationToken) =>
+        ids.Count == 0
+            ? []
+            : await centros.Centros
+                .Where(c => ids.Contains(c.Id) && !c.EstaEliminado)
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
 }

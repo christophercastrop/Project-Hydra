@@ -215,6 +215,46 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
         (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().Equal(_centroX1);
     }
 
+    [Fact]
+    public async Task La_cartera_universal_permite_retirar_la_baja_aunque_la_Empresa_titular_del_Centro_no_tenga_marca_de_Cliente_empresarial()
+    {
+        await SembrarCuentaDeControlDeAccesoAsync();
+        var empresa = Empresa.CrearComoContraparte("Empresa titular del Centro", "B10380210");
+        var centro = new Centro(empresa.Id, empresa.Id, "Planta sin marca");
+        await using (var datos = Contexto(_x.Id))
+        {
+            datos.Empresas.Add(empresa);
+            datos.Centros.Add(centro);
+            var ahora = DateTime.UtcNow;
+            var operacion = AsignacionOperacion.Interna(_x.Id, ServicioCae.Outbound,
+                AmbitoAsignacion.Universal, ahora, null, ahora);
+            datos.AsignacionesOperacion.Add(operacion);
+            datos.AsignacionesCartera.Add(AsignacionCartera.Interna(
+                operacion, _usuarioX, AmbitoAsignacion.Universal, ahora, null, ahora));
+            await datos.SaveChangesAsync();
+        }
+        await AsignarAsync(_x.Id, _usuarioX, _portero, centro.Id);
+        await using (var datos = ContextoRuntime(_x.Id, _usuarioX))
+            await DarDeBajaAsync(datos, _usuarioX, [centro.Id]);
+
+        var tenant = new TenantActualAmbiental { TenantId = _x.Id };
+        var actor = new CurrentUserServiceFalso(_usuarioX, Roles.GestorCae, _x.Id, papel: PapelActivo.TenantDeOrigen);
+        await using var contexto = Contexto(tenant, actor);
+        var cartera = new AlcanceDatosService(contexto, actor, tenant, new SesionPrivilegiadaAusente());
+        (await cartera.AlcanzaElTenantEnteroAsync()).Should().BeTrue();
+        (await cartera.ClienteVisibleAsync(empresa.Id)).Should().BeFalse();
+        var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+            new UsuarioControlAccesoCentroRepository(contexto), contexto, cartera, new AutorizacionInbound(actor));
+        var baja = (await lectura.Handle(new(_portero), default)).Should().ContainSingle().Which;
+        baja.CentroId.Should().Be(centro.Id);
+        baja.Nombre.Should().Be(centro.Nombre);
+        baja.SoloSalida.Should().BeTrue();
+
+        var retirar = new AsignarCentrosControlAccesoCommand(_portero, [], [centro.Id]) { CentroIdsDeBajaDePartida = [centro.Id] };
+        (await EjecutarGuardadoAsync(contexto, actor, tenant, retirar, contexto, default)).EsExitoso.Should().BeTrue();
+        (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.CoordinadorCae)]

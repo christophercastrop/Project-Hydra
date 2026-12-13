@@ -52,7 +52,7 @@ public class ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
         // El indicador abarca todo el Centro. Solo se puede mostrar a quien ya puede leer la bitácora sin recorte por contrato.
         var abiertas = bajas.Count > 0
             && await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken)
-            && await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken) is null
+            && await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken) is null
             ? await repositorio.CentrosDeBajaConEntradasAbiertasAsync(bajas.Keys.ToArray(), cancellationToken)
             : null;
         foreach (var (id, nombre) in bajas)
