@@ -9,6 +9,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
@@ -66,6 +67,7 @@ public partial class ContratoAccesoDetalle
             return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
         }
     }
+    private readonly SerieDeLecturas _serie = new();
     private int _lecturaFicha;
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
@@ -81,6 +83,7 @@ public partial class ContratoAccesoDetalle
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
+    private Guid? _participacionHistorial;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
@@ -210,6 +213,7 @@ public partial class ContratoAccesoDetalle
         {
             _idCargado = Id;
             _editandoFinYNotas = false;
+            _participacionHistorial = null;
             _resultadoAsignaciones = null;
             await CargarAsync();
         }
@@ -240,6 +244,8 @@ public partial class ContratoAccesoDetalle
         _errorCarga = false;
         try
         {
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (lectura != _lecturaFicha) return;
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId));
             if (lectura != _lecturaFicha) return;
             if (contrato is null)
@@ -321,11 +327,15 @@ public partial class ContratoAccesoDetalle
     /// </summary>
     private async Task RefrescarTrasFalloAsync()
     {
+        var lectura = _lecturaFicha;
         try
         {
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (lectura != _lecturaFicha) return;
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id));
-            if (contrato is null) return;
-            (_fila, _nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
+            if (contrato is null || lectura != _lecturaFicha) return;
+            var ficha = await Resolutor.ResolverFichaAsync(contrato);
+            if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
         }
         catch (Exception)
         {

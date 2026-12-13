@@ -1266,4 +1266,160 @@
   <data name="CredErrorSinPermiso" xml:space="preserve">
     <value>No tens permís per a aquesta acció de Valida en aquesta organització.</value>
   </data>
+  <data name="InformeTitulo" xml:space="preserve">
+    <value>Compliment documental actual</value>
+  </data>
+  <data name="InformeVer" xml:space="preserve">
+    <value>Veure l’informe de compliment</value>
+  </data>
+  <data name="InformeOcultar" xml:space="preserve">
+    <value>Amagar l’informe de compliment</value>
+  </data>
+  <data name="InformePoblacion" xml:space="preserve">
+    <value>Els totals només inclouen les dades que pots consultar. Es compten els requisits obligatoris de cada Empresa contractista i dels Treballadors amb evidències i una assignació confirmada i vigent al contracte.</value>
+  </data>
+  <data name="InformeRecuento" xml:space="preserve">
+    <value>El recompte es fa per contracte. Si una Empresa contractista té dos contractes al mateix Centre, els seus requisits compten en tots dos.</value>
+  </data>
+  <data name="InformeActualizacion" xml:space="preserve">
+    <value>Per veure els canvis, tanca l’informe i torna’l a obrir. Els dies tancats no es recalculen i poden no coincidir amb aquest informe.</value>
+  </data>
+  <data name="InformeError" xml:space="preserve">
+    <value>No s’ha pogut llegir l’informe de compliment.</value>
+  </data>
+  <data name="InformeReintentar" xml:space="preserve">
+    <value>Tornar a carregar l’informe</value>
+  </data>
+  <data name="InformeNoDisponible" xml:space="preserve">
+    <value>Informe de compliment no disponible</value>
+  </data>
+  <data name="InformeSinLinea" xml:space="preserve">
+    <value>Cal una línia de Valida vigent per comprovar les assignacions de Treballadors.</value>
+  </data>
+  <data name="InformeVacio" xml:space="preserve">
+    <value>No hi ha dades per mostrar a l’informe d’avui.</value>
+  </data>
+  <data name="InformeEmpresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="InformeDeEmpresa" xml:space="preserve">
+    <value>Requisits d’Empresa</value>
+  </data>
+  <data name="InformeDeTrabajador" xml:space="preserve">
+    <value>Requisits de Treballador</value>
+  </data>
+  <data name="InformeTotal" xml:space="preserve">
+    <value>Total de requisits</value>
+  </data>
+  <data name="InformeAlDia" xml:space="preserve">
+    <value>Al dia</value>
+  </data>
+  <data name="InformeNoAlDia" xml:space="preserve">
+    <value>No al dia</value>
+  </data>
+  <data name="InformeTotalCentro" xml:space="preserve">
+    <value>Total del Centre</value>
+  </data>
+  <data name="InformeTotalGeneral" xml:space="preserve">
+    <value>Total de l’informe</value>
+  </data>
+  <data name="HistorialTitulo" xml:space="preserve">
+    <value>Historial de compliment del contracte</value>
+  </data>
+  <data name="HistorialAviso" xml:space="preserve">
+    <value>Cada Participació conserva la valoració del contracte complet. L’últim estat registrat en un dia tancat no es recalcula i pot no coincidir amb l’informe actual, que només compta els Treballadors confirmats amb assignació vigent.</value>
+  </data>
+  <data name="HistorialAvisoInclusiones" xml:space="preserve">
+    <value>La llista també mostra els tipus de document afegits al contracte, encara que la inclusió no fos vigent en la data triada.</value>
+  </data>
+  <data name="HistorialAbrir" xml:space="preserve">
+    <value>Obrir la consulta de l’historial</value>
+  </data>
+  <data name="HistorialParticipacion" xml:space="preserve">
+    <value>Participació en el contracte</value>
+  </data>
+  <data name="HistorialActiva" xml:space="preserve">
+    <value>{0}. {1} · Activa des del {2}</value>
+  </data>
+  <data name="HistorialFutura" xml:space="preserve">
+    <value>{0}. {1} · Futura, alta prevista per al {2}</value>
+  </data>
+  <data name="HistorialRetirada" xml:space="preserve">
+    <value>{0}. {1} · Retirada, donada d’alta el {2}</value>
+  </data>
+  <data name="HistorialSujeto" xml:space="preserve">
+    <value>Empresa o Treballador</value>
+  </data>
+  <data name="HistorialEmpresa" xml:space="preserve">
+    <value>Requisit d’Empresa</value>
+  </data>
+  <data name="HistorialOtroTrabajador" xml:space="preserve">
+    <value>Un altre Treballador per identificador</value>
+  </data>
+  <data name="HistorialIdTrabajador" xml:space="preserve">
+    <value>Identificador del Treballador d’origen</value>
+  </data>
+  <data name="HistorialTipo" xml:space="preserve">
+    <value>Tipus de document</value>
+  </data>
+  <data name="HistorialElegirTipo" xml:space="preserve">
+    <value>Tria un tipus de document</value>
+  </data>
+  <data name="HistorialOtroTipo" xml:space="preserve">
+    <value>Un altre tipus de document per identificador</value>
+  </data>
+  <data name="HistorialIdTipo" xml:space="preserve">
+    <value>Identificador del tipus de document</value>
+  </data>
+  <data name="HistorialIdInvalido" xml:space="preserve">
+    <value>Introdueix un identificador vàlid i diferent de zero.</value>
+  </data>
+  <data name="HistorialFecha" xml:space="preserve">
+    <value>Data de consulta</value>
+  </data>
+  <data name="HistorialFuturo" xml:space="preserve">
+    <value>L’historial no inclou dies futurs. Tria avui o un dia anterior.</value>
+  </data>
+  <data name="HistorialConsultar" xml:space="preserve">
+    <value>Consultar el compliment</value>
+  </data>
+  <data name="HistorialErrorAcceso" xml:space="preserve">
+    <value>No s’ha pogut comprovar la disponibilitat de l’historial.</value>
+  </data>
+  <data name="HistorialErrorTipos" xml:space="preserve">
+    <value>No s’han pogut llegir els tipus de document. Torna a obrir la consulta.</value>
+  </data>
+  <data name="HistorialError" xml:space="preserve">
+    <value>No s’ha pogut llegir l’historial. Torna a consultar el compliment.</value>
+  </data>
+  <data name="HistorialSinDatos" xml:space="preserve">
+    <value>No hi ha dades disponibles per a aquesta consulta aquell dia. No es pot determinar si es complia el requisit.</value>
+  </data>
+  <data name="HistorialResultado" xml:space="preserve">
+    <value>Estat del requisit el {0} · {1}</value>
+  </data>
+  <data name="HistorialApto" xml:space="preserve">
+    <value>Apte</value>
+  </data>
+  <data name="HistorialNoApto" xml:space="preserve">
+    <value>No apte</value>
+  </data>
+  <data name="HistorialTolerancia" xml:space="preserve">
+    <value>En tolerància</value>
+  </data>
+  <data name="HistorialSinDocumento" xml:space="preserve">
+    <value>Sense document validat.</value>
+  </data>
+  <data name="HistorialVencido" xml:space="preserve">
+    <value>Document vençut.</value>
+  </data>
+  <data name="HistorialSinFecha" xml:space="preserve">
+    <value>Falta la data de venciment.</value>
+  </data>
+  <data name="HistorialNoAcreditado" xml:space="preserve">
+    <value>Requisit sense acreditar.</value>
+  </data>
+  <data name="HistorialVencimiento" xml:space="preserve">
+    <value>Venciment el {0}</value>
+  </data>
 </root>

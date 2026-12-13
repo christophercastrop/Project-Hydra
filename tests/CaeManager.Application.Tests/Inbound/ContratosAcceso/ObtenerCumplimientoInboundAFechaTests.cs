@@ -43,6 +43,11 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var historial = new Historial(contrato, (estado, cambio));
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(
             historial, contratos, alcance, new Autorizacion(concedida), reloj);
+        var visibilidad = new PuedeConsultarHistorialContratoQueryHandler(contratos, alcance, new Autorizacion(concedida));
+        var ofreceHistorial = await visibilidad.Handle(new(contrato.Id), CancellationToken.None);
+        ofreceHistorial.Should().Be(concedida == CapacidadInbound.ValidarInbound && ladoGestion
+            && tenantEntero && centroVisible && enCartera);
+        (await visibilidad.Handle(new(Guid.NewGuid()), CancellationToken.None)).Should().BeFalse();
 
         var resultado = await handler.Handle(new(contrato.Id, participacion.Id, idVacio ? Guid.Empty : null,
             estado.TipoDocumentoId, fechaFutura ? hoy.AddDays(1) : hoy), CancellationToken.None);
@@ -200,6 +205,35 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
     }
 
     [Fact]
+    public async Task El_estado_del_Trabajador_no_sustituye_al_de_Empresa_y_un_fallo_de_lectura_no_es_un_dia_sin_datos()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var ayer = hoy.AddDays(-1);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ayer.AddDays(-1), null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.NewGuid(), Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.EnTolerancia), null, ayer, ayer)!;
+        var historial = new Historial(contrato, (estado, cambio));
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(historial, contratos,
+            new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId),
+            new Autorizacion(CapacidadInbound.ValidarInbound), new RelojFijo(hoy));
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id,
+            estado.TrabajadorOrigenId, estado.TipoDocumentoId, ayer);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.EnTolerancia, null, ayer));
+        (await handler.Handle(consulta with { TrabajadorOrigenId = null }, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = ayer.AddDays(-1) }, CancellationToken.None)).Should().BeNull();
+
+        historial.FallaLectura = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(consulta, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Sin_vigencia_observada_o_sin_vinculo_de_la_Participacion_no_se_expone_el_cambio()
     {
         var hoy = DiaDeNegocio.Hoy();
@@ -273,9 +307,11 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
     {
         public Task<T> EnLecturaConfirmadaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken ct) => lectura(ct);
         public int Esperas { get; private set; }
+        public bool FallaLectura { get; set; }
         public Task EsperarRecalculoAsync(Guid contratoId)
         {
             Esperas++;
+            if (FallaLectura) throw new InvalidOperationException("No se pudo completar la lectura confirmada.");
             return Task.CompletedTask;
         }
 
