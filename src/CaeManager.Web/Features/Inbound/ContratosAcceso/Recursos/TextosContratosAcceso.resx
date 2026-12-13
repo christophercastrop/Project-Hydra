@@ -1278,6 +1278,9 @@
   <data name="HistorialAviso" xml:space="preserve">
     <value>Cada Participación conserva la valoración del contrato completo. El último estado registrado en un día cerrado no se recalcula y puede no coincidir con el informe actual, que solo cuenta a los Trabajadores confirmados con asignación vigente.</value>
   </data>
+  <data name="HistorialAvisoInclusiones" xml:space="preserve">
+    <value>La lista muestra también los tipos de documento añadidos al contrato, aunque su inclusión no estuviera vigente en la fecha elegida.</value>
+  </data>
   <data name="HistorialAbrir" xml:space="preserve">
     <value>Abrir consulta del historial</value>
   </data>

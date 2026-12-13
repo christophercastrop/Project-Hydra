@@ -201,10 +201,10 @@
             {
                 var claves = new ClavesDeHermanos();
                 <PanelParticipacionesContrato @key="contrato.Id" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
-                                              Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
+                                              Contrato="contrato" Serie="_serie" NombresPorParticipacion="_nombresPorParticipacion"
                                               PuedeEscribir="_puedeEscribir" AlActualizar="ActualizarParticipacionesAsync" />
                 <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
-                                               Asignaciones="_asignaciones" ParticipacionInicial="_participacionHistorial"
+                                               Serie="_serie" Asignaciones="_asignaciones" ParticipacionInicial="_participacionHistorial"
                                                AlElegirParticipacion="id => _participacionHistorial = id" />
             }
             else

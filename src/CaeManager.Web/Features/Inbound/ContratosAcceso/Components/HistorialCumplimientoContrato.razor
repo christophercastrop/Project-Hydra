@@ -25,6 +25,10 @@ else if (_permitido && _opciones.Count > 0)
         }
         else
         {
+            @if (_tipos.Inclusiones.Count > 0)
+            {
+                <p class="inbound-secundario">@Textos["HistorialAvisoInclusiones"]</p>
+            }
             <div class="historial-campos">
                 <CampoSelect Etiqueta="@Textos["HistorialParticipacion"]" Valor="@_participacion" ValorChanged="CambiarParticipacionAsync" Deshabilitado="_consultando">
                     @foreach (var opcion in _opciones)
@@ -56,7 +60,7 @@ else if (_permitido && _opciones.Count > 0)
                 {
                     <CampoTexto Etiqueta="@Textos["HistorialIdTipo"]" @bind-Valor="_otroTipo" @bind-Valor:after="Limpiar" Deshabilitado="_consultando" />
                 }
-                <CampoFecha Etiqueta="@Textos["HistorialFecha"]" @bind-Valor="_fecha" @bind-Valor:after="Limpiar" @bind-NoValido="_fechaNoValida" Deshabilitado="_consultando" />
+                <CampoFecha Etiqueta="@Textos["HistorialFecha"]" @bind-Valor="_fecha" @bind-Valor:after="Limpiar" @bind-NoValido="_fechaNoValida" />
             </div>
             @if (FechaFutura)
             {

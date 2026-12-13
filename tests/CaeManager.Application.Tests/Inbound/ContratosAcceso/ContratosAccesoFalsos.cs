@@ -69,8 +69,8 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
     {
         AnotarLectura();
-        TenantsTecConsultados.Add(tenantTecId);
         AlLeerAsignaciones?.Invoke(tenantTecId);
+        TenantsTecConsultados.Add(tenantTecId);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))

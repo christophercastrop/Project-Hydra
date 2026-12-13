@@ -6,15 +6,17 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNo
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 
-public partial class HistorialCumplimientoContrato
+public partial class HistorialCumplimientoContrato : IDisposable
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
+    [Parameter] public SerieDeLecturas Serie { get; set; } = new();
     [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
     [Parameter] public IReadOnlyList<AsignacionContratoAccesoDto>? Asignaciones { get; set; }
     [Parameter] public Guid? ParticipacionInicial { get; set; }
@@ -22,6 +24,9 @@ public partial class HistorialCumplimientoContrato
 
     private const string Otro = "otro";
     private readonly List<(Guid Id, string Nombre)> _opciones = [];
+    private Guid? _contratoId;
+    private int _revisionContrato;
+    private int _revisionConsulta;
     private RequisitosNoAplicaContratoDto? _tipos;
     private bool _accesoSolicitado;
     private bool _permitido;
@@ -56,10 +61,21 @@ public partial class HistorialCumplimientoContrato
         }
     }
 
-    protected override void OnInitialized() => _participacion = ParticipacionInicial?.ToString() ?? string.Empty;
-
     protected override async Task OnParametersSetAsync()
     {
+        if (_contratoId != Contrato.Id)
+        {
+            _contratoId = Contrato.Id;
+            _revisionContrato++;
+            _accesoSolicitado = _permitido = _errorAcceso = _cargando = false;
+            _tipos = null;
+            _participacion = ParticipacionInicial?.ToString() ?? string.Empty;
+            _sujeto = _tipo = _otroTrabajador = _otroTipo = string.Empty;
+            _fecha = DiaDeNegocio.Hoy();
+            _fechaNoValida = false;
+            Limpiar();
+        }
+
         _opciones.Clear();
         var hoy = DiaDeNegocio.Hoy();
         foreach (var (fila, indice) in Contrato.Participaciones.Select((p, i) => (p, i)))
@@ -82,31 +98,41 @@ public partial class HistorialCumplimientoContrato
 
         if (_opciones.Count == 0 || _accesoSolicitado) return;
         _accesoSolicitado = true;
+        var revision = _revisionContrato;
         try
         {
-            _permitido = await Mediator.Send(new PuedeConsultarHistorialContratoQuery(Contrato.Id));
+            using var turno = await Serie.TomarAsync(CancellationToken.None);
+            if (revision != _revisionContrato) return;
+            var permitido = await Mediator.Send(new PuedeConsultarHistorialContratoQuery(Contrato.Id));
+            if (revision == _revisionContrato) _permitido = permitido;
         }
         catch (Exception)
         {
-            _errorAcceso = true;
+            if (revision == _revisionContrato) _errorAcceso = true;
         }
     }
 
     private async Task CargarTiposAsync()
     {
+        if (!_permitido || _cargando) return;
+        var revision = _revisionContrato;
         _cargando = true;
         try
         {
-            _tipos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(Contrato.Id));
+            using var turno = await Serie.TomarAsync(CancellationToken.None);
+            if (revision != _revisionContrato) return;
+            var tipos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(Contrato.Id));
+            if (revision != _revisionContrato) return;
+            _tipos = tipos;
             _error = _tipos is null;
         }
         catch (Exception)
         {
-            _error = true;
+            if (revision == _revisionContrato) _error = true;
         }
         finally
         {
-            _cargando = false;
+            if (revision == _revisionContrato) _cargando = false;
         }
     }
 
@@ -127,6 +153,9 @@ public partial class HistorialCumplimientoContrato
 
     private void Limpiar()
     {
+        // Volver a la misma fecha no recupera la consulta que se abandonó.
+        _revisionConsulta++;
+        _consultando = false;
         _resultado = null;
         _consultado = false;
         _error = false;
@@ -154,22 +183,32 @@ public partial class HistorialCumplimientoContrato
     {
         if (_consultando || Peticion() is not { } peticion) return;
         Limpiar();
+        var revision = _revisionConsulta;
         _consultando = true;
         try
         {
+            using var turno = await Serie.TomarAsync(CancellationToken.None);
+            if (revision != _revisionConsulta) return;
             var resultado = await Mediator.Send(peticion);
-            if (peticion != Peticion()) return;
+            if (revision != _revisionConsulta || peticion != Peticion()) return;
             _resultado = resultado;
             _consultado = true;
         }
         catch (Exception)
         {
-            _error = peticion == Peticion();
+            if (revision == _revisionConsulta) _error = peticion == Peticion();
         }
         finally
         {
-            _consultando = false;
+            if (revision == _revisionConsulta) _consultando = false;
         }
+    }
+
+    public void Dispose()
+    {
+        _revisionContrato++;
+        _revisionConsulta++;
+        GC.SuppressFinalize(this);
     }
 
     private static string ClaveEstado(EstadoAptitudInbound estado) => estado switch
