@@ -82,13 +82,19 @@
     <value>Indica un CIF o NIF válido de la organización.</value>
   </data>
   <data name="ErrorCifYaDeclarado" xml:space="preserve">
-    <value>Ese CIF ya consta como el de una organización. No se ha guardado nada.</value>
+    <value>Ese CIF ya consta como el de una organización. No se ha modificado.</value>
   </data>
   <data name="ErrorCifYaDeclaradoEnLaOrganizacion" xml:space="preserve">
-    <value>Esta organización ya tiene un CIF declarado y no se puede cambiar desde aquí. No se ha guardado nada.</value>
+    <value>Esta organización ya tiene un CIF declarado. No se ha modificado y no se puede cambiar desde aquí.</value>
   </data>
   <data name="ErrorSesionNoVigente" xml:space="preserve">
-    <value>La Sesión Privilegiada ya no está vigente o no corresponde a esta organización. No se ha guardado nada. Vuelve a abrirla para continuar.</value>
+    <value>Esta sesión no permite realizar la acreditación. No se ha guardado nada. Vuelve a abrirla para esta organización y recarga la página.</value>
+  </data>
+  <data name="ErrorSeleccionObsoleta" xml:space="preserve">
+    <value>No se ha guardado nada. Recarga la página para continuar.</value>
+  </data>
+  <data name="ErrorOrganizacionSinCambios" xml:space="preserve">
+    <value>No se ha guardado nada. Esta organización no admite cambios en este momento.</value>
   </data>
   <data name="ErrorInesperado" xml:space="preserve">
     <value>No sabemos si se completó la acreditación. Comprueba el resultado antes de volver a intentarlo.</value>
