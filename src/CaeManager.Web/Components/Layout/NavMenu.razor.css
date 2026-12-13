@@ -431,6 +431,16 @@ html[data-menu-compacto] .barra-lateral .nav-linea-fin {
     min-width: 0;
 }
 
+.nav-fila ::deep .nav-asignaciones-pendientes {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary-50);
+    color: var(--color-primary-700);
+    font: 600 11px/14px var(--font-family);
+    text-align: center;
+}
+
 .nav-item-texto {
     flex: 1;
     min-width: 0;
@@ -523,6 +533,7 @@ html[data-menu-compacto] .barra-lateral .nav-principal ::deep .nav-item {
     padding: 0;
 }
 
+html[data-menu-compacto] .barra-lateral .nav-fila ::deep .nav-asignaciones-pendientes,
 html[data-menu-compacto] .barra-lateral .nav-item-texto {
     display: none;
 }

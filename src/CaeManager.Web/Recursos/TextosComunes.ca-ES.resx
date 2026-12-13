@@ -905,6 +905,12 @@
   <data name="MenuLineaInboundTce" xml:space="preserve">
     <value>Valida</value>
   </data>
+  <data name="MenuAsignacionPendiente" xml:space="preserve">
+    <value>{0} assignació d’un treballador pendent de decisió</value>
+  </data>
+  <data name="MenuAsignacionesPendientes" xml:space="preserve">
+    <value>{0} assignacions de treballadors pendents de decisió</value>
+  </data>
   <data name="MenuInboundContratos" xml:space="preserve">
     <value>Contractes d&apos;accés</value>
   </data>

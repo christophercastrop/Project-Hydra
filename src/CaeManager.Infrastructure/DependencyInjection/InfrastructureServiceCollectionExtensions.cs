@@ -830,6 +830,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
         // Asignaciones confirmables, PR 2: el Tenant TCE confirma o rechaza una asignación por app_inbound_tce_decidir_asignacion (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce, DecisorAsignacionTrabajadorTceEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes.IContadorAsignacionesPendientesTce, ContadorAsignacionesPendientesTceEnBase>();
         // Asignaciones confirmables: el Tenant TCE lee las asignaciones de su contrato por app_inbound_reservar_lectura y
         // app_inbound_tce_asignaciones_del_contrato_v2 (DEFINER, VOLATILE; traza confirmada antes de entregar datos).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce, LectorAsignacionesContratoTceEnBase>();

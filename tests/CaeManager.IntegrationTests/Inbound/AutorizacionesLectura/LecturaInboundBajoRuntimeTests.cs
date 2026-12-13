@@ -651,6 +651,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // contexto firmado, y ni el tipo, ni el contrato, ni el Documento, ni el testigo los eligen.
             ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
             ["app_inbound_tce_asignaciones_del_contrato_v2"] = "p_contrato uuid, p_testigo uuid",
+            ["app_inbound_tce_asignaciones_pendientes"] = "p_contratos uuid[]",
             // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
             // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
             ["app_inbound_tec_informacion_centro"] = "",
@@ -696,6 +697,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "toda función app_inbound_* se clasifica aquí, en publicas, sinConsumidor, publicasSinGrantTodavia o auxiliares, " +
             "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
             "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
+        funciones["app_inbound_tce_asignaciones_pendientes"].Propietario
+            .Should().Be(funciones["app_inbound_tce_asignaciones_del_contrato_v2"].Propietario);
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
             .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
 
@@ -722,7 +725,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
-            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" ? 's' : 'v', nombre);
+            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" or "app_inbound_tce_asignaciones_pendientes" ? 's' : 'v', nombre);
         }
 
         foreach (var nombre in auxiliares)
@@ -816,6 +819,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
     [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_del_contrato_v2(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(NULL, NULL)")]
+    [InlineData("app_inbound_tce_asignaciones_pendientes(uuid[])", "SELECT public.app_inbound_tce_asignaciones_pendientes(NULL)")]
     [InlineData("app_inbound_tce_trabajador_asignado(uuid,uuid)", "SELECT public.app_inbound_tce_trabajador_asignado(NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
