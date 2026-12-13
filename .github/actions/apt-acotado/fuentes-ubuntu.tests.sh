@@ -78,8 +78,9 @@ terceros="https://packages.microsoft.com/ubuntu/26.04/prod"
 # 1. ubuntu.sources vacío (#15501): se rehace entero. Después la acción lo
 #    lleva a un espejo de reserva, y una segunda pasada no reconstruye nada.
 preparar
-caso "vacío: se rehace, va a la reserva y una segunda pasada no toca nada" \
-  'ejecutar && rehecho_entero && apuntar_a "$reserva" && ve "${codename}-security" "${reserva%/}" \
+caso "vacío: se escribe sin avisos, va a la reserva y una segunda pasada no toca nada" \
+  'ejecutar && ! grep -q "::warning::" "$t/salida" && rehecho_entero \
+   && apuntar_a "$reserva" && ve "${codename}-security" "${reserva%/}" \
    && antes="$(cat "$t/parts/ubuntu.sources")" && ejecutar && [ "$(cat "$t/parts/ubuntu.sources")" = "$antes" ]'
 
 # 2. Estrofas de Ubuntu con Enabled: no: no cuentan como fuente.
