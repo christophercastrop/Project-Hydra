@@ -37,7 +37,7 @@ using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
-public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
+public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
 {
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
 
@@ -711,7 +711,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         return fila;
     }
 
-    private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento)
+    private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento, CancellationToken ct = default)
     {
         using var pdf = new PdfDocument();
         pdf.AddPage();
@@ -720,7 +720,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         contenido.Position = 0;
         var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(servicios);
         return await subida.SubirAsync(new(requerimiento, "formacion.pdf", "application/pdf", contenido.Length,
-            contenido, Hoy, Hoy.AddYears(1), null));
+            contenido, Hoy, Hoy.AddYears(1), null), ct);
     }
 
     private ServiceProvider Aplicacion(Sesion sesion, Action<IServiceCollection>? configurar = null)
