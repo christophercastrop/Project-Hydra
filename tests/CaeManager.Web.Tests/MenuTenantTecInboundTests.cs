@@ -15,7 +15,7 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// El grupo «Mis Clientes» del menú lateral (demo de Inbound, pieza P4; bloqueo de usabilidad n.º 4, opción A, 2026-12-05): lo ve
-/// el Administrador de un Tenant TEC con al menos un contrato de acceso vinculado, en cualquier estado
+/// el Administrador de un Tenant TEC con contratos visibles o lectura documental que gestionar
 /// (<see cref="IEsTenantTecInbound"/>), con independencia de la línea Inbound. Qué cuenta como «vinculado» lo prueban los tests
 /// de la Query (Application) y la función DEFINER bajo <c>cae_app_runtime</c> (integración, en CI); aquí
 /// se prueba el catálogo, el puerto y el contexto de la paleta y los atajos.

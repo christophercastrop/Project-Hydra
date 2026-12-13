@@ -349,6 +349,26 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     private const string AvisoPanel = ".drawer-aviso .alerta-formulario-panel[role='alert']";
     private const string RetirarEquivalencia = "button[aria-label='Retirar equivalencia de Formación en altura']";
 
+    [Fact]
+    public async Task El_tipo_propio_archivado_impide_anadir_equivalencias_pero_permite_retirarlas()
+    {
+        var mediador = Preparar();
+        ConEpi(mediador, DestinatarioRequisito.Todos, TiposContratacion.Todos, []);
+        mediador.Archivados.Add(TipoPropioId);
+        var fila = new EquivalenciaDocumentalDto(Guid.NewGuid(), TipoLibreId, Guid.NewGuid());
+        mediador.Documentales = new([fila], true, true);
+
+        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+        cut.WaitForAssertion(() => cut.FindAll(RetirarEquivalencia).Should().ContainSingle());
+        cut.FindAll($"{Documentales} select").Should().BeEmpty();
+        cut.FindAll($"{Documentales} button").Should().NotContain(b => b.TextContent.Trim() == "Añadir equivalencia");
+        cut.Find(Documentales).TextContent.Should().Contain("El tipo de documento del requisito está archivado").And.NotContain("N1");
+
+        await cut.Find(RetirarEquivalencia).ClickAsync(new());
+        mediador.Enviadas.OfType<RetirarEquivalenciaDocumentalCommand>().Should()
+            .Equal(new RetirarEquivalenciaDocumentalCommand(fila.Id, fila.Version));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

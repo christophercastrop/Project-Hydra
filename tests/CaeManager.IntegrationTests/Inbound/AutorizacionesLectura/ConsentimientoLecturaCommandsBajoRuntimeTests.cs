@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerL
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
@@ -117,6 +118,54 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task La_Participacion_eliminada_oculta_el_contrato_pero_permite_revocar_antes_de_volver_a_participar()
+    {
+        async Task MarcarEliminadaAsync(bool eliminada)
+        {
+            // Solo la identidad propietaria prepara la baja lógica. El estado sigue en Activa y el contrato no cambia.
+            await using var contexto = Contexto(_tce.Id);
+            (await contexto.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = {eliminada}
+                 WHERE "ContratoAccesoId" = {_contrato} AND "Estado" = 'Activa'
+                """)).Should().Be(1);
+        }
+
+        static Task<bool> MenuAsync(CaeManagerDbContext contexto) =>
+            new TieneContratoAccesoVinculadoQueryHandler(new LectorContratosVinculadosTecEnBase(contexto), new PuertaQuePermite(), contexto)
+                .Handle(new TieneContratoAccesoVinculadoQuery(), default);
+
+        await LeeAsync("control antes de la baja lógica");
+        await MarcarEliminadaAsync(true);
+        await using (var otro = Contexto(_otroTec.Id, _usuarioOtroTec))
+        {
+            (await MenuAsync(otro)).Should().BeFalse("otro Tenant sin contratos ni autorización no ve el grupo");
+            var vacio = await Quien(otro, Usuario(_otroTec.Id, _usuarioOtroTec), _otroTec.Id).Handle(new ObtenerQuienLeeQuery(), default);
+            vacio!.Consentimiento.Should().BeNull();
+            vacio.TenantsTce.Should().BeEmpty();
+        }
+
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            (await new LectorContratosVinculadosTecEnBase(tec).ContratosVinculadosAsync()).Should().BeEmpty();
+            (await MenuAsync(tec)).Should().BeTrue();
+            var quien = await Quien(tec, Usuario(_tec.Id, _usuarioTec), _tec.Id).Handle(new ObtenerQuienLeeQuery(), default);
+            quien!.Consentimiento.Should().NotBeNull();
+            var tce = quien.TenantsTce.Should().ContainSingle().Subject;
+            tce.TenantTceId.Should().Be(_tce.Id);
+            tce.Contratos.Should().BeEmpty();
+            tce.Nombre.Should().BeNull();
+            tce.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
+            (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(tce.TenantTceId), default)))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        await MarcarEliminadaAsync(false);
+        await using var recarga = Contexto(_tec.Id, _usuarioTec);
+        (await new LectorContratosVinculadosTecEnBase(recarga).ContratosVinculadosAsync()).Should().ContainSingle();
+        await NoLeeAsync("la revocación del par sigue vigente al reaparecer el contrato");
+    }
 
     [Fact]
     public async Task Revocado_por_el_Command_el_Tenant_TCE_no_lee_y_restablecido_por_el_Command_vuelve_a_leer()

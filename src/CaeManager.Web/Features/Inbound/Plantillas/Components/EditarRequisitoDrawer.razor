@@ -175,7 +175,11 @@
                         }
                     </div>
                 }
-                @if (datos.PuedeEditar && datos.AdmiteAlta)
+                @if (datos.PuedeEditar && TipoPropioArchivado)
+                {
+                    <p class="cfg-ayuda">@Textos["EquivalenciasTipoArchivado"]</p>
+                }
+                else if (datos.PuedeEditar && datos.AdmiteAlta)
                 {
                     var disponibles = TiposEquivalentesDisponibles.ToList();
                     <CampoSelect Etiqueta="@Textos["TipoEquivalente"]" Valor="@(_tipoEquivalente?.ToString() ?? string.Empty)"

@@ -935,8 +935,8 @@ public class DecisionesTenantTecHandlersTests
     }
 
     /// <summary>
-    /// Ronda 2 de Codex en la PR #483: con el contrato Activo y la Participación del Tenant TEC retirada (fuera de la lista de
-    /// app_inbound_tec_participacion_asignable), el detalle se lee pero no ofrece asignar, igual que los Commands.
+    /// Si la Participación se retira entre la lectura del contrato y la comprobación de asignaciones, la ficha ya no
+    /// ofrece asignar. Una nueva consulta tampoco encuentra el contrato.
     /// </summary>
     [Fact]
     public async Task Con_el_contrato_fuera_de_los_asignables_el_detalle_no_ofrece_asignar()
@@ -950,6 +950,9 @@ public class DecisionesTenantTecHandlersTests
         (await Lote().Handle(
             new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [NuevoTrabajador(_tenantPropio).Id]), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, "el mismo criterio que el Command");
+
+        _lector.Contratos.Remove(_activo);
+        (await Detalle().Handle(new(_activo.ContratoAccesoId), default)).Should().BeNull();
     }
 
     private ObtenerAsignacionesContratoTecQueryHandler Detalle(

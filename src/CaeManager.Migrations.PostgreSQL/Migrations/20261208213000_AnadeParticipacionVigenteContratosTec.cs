@@ -15,18 +15,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <c>app_inbound_tec_contratos_vinculados()</c>: la guardia de FalloCerradoLecturaInbound justo tras el BEGIN, la del
     /// contexto firmado (42501), el Tenant TEC del contexto y nunca de un parámetro, <c>search_path</c> fijo, <c>REVOKE</c> a
     /// <c>PUBLIC</c> y a los otros dos roles de aplicación y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>, porque nace con su
-    /// consumidor (<c>LectorContratosVinculadosTecEnBase</c>, que usa <c>ObtenerQuienLeeQuery</c>). Lista los mismos contratos
-    /// que <c>app_inbound_tec_contratos_vinculados()</c> (mismo <c>WHERE</c>, línea Inbound del Tenant TCE incluida) y, por cada
-    /// uno, si hoy da al Tenant TCE lectura de los documentos del Tenant TEC del contexto: que la auxiliar devuelva ese Tenant
-    /// TEC. La auxiliar se llama y no se
-    /// copia, así que el predicado (gate D10 del contrato, Participación empezada y Activa o Retirada antes de su fecha,
-    /// vínculo a un único Tenant TEC y línea Inbound) es por construcción el de la lectura. Solo devuelve el id del contrato y
-    /// un booleano: nada de la Participación, de sus Empresas ni de quién la retiró.
+    /// consumidor (<c>LectorContratosVinculadosTecEnBase</c>, que usa <c>ObtenerQuienLeeQuery</c>). Selecciona por la columna
+    /// de compatibilidad <c>c."TenantContratistaId"</c> e indica si la auxiliar devuelve el Tenant TEC del contexto.
+    /// La auxiliar aplica el mismo predicado que la lectura (D10 del contrato, Participación empezada y Activa o Retirada
+    /// antes de su fecha, vínculo a un único Tenant TEC y línea Inbound). Solo se devuelven el id del contrato y un booleano.
     /// </para>
     /// <para>
-    /// Fuera de esta migración: <c>app_inbound_tec_contratos_vinculados()</c> no cambia. La ranura anterior del relevo
-    /// azul/verde la usa con su forma actual, y el vínculo histórico del contrato (que el panel enseña aunque ya no dé lectura)
-    /// sigue saliendo de ella.
+    /// <c>app_inbound_tec_contratos_vinculados()</c> selecciona por Participación visible, incluso futura.
+    /// El panel solo muestra esos contratos y cruza sus identificadores con los que aquí dan verdadero.
+    /// Una fila de compatibilidad por sí sola nunca hace visible un contrato.
     /// </para>
     /// <para>
     /// Compatibilidad: aditiva. La ranura anterior no llama a la función nueva. El Down la borra.

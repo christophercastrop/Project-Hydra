@@ -415,7 +415,10 @@
     <value>No hi ha altres tipus de document disponibles.</value>
   </data>
   <data name="DocumentalesAyuda" xml:space="preserve">
-    <value>Cada tipus de document afegit també cobreix el requisit. Afegir o retirar una equivalència té efecte immediat, encara que cancel·lis l’edició del requisit.</value>
+    <value>L’equivalència cobreix el requisit mentre cap dels dos tipus no estigui arxivat. Afegir o retirar una equivalència té efecte immediat, encara que cancel·lis l’edició del requisit.</value>
+  </data>
+  <data name="EquivalenciasTipoArchivado" xml:space="preserve">
+    <value>El tipus de document del requisit està arxivat. No pots afegir equivalències.</value>
   </data>
   <data name="TipoEquivalente" xml:space="preserve">
     <value>Tipus de document equivalent</value>

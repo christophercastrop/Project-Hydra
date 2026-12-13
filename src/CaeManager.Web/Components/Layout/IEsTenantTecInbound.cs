@@ -1,8 +1,8 @@
 namespace CaeManager.Web.Components.Layout;
 
 /// <summary>
-/// ¿Es el Tenant activo un Tenant TEC participante de Inbound, es decir, tiene al menos un contrato de acceso de un Tenant TCE
-/// vinculado consigo, en cualquier estado (bloqueo de usabilidad n.º 4, opción A, 2026-12-05)? Es el gate del grupo «Mis Clientes»
+/// ¿Tiene el Tenant TEC contratos visibles por Participación o puede gestionar la lectura de sus documentos?
+/// Es la condición del grupo «Mis Clientes»
 /// del menú lateral (<c>ContextoMenuLateral.EsTenantTecInbound</c>), independiente del de la línea Inbound
 /// (<see cref="ILineaInboundVigente"/>): el Tenant TEC no tiene Producto Contratado de Inbound y no necesita tenerlo.
 ///

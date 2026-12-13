@@ -12,7 +12,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// (<c>AsignarTrabajadorContratoAccesoCommand</c>) y el lote (<c>AsignarTrabajadoresContratoAccesoCommand</c>): la autoridad
 /// la comprueba antes cada handler (<see cref="AutoridadDecisionTenantTec"/>), y aquí va lo demás, en este orden:
 /// <list type="number">
-/// <item>el contrato, vinculado con el Tenant TEC del contexto (<see cref="ILectorContratosVinculadosTec"/>) y nunca del propio
+/// <item>el contrato, visible para el Tenant TEC del contexto (<see cref="ILectorContratosVinculadosTec"/>) y nunca del propio
 /// Tenant; si no, el mismo error para «no existe» y «no es tuyo»;</item>
 /// <item>su Centro actual: una asignación a otro Centro nunca daría lectura;</item>
 /// <item>que hoy admita asignaciones (<see cref="ILectorContratosVinculadosTec.ContratoAdmiteAsignacionesAsync"/>): Participación
