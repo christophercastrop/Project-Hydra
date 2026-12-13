@@ -1,4 +1,5 @@
-﻿using Microsoft.Playwright;
+﻿using System.Text.RegularExpressions;
+using Microsoft.Playwright;
 using ZXing;
 using ZXing.Common;
 using static Microsoft.Playwright.Assertions;
@@ -9,7 +10,8 @@ public partial class AccesoFisicoRecorridoE2ETests
 {
     private const string CorreoSegundoActor = "aprovisionamiento.demo@caemanager.local";
     private const string MotivoAprovisionamiento = "Acreditar el CIF para la demostración";
-    private const string ClienteEmpresarialDeltaSur = "Logística Delta Sur S.A.";
+    private const string ClienteEmpresarialDeltaSur = "Centros Delta Sur S.A.";
+    private const string EmpresaPropiaTceDeltaSur = "Logística Delta Sur S.A.";
 
     [Fact]
     public async Task Tras_acreditar_el_CIF_y_vincular_el_contrato_el_primer_Administrador_del_Tenant_TEC_confirma_a_Delta_Sur_desde_Inicio()
@@ -36,7 +38,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var enlace = await CrearOrganizacionAsync(concedente, organizacion, empresa, cif, correo);
 
         // Ya existe la Empresa propia con ese CIF. Aún falta acreditarlo para vincular el contrato.
-        await IntentarVincularPorCifAsync(tce, empresa, cif);
+        await IntentarVincularPorCifAsync(tce, cif);
         var sinCoincidencia = tce.Locator("[data-pieza=dialogo-vincular][data-fase=SinCoincidencia]");
         await Expect(sinCoincidencia).ToContainTextAsync(cif, new() { Timeout = EsperaMs });
         await Expect(BotonDelDialogo(tce, "Vincular contrato")).ToHaveCountAsync(0);
@@ -45,8 +47,11 @@ public partial class AccesoFisicoRecorridoE2ETests
 
         var concesion = await ConcederAprovisionamientoAsync(concedente, organizacion);
         await AcreditarYCerrarSesionAsync(beneficiario, concesion, organizacion, cif);
-        await IntentarVincularPorCifAsync(tce, empresa, cif);
-        await Expect(tce.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Vinculado", new() { Timeout = EsperaMs });
+        await AbrirAsync(tce, "contratos");
+        await tce.Locator($"tr[data-contrato='{contrato}']").GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
+        await IntentarVincularPorCifAsync(tce, cif);
+        await Expect(tce.Locator("[data-pieza=vinculo-contrato]").GetByText("Vinculado", new() { Exact = true }))
+            .ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(tce.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Activo");
 
         var tec = await contextoTec.NewPageAsync();
@@ -56,22 +61,28 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private async Task ConfirmarDeltaSurDesdeInicioAsync(IPage tec, string contrato)
     {
-        var aviso = tec.Locator("[data-pieza=banda], [role=dialog]").Filter(new() { Has = tec.Locator("a[href='/inbound/mis-contratos-acceso']") });
-        await Expect(aviso).ToContainTextAsync($"Puedes confirmar al Cliente {ClienteEmpresarialDeltaSur} en", new() { Timeout = EsperaMs });
+        var aviso = tec.Locator("[data-pieza=banda]").Filter(new() { Has = tec.Locator("a[href='/inbound/mis-contratos-acceso']") });
+        await Expect(aviso).ToContainTextAsync($"Puedes confirmar al Cliente {EmpresaPropiaTceDeltaSur} en", new() { Timeout = EsperaMs });
         await Expect(aviso).ToHaveAttributeAsync("data-tono", "neutro");
         await aviso.GetByRole(AriaRole.Link, new() { Name = "Mis contratos de acceso", Exact = true }).ClickAsync();
 
-        var grupo = tec.Locator("tr[data-cliente]").Filter(new() { HasText = ClienteEmpresarialDeltaSur });
+        var grupo = tec.Locator("tr[data-cliente]").Filter(new() { Has = tec.GetByText(EmpresaPropiaTceDeltaSur, new() { Exact = true }) });
         await Expect(grupo).ToContainTextAsync("Cliente nuevo: sin confirmar", new() { Timeout = EsperaMs });
         var activo = tec.Locator($"tr[data-contrato='{contrato}'][data-estado=Activo]");
         await Expect(activo).ToContainTextAsync(CentroZaragoza);
-        await grupo.GetByRole(AriaRole.Button, new() { Name = "Confirmar Cliente", Exact = true }).ClickAsync();
-        await Expect(grupo.GetByText("Confirmado", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var confirmar = grupo.GetByRole(AriaRole.Button, new() { Name = "Confirmar Cliente", Exact = true });
+        await confirmar.ClickAsync();
+        await Expect(tec.GetByText($"Has confirmado a {EmpresaPropiaTceDeltaSur}.", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var confirmado = grupo.GetByText("Confirmado", new() { Exact = true });
+        await Expect(confirmado).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(confirmar).ToHaveCountAsync(0);
         await Expect(activo.GetByText("Activo", new() { Exact = true })).ToBeVisibleAsync();
 
         await Ayudas.NavegarYEsperarAsync(tec, $"{fixture.BaseUrl}/");
         await Expect(tec.Locator(".inicio-indicador-sistema")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(aviso).ToHaveCountAsync(0);
+        await AbrirAsync(tec, "mis-contratos-acceso");
+        await Expect(confirmado).ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }
 
     private async Task PrepararActoresDePlataformaAsync(IPage concedente, IPage beneficiario)
@@ -91,19 +102,37 @@ public partial class AccesoFisicoRecorridoE2ETests
         await alta.GetByLabel("Nombre completo").FillAsync("Eva Martín");
         await alta.GetByLabel("Rol", new() { Exact = true }).SelectOptionAsync("Administrador");
         await Ayudas.PulsarGuardarDelDrawerAsync(concedente, BotonDelDialogo(concedente, "Crear y enviar enlace"));
-        var enlace = await concedente.Locator(".enlace-activacion").InnerTextAsync();
-        await ActivarCuentaConSegundoFactorAsync(beneficiario, enlace.Trim(), CorreoSegundoActor);
+        var enlace = concedente.Locator(".enlace-activacion");
+        await Expect(enlace).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await using var contextoActivacion = await fixture.Browser.NewContextAsync();
+        var activacion = await contextoActivacion.NewPageAsync();
+        var clave = await ActivarCuentaConSegundoFactorAsync(activacion, (await enlace.InnerTextAsync()).Trim(), CorreoSegundoActor);
+
+        // La activación no acredita un inicio de sesión con TOTP reciente para abrir Aprovisionamiento.
+        await TrazaAlFallar.IniciarSesionSinGrabarAsync(beneficiario.Context, async () =>
+        {
+            await beneficiario.GotoAsync($"{fixture.BaseUrl}/cuenta/iniciar-sesion");
+            await beneficiario.Locator("#email").FillAsync(CorreoSegundoActor);
+            await beneficiario.Locator("#password").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+            await BotonExacto(beneficiario, "Iniciar sesión").ClickAsync();
+            await Expect(beneficiario).ToHaveURLAsync(new Regex(@"/cuenta/verificar-2fa(\?|$)"), new() { Timeout = EsperaMs });
+            await beneficiario.Locator("#codigo").FillAsync(await Ayudas.SiguienteCodigoTotpAsync(fixture.BaseUrl, CorreoSegundoActor, clave));
+            await BotonExacto(beneficiario, "Verificar").ClickAsync();
+            await Expect(beneficiario.Locator(".nav-principal")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        });
     }
 
     private async Task<string> CrearEmpresaYContratoAsync(IPage tce, string empresa, string cif, string correo)
     {
         await AbrirAsync(tce, "contratos");
-        await tce.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Dar de alta" }).ClickAsync();
+        await tce.Locator(".cabecera-listado-primaria").GetByRole(AriaRole.Button, new() { Name = "Dar de alta", Exact = true }).ClickAsync();
         var alta = tce.GetByRole(AriaRole.Dialog);
         var nueva = alta.Locator("[data-pieza=alta-empresa-contratista]");
         await nueva.GetByLabel("CIF o NIF").FillAsync(cif);
         await nueva.GetByLabel("Razón social").FillAsync(empresa);
         await BotonDelDialogo(tce, "Dar de alta Empresa contratista").ClickAsync();
+        await Expect(tce.GetByText($"Empresa contratista «{empresa}» dada de alta.", new() { Exact = true }))
+            .ToBeVisibleAsync(new() { Timeout = EsperaMs });
         // El alta avanza al Centro automáticamente. El contacto se rellena en el paso de Empresa.
         await BotonDelDialogo(tce, "Atrás").ClickAsync();
         await Expect(alta.GetByLabel("Empresa contratista", new() { Exact = true }).Locator("option:checked"))
@@ -112,8 +141,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         await contacto.GetByLabel("Nombre y apellidos").FillAsync("Ana Montes");
         await contacto.GetByLabel("Correo").FillAsync(correo);
         await BotonDelDialogo(tce, "Continuar").ClickAsync();
-        await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{CentroZaragoza} · {ClienteEmpresarialDeltaSur}" });
+        var centro = alta.GetByLabel("Centro", new() { Exact = true });
+        var opcionCentro = $"{CentroZaragoza} · {ClienteEmpresarialDeltaSur}";
+        await centro.SelectOptionAsync(new SelectOptionValue { Label = opcionCentro });
+        await Expect(centro.Locator("option:checked")).ToHaveTextAsync(opcionCentro);
         var hoy = Ayudas.HoyDeNegocio();
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddDays(30));
@@ -122,8 +153,16 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         var fila = tce.GetByRole(AriaRole.Row, new() { Name = empresa });
         await Expect(fila).ToContainTextAsync(CentroZaragoza, new() { Timeout = EsperaMs });
-        await Expect(fila).ToContainTextAsync("Activo");
-        return await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
+        await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true })).ToBeVisibleAsync();
+        var contrato = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
+        await fila.GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
+        await Expect(tce).ToHaveURLAsync($"{fixture.BaseUrl}/inbound/contratos/{contrato}");
+        // La ficha muestra el Centro sin la razón social del Cliente empresarial que figura en el selector.
+        var datos = tce.Locator("[data-pieza=datos-contrato]");
+        await Expect(datos).ToContainTextAsync(CentroZaragoza, new() { Timeout = EsperaMs });
+        await Expect(datos).ToContainTextAsync(cif);
+        await Expect(tce.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Sin vincular", new() { Timeout = EsperaMs });
+        return contrato;
     }
 
     private async Task<string> CrearOrganizacionAsync(IPage concedente, string organizacion, string empresa, string cif, string correo)
@@ -131,24 +170,31 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Ayudas.NavegarYEsperarAsync(concedente, $"{fixture.BaseUrl}/plataforma/alta-organizacion");
         await concedente.GetByLabel("Nombre de la organización").FillAsync(organizacion);
         await concedente.GetByLabel("Razón social").FillAsync(empresa);
-        await concedente.GetByLabel("CIF").FillAsync(cif);
+        await concedente.GetByLabel("CIF o NIF de la empresa", new() { Exact = true }).FillAsync(cif);
         await concedente.GetByLabel("Nombre y apellidos").FillAsync("Ana Montes");
         await concedente.GetByLabel("Correo electrónico").FillAsync(correo);
+        await Expect(concedente.GetByText("Tendrás que entregar el enlace de activación. No se enviará ningún correo.", new() { Exact = true })).ToBeVisibleAsync();
         await concedente.GetByLabel("Confirmo que esta organización no está ya dada de alta.").CheckAsync();
         await BotonExacto(concedente, "Crear").ClickAsync();
-        await Expect(concedente.Locator(".alta-datos").GetByRole(AriaRole.Status))
-            .ToContainTextAsync("queda pendiente de registrar", new() { Timeout = EsperaMs });
-        await Expect(concedente.Locator(".alta-enlace")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var alta = concedente.Locator(".alta-datos");
+        await Expect(concedente.GetByRole(AriaRole.Heading, new() { Name = $"Se ha creado «{organizacion}»", Exact = true }))
+            .ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(alta).ToContainTextAsync($"Ana Montes ({correo})");
+        await Expect(alta.GetByRole(AriaRole.Status)).ToContainTextAsync("El CIF o NIF de la empresa contratista participante queda pendiente de registrar.");
+        var enlace = alta.Locator(".alta-enlace");
+        await Expect(enlace).ToBeVisibleAsync();
         await concedente.BringToFrontAsync();
         await BotonExacto(concedente, "Copiar").ClickAsync();
         await Expect(concedente.GetByText("Se ha copiado el enlace de activación.")).ToBeVisibleAsync();
-        return await concedente.EvaluateAsync<string>("navigator.clipboard.readText()");
+        var copiado = await concedente.EvaluateAsync<string>("navigator.clipboard.readText()");
+        Assert.True(copiado == (await enlace.InnerTextAsync()).Trim(), "El portapapeles no contiene el enlace mostrado.");
+        await BotonExacto(concedente, "Ocultar").ClickAsync();
+        await Expect(enlace).ToHaveCountAsync(0);
+        return copiado;
     }
 
-    private async Task IntentarVincularPorCifAsync(IPage tce, string empresa, string cif)
+    private static async Task IntentarVincularPorCifAsync(IPage tce, string cif)
     {
-        await AbrirAsync(tce, "contratos");
-        await tce.GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
         await Expect(tce.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Sin vincular", new() { Timeout = EsperaMs });
         await BotonExacto(tce, "Vincular contrato").ClickAsync();
         await Expect(tce.Locator("[data-pieza=dialogo-vincular][data-fase=Confirmar]")).ToContainTextAsync(cif);
@@ -163,10 +209,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         await concedente.Locator("input[name=dias]").FillAsync("1");
         await concedente.GetByLabel("Motivo de la concesión").FillAsync(MotivoAprovisionamiento);
         await BotonExacto(concedente, "Revisar concesión").ClickAsync();
-        await Expect(concedente.GetByText(CorreoSegundoActor, new() { Exact = true })).ToBeVisibleAsync();
-        await Expect(concedente.GetByText(organizacion, new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(concedente.Locator(".gestion dl dd"))
+            .ToHaveTextAsync([CorreoSegundoActor, organizacion, "1", MotivoAprovisionamiento], new() { Timeout = EsperaMs });
         await BotonExacto(concedente, "Confirmar concesión").ClickAsync();
-        var aviso = concedente.GetByText("Se ha concedido Aprovisionamiento. Identificador de la concesión");
+        var aviso = concedente.GetByRole(AriaRole.Status).Filter(new() { HasText = "Se ha concedido Aprovisionamiento. Identificador de la concesión" });
         await Expect(aviso).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var id = Guid.Parse((await aviso.InnerTextAsync()).Split('—').Last().Trim());
         Assert.NotEqual(Guid.Empty, id);
@@ -178,13 +224,15 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Ayudas.NavegarYEsperarAsync(beneficiario, $"{fixture.BaseUrl}/plataforma/abrir-aprovisionamiento");
         var selector = beneficiario.GetByLabel("Organización", new() { Exact = true });
         var opcion = selector.Locator("option").Filter(new() { HasText = organizacion });
+        await Expect(opcion).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
         var valor = await opcion.GetAttributeAsync("value") ?? throw new InvalidOperationException("Falta la concesión de Aprovisionamiento.");
         Assert.StartsWith($"{concesion:N}/", valor);
+        var tenantObjetivo = Guid.Parse(valor.Split('/').Last());
         await selector.SelectOptionAsync(valor);
         await beneficiario.GetByLabel("Motivo del acceso").FillAsync(MotivoAprovisionamiento);
         await beneficiario.Locator("input[name=horasDeVentana]").FillAsync("1");
         await BotonExacto(beneficiario, "Abrir sesión").ClickAsync();
-        var salir = BotonExacto(beneficiario, "Salir de la sesión");
+        var salir = beneficiario.Locator("[data-tono=soporte]").GetByRole(AriaRole.Button, new() { Name = "Salir de la sesión", Exact = true });
         await Expect(salir).ToBeVisibleAsync(new() { Timeout = EsperaMs });
 
         await Ayudas.NavegarYEsperarAsync(beneficiario, $"{fixture.BaseUrl}/plataforma/inbound/acreditar-tenant-tec");
@@ -200,16 +248,22 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(resultado).ToContainTextAsync(organizacion);
 
         await salir.ClickAsync();
-        await beneficiario.WaitForURLAsync("**/configuracion/plataforma?sesionParaCerrar=*");
+        await Expect(beneficiario).ToHaveURLAsync(new Regex(@"/configuracion/plataforma\?sesionParaCerrar=[\da-f-]+$"), new() { Timeout = EsperaMs });
+        var sesion = beneficiario.Locator("section[aria-labelledby=sesion-soporte]");
+        await Expect(sesion).ToContainTextAsync(tenantObjetivo.ToString(), new() { Timeout = EsperaMs });
+        await Expect(sesion).ToContainTextAsync("Aprovisionamiento");
+        await Expect(sesion).ToContainTextAsync(MotivoAprovisionamiento);
         await BotonExacto(beneficiario, "Cerrar la sesión de soporte").ClickAsync();
         await Expect(beneficiario.GetByText("Sesión de soporte cerrada.")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(beneficiario.Locator(".administracion-global-identidad").GetByText("Normal", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(salir).ToHaveCountAsync(0);
     }
 
-    private async Task ActivarCuentaConSegundoFactorAsync(IPage pagina, string enlace, string correo)
+    private async Task<string> ActivarCuentaConSegundoFactorAsync(IPage pagina, string enlace, string correo)
     {
         var destino = new Uri(enlace);
         Assert.Equal($"{fixture.BaseUrl}/cuenta/restablecer-contrasena", destino.GetLeftPart(UriPartial.Path));
+        string clave = string.Empty;
         await TrazaAlFallar.IniciarSesionSinGrabarAsync(pagina.Context, async () =>
         {
             await pagina.GotoAsync(enlace);
@@ -223,9 +277,10 @@ public partial class AccesoFisicoRecorridoE2ETests
             await pagina.Locator("#email").FillAsync(correo);
             await pagina.Locator("#password").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
             await BotonExacto(pagina, "Iniciar sesión").ClickAsync();
-            await pagina.WaitForURLAsync("**/cuenta/configurar-2fa*");
+            await Expect(pagina).ToHaveURLAsync(new Regex(@"/cuenta/configurar-2fa(\?|$)"), new() { Timeout = EsperaMs });
             await BotonExacto(pagina, "Continuar").ClickAsync();
-            var clave = await LeerClaveDelQrAsync(pagina);
+            await Expect(pagina.Locator("img.qr-2fa")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            clave = await LeerClaveDelQrAsync(pagina);
             await pagina.Locator("#codigo").FillAsync(await Ayudas.SiguienteCodigoTotpAsync(fixture.BaseUrl, correo, clave));
             await BotonExacto(pagina, "Activar autenticación en dos pasos").ClickAsync();
             var descarga = await pagina.RunAndWaitForDownloadAsync(() => pagina.Locator(".acciones-codigos a[download]").ClickAsync());
@@ -233,15 +288,14 @@ public partial class AccesoFisicoRecorridoE2ETests
             await pagina.GetByRole(AriaRole.Link, new() { Name = "He guardado los códigos, continuar" }).ClickAsync();
         });
 
-        await Ayudas.EsperarCargaAsync(pagina, LoadState.NetworkIdle);
+        await Expect(pagina).ToHaveURLAsync(new Regex(@"^" + Regex.Escape(fixture.BaseUrl) + @"/(\?|$)"), new() { Timeout = EsperaMs });
         var terminos = pagina.GetByRole(AriaRole.Dialog, new() { Name = "Términos y Condiciones" });
-        if (await terminos.IsVisibleAsync())
-        {
-            await terminos.GetByRole(AriaRole.Checkbox).CheckAsync();
-            await terminos.GetByRole(AriaRole.Button, new() { Name = "Aceptar y continuar" }).ClickAsync();
-            await Expect(terminos).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-        }
+        await Expect(terminos).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await terminos.GetByRole(AriaRole.Checkbox).CheckAsync();
+        await terminos.GetByRole(AriaRole.Button, new() { Name = "Aceptar y continuar" }).ClickAsync();
+        await Expect(terminos).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         await Expect(pagina.Locator(".nav-principal")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        return clave;
     }
 
     private static async Task<string> LeerClaveDelQrAsync(IPage pagina)
