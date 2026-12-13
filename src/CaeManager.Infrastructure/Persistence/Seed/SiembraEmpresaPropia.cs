@@ -3,6 +3,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Persistence.Seed;
@@ -50,6 +51,36 @@ internal static class SiembraEmpresaPropia
             new CandadoEmpresaPropia(dbContext, new TransaccionDeComando(dbContext), tenantActual));
 
         return await DarDeAltaAsync(dbContext, limite, razonSocial, cif, cancellationToken);
+    }
+
+    /// <summary>
+    /// Solo para el Tenant TCE ya sembrado de cada demo Inbound. En la versión antigua el Cliente empresarial
+    /// titular de los Centros ocupaba la razón social del Tenant TCE. Se conserva intacto, con todos sus vínculos.
+    /// </summary>
+    internal static async Task RepararTceInboundAsync(
+        CaeManagerDbContext db, Guid tceId, string nombreTenant, string razonSocial, string razonSocialAlternativa,
+        string cif, CancellationToken cancellationToken)
+    {
+        if (db.TenantPropietarioId != tceId
+            || !await db.Tenants.AnyAsync(
+                t => t.Id == tceId && t.Nombre == nombreTenant && t.DatosDemoCompletadosEnUtc != null, cancellationToken)
+            || await db.Empresas.AnyAsync(e => e.EsPropia, cancellationToken))
+            return;
+
+        // Las bajas siguen reservando ambos índices. Tampoco se repone una Empresa propia dada de baja a mano.
+        var repositorio = new EmpresaRepository(db);
+        var identidades = await repositorio.ListarIdentidadesIncluyendoBajasAsync(cancellationToken);
+        foreach (var baja in identidades.Where(e => e.EstaEliminado))
+        {
+            if (await repositorio.ObtenerDuplicadaPorRazonSocialAsync(baja.RazonSocial, null, cancellationToken) is { EsPropia: true })
+                return;
+        }
+
+        var nombre = identidades.Any(e => e.RazonSocial == razonSocial) ? razonSocialAlternativa : razonSocial;
+        if (identidades.Any(e => e.Cif == cif || e.RazonSocial == nombre))
+            return;
+
+        await AsegurarAsync(db, tceId, nombre, cif, cancellationToken);
     }
 
     private static async Task<Empresa> DarDeAltaAsync(
