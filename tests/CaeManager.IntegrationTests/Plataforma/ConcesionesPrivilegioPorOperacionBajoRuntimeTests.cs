@@ -1,9 +1,13 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
+using CaeManager.Application.Plataforma.Queries.ObtenerGestionAprovisionamiento;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
+using CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 using CaeManager.Application.Plataforma.Commands.RevocarConcesionPrivilegio;
 using CaeManager.Infrastructure.Auditing;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -11,7 +15,9 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -136,6 +142,85 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
         propia.HastaUtc.Should().BeCloseTo(ahora.AddDays(7), TimeSpan.FromMilliseconds(1));
         (await ConsultarAsync(_admin)).Should().BeEmpty();
         (await ConsultarAsync(_sinAutoridad)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Gestion_de_aprovisionamiento_bajo_runtime_oculta_la_organizacion_al_concedente_y_al_beneficiario_sin_autoridad_global()
+    {
+        static ApplicationUser Cuenta(Guid id, Guid tenant, string nombre) => new()
+        {
+            Id = id, TenantId = tenant, NombreCompleto = nombre, UserName = nombre,
+            NormalizedUserName = nombre.ToUpperInvariant()
+        };
+        await using (var siembra = CrearContexto(_admin, cadena: _cadenaConexion))
+        {
+            var desactivada = Cuenta(Guid.NewGuid(), _tenantPlataforma, "Baja");
+            desactivada.Desactivar();
+            siembra.Users.AddRange(Cuenta(_admin, _tenantPlataforma, "Raquel"), desactivada,
+                Cuenta(_beneficiario, _tenantPlataforma, "Eva"), Cuenta(Guid.NewGuid(), _tenantObjetivo, "Otra"));
+            await siembra.SaveChangesAsync();
+        }
+
+        var tenant = new TenantActualAmbiental { TenantId = _tenantPlataforma };
+        CurrentUserServiceFalso CuentaActual(Guid id) => new(id, rol: "Administrador",
+            tenantOrigenId: _tenantPlataforma, tieneDobleFactorActivo: true);
+        async Task<GestionAprovisionamientoDto> ConsultarAsync(Guid id)
+        {
+            await using var contexto = CrearContexto(id);
+            var handler = new ObtenerGestionAprovisionamientoQueryHandler(contexto,
+                new ActorFijo(ActorAuditoria.Normal(id)), CuentaActual(id), tenant,
+                new SesionPrivilegiadaAusente(), new AutorizacionAdminPlataformaPorConcesion(contexto));
+            return (await handler.Handle(new(), CancellationToken.None))!;
+        }
+
+        var opciones = (await ConsultarAsync(_admin)).Opciones!;
+        opciones.Cuentas.Should().Equal(new CuentaBeneficiariaDto(_beneficiario, "Eva"));
+        opciones.Organizaciones.Should().ContainSingle().Which.Id.Should().Be(_tenantObjetivo);
+
+        Guid concesionId;
+        await using (var alta = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))
+        {
+            var servicios = new ServiceCollection();
+            servicios.AddLogging();
+            servicios.AddSingleton(alta);
+            servicios.AddIdentityCore<ApplicationUser>().AddRoles<IdentityRole<Guid>>()
+                .AddEntityFrameworkStores<CaeManagerDbContext>();
+            await using var proveedor = servicios.BuildServiceProvider();
+            using var ambito = proveedor.CreateScope();
+            var directorio = new DirectorioUsuariosTenant(
+                ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), alta, tenant,
+                new PuertaAccesoDatos(), alta, CuentaActual(_admin));
+            var handler = new ConcederPrivilegioCommandHandler(new PlataformaWriter(alta),
+                new AutorizacionAdminPlataformaPorConcesion(alta), CuentaActual(_admin), directorio, alta);
+            var resultado = await handler.Handle(new(_beneficiario, _tenantObjetivo, 2, "Alta solicitada",
+                CapacidadPrivilegio.Aprovisionamiento), CancellationToken.None);
+            resultado.EsExitoso.Should().BeTrue();
+            concesionId = resultado.Valor;
+        }
+
+        var concedida = (await ConsultarAsync(_admin)).Revocables.Should().ContainSingle().Which;
+        concedida.ConcesionId.Should().Be(concesionId);
+        concedida.Organizaciones.Should().BeNull();
+        await using (var lecturaConcedente = CrearContexto(_admin))
+            (await lecturaConcedente.TenantsAlcanzadosPorConcesion
+                .AnyAsync(t => t.ConcesionPrivilegioId == concesionId)).Should().BeFalse();
+        var propia = await ConsultarAsync(_beneficiario);
+        propia.Opciones.Should().BeNull();
+        propia.Revocables.Should().ContainSingle().Which.Organizaciones.Should().BeNull();
+        (await ConsultarAsync(_sinAutoridad)).Revocables.Should().BeEmpty();
+
+        await using (var baja = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))
+        {
+            var handler = new RevocarConcesionPrivilegioCommandHandler(baja, baja, CuentaActual(_admin));
+            (await handler.Handle(new(concesionId), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+        (await ConsultarAsync(_beneficiario)).Revocables.Should().BeEmpty();
+        await using var lectura = CrearContexto(_admin, cadena: _cadenaConexion);
+        var acciones = await lectura.RegistrosAuditoria
+            .Where(a => a.EntidadTipo == nameof(ConcesionPrivilegio) && a.EntidadId == concesionId
+                && a.ActorRealUsuarioId == _admin)
+            .Select(a => a.Accion).ToListAsync();
+        acciones.Should().BeEquivalentTo(new[] { "Creado", "Modificado" });
     }
 
     [Fact]

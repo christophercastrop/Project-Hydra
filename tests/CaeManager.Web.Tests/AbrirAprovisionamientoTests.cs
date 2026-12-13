@@ -76,6 +76,7 @@ public class AbrirAprovisionamientoTests : BunitContext
         var cut = caducada ? Mostrar(Vigente("Delta") with { HastaUtc = DateTime.UtcNow.AddMinutes(-1) }) : Mostrar();
 
         cut.Find("[role=status]").TextContent.Should().Contain("No tienes concesiones vigentes");
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento']").Should().ContainSingle();
         cut.Markup.Should().NotContain("Delta");
         cut.FindAll("select, form").Should().BeEmpty();
     }
@@ -120,6 +121,8 @@ public class AbrirAprovisionamientoTests : BunitContext
         motivo.GetAttribute("maxlength").Should().Be("500");
         Bloqueado().Should().BeTrue();
         await EscribirAsync(cut, "motivo", "   ");
+        Bloqueado().Should().BeTrue();
+        await EscribirAsync(cut, "motivo", "\t\u00A0");
         Bloqueado().Should().BeTrue();
         await EscribirAsync(cut, "motivo", "Activar Valida");
         Bloqueado().Should().BeFalse();

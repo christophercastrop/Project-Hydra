@@ -598,6 +598,25 @@ public partial class CaeManagerDbContext(
             TenantObjetivoId = tenant.Id,
             Nombre = tenant.Nombre
         };
+
+    IQueryable<CaeManager.Application.Plataforma.CuentaDePlataforma> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.CuentasActivas
+    {
+        get
+        {
+            var limite = DateTimeOffset.UtcNow.Add(ApplicationUser.UmbralDeCuentaDesactivada);
+            return Users.Where(u => u.FechaBajaUtc == null && (u.LockoutEnd == null || u.LockoutEnd <= limite))
+                .Select(u => new CaeManager.Application.Plataforma.CuentaDePlataforma
+                {
+                    Id = u.Id,
+                    TenantId = u.TenantId,
+                    Nombre = u.UserName ?? u.NombreCompleto
+                });
+        }
+    }
+
+    IQueryable<CaeManager.Application.Plataforma.OrganizacionObjetivo> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.OrganizacionesObjetivo =>
+        Tenants.Select(t => new CaeManager.Application.Plataforma.OrganizacionObjetivo { Id = t.Id, Nombre = t.Nombre });
+
     public DbSet<Incidencia> Incidencias => Set<Incidencia>();
     IQueryable<Incidencia> IIncidenciasQueryContext.Incidencias => Incidencias;
     public DbSet<Conversacion> Conversaciones => Set<Conversacion>();

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
+using CaeManager.Application.Plataforma.Queries.ObtenerGestionAprovisionamiento;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Plataforma;
 using FluentAssertions;
@@ -73,6 +74,82 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
             new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origen), sesion ?? new SesionPrivilegiadaAusente())
             .Handle(new ObtenerConcesionesAprovisionamientoQuery(), CancellationToken.None);
 
+    [Fact]
+    public async Task Solo_el_admin_global_lista_otras_cuentas_del_origen_y_organizaciones_ajenas()
+    {
+        var otra = Guid.NewGuid();
+        var contexto = new Contexto([])
+        {
+            CuentasActivas = new TestAsyncQueryable<CuentaDePlataforma>(new[]
+            {
+                new CuentaDePlataforma { Id = _usuario, TenantId = _origen, Nombre = "Propia" },
+                new CuentaDePlataforma { Id = otra, TenantId = _origen, Nombre = "Otra" },
+                new CuentaDePlataforma { Id = Guid.NewGuid(), TenantId = _objetivo, Nombre = "Ajena" }
+            }.AsQueryable()),
+            OrganizacionesObjetivo = new TestAsyncQueryable<OrganizacionObjetivo>(new[]
+            {
+                new OrganizacionObjetivo { Id = _origen, Nombre = "Plataforma" },
+                new OrganizacionObjetivo { Id = _objetivo, Nombre = "Delta" }
+            }.AsQueryable())
+        };
+
+        var resultado = await GestionAsync(contexto);
+
+        resultado!.Opciones!.Cuentas.Should().Equal(new CuentaBeneficiariaDto(otra, "Otra"));
+        resultado.Opciones.Organizaciones.Should().ContainSingle().Which.Id.Should().Be(_objetivo);
+    }
+
+    [Fact]
+    public async Task Admin_acotado_no_lee_nombres_pero_puede_revocar_las_vigentes_que_recibio_o_concedio()
+    {
+        var ahora = DateTime.UtcNow;
+        var otro = Guid.NewGuid();
+        ConcesionPrivilegio Crear(Guid cuenta, Guid concedente, int inicio = -1, int fin = 1,
+            CapacidadPrivilegio capacidad = CapacidadPrivilegio.Aprovisionamiento) =>
+            ConcesionPrivilegio.SobreTenants(cuenta, capacidad, [_objetivo],
+                ahora.AddDays(inicio), ahora.AddDays(fin), concedidaPorUsuarioId: concedente);
+        var propia = Crear(_usuario, otro);
+        var concedida = Crear(otro, _usuario);
+        var cerrada = Crear(_usuario, otro);
+        cerrada.Revocar(ahora.AddMinutes(1));
+        var contexto = new Contexto([propia, concedida, cerrada, Crear(otro, Guid.NewGuid()),
+            Crear(otro, _usuario, -2, -1), Crear(_usuario, otro, 1, 2),
+            Crear(_usuario, otro, capacidad: CapacidadPrivilegio.SoporteLectura)], _objetivo, prohibirLecturaDeObjetivos: true);
+        var autoridad = AutorizacionAdminPlataformaFalsa.AcotadaA(_objetivo);
+
+        var resultado = await GestionAsync(contexto, autorizacion: autoridad);
+
+        autoridad.SeConsultoLoGlobal.Should().BeTrue();
+        resultado!.Opciones.Should().BeNull();
+        resultado.Revocables.Should().HaveCount(2);
+        resultado.Revocables.Single(c => c.ConcesionId == propia.Id).Organizaciones.Should().BeNull();
+        resultado.Revocables.Single(c => c.ConcesionId == concedida.Id).Organizaciones.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_gestion_rechaza_un_contexto_ajeno_impersonacion_operacion_delegada_y_sesion_activa_antes_de_leer()
+    {
+        var contexto = new Contexto();
+        var normal = ActorAuditoria.Normal(_usuario);
+        (await GestionAsync(contexto, tenant: _objetivo)).Should().BeNull();
+        (await GestionAsync(contexto, normal with { UsuarioSimuladoId = Guid.NewGuid() })).Should().BeNull();
+        (await GestionAsync(contexto, normal with { Via = TipoViaAcceso.OperacionDelegada })).Should().BeNull();
+        (await GestionAsync(contexto, ActorAuditoria.Normal(Guid.NewGuid()))).Should().BeNull();
+        (await GestionAsync(contexto, sesion: new ConSesionActiva())).Should().BeNull();
+        (await GestionAsync(contexto, dobleFactor: false)).Should().BeNull();
+        (await GestionAsync(contexto, rol: "Consulta")).Should().BeNull();
+    }
+
+    private Task<GestionAprovisionamientoDto?> GestionAsync(Contexto contexto, ActorAuditoria? actor = null,
+        Guid? tenant = null, ISesionPrivilegiadaActual? sesion = null, IAutorizacionAdminPlataforma? autorizacion = null,
+        bool dobleFactor = true, string rol = "Administrador") =>
+        new ObtenerGestionAprovisionamientoQueryHandler(contexto, new ActorFijo(actor ?? ActorAuditoria.Normal(_usuario)),
+            new CurrentUserServiceFalso(_usuario, rol, _origen, dobleFactor), new TenantFijo(tenant ?? _origen),
+            sesion ?? new SesionPrivilegiadaAusente(), autorizacion ?? AutorizacionAdminPlataformaFalsa.Global())
+            .Handle(new ObtenerGestionAprovisionamientoQuery(), CancellationToken.None);
+
+    private sealed record TenantFijo(Guid? TenantId) : ITenantActual;
+
     private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
     {
         public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
@@ -91,7 +168,8 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
             ObtenerAsync(cancellationToken);
     }
 
-    private sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default)
+    private sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default,
+        bool prohibirLecturaDeObjetivos = false)
         : IConcesionesAprovisionamientoQueryContext
     {
         private ConcesionPrivilegio[] Filas => datos ?? throw new InvalidOperationException("No se debe consultar.");
@@ -99,13 +177,16 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         public IQueryable<ConcesionPrivilegio> ConcesionesPrivilegio =>
             new TestAsyncQueryable<ConcesionPrivilegio>(Filas.AsQueryable());
 
+        public IQueryable<CuentaDePlataforma> CuentasActivas { get; init; } = null!;
+        public IQueryable<OrganizacionObjetivo> OrganizacionesObjetivo { get; init; } = null!;
         public IQueryable<ObjetivoDeConcesion> ObjetivosDeConcesion =>
-            Filas.SelectMany(c => c.TenantsAlcanzados.Select(t => new ObjetivoDeConcesion
+            prohibirLecturaDeObjetivos ? throw new InvalidOperationException("No se deben leer los objetivos.") :
+            new TestAsyncQueryable<ObjetivoDeConcesion>(Filas.SelectMany(c => c.TenantsAlcanzados.Select(t => new ObjetivoDeConcesion
             {
                 ConcesionId = c.Id,
                 TenantObjetivoId = t.TenantId,
                 Nombre = t.TenantId == delta ? "Delta" : "Norte"
-            })).AsQueryable();
+            })).AsQueryable());
 
         public IQueryable<EstadoBootstrapPlataforma> EstadoBootstrapPlataforma => throw new NotSupportedException();
         public IQueryable<SesionPrivilegiada> SesionesPrivilegiadas => throw new NotSupportedException();

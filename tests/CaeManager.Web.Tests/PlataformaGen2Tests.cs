@@ -138,6 +138,7 @@ public class PlataformaGen2Tests : BunitContext
 
         cut.FindAll("a[href='/plataforma/inbound/alta-tenant-tce']").Should().HaveCount(enlaces);
         cut.FindAll("a[href='/plataforma/inbound/acreditar-tenant-tec']").Should().HaveCount(enlaces);
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento']").Should().BeEmpty();
     }
 
     [Theory]
@@ -158,7 +159,7 @@ public class PlataformaGen2Tests : BunitContext
             _ => throw new NotSupportedException()
         });
         Services.AddScoped<IMediator>(_ => mediator);
-        Services.GetRequiredService<NavigationManager>().NavigateTo($"/plataforma?sesionParaCerrar={sesion}");
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/configuracion/plataforma?sesionParaCerrar={sesion}");
         var cut = Render<Plataforma>();
         await cut.InvokeAsync(() => CargarDirectamente(cut.Instance));
 
@@ -186,6 +187,7 @@ public class PlataformaGen2Tests : BunitContext
         });
 
         cut.Find("#acto-fundacional").TextContent.Should().Be("Acto fundacional");
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento']").Should().ContainSingle();
         cut.Find(".administracion-global-tarjeta").TextContent.Should().Contain("no permite concederla a otra persona");
         var rutas = cut.FindAll(".administracion-global-enlaces a").ToList();
         rutas.Should().HaveCount(2, "control positivo: hay enlaces globales que observar");

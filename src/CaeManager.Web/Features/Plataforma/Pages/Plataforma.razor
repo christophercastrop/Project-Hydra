@@ -96,6 +96,11 @@
         }
     </section>
 
+    @if (_identidad is { ViaAcceso: TipoViaAcceso.Normal, UsuarioSimuladoId: null, CapacidadActiva: null })
+    {
+        <a href="/plataforma/conceder-aprovisionamiento" class="administracion-global-enlace-auditoria">@Textos["GestionTitulo"]</a>
+    }
+
     <section class="administracion-global-seccion" aria-labelledby="acto-fundacional">
         <h2 id="acto-fundacional">Acto fundacional</h2>
         @if (_cargando)

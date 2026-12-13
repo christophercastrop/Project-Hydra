@@ -151,4 +151,88 @@
   <data name="AperturaVolver" xml:space="preserve">
     <value>Tornar a Administració global</value>
   </data>
+  <data name="GestionTitulo" xml:space="preserve">
+    <value>Gestionar concessions d’Aprovisionament</value>
+  </data>
+  <data name="GestionDescripcion" xml:space="preserve">
+    <value>Només pots concedir Aprovisionament a un altre compte de plataforma. Cada concessió cobreix una organització.</value>
+  </data>
+  <data name="GestionContexto" xml:space="preserve">
+    <value>Per gestionar concessions, torna a la teva organització amb permisos d’escriptura, surt de qualsevol Sessió Privilegiada i activa la verificació en dos passos.</value>
+  </data>
+  <data name="GestionSinAutoridad" xml:space="preserve">
+    <value>Només qui té permisos d’administració global de plataforma pot consultar les opcions per concedir.</value>
+  </data>
+  <data name="GestionCuenta" xml:space="preserve">
+    <value>Compte de plataforma beneficiari</value>
+  </data>
+  <data name="GestionElegirCuenta" xml:space="preserve">
+    <value>Tria un altre compte</value>
+  </data>
+  <data name="GestionDias" xml:space="preserve">
+    <value>Vigència en dies (d’1 a {0})</value>
+  </data>
+  <data name="GestionMotivo" xml:space="preserve">
+    <value>Motiu de la concessió</value>
+  </data>
+  <data name="GestionRevisar" xml:space="preserve">
+    <value>Revisar la concessió</value>
+  </data>
+  <data name="GestionResumen" xml:space="preserve">
+    <value>Dies de vigència des de la confirmació</value>
+  </data>
+  <data name="GestionConfirmarAlta" xml:space="preserve">
+    <value>Confirmar la concessió</value>
+  </data>
+  <data name="GestionConfirmarBaja" xml:space="preserve">
+    <value>Confirmar la revocació</value>
+  </data>
+  <data name="GestionAdvertencia" xml:space="preserve">
+    <value>Es revocarà tota la concessió per a totes les seves organitzacions. Les sessions obertes perdran l’autorització.</value>
+  </data>
+  <data name="GestionCancelar" xml:space="preserve">
+    <value>Cancel·lar</value>
+  </data>
+  <data name="GestionVigentes" xml:space="preserve">
+    <value>Concessions vigents que pots revocar</value>
+  </data>
+  <data name="GestionVacia" xml:space="preserve">
+    <value>No hi ha concessions que puguis revocar.</value>
+  </data>
+  <data name="GestionPropia" xml:space="preserve">
+    <value>El teu compte</value>
+  </data>
+  <data name="GestionOculto" xml:space="preserve">
+    <value>Organització oculta</value>
+  </data>
+  <data name="GestionDetalle" xml:space="preserve">
+    <value>{0} · {1} · Des del {2:G} UTC · {3} · Concessió {4}</value>
+  </data>
+  <data name="GestionFin" xml:space="preserve">
+    <value>Fins al {0:G} UTC</value>
+  </data>
+  <data name="GestionSinFin" xml:space="preserve">
+    <value>Sense data de fi</value>
+  </data>
+  <data name="GestionRevocar" xml:space="preserve">
+    <value>Revocar</value>
+  </data>
+  <data name="GestionConcedida" xml:space="preserve">
+    <value>S’ha concedit Aprovisionament. Identificador de la concessió — {0}</value>
+  </data>
+  <data name="GestionRevocada" xml:space="preserve">
+    <value>S’ha revocat la concessió.</value>
+  </data>
+  <data name="GestionDenegada" xml:space="preserve">
+    <value>No s’ha pogut fer l’operació. Revisa els permisos i la vigència de la concessió.</value>
+  </data>
+  <data name="GestionDobleFactor" xml:space="preserve">
+    <value>Activa la verificació en dos passos per gestionar concessions.</value>
+  </data>
+  <data name="GestionErrorCarga" xml:space="preserve">
+    <value>No s’han pogut consultar les concessions.</value>
+  </data>
+  <data name="GestionComprobar" xml:space="preserve">
+    <value>Actualitza la llista i comprova el resultat abans de repetir l’operació.</value>
+  </data>
 </root>

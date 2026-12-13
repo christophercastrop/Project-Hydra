@@ -103,6 +103,7 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // Concesiones de Aprovisionamiento PROPIAS para ofrecer la apertura de la sesión: filtra por
         // UsuarioPlataformaId == el Actor real del servidor. Solo informa; la apertura lo comprueba todo.
         "src/CaeManager.Application/Plataforma/Queries/ObtenerConcesionesAprovisionamiento/ObtenerConcesionesAprovisionamientoQuery.cs",
+        "src/CaeManager.Application/Plataforma/Queries/ObtenerGestionAprovisionamiento/ObtenerGestionAprovisionamientoQuery.cs",
 
         // El contrato de consulta (expone el DbSet) y el unico escritor. El
         // contrato de ESCRITURA no esta aqui: declara firmas sobre los tipos de

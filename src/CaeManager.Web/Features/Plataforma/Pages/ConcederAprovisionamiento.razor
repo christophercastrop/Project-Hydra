@@ -1,0 +1,114 @@
+@page "/plataforma/conceder-aprovisionamiento"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize]
+@using CaeManager.Domain.Plataforma
+@using CaeManager.Web.Features.Plataforma.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosPlataforma> Textos
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["GestionTitulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["GestionTitulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina gestion">
+    <CabeceraPagina Titulo="@Textos["GestionTitulo"]">
+        <Descripcion>@Textos["GestionDescripcion"]</Descripcion>
+    </CabeceraPagina>
+    <AvisoFormulario Mensaje="@_error" />
+    @if (_aviso is not null)
+    {
+        <p role="status">@_aviso</p>
+    }
+    @if (_datos is null)
+    {
+        @if (_ocupado)
+        {
+            <EstadoCargando Filas="3" />
+        }
+        else if (_error is not null)
+        {
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["AperturaReintentar"]</Boton>
+        }
+        else
+        {
+            <p role="status">@Textos["GestionContexto"]</p>
+        }
+    }
+    else if (_alta is not null || _baja is not null)
+    {
+        <Tarjeta>
+            @if (_alta is { } alta && _datos.Opciones is { } seleccion)
+            {
+                var (cuenta, organizacion) = NombresDeLaConcesion(seleccion, alta);
+                <h2>@Textos["GestionConfirmarAlta"]</h2>
+                <dl>
+                    <dt>@Textos["GestionCuenta"]</dt><dd>@cuenta</dd>
+                    <dt>@Textos["AperturaOrganizacion"]</dt><dd>@organizacion</dd>
+                    <dt>@Textos["GestionResumen"]</dt><dd>@alta.DiasDeVigencia</dd>
+                    <dt>@Textos["GestionMotivo"]</dt><dd>@alta.Motivo</dd>
+                </dl>
+            }
+            else if (_baja is { } baja)
+            {
+                <h2>@Textos["GestionConfirmarBaja"]</h2>
+                <p>@Descripcion(baja)</p>
+                <p>@Textos["GestionAdvertencia"]</p>
+            }
+            <Boton Variante="@(_baja is null ? VarianteBoton.Primario : VarianteBoton.Destructivo)" Cargando="@_ocupado" OnClick="ConfirmarAsync">
+                @Textos[_alta is null ? "GestionConfirmarBaja" : "GestionConfirmarAlta"]
+            </Boton>
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@_ocupado" OnClick="Cancelar">@Textos["GestionCancelar"]</Boton>
+        </Tarjeta>
+    }
+    else
+    {
+        @if (_datos.Opciones is { } opciones)
+        {
+            <Tarjeta>
+                <div class="campos">
+                    <CampoSelect Etiqueta="@Textos["GestionCuenta"]" @bind-Valor="_cuenta">
+                        <option value="">@Textos["GestionElegirCuenta"]</option>
+                        @foreach (var cuenta in opciones.Cuentas)
+                        {
+                            <option value="@cuenta.Id">@cuenta.Nombre</option>
+                        }
+                    </CampoSelect>
+                    <CampoSelect Etiqueta="@Textos["AperturaOrganizacion"]" @bind-Valor="_organizacion">
+                        <option value="">@Textos["AperturaElegir"]</option>
+                        @foreach (var organizacion in opciones.Organizaciones)
+                        {
+                            <option value="@organizacion.Id">@organizacion.Nombre</option>
+                        }
+                    </CampoSelect>
+                    <CampoTexto Etiqueta="@Textos["GestionDias", ConcesionPrivilegio.MaximoDiasDeVigencia]" name="dias"
+                                Type="number" @bind-Valor="_dias" required min="1" max="@ConcesionPrivilegio.MaximoDiasDeVigencia" step="1" />
+                    <CampoTexto Etiqueta="@Textos["GestionMotivo"]" name="motivo" @bind-Valor="_motivo"
+                                required maxlength="@ConcesionPrivilegio.LongitudMaximaMotivo" autocomplete="off" />
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(Propuesta(opciones) is null)"
+                           OnClick="@(() => Revisar())">@Textos["GestionRevisar"]</Boton>
+                </div>
+            </Tarjeta>
+        }
+        else
+        {
+            <p role="status">@Textos["GestionSinAutoridad"]</p>
+        }
+        <Tarjeta>
+            <h2>@Textos["GestionVigentes"]</h2>
+            @if (_datos.Revocables.Count == 0)
+            {
+                <p>@Textos["GestionVacia"]</p>
+            }
+            @foreach (var fila in _datos.Revocables)
+            {
+                <div @key="fila.ConcesionId">
+                    <p>@Descripcion(fila)</p>
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="@(() => Revisar(fila))">@Textos["GestionRevocar"]</Boton>
+                </div>
+            }
+        </Tarjeta>
+    }
+    <a href="/configuracion/plataforma">@Textos["AperturaVolver"]</a>
+</div>
+</LimiteDeErrores>

@@ -49,6 +49,7 @@ public class PaginasDePlataformaSinGateDeRolTests
         // capacidad AdminPlataforma —esa es lo que se obtiene al cruzarla—.
         "src/CaeManager.Web/Features/Plataforma/Pages/Plataforma.razor",
         "src/CaeManager.Web/Features/Plataforma/Pages/AbrirAprovisionamiento.razor",
+        "src/CaeManager.Web/Features/Plataforma/Pages/ConcederAprovisionamiento.razor",
         // Orden global del menú lateral (2026-09-23): lo escribe el Actor de Plataforma TALVEG con
         // concesión AdminPlataforma global (GuardarOrdenMenuLateralCommand), no el rol Administrador.
         "src/CaeManager.Web/Features/Configuracion/Pages/OrdenMenuLateral.razor",

@@ -151,4 +151,88 @@
   <data name="AperturaVolver" xml:space="preserve">
     <value>Volver a Administración global</value>
   </data>
+  <data name="GestionTitulo" xml:space="preserve">
+    <value>Gestionar concesiones de Aprovisionamiento</value>
+  </data>
+  <data name="GestionDescripcion" xml:space="preserve">
+    <value>Solo puedes conceder Aprovisionamiento a otra cuenta de plataforma. Cada concesión cubre una organización.</value>
+  </data>
+  <data name="GestionContexto" xml:space="preserve">
+    <value>Para gestionar concesiones, vuelve a tu organización con permisos de escritura, sal de cualquier Sesión Privilegiada y activa la verificación en dos pasos.</value>
+  </data>
+  <data name="GestionSinAutoridad" xml:space="preserve">
+    <value>Solo quien tiene permisos de administración global de plataforma puede consultar las opciones para conceder.</value>
+  </data>
+  <data name="GestionCuenta" xml:space="preserve">
+    <value>Cuenta de plataforma beneficiaria</value>
+  </data>
+  <data name="GestionElegirCuenta" xml:space="preserve">
+    <value>Elige otra cuenta</value>
+  </data>
+  <data name="GestionDias" xml:space="preserve">
+    <value>Vigencia en días (de 1 a {0})</value>
+  </data>
+  <data name="GestionMotivo" xml:space="preserve">
+    <value>Motivo de la concesión</value>
+  </data>
+  <data name="GestionRevisar" xml:space="preserve">
+    <value>Revisar concesión</value>
+  </data>
+  <data name="GestionResumen" xml:space="preserve">
+    <value>Días de vigencia desde la confirmación</value>
+  </data>
+  <data name="GestionConfirmarAlta" xml:space="preserve">
+    <value>Confirmar concesión</value>
+  </data>
+  <data name="GestionConfirmarBaja" xml:space="preserve">
+    <value>Confirmar revocación</value>
+  </data>
+  <data name="GestionAdvertencia" xml:space="preserve">
+    <value>Se revocará la concesión completa para todas sus organizaciones. Las sesiones abiertas perderán la autorización.</value>
+  </data>
+  <data name="GestionCancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="GestionVigentes" xml:space="preserve">
+    <value>Concesiones vigentes que puedes revocar</value>
+  </data>
+  <data name="GestionVacia" xml:space="preserve">
+    <value>No hay concesiones que puedas revocar.</value>
+  </data>
+  <data name="GestionPropia" xml:space="preserve">
+    <value>Tu cuenta</value>
+  </data>
+  <data name="GestionOculto" xml:space="preserve">
+    <value>Organización oculta</value>
+  </data>
+  <data name="GestionDetalle" xml:space="preserve">
+    <value>{0} · {1} · Desde el {2:G} UTC · {3} · Concesión {4}</value>
+  </data>
+  <data name="GestionFin" xml:space="preserve">
+    <value>Hasta el {0:G} UTC</value>
+  </data>
+  <data name="GestionSinFin" xml:space="preserve">
+    <value>Sin fecha de fin</value>
+  </data>
+  <data name="GestionRevocar" xml:space="preserve">
+    <value>Revocar</value>
+  </data>
+  <data name="GestionConcedida" xml:space="preserve">
+    <value>Se ha concedido Aprovisionamiento. Identificador de la concesión — {0}</value>
+  </data>
+  <data name="GestionRevocada" xml:space="preserve">
+    <value>Se ha revocado la concesión.</value>
+  </data>
+  <data name="GestionDenegada" xml:space="preserve">
+    <value>No se ha podido realizar la operación. Revisa los permisos y la vigencia de la concesión.</value>
+  </data>
+  <data name="GestionDobleFactor" xml:space="preserve">
+    <value>Activa la verificación en dos pasos para gestionar concesiones.</value>
+  </data>
+  <data name="GestionErrorCarga" xml:space="preserve">
+    <value>No se han podido consultar las concesiones.</value>
+  </data>
+  <data name="GestionComprobar" xml:space="preserve">
+    <value>Actualiza la lista y comprueba el resultado antes de repetir la operación.</value>
+  </data>
 </root>

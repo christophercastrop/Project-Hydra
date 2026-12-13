@@ -33,6 +33,7 @@
         else if (opciones.Length == 0)
         {
             <p role="status">@Textos["AperturaSinConcesiones"]</p>
+            <a href="/plataforma/conceder-aprovisionamiento">@Textos["GestionTitulo"]</a>
         }
         else if (_token is { } token)
         {
@@ -52,7 +53,7 @@
                     <input type="hidden" name="tenantObjetivoId" value="@elegida.TenantObjetivoId" />
                     <CampoTexto Etiqueta="@Textos["AperturaMotivo"]" name="motivo" Valor="@_motivo"
                                 ValorChanged="CambiarMotivo" required maxlength="@SesionPrivilegiada.LongitudMaximaMotivo"
-                                pattern=".*\S.*" autocomplete="off" />
+                                autocomplete="off" />
                     <CampoTexto Etiqueta="@Textos["AperturaHoras", MaximoHoras]" name="horasDeVentana"
                                 Type="number" Valor="@_horas" ValorChanged="CambiarHoras" required min="1" max="@MaximoHoras" step="1" />
                     <Boton Variante="VarianteBoton.Primario" Type="submit" Deshabilitado="@(!PuedeEnviar)">
