@@ -1,3 +1,5 @@
+using CaeManager.Domain.Inbound.Configuracion;
+
 namespace CaeManager.Web.Features.Inbound.Configuracion;
 
 /// <summary>
@@ -78,6 +80,19 @@ public sealed class ServicioReglasAvisoSinBackend : IServicioReglasAviso
 }
 
 // ------------------------------------------------------------------------------------------------ Gobierno de Inbound (pantalla 20, B-36)
+
+public sealed record CadenaConfigurada(CadenaInbound Id, string Situacion, string Modo, string Funcionamiento);
+
+public sealed record CambioDeAjusteInbound(int Version, DateTime CuandoUtc, string Ajuste, string Antes, string Despues);
+
+public sealed record ConfiguracionCadenasInbound(
+    int Version, bool EsPorOmision, IReadOnlyList<CadenaConfigurada> Cadenas,
+    IReadOnlyList<CambioDeAjusteInbound> Historial, int? AntesDeVersion);
+
+public interface IConfiguracionCadenasInbound
+{
+    Task<ConfiguracionCadenasInbound?> ObtenerAsync(int? antesDeVersion = null, CancellationToken cancellationToken = default);
+}
 
 public sealed record TenantTceConvalidable(Guid Id, string Nombre, string Nota);
 
