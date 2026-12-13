@@ -824,6 +824,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/UsuarioControlAccesoCentroRepository.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
 
+        // Hallazgo 5 de la auditoría de portería: el registro de entrada y salida se serializa por Tenant TCE, Centro, Tenant
+        // TEC y Trabajador con el mismo patrón de candado (pg_advisory_xact_lock, clave interpolada como parámetro, espacio
+        // propio). No lee ni escribe filas, así que no salta el filtro global ni la RLS; exige una transacción abierta.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RegistroAccesoRepository.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
+
         // #2008: el servicio de fondo reclama la solicitud pendiente del Tenant en curso con FOR UPDATE SKIP LOCKED,
         // como TrabajoAnalisisDocumentoRepository, para que dos réplicas no generen la misma exportación si la
         // elección de líder se pierde a mitad. Corre bajo cae_app_runtime con el Tenant explícito: RLS acota la fila.

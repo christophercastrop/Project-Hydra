@@ -34,6 +34,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.IntegrationTests.Operaciones;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -995,8 +996,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         porteria.ChangeTracker.Entries().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
+    private async Task<(Guid Evidencia, Guid Portero, CredencialAcceso Credencial)> PrepararEntradaAutorizadaAsync()
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
         var portero = Guid.NewGuid();
@@ -1019,6 +1019,73 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
+        return (evidencia, portero, credencial);
+    }
+
+    [Theory]
+    [InlineData("sin cambios")]
+    [InlineData("retirada de la asignación")]
+    [InlineData("baja durante la espera")]
+    [InlineData("baja al guardar")]
+    public async Task La_entrada_se_serializa_y_no_se_guarda_si_gana_la_retirada_o_la_baja_del_Centro(string cambio)
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        var centro = _contrato.CentroId;
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
+        var registrar = new RegistrarEntradaCommandHandler(
+            new FirmanteQueAcepta(credencial, centro), new CredencialAccesoRepository(porteria),
+            new UsuarioControlAccesoCentroRepository(porteria), porteria, porteria, porteria, porteria,
+            Alcance(), usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(porteria),
+            new TransaccionDeComando(porteria), TimeProvider.System);
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        await using var transaccion = await gestion.Database.BeginTransactionAsync();
+        // Sin el cerrojo del Trabajador, la entrada llega hasta el guardado y espera a la vigencia del Centro.
+        if (cambio != "baja al guardar")
+            await new RegistroAccesoRepository(gestion).BloquearDelTrabajadorEnCentroAsync(
+                _lector.Id, centro, _contratista.Id, _ana);
+        if (cambio is "baja durante la espera" or "baja al guardar")
+        {
+            var entidad = await gestion.Centros.SingleAsync(c => c.Id == centro);
+            entidad.MarcarComoEliminado(_usuarioLector);
+            await new CentroRepository(gestion).GuardarBajasAsync([centro], ct => gestion.SaveChangesAsync(ct), default);
+        }
+
+        var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
+        var pendiente = registrar.Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
+        Result<RegistroAccesoDto> entrada;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, pendiente,
+                "la entrada tiene que esperar al Trabajador o a la baja del Centro antes de insertar");
+            if (cambio == "retirada de la asignación")
+            {
+                var asignaciones = new UsuarioControlAccesoCentroRepository(gestion);
+                await asignaciones.BloquearDeUsuarioAsync(_lector.Id, portero);
+                asignaciones.Retirar((await asignaciones.ObtenerDeUsuarioAsync(portero)).Single());
+                await gestion.SaveChangesAsync();
+            }
+        }
+        finally
+        {
+            await transaccion.CommitAsync();
+            entrada = await pendiente;
+        }
+
+        if (cambio == "sin cambios")
+            entrada.EsExitoso.Should().BeTrue();
+        else
+            entrada.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        await using var control = Contexto(_lector.Id);
+        (await control.RegistrosAcceso.CountAsync()).Should().Be(cambio == "sin cambios" ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
+    {
+        var (evidencia, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        var centro = _contrato.CentroId;
         await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
         var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
         var autorizacion = new AutorizacionInbound(usuario);
@@ -1042,7 +1109,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         var registrar = new RegistrarEntradaCommandHandler(firmante, credenciales, asignaciones,
-            porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros, TimeProvider.System);
+            porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros,
+            new TransaccionDeComando(porteria), TimeProvider.System);
         var entrada = await registrar.Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
 
         entrada.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);

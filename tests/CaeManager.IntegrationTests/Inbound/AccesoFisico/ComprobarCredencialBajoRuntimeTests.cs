@@ -119,6 +119,43 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             && r.EntidadId == id)).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_Centro_de_baja_solo_aparece_si_la_entrada_sigue_abierta(bool conSalidaCorregida)
+    {
+        await using (var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            var entrada = Entrada(_asignado, Guid.NewGuid());
+            porteria.RegistrosAcceso.Add(entrada);
+            await porteria.SaveChangesAsync();
+
+            if (conSalidaCorregida)
+            {
+                var horaRecibida = entrada.OcurridoEnUtc.AddMinutes(-1);
+                var sujeto = new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez");
+                var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+                    VeredictoRegistroAcceso.Autorizado, horaRecibida, horaRecibida, _portero, null, Guid.NewGuid());
+                salida.OcurridoEnUtc.Should().Be(entrada.OcurridoEnUtc);
+                salida.HoraCorregida.Should().BeTrue();
+                salida.RegistradoEnUtc.Should().BeBefore(entrada.RegistradoEnUtc);
+                porteria.RegistrosAcceso.Add(salida);
+                await porteria.SaveChangesAsync();
+            }
+        }
+
+        await using (var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
+            await DarDeBajaAsync(gestion);
+
+        await using var lectura = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var centros = await new UsuarioControlAccesoCentroRepository(lectura)
+            .CentrosDeBajaConEntradasAbiertasAsync([_asignado.CentroId]);
+        if (conSalidaCorregida)
+            centros.Should().NotContainKey(_asignado.CentroId);
+        else
+            centros.Should().ContainKey(_asignado.CentroId);
+    }
+
     [Fact]
     public async Task El_reintento_de_una_baja_ya_preparada_conserva_el_fallo_original_y_no_confirma_un_lote_vacio()
     {

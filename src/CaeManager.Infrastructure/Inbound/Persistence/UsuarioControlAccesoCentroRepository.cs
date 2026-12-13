@@ -28,6 +28,7 @@ public class UsuarioControlAccesoCentroRepository(CaeManagerDbContext dbContext)
             .Where(e => e.Id == registros
                 .Where(x => x.CentroId == e.CentroId && x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
                 .OrderByDescending(x => x.OcurridoEnUtc)
+                .ThenByDescending(x => x.HoraCorregida)
                 .ThenByDescending(x => x.RegistradoEnUtc)
                 .ThenByDescending(x => x.Id)
                 .Select(x => x.Id).First())
