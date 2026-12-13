@@ -79,7 +79,13 @@
     <value>Anul·lada</value>
   </data>
   <data name="FueraCatalogo" xml:space="preserve">
-    <value>Activitat retirada del catàleg</value>
+    <value>Activitat {0} retirada del catàleg</value>
+  </data>
+  <data name="NoDisponible" xml:space="preserve">
+    <value>L’Activitat triada ja no està disponible al catàleg. Tria una altra Activitat.</value>
+  </data>
+  <data name="SinEdicion" xml:space="preserve">
+    <value>Ja no pots editar les Activitats d’aquest contracte. Tanca el diàleg i torna a consultar el contracte.</value>
   </data>
   <data name="Elegir" xml:space="preserve">
     <value>Tria una Activitat del catàleg.</value>
@@ -112,7 +118,7 @@
     <value>Aquesta Activitat ja consta al contracte en alguna d’aquestes dates.</value>
   </data>
   <data name="Invalida" xml:space="preserve">
-    <value>Revisa les dates de l’Activitat i comprova que el contracte continuï obert.</value>
+    <value>Revisa l’Activitat triada i les dates, i comprova que el contracte continuï obert.</value>
   </data>
   <data name="Guardado" xml:space="preserve">
     <value>S’han actualitzat les Activitats del contracte.</value>

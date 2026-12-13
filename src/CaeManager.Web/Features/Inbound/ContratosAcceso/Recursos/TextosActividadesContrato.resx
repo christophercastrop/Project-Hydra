@@ -79,7 +79,13 @@
     <value>Anulada</value>
   </data>
   <data name="FueraCatalogo" xml:space="preserve">
-    <value>Actividad retirada del catálogo</value>
+    <value>Actividad {0} retirada del catálogo</value>
+  </data>
+  <data name="NoDisponible" xml:space="preserve">
+    <value>La Actividad elegida ya no está disponible en el catálogo. Elige otra Actividad.</value>
+  </data>
+  <data name="SinEdicion" xml:space="preserve">
+    <value>Ya no puedes editar las Actividades de este contrato. Cierra el diálogo y vuelve a consultar el contrato.</value>
   </data>
   <data name="Elegir" xml:space="preserve">
     <value>Elige una Actividad del catálogo.</value>
@@ -112,7 +118,7 @@
     <value>Esta Actividad ya figura en el contrato en alguna de esas fechas.</value>
   </data>
   <data name="Invalida" xml:space="preserve">
-    <value>Revisa las fechas de la Actividad y comprueba que el contrato siga abierto.</value>
+    <value>Revisa la Actividad elegida y las fechas, y comprueba que el contrato siga abierto.</value>
   </data>
   <data name="Guardado" xml:space="preserve">
     <value>Se han actualizado las Actividades del contrato.</value>

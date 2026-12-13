@@ -10,10 +10,12 @@ using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -121,12 +123,77 @@ public sealed partial class PanelParticipacionesContratoTests
         await PulsarAsync(cut, Retirada, ".modal-pie");
 
         cut.Find(".modal-contenido [role=alert]").TextContent.Should().Contain("La Actividad ha cambiado");
-        cut.Find(Motivo).GetAttribute("value").Should().Be("Fin del montaje");
-        cut.Find("input[data-campo-fecha]").GetAttribute("value").Should().Be(MascaraFecha.Formatear(fin));
+        cut.FindComponent<CampoTexto>().Instance.Valor.Should().Be("Fin del montaje");
+        cut.Find(Motivo).HasAttribute("disabled").Should().BeFalse();
+        cut.FindComponent<CampoFecha>().Instance.Valor.Should().Be(fin);
         cut.Find(".modal-pie button:last-child").HasAttribute("disabled").Should().BeTrue();
         await cut.InvokeAsync(() => cut.FindComponent<DialogoConfirmacion>().Instance.OnConfirmar.InvokeAsync());
         _mediador.Enviadas.OfType<QuitarActividadContratoCommand>().Should().ContainSingle();
         _mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_fin_se_acorta_antes_del_primer_dia_solo_se_puede_anular_y_no_se_muestra_un_fin_imposible()
+    {
+        var fila = Fila(5);
+        var cut = await VerActividadesAsync([fila]);
+        _mediador.Contrato = _mediador.Contrato with { FechaFin = _hoy.AddDays(2) };
+        cut.FindComponent<PanelActividadesContrato>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+
+        cut.Find($"{Actividades} tbody td:nth-child(4)").TextContent.Should().Be("—");
+        cut.FindAll($"{Actividades} tbody button").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Anular Actividad");
+        await PulsarAsync(cut, "Anular Actividad", Actividades);
+        await cut.Find(Motivo).InputAsync(new ChangeEventArgs { Value = "Se acortó el contrato" });
+        await PulsarAsync(cut, "Anular Actividad", ".modal-pie");
+        _mediador.Enviadas.OfType<QuitarActividadContratoCommand>().Should().ContainSingle()
+            .Which.Should().Be(new QuitarActividadContratoCommand(fila.Id, null, "Se acortó el contrato", fila.Version));
+    }
+
+    [Fact]
+    public async Task Si_se_pierde_la_edicion_con_el_dialogo_abierto_se_explica_y_se_bloquea_la_confirmacion()
+    {
+        var cut = await VerActividadesAsync([]);
+        await PulsarAsync(cut, Alta, Actividades);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _mediador.Actividad.Id.ToString() });
+        cut.FindComponent<PanelActividadesContrato>().Render(p => p.Add(c => c.PuedeEscribir, false));
+
+        cut.Find(".modal-contenido [role=alert]").TextContent.Should().Contain("Ya no puedes editar las Actividades");
+        cut.Find(".modal-pie button:last-child").HasAttribute("disabled").Should().BeTrue();
+        await cut.InvokeAsync(() => cut.FindComponent<DialogoConfirmacion>().Instance.OnConfirmar.InvokeAsync());
+        _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, "Esta Actividad ya figura en el contrato en alguna de esas fechas.")]
+    [InlineData(true, "No se pudo completar la acción. Inténtalo de nuevo.")]
+    public async Task Si_se_desmonta_el_panel_de_Actividades_el_rechazo_o_la_excepcion_se_avisa_una_sola_vez(
+        bool excepcion, string mensaje)
+    {
+        var cut = await AbrirAsync([_primera, _segunda], vinculado: true, actividades: []);
+        await VerPestanaAsync(cut, "Trabajadores");
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ObtenerContratoAccesoPorIdQuery), lectura);
+        var recarga = PulsarAsync(cut, "Actualizar la lista", "[data-pieza=asignaciones]");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
+
+        await VerPestanaAsync(cut, "Actividades");
+        await PulsarAsync(cut, Alta, Actividades);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _mediador.Actividad.Id.ToString() });
+        _mediador.ResultadoAltaActividad = Result.Fallo<Guid>(ActividadContratoErrores.Solapada);
+        var orden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(AnadirActividadContratoCommand), orden);
+        var alta = PulsarAsync(cut, Alta, ".modal-pie");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().ContainSingle());
+        lectura.SetException(new InvalidOperationException());
+        await recarga;
+        cut.Markup.Should().Contain("No se pudieron cargar los contratos de acceso");
+        cut.FindComponents<PanelActividadesContrato>().Should().BeEmpty();
+
+        if (excepcion) orden.SetException(new InvalidOperationException());
+        else orden.SetResult();
+        await alta;
+        Services.GetRequiredService<ToastService>().Mensajes.Should()
+            .ContainSingle(m => m.Mensaje == mensaje && m.Tono == TonoToast.Error);
     }
 
     [Fact]
@@ -146,6 +213,39 @@ public sealed partial class PanelParticipacionesContratoTests
         var cut = await VerActividadesAsync([Fila(-2), Fila(2)], rol, abierto);
         cut.Find(Actividades).TextContent.Should().Contain("Montaje");
         cut.FindAll($"{Actividades} button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Las_Actividades_retiradas_del_catalogo_se_distinguen_en_la_tabla_el_boton_y_el_dialogo()
+    {
+        var cut = await VerActividadesAsync([
+            Fila(-2) with { ActividadId = Guid.NewGuid() },
+            Fila(-2) with { ActividadId = Guid.NewGuid() },
+        ]);
+        cut.FindAll($"{Actividades} tbody td:first-child").Select(c => c.TextContent).Should()
+            .Equal("Actividad 1 retirada del catálogo", "Actividad 2 retirada del catálogo");
+        var segunda = $"{Actividades} tbody tr:last-child";
+        cut.Find($"{segunda} button").GetAttribute("aria-label").Should().Contain("Actividad 2 retirada del catálogo");
+        await PulsarAsync(cut, Retirada, segunda);
+        cut.Find(".modal-contenido").TextContent.Should().Contain("Actividad 2 retirada del catálogo");
+    }
+
+    [Theory]
+    [InlineData(true, "Revisa la Actividad elegida y las fechas")]
+    [InlineData(false, "La Actividad elegida ya no está disponible en el catálogo")]
+    public async Task Si_la_Actividad_deja_de_estar_disponible_durante_el_alta_el_aviso_identifica_la_eleccion(
+        bool invalida, string aviso)
+    {
+        var cut = await VerActividadesAsync([]);
+        await PulsarAsync(cut, Alta, Actividades);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _mediador.Actividad.Id.ToString() });
+        _mediador.ResultadoAltaActividad = Result.Fallo<Guid>(invalida
+            ? ActividadContratoErrores.Invalida("Actividad retirada")
+            : ActividadContratoErrores.ActividadNoEncontrada);
+        await PulsarAsync(cut, Alta, ".modal-pie");
+
+        cut.Find(".modal-contenido [role=alert]").TextContent.Should().Contain(aviso);
+        _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().ContainSingle();
     }
 
     [Fact]

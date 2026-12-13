@@ -34,6 +34,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private bool _conflicto;
         private Accion? _accion;
         private ActividadContratoDto? _seleccion;
+        private string _nombreSeleccion = string.Empty;
         private string _actividad = string.Empty;
         private string _motivo = string.Empty;
         private DateOnly? _fecha;
@@ -78,8 +79,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
         }
 
-        private string Nombre(ActividadContratoDto fila) =>
-            _catalogo.TryGetValue(fila.ActividadId, out var actividad) ? actividad.Nombre : Textos["FueraCatalogo"];
+        private string Nombre(ActividadContratoDto fila, int numero) =>
+            _catalogo.TryGetValue(fila.ActividadId, out var actividad) ? actividad.Nombre : Textos["FueraCatalogo", numero];
 
         private DateOnly? UltimoDia(ActividadContratoDto fila)
         {
@@ -96,8 +97,11 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             return (Textos["Vigente"], TonoBadge.Exito);
         }
 
-        private bool SePuedeRetirar(ActividadContratoDto fila) =>
-            !fila.Anulada && fila.UltimoDia is null && !(fila.PrimerDia > Contrato.FechaFin);
+        private static bool Abierta(ActividadContratoDto fila) => !fila.Anulada && fila.UltimoDia is null;
+
+        private bool SePuedeRetirar(ActividadContratoDto fila) => Abierta(fila) && !(fila.PrimerDia > Contrato.FechaFin);
+
+        private static bool SePuedeAnular(ActividadContratoDto fila) => Abierta(fila) && fila.PrimerDia > Hoy;
 
         private string TextoAccion => _accion switch
         {
@@ -107,14 +111,15 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         };
 
         private string Mensaje => _seleccion is { } fila
-            ? Textos[_accion == Accion.Retirar ? "MensajeRetirar" : "MensajeAnular", Nombre(fila), ContratoAccesoUi.Fecha(fila.PrimerDia)]
+            ? Textos[_accion == Accion.Retirar ? "MensajeRetirar" : "MensajeAnular", _nombreSeleccion, ContratoAccesoUi.Fecha(fila.PrimerDia)]
             : Textos["MensajeAnadir"];
 
-        private void Abrir(Accion accion, ActividadContratoDto? fila = null)
+        private void Abrir(Accion accion, ActividadContratoDto? fila = null, string nombre = "")
         {
             if (!Editable || DialogoCabeceraAbierto || DialogoAbierto || _guardando) return;
             _accion = accion;
             _seleccion = fila;
+            _nombreSeleccion = nombre;
             _actividad = _motivo = string.Empty;
             _fechaInicial = _fecha = accion == Accion.Anular ? null : Minimo;
             _conflicto = _fechaNoValida = false;
@@ -159,14 +164,14 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                 if (resultado.EsFallido)
                 {
                     _conflicto = resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto;
-                    _error = resultado.Error.Codigo switch
+                    MostrarError(resultado.Error.Codigo switch
                     {
                         ConcurrenciaOptimista.CodigoConflicto => Textos["Conflicto"],
                         "ActividadContrato.Solapada" => Textos["Solapada"],
                         "ActividadContrato.Invalida" => Textos["Invalida"],
-                        "ActividadContrato.ActividadNoEncontrada" => Textos["FueraCatalogo"],
+                        "ActividadContrato.ActividadNoEncontrada" => Textos["NoDisponible"],
                         _ => Comunes["ErrorAccion"],
-                    };
+                    });
                     return;
                 }
                 _accion = null;
@@ -175,12 +180,18 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
             catch (Exception)
             {
-                _error = Comunes["ErrorAccion"];
+                MostrarError(Comunes["ErrorAccion"]);
             }
             finally
             {
                 _guardando = false;
             }
+        }
+
+        private void MostrarError(string mensaje)
+        {
+            if (_accion is null) Toasts.Mostrar(mensaje, TonoToast.Error);
+            else _error = mensaje;
         }
 
         public void Dispose()

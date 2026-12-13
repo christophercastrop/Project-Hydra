@@ -47,26 +47,28 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var fila in Contrato.Actividades)
+                        @for (var i = 0; i < Contrato.Actividades.Count; i++)
                         {
+                            var fila = Contrato.Actividades[i];
+                            var nombre = Nombre(fila, i + 1);
                             var (estado, tono) = EstadoDe(fila);
                             <tr @key="fila.Id">
-                                <td>@Nombre(fila)</td>
+                                <td>@nombre</td>
                                 <td><Badge Tono="tono">@estado</Badge></td>
                                 <td>@ContratoAccesoUi.Fecha(fila.PrimerDia)</td>
-                                <td>@(UltimoDia(fila) is { } fin ? ContratoAccesoUi.Fecha(fin) : "—")</td>
+                                <td>@(UltimoDia(fila) is { } fin && fin >= fila.PrimerDia ? ContratoAccesoUi.Fecha(fin) : "—")</td>
                                 @if (Editable)
                                 {
                                     <td>
                                         @if (SePuedeRetirar(fila))
                                         {
                                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno"
-                                                   aria-label="@Textos["RetirarNombre", Nombre(fila)]" OnClick="() => Abrir(Accion.Retirar, fila)">@Textos["Retirar"]</Boton>
-                                            @if (fila.PrimerDia > Hoy)
-                                            {
-                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno"
-                                                       aria-label="@Textos["AnularNombre", Nombre(fila)]" OnClick="() => Abrir(Accion.Anular, fila)">@Textos["Anular"]</Boton>
-                                            }
+                                                   aria-label="@Textos["RetirarNombre", nombre]" OnClick="() => Abrir(Accion.Retirar, fila, nombre)">@Textos["Retirar"]</Boton>
+                                        }
+                                        @if (SePuedeAnular(fila))
+                                        {
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno"
+                                                   aria-label="@Textos["AnularNombre", nombre]" OnClick="() => Abrir(Accion.Anular, fila, nombre)">@Textos["Anular"]</Boton>
                                         }
                                     </td>
                                 }
@@ -84,7 +86,7 @@
     <DialogoConfirmacion Visible="true" VisibleChanged="CerrarAsync" Titulo="@TextoAccion" Mensaje="@Mensaje"
                          TextoBotonConfirmar="@TextoAccion" TextoBotonDescartar="@Textos["Descartar"]"
                          VarianteConfirmar="@(accion == Accion.Anadir ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
-                         EnProgreso="_guardando" ConfirmarDeshabilitado="_conflicto" HayCambios="HayCambios" OnConfirmar="ConfirmarAsync">
+                         EnProgreso="_guardando" ConfirmarDeshabilitado="@(_conflicto || !Editable)" HayCambios="HayCambios" OnConfirmar="ConfirmarAsync">
         @if (accion == Accion.Anadir)
         {
             <CampoSelect Etiqueta="@Textos["Actividad"]" @bind-Valor="_actividad" Deshabilitado="_guardando">
@@ -103,9 +105,13 @@
         }
         @if (accion != Accion.Anadir)
         {
-            <CampoTexto Etiqueta="@Textos["Motivo"]" @bind-Valor="_motivo" Deshabilitado="@(_guardando || _conflicto)" />
+            <CampoTexto Etiqueta="@Textos["Motivo"]" @bind-Valor="_motivo" Deshabilitado="_guardando" />
         }
-        @if (_error is not null)
+        @if (!Editable && !_conflicto)
+        {
+            <p class="campo-mensaje-error" role="alert">@Textos["SinEdicion"]</p>
+        }
+        else if (_error is not null)
         {
             <p class="campo-mensaje-error" role="alert">@_error</p>
         }
