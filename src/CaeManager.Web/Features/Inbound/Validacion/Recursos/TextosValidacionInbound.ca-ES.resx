@@ -472,7 +472,7 @@
     <value>Antiguitat</value>
   </data>
   <data name="AntiguedadCola" xml:space="preserve">
-    <value>Antiguitat a la cua</value>
+    <value>Temps des de la pujada</value>
   </data>
   <data name="MenosDe24h" xml:space="preserve">
     <value>Menys de 24 h</value>

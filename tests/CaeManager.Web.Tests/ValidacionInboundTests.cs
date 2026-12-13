@@ -86,6 +86,55 @@ public class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public void La_cola_ordena_por_subida_y_muestra_la_hora_peninsular()
+    {
+        var a = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto) with
+        {
+            SubidoUtc = new DateTime(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc)
+        };
+        var b = a with { Id = IdB, Titular = "Luis", SubidoUtc = a.SubidoUtc.AddHours(-12) };
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(a, b));
+
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.FindAll("tbody td:nth-child(6)").Select(c => c.TextContent.Trim())
+            .Should().Equal("12/12/2026 23:00", "13/12/2026 11:00");
+    }
+
+    [Fact]
+    public void El_tramo_intermedio_incluye_las_24_y_las_72_horas_exactas_desde_la_subida()
+    {
+        var ahora = new DateTimeOffset(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);
+        var fila = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto);
+        TramoAntiguedad Tramo(DateTime subida) => LogicaValidacionInbound.Tramo(fila with { SubidoUtc = subida }, ahora);
+
+        Tramo(ahora.UtcDateTime.AddHours(-24).AddSeconds(1)).Should().Be(TramoAntiguedad.MenosDe24h);
+        Tramo(ahora.UtcDateTime.AddHours(-24)).Should().Be(TramoAntiguedad.UnoATresDias);
+        Tramo(ahora.UtcDateTime.AddHours(-72)).Should().Be(TramoAntiguedad.UnoATresDias);
+        Tramo(ahora.UtcDateTime.AddHours(-72).AddSeconds(-1)).Should().Be(TramoAntiguedad.MasDeTresDias);
+    }
+
+    [Fact]
+    public void La_cola_cuenta_por_tramo_y_solo_resalta_en_rojo_la_subida_de_hace_mas_de_tres_dias()
+    {
+        var ahora = DateTime.UtcNow;
+        var reciente = Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto) with { SubidoUtc = ahora.AddHours(-1) };
+        var intermedio = reciente with { Id = IdB, Titular = "Luis", SubidoUtc = ahora.AddHours(-36) };
+        var antiguo = reciente with { Id = IdC, Titular = "Marta", SubidoUtc = ahora.AddHours(-80) };
+        var otraReciente = reciente with { Id = Guid.NewGuid(), Titular = "Pilar", SubidoUtc = ahora.AddHours(-13) };
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(reciente, otraReciente, intermedio, antiguo));
+
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.Find(".franja-estado").GetAttribute("aria-label").Should().Be("Tiempo desde la subida");
+        cut.Find("[data-estado='MenosDe24h'] .franja-estado-recuento").TextContent.Should().Be("2");
+        cut.Find("[data-estado='UnoATresDias'] .franja-estado-recuento").TextContent.Should().Be("1");
+        cut.Find("[data-estado='MasDeTresDias'] .franja-estado-recuento").TextContent.Should().Be("1");
+        cut.FindAll("td.dpv-antiguo").Should().ContainSingle().Which.TextContent.Should()
+            .Be(LogicaValidacionInbound.TextoSubido(antiguo.SubidoUtc));
+    }
+
+    [Fact]
     public void La_cola_en_catalan_traduce_la_lectura_y_el_grupo_sin_cambiar_su_clave()
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -100,6 +149,7 @@ public class ValidacionInboundTests : BunitContext
             var casilla = CasillaDe(cut, "Ana");
             casilla.HasAttribute("disabled").Should().BeTrue();
             casilla.GetAttribute("title").Should().Be("Només es validen per lots els documents amb el resultat «Tot correcte» en la lectura amb IA.");
+            cut.Find(".franja-estado").GetAttribute("aria-label").Should().Be("Temps des de la pujada");
             cut.Find("[data-estado='MenosDe24h']").TextContent.Should().Contain("Menys de 24 h");
             cut.Find("[data-estado='UnoATresDias']").TextContent.Should().Contain("D'1 a 3 dies");
             cut.Find("[data-estado='MasDeTresDias']").TextContent.Should().Contain("Més de 3 dies");

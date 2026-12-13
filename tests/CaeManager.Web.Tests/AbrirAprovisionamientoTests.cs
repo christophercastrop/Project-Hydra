@@ -81,25 +81,33 @@ public class AbrirAprovisionamientoTests : BunitContext
         cut.FindAll("select, form").Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_post_lleva_solo_la_pareja_elegida_y_el_token_y_al_cambiar_se_limpia_el_motivo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_cambiar_de_pareja_se_recrea_el_formulario_con_el_token_actual_y_el_envio_bloqueado(bool mismaConcesion)
     {
         var una = Vigente("Delta");
-        var otra = Vigente("Norte");
+        var otra = mismaConcesion
+            ? Vigente("Norte") with { ConcesionId = una.ConcesionId }
+            : Vigente("Delta") with { TenantObjetivoId = una.TenantObjetivoId };
         var cut = Mostrar(una, otra, Vigente("Sur") with { HastaUtc = DateTime.UtcNow.AddDays(-1) });
 
         cut.FindAll("option").Should().HaveCount(3);
-        cut.Find("select").TextContent.Should().Contain("Delta").And.Contain("Norte").And.NotContain("Sur");
+        cut.Find("select").TextContent.Should().Contain("Delta").And.Contain(otra.Organizacion).And.NotContain("Sur");
         cut.FindAll("form").Should().BeEmpty();
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = $"{una.ConcesionId:N}/{una.TenantObjetivoId:N}" });
         await EscribirAsync(cut, "motivo", "Verificar la organización");
+        await EscribirAsync(cut, "horasDeVentana", "3");
         cut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse();
+        var campoAnterior = cut.FindComponent<CampoTexto>().Instance;
+        _antifalsificacion.Token = new("actual", "__RequestVerificationToken");
 
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = $"{otra.ConcesionId:N}/{otra.TenantObjetivoId:N}" });
 
+        cut.FindComponent<CampoTexto>().Instance.Should().NotBeSameAs(campoAnterior);
         var form = cut.Find("form[method=post][action='/cuenta/soporte/abrir']");
         string? Valor(string nombre) => form.QuerySelector($"input[name='{nombre}']")!.GetAttribute("value");
-        Valor("__RequestVerificationToken").Should().Be("prueba");
+        Valor("__RequestVerificationToken").Should().Be("actual");
         Valor("returnUrl").Should().Be("/plataforma/abrir-aprovisionamiento");
         Valor("concesionPrivilegioId").Should().Be(otra.ConcesionId.ToString());
         Valor("tenantObjetivoId").Should().Be(otra.TenantObjetivoId.ToString());

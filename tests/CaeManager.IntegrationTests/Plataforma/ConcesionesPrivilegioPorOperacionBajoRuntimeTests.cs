@@ -149,7 +149,10 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
     {
         static ApplicationUser Cuenta(Guid id, Guid tenant, string nombre) => new()
         {
-            Id = id, TenantId = tenant, NombreCompleto = nombre, UserName = nombre,
+            Id = id,
+            TenantId = tenant,
+            NombreCompleto = nombre,
+            UserName = nombre,
             NormalizedUserName = nombre.ToUpperInvariant()
         };
         await using (var siembra = CrearContexto(_admin, cadena: _cadenaConexion))

@@ -165,13 +165,40 @@ public class AcreditarTenantTecTests : BunitContext
         }
     }
 
+    private const string SesionEs = "Esta sesión no permite realizar la acreditación. No se ha guardado nada. Vuelve a abrirla para esta organización y recarga la página.";
+    private const string SesionCa = "Aquesta sessió no permet fer l’acreditació. No s’ha desat res. Torna-la a obrir per a aquesta organització i recarrega la pàgina.";
+    private const string BloqueoEs = "No se ha guardado nada. Esta organización no admite cambios en este momento.";
+    private const string BloqueoCa = "No s’ha desat res. Aquesta organització no admet canvis en aquest moment.";
+    private const string InciertoEs = "No sabemos si se completó la acreditación. Comprueba el resultado antes de volver a intentarlo.";
+    private const string InciertoCa = "No sabem si s’ha completat l’acreditació. Comprova el resultat abans de tornar-ho a provar.";
+
     [Theory]
-    [InlineData("ParticipanteTec.NoAutorizado", "Solo una sesión de aprovisionamiento", "Només una sessió d’aprovisionament")]
-    [InlineData("ParticipanteTec.CifNoValido", "Indica un CIF o NIF válido", "Indica un CIF o NIF vàlid")]
-    [InlineData("ParticipanteTec.CifYaDeclarado", "Ese CIF ya consta", "Aquest CIF ja consta")]
-    [InlineData("ParticipanteTec.CifYaDeclaradoEnLaOrganizacion", "Esta organización ya tiene", "Aquesta organització ja té")]
-    [InlineData("Desconocido", "No sabemos si", "No sabem si")]
-    [InlineData(null, "No sabemos si", "No sabem si")]
+    [InlineData("ParticipanteTec.NoAutorizado",
+        "Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede marcarla como empresa contratista participante.",
+        "Només una sessió d’aprovisionament de la plataforma sobre aquesta organització pot marcar-la com a empresa contractista participant.")]
+    [InlineData("ParticipanteTec.CifNoValido", "Indica un CIF o NIF válido de la organización.", "Indica un CIF o NIF vàlid de l’organització.")]
+    [InlineData("ParticipanteTec.CifYaDeclarado",
+        "Ese CIF ya consta como el de una organización. No se ha modificado.",
+        "Aquest CIF ja consta com a identificador d’una organització. No s’ha modificat.")]
+    [InlineData("ParticipanteTec.CifYaDeclaradoEnLaOrganizacion",
+        "Esta organización ya tiene un CIF declarado. No se ha modificado y no se puede cambiar desde aquí.",
+        "Aquesta organització ja té un CIF declarat. No s’ha modificat i no es pot canviar des d’aquí.")]
+    [InlineData("Autorizacion.SoloLectura", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.AprovisionamientoFueraDelTenantObjetivo", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.ComandoFueraDelRestablecimiento", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.ComandoFueraDeLaRevocacion", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.ComandoFueraDeLaConcesionAdministrador", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.ComandoFueraDelAjusteSegundoFactor", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.BreakGlassSinCaminoDeEscritura", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.OperacionQueYaNoAutoriza", SesionEs, SesionCa)]
+    [InlineData("Autorizacion.ComandoFueraDelPapelInbound", SesionEs, SesionCa)]
+    [InlineData("Tenant.Suspendido", BloqueoEs, BloqueoCa)]
+    [InlineData("Comercial.SoloLectura", BloqueoEs, BloqueoCa)]
+    [InlineData("Comercial.Suspendido", BloqueoEs, BloqueoCa)]
+    [InlineData("Autorizacion.Desconocida", InciertoEs, InciertoCa)]
+    [InlineData("Desconocido", InciertoEs, InciertoCa)]
+    [InlineData(null, InciertoEs, InciertoCa)]
     public async Task Cada_fallo_se_traduce_sin_exponer_el_mensaje_del_servidor_y_permite_reintentar(
         string? codigo, string castellano, string catalan)
     {
@@ -187,13 +214,40 @@ public class AcreditarTenantTecTests : BunitContext
                 var cut = await PrepararAsync(Cif);
                 await cut.Find("button").ClickAsync(new MouseEventArgs());
 
-                cut.Find("[role=alert]").TextContent.Should().Contain(texto).And.NotContain(Cif);
+                cut.Find("[role=alert]").TextContent.Should().Be(texto).And.NotContain(Cif);
                 cut.Find("button").HasAttribute("disabled").Should().BeTrue();
                 _mediator.Respuesta = Task.FromResult(Result.Exito());
                 await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
                 await cut.Find("button").ClickAsync(new MouseEventArgs());
                 cut.Find("[data-estado=acreditada]");
             }
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", SesionEs, "No se ha guardado nada. Recarga la página para continuar.")]
+    [InlineData("ca-ES", SesionCa, "No s’ha desat res. Recarrega la pàgina per continuar.")]
+    public async Task Al_reintentar_con_la_seleccion_obsoleta_el_aviso_de_recarga_sustituye_al_de_sesion(
+        string cultura, string avisoSesion, string avisoRecarga)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var cut = await PrepararAsync(Cif);
+            _mediator.Respuesta = Task.FromResult(Result.Fallo(Error.Crear("Autorizacion.SesionPrivilegiadaSoloLectura", Cif)));
+            await cut.Find("button").ClickAsync(new MouseEventArgs());
+            cut.Find("[role=alert]").TextContent.Should().Be(avisoSesion);
+
+            _mediator.Respuesta = Task.FromResult(Result.Fallo(Error.Crear("Contexto.SeleccionObsoleta", Cif)));
+            await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+            await cut.Find("button").ClickAsync(new MouseEventArgs());
+            cut.Find("[role=alert]").TextContent.Should().Be(avisoRecarga);
+            cut.Find("button").HasAttribute("disabled").Should().BeTrue();
         }
         finally
         {

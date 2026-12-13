@@ -57,10 +57,7 @@ public partial class AbrirAprovisionamiento
         {
             _concesiones = await Mediator.Send(new ObtenerConcesionesAprovisionamientoQuery());
             if (_concesiones is { Count: > 0 })
-            {
-                _token = Antifalsificacion.GetAntiforgeryToken();
-                _errorCarga = _token is null;
-            }
+                ActualizarToken();
         }
         catch (Exception ex)
         {
@@ -73,11 +70,18 @@ public partial class AbrirAprovisionamiento
         }
     }
 
+    private void ActualizarToken()
+    {
+        _token = Antifalsificacion.GetAntiforgeryToken();
+        _errorCarga = _token is null;
+    }
+
     private void Elegir(string clave)
     {
         _seleccion = clave;
         _motivo = string.Empty;
         _horas = "1";
+        ActualizarToken();
     }
 
     private void CambiarMotivo(string valor) => _motivo = valor;

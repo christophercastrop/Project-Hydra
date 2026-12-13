@@ -44,7 +44,7 @@ public abstract class FuncionesLecturaDocumentalInbound
               select new DocumentoPorContrato(id, new DocumentoInboundDto(
                   d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
                   d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
-                  d.SubidoPorQuienLee));
+                  d.SubidoPorQuienLee, d.SubidoUtc));
 
     protected sealed record DocumentoPorContrato(Guid ContratoAccesoId, DocumentoInboundDto Documento);
 
@@ -66,5 +66,6 @@ public abstract class FuncionesLecturaDocumentalInbound
         public int EstadoVigencia { get; init; }
         public bool SoloConclusionAptitud { get; init; }
         public bool SubidoPorQuienLee { get; init; }
+        public DateTime SubidoUtc { get; init; }
     }
 }

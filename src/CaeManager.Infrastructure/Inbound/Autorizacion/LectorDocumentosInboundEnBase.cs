@@ -33,7 +33,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
             .Select(d => new DocumentoInboundDto(
                 d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
                 d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
-                d.SubidoPorQuienLee))
+                d.SubidoPorQuienLee, d.SubidoUtc))
             .ToList();
     }
 
@@ -105,6 +105,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         // D-12: la función compara los dos autores de la versión con el usuario del contexto firmado
         // (migración MarcaInboundSubidoPorQuienLee); ningún identificador de usuario del Tenant propietario sale de ella.
         public bool SubidoPorQuienLee { get; init; }
+        public DateTime SubidoUtc { get; init; }
     }
 
     private sealed class FilaArchivo

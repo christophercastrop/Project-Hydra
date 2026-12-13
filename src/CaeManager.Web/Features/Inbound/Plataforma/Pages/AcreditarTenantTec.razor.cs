@@ -101,6 +101,20 @@ public partial class AcreditarTenantTec
 
     private static readonly Dictionary<string, string> ClavesDeError = new()
     {
+        ["Contexto.SeleccionObsoleta"] = "ErrorSeleccionObsoleta",
+        ["Autorizacion.SoloLectura"] = "ErrorSesionNoVigente",
+        ["Autorizacion.SesionPrivilegiadaSoloLectura"] = "ErrorSesionNoVigente",
+        ["Autorizacion.AprovisionamientoFueraDelTenantObjetivo"] = "ErrorSesionNoVigente",
+        ["Autorizacion.ComandoFueraDelRestablecimiento"] = "ErrorSesionNoVigente",
+        ["Autorizacion.ComandoFueraDeLaRevocacion"] = "ErrorSesionNoVigente",
+        ["Autorizacion.ComandoFueraDeLaConcesionAdministrador"] = "ErrorSesionNoVigente",
+        ["Autorizacion.ComandoFueraDelAjusteSegundoFactor"] = "ErrorSesionNoVigente",
+        ["Autorizacion.BreakGlassSinCaminoDeEscritura"] = "ErrorSesionNoVigente",
+        ["Autorizacion.OperacionQueYaNoAutoriza"] = "ErrorSesionNoVigente",
+        ["Autorizacion.ComandoFueraDelPapelInbound"] = "ErrorSesionNoVigente",
+        ["Tenant.Suspendido"] = "ErrorOrganizacionSinCambios",
+        ["Comercial.SoloLectura"] = "ErrorOrganizacionSinCambios",
+        ["Comercial.Suspendido"] = "ErrorOrganizacionSinCambios",
         [ErroresMarcarParticipanteTec.NoAutorizado.Codigo] = "ErrorNoAutorizado",
         [ErroresMarcarParticipanteTec.CifNoValido.Codigo] = "ErrorCifNoValido",
         [ErroresMarcarParticipanteTec.CifYaDeclarado.Codigo] = "ErrorCifYaDeclarado",
