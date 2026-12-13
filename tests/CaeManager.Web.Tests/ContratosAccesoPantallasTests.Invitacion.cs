@@ -43,13 +43,38 @@ public partial class ContratosAccesoPantallasTests
         PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData(true, Roles.GestorCae)]
-    [InlineData(false, Roles.Consulta)]
-    public void La_sesion_privilegiada_y_el_rol_de_consulta_omiten_la_consulta_de_invitacion(bool privilegiada, string rol)
+    [Fact]
+    public void Si_la_consulta_no_esta_disponible_la_ficha_no_muestra_estado_ni_accion_de_invitacion()
     {
-        this.ConRolDeEscritura(rol);
-        var mediador = Preparar(ConInvitacion(new(null, null, false, true, Habilitada: true)), sesionPrivilegiada: privilegiada);
+        var mediador = ConInvitacion(null);
+        var cut = DetalleSinVincular(mediador);
+
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle();
+        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Montajes Moncayo");
+        cut.FindAll(Invitacion).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_relectura_no_esta_disponible_se_retiran_el_estado_el_aviso_y_el_reintento()
+    {
+        var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
+        mediador.InvitarAsync = _ => Task.FromResult(Result.Fallo(Error.Crear("CotejoCif.LimiteSuperado", "interno")));
+        var cut = DetalleSinVincular(mediador);
+        await AbrirInvitacionAsync(cut);
+        mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(null);
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().HaveCount(2);
+        cut.FindAll(Invitacion).Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_rol_de_consulta_omite_la_consulta_de_invitacion()
+    {
+        this.ConRolDeEscritura(Roles.Consulta);
+        var mediador = Preparar(ConInvitacion(new(null, null, false, true, Habilitada: true)));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Montajes Moncayo");

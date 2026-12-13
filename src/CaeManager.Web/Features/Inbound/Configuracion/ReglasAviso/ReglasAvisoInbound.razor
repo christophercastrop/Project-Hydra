@@ -399,7 +399,8 @@
 
     private static string EstadoTexto(ReglaAviso r) => r.Activa ? "Activa" : "Pausada";
 
-    private static string Vacio(string texto, string alternativa) => string.IsNullOrWhiteSpace(texto) ? alternativa : texto;
+    private string Vacio(string texto, string claveAlternativa) =>
+        string.IsNullOrWhiteSpace(texto) ? TextosVistaPrevia[claveAlternativa].Value : texto;
 
     private static void Alternar(List<string> lista, string valor)
     {

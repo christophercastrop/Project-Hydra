@@ -249,7 +249,10 @@
 {
     var claves = new ClavesDeHermanos();
     var visita = _visita;
-    Task SiSigueEnFicha(Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
+    Task SiSigueEnFicha(Func<Task> accion)
+    {
+        return visita == _visita ? accion() : Task.CompletedTask;
+    }
 
     <DialogoRenovarContrato @key="claves.De((nameof(DialogoRenovarContrato), f.Contrato.Id))"
                             Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"

@@ -194,9 +194,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     private MediadorDePrueba Preparar(bool falla, params ContratoAccesoDto[] contratos) =>
         Preparar(new MediadorDePrueba { Contratos = contratos, FallaLaLista = falla });
 
-    private MediadorDePrueba Preparar(MediadorDePrueba mediador, bool sesionPrivilegiada = false)
+    private MediadorDePrueba Preparar(MediadorDePrueba mediador)
     {
-        Services.AddSingleton<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada>(new CoordenadaSesionPrivilegiadaDePrueba(sesionPrivilegiada));
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
