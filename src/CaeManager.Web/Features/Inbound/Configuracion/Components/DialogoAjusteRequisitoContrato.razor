@@ -62,11 +62,10 @@ else
                         NoValido="_desdeInvalido" NoValidoChanged="v => _desdeInvalido = v" />
         }
         @CampoFin
-        @if (Edicion.Fila is { } fila)
+        @if (Edicion.Fila is { } requisitoPlantilla)
         {
-            <p class="inbound-secundario">@Textos["Plantilla", VigenciaBase(fila), fila.ToleranciaPlantilla ?? 0,
-                Textos[fila.BloqueaAcceso ? "Bloquea" : "NoBloquea"]]</p>
-            @if (fila.NivelOrigen == NivelExigencia.N1)
+            <p class="inbound-secundario">@ResumenPlantilla(requisitoPlantilla)</p>
+            @if (requisitoPlantilla.NivelOrigen == NivelExigencia.N1)
             {
                 <p>@Textos["Legal"]</p>
             }
@@ -101,7 +100,7 @@ else
         @if (Inclusion)
         {
             <CampoSelect Etiqueta="@Textos["Ambito"]" @bind-Valor="_f.Ambito">
-                @foreach (var ambito in Enum.GetValues<AmbitoDocumentoRequisito>())
+                @foreach (var ambito in AmbitosDocumento)
                 {
                     <option value="@ambito">@Textos[ambito.ToString()]</option>
                 }
@@ -153,6 +152,7 @@ else
         public string Criterio { get; set; } = "";
     }
 
+    private static readonly AmbitoDocumentoRequisito[] AmbitosDocumento = Enum.GetValues<AmbitoDocumentoRequisito>();
     private readonly Formulario _f = new();
     private Formulario _inicial = default!;
     private bool _desdeInvalido, _hastaInvalido, _guardando, _cargando;
@@ -179,6 +179,10 @@ else
     private RenderFragment CampoFin => @<CampoFecha Etiqueta="@Textos["Fin"]" @bind-Valor="_f.Hasta"
         Minimo="@Maximo(_f.Desde ?? Datos.Hoy, Datos.Hoy)" Maximo="Datos.FechaFin"
         NoValido="_hastaInvalido" NoValidoChanged="v => _hastaInvalido = v" />;
+
+    private string ResumenPlantilla(RequisitoNoAplicaContratoDto requisitoPlantilla) =>
+        Textos["Plantilla", VigenciaBase(requisitoPlantilla), requisitoPlantilla.ToleranciaPlantilla ?? 0,
+            requisitoPlantilla.BloqueaAcceso ? Textos["Bloquea"] : Textos["NoBloquea"]];
 
     private string VigenciaBase(RequisitoNoAplicaContratoDto fila) => fila.ModoPlantilla == ModoVigenciaRequisito.Fija
         ? fila.MesesPlantilla == 1 ? Plantillas["VigenciaUnMes"] : Plantillas["VigenciaMeses", fila.MesesPlantilla!]
@@ -283,8 +287,8 @@ else
             else if (resultado.Error.Codigo == ContratoAccesoErrores.TransicionNoPermitida("").Codigo)
                 await AlRecargar.InvokeAsync(Textos["ContratoCerrado"].Value);
             else
-                await AlRecargar.InvokeAsync(Textos[resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
-                    ? "Conflicto" : "Revisar"].Value);
+                await AlRecargar.InvokeAsync(resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto
+                    ? Textos["Conflicto"].Value : Textos["Revisar"].Value);
         }
         catch (Exception) { _error = Comunes["ErrorGuardar"]; }
         finally { _guardando = false; }

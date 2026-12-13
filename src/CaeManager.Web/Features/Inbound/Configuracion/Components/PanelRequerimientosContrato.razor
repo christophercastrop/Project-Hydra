@@ -103,8 +103,7 @@ else
                                        aria-expanded="@Expandido(r.RequisitoId, e.ExcepcionId)" data-accion="editar"
                                        OnClick="() => AbrirEditar(r, e)">@Textos["BotonEditarExcepcion"]</Boton>
                             }
-                            @if (PuedeAjustar && !r.ExcluidoPorPais && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
-                                && !r.Ajustes.Any(a => a.VigenteDesde <= datos.Hoy && a.VigenteHasta is null))
+                            @if (PuedeCrearAjuste(r, datos.Hoy))
                             {
                                 <div>
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="crear-ajuste"
@@ -265,7 +264,7 @@ else
                OnClick="() => AbrirAjuste(Operacion.Incluir)">@Ajustes["Incluir"]</Boton>
         @if (_edicion is { } edicion)
         {
-            <DialogoAjusteRequisitoContrato @key="edicion" Datos="lectura" Edicion="edicion"
+            <DialogoAjusteRequisitoContrato @key="_edicionId" Datos="lectura" Edicion="edicion"
                 AlCerrar="() => _edicion = null" AlRecargar="RecargarAjustesAsync" />
         }
     </SoloConEscritura>
@@ -292,11 +291,16 @@ else
     private Formulario? _form;
     private Guid? _cargadoDe;
     private Solicitud? _edicion;
+    private long _edicionId;
     private string? _avisoAjuste;
 
     private bool PuedeAjustar => _puedeGestionar && !Cerrado && _form is null;
 
-    private string Bloqueo(bool bloquea) => Ajustes[bloquea ? "Bloquea" : "NoBloquea"];
+    private bool PuedeCrearAjuste(RequisitoNoAplicaContratoDto r, DateOnly hoy) =>
+        PuedeAjustar && !r.ExcluidoPorPais && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
+        && !r.Ajustes.Any(a => a.VigenteDesde <= hoy && a.VigenteHasta is null);
+
+    private string Bloqueo(bool bloquea) => bloquea ? Ajustes["Bloquea"] : Ajustes["NoBloquea"];
 
     private string Vigencia(ModoVigenciaRequisito modo, int? meses) => modo == ModoVigenciaRequisito.Fija
         ? meses == 1 ? TextosPlantillas["VigenciaUnMes"] : TextosPlantillas["VigenciaMeses", meses!]
@@ -332,7 +336,7 @@ else
         RequisitoNoAplicaContratoDto? fila, InclusionContratoDto? inclusion) =>
         @<div class="na-campo" data-ajuste="@a.AjusteId">
             <div class="na-fila">
-                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Ajustes[a.VigenteDesde > datos.Hoy ? "Previsto" : "Vigente"]</Badge>
+                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@(a.VigenteDesde > datos.Hoy ? Ajustes["Previsto"] : Ajustes["Vigente"])</Badge>
                 <span>@Textos["DesdeFecha", MascaraFecha.Formatear(a.VigenteDesde)]
                     @if (a.VigenteHasta is { } fin)
                     {
@@ -379,6 +383,7 @@ else
         InclusionContratoDto? inclusion = null, AjusteContratoDto? ajuste = null)
     {
         _avisoAjuste = null;
+        _edicionId++;
         _edicion = new Solicitud(accion, fila, inclusion, ajuste);
     }
 
