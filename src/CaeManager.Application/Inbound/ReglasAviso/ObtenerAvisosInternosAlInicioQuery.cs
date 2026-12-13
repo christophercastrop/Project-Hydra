@@ -21,7 +21,10 @@ public sealed class OpcionesAvisosInternosInbound(Func<string?> leer)
 }
 
 public sealed record AvisoInternoAlInicioDto(EstadoParaAvisoInbound? Situacion, string Centro,
-    DateOnly DiaPrevisto, DateOnly? Vencimiento = null);
+    DateOnly DiaPrevisto, DateOnly? Vencimiento = null)
+{
+    public int CentrosAdicionales { get; init; }
+}
 
 public sealed record AvisosAlInicioDto(IReadOnlyList<AvisoInternoAlInicioDto> Elementos, int TotalElementos,
     bool LecturaIncompleta = false, bool Error = false)
@@ -182,9 +185,14 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             tenantId, usuarioId, reloj.GetUtcNow(), cancellationToken);
         if (tenantActual.TenantId != tenantId || DiaDeNegocio.Hoy(reloj) != hoy || actuales is { Length: 0 })
             return AvisosAlInicioDto.Vacio;
+        const int maximoNombres = 3;
         var filas = resultado.Where(r => actuales is null || actuales.Contains(r.ClienteEmpresarialId))
             .GroupBy(r => r.Clave)
-            .Select(g => g.First().Aviso with { Centro = string.Join(", ", g.Select(r => r.Aviso.Centro)) })
+            .Select(g => g.First().Aviso with
+            {
+                Centro = string.Join(", ", g.Take(maximoNombres).Select(r => r.Aviso.Centro)),
+                CentrosAdicionales = Math.Max(0, g.Count() - maximoNombres),
+            })
             .OrderBy(f => Gravedad(f.Situacion)).ThenBy(f => f.Vencimiento ?? f.DiaPrevisto).ThenBy(f => f.Centro)
             .ToList();
         return new(filas.Take(limite).ToList(), filas.Count,

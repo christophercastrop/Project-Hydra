@@ -213,6 +213,24 @@ public sealed class AvisosInternosAlInicioTests
     }
 
     [Fact]
+    public async Task El_resumen_nombra_los_tres_primeros_Centros_y_cuenta_solo_los_demas_con_hechos_visibles()
+    {
+        Entregar(resumen: true);
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        foreach (var nombre in new[] { "Dársena", "Base", "Almacén", "Central" })
+        {
+            var id = Guid.NewGuid();
+            _datos.Catalogo.Add(new() { Id = id, Nombre = nombre });
+            _datos.Hechos.Add(_datos.Hechos[0] with { CentroId = id, HechoId = Guid.NewGuid() });
+        }
+        _datos.Catalogo.Add(new() { Id = Guid.NewGuid(), Nombre = "Anexo sin hechos" });
+
+        var fila = (await LeerAsync()).Should().ContainSingle().Which;
+        fila.Centro.Should().Be("Almacén, Base, Central");
+        fila.CentrosAdicionales.Should().Be(2);
+    }
+
+    [Fact]
     public async Task El_resumen_ocupa_una_fila_y_distingue_la_lectura_parcial_del_fallo_total()
     {
         Entregar(resumen: true);

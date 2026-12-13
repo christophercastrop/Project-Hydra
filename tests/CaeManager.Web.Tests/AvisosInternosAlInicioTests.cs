@@ -167,6 +167,26 @@ public sealed class AvisosInternosAlInicioTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "y 2 más")]
+    [InlineData("ca-ES", "i 2 més")]
+    public void El_resumen_localiza_el_numero_de_Centros_adicionales(string idioma, string sufijo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            Preparar(_ => new AvisosAlInicioDto(
+                [new(null, "A, B, C", new DateOnly(2026, 12, 8)) { CentrosAdicionales = 2 }], 1));
+            var cut = Render<AvisosInternosAlInicio>();
+            cut.WaitForAssertion(() => cut.Find("li").TextContent.Should().Contain($"A, B, C {sufijo}"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
     [InlineData("es-ES", "Avisos internos", "Próximo vencimiento", "Ver Centros de Trabajo")]
     [InlineData("ca-ES", "Avisos interns", "Venciment proper", "Veure els Centres de Treball")]
     public void Muestra_el_vencimiento_real_y_no_el_dia_del_aviso_con_enlace_generico(

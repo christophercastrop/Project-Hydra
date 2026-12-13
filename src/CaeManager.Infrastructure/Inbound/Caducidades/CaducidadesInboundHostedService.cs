@@ -68,6 +68,7 @@ public sealed class CaducidadesInboundHostedService(
     // Un único plazo para todos los Tenants propietarios, siempre después de las caducidades.
     internal static readonly TimeSpan PlazoAvisos = TimeSpan.FromMinutes(10);
     private readonly EsperaCentrosAvisos _esperaCentros = new();
+    private Guid? _ultimoTenantDeAvisos;
 
     // Último día de negocio con pasada correcta, por Tenant (memoria de esta ranura: si cambia el líder, la otra repite una vez).
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
@@ -163,12 +164,19 @@ public sealed class CaducidadesInboundHostedService(
             using var ciclo = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, plazo.Token);
             try
             {
-                foreach (var tenantId in tenants)
+                tenants.Sort();
+                var inicio = _ultimoTenantDeAvisos is { } ultimo
+                    ? Math.Max(0, tenants.FindIndex(id => id.CompareTo(ultimo) > 0))
+                    : 0;
+                for (var i = 0; i < tenants.Count; i++)
                 {
                     ciclo.Token.ThrowIfCancellationRequested();
                     if (hoy != DiaDeNegocio.Hoy(reloj) || !AvisosHabilitados())
                         break;
+                    var tenantId = tenants[(inicio + i) % tenants.Count];
                     using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+                    // El turno cuenta aunque este Tenant propietario agote el plazo dentro de la llamada.
+                    _ultimoTenantDeAvisos = tenantId;
                     await ProcesarAvisosInternosAsync(tenantId, hoy, ciclo.Token);
                 }
             }

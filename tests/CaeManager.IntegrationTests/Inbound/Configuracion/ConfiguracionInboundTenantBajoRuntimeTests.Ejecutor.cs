@@ -98,14 +98,21 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
         var lector = new LecturasDelCentro(otro.CentroId);
         await using var lectura = Contexto(_tceX.Id, local, lector: lector);
+        var repositorio = new ReglasAvisoInboundRepository(lectura);
+        var sinFiltros = await repositorio.CentrosConContrato(_tceX.Id, hoy).OrderBy(c => c.Nombre).ThenBy(c => c.Id).ToListAsync();
+        sinFiltros.Should().HaveCount(2).And.Contain(c => c.Id == otro.CentroId);
+        var lecturasSinFiltros = lector.LecturasDelCatalogo.Single();
+        lector.LecturasDelCatalogo.Clear();
         var usuario = new CurrentUserServiceFalso(local, Roles.GestorCae, _tceX.Id);
         var tenant = new TenantActualAmbiental { TenantId = _tceX.Id };
         var alcanceDatos = new AlcanceDatosService(lectura, usuario, tenant, new SesionPrivilegiadaAusente());
         var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(tenant, usuario,
             new ActorAvisos(ActorAuditoria.Normal(local)), new AutorizacionInboundQuePermite(), new LineaVigente(),
-            alcanceDatos, new ReglasAvisoInboundRepository(lectura), _relojAvisos, new(true));
+            alcanceDatos, repositorio, _relojAvisos, new(true));
         var resultado = await consulta.Handle(new(), default);
         resultado.Elementos.Should().ContainSingle().Which.Centro.Should().Be("Nave");
+        lector.LecturasDelCatalogo.Should().ContainSingle().Which.Should().Be(lecturasSinFiltros - 1,
+            "el otro Centro debe quedar fuera de la consulta antes de comprobar la visibilidad en memoria");
         lector.Consultas.Should().Be(0);
         lector.LecturasDeAvisos.Should().Be(1);
     }
@@ -423,6 +430,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         var canal = new CanalDePrueba();
         var resultado = await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector);
         resultado.Exclusiones["ResumenIncompleto"].Should().Be(1);
+        lector.Consultas.Should().Be(1, "la revalidación no repite la lectura fallida al programar");
         canal.Usuarios.Should().Equal(primero);
         await using var datos = Contexto(_tceX.Id);
         var pendiente = await datos.EntregasAvisoInbound.SingleAsync(e => e.UsuarioId == segundo);
@@ -432,6 +440,72 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         recuperado.Programados.Should().Be(0);
         recuperado.Entregados.Should().Be(1);
         canal.Usuarios.Should().Equal(primero, segundo);
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public async Task El_resumen_provisional_se_descarta_sin_releer_el_Centro_al_cumplir_una_semana(int dias)
+    {
+        using var calendario = DiaDeNegocio.FijarRelojEnEsteFlujo(_relojAvisos);
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        var regla = ReglaAvisoTenantInbound.Propia("Resumen", PautaAvisoInbound.ResumenSemanal(hoy.DayOfWeek), hoy, true);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [], parcial: local, regla: regla);
+        var otro = await AgregarSegundoCentroAsync();
+        var canal = new CanalDePrueba();
+        var inicial = await EjecutarAvisosAsync(_tceX.Id, canal, lector: new LecturasDelCentro(otro.CentroId, fallar: true));
+        inicial.Exclusiones["ResumenIncompleto"].Should().Be(1);
+
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        await EnvejecerReservaAsync(await datos.AvisosProgramados.Select(a => a.Id).SingleAsync());
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(dias);
+        // Aislar la entrega pendiente de la programación de la nueva semana.
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).CompletarPasada(hoy.AddDays(dias));
+        await datos.SaveChangesAsync();
+        var lector = new LecturasDelCentro(otro.CentroId, fallar: true);
+        var resultado = await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector);
+        canal.Usuarios.Should().BeEmpty();
+        lector.Consultas.Should().Be(dias < 7 ? 1 : 0);
+        resultado.Descartados.Should().Be(dias < 7 ? 0 : 1);
+        var aviso = await datos.AvisosProgramados.Include(a => a.Entregas).SingleAsync();
+        if (dias < 7)
+            aviso.Entregas.Single().Estado.Should().Be(EstadoEntregaAvisoInbound.Pendiente);
+        else
+        {
+            aviso.Entregas.Single().MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.HechoNoVigente);
+            aviso.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.SinDestinatarios);
+        }
+    }
+
+    [Fact]
+    public async Task Si_falla_la_revalidacion_no_relee_el_Centro_por_destinatario_ni_durante_la_espera()
+    {
+        var uno = await CrearGestorCaeAsync(_tceX.Id);
+        var dos = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [uno, dos]);
+        var cerrado = new CanalDePrueba(_ => Task.FromResult(false));
+        (await EjecutarAvisosAsync(_tceX.Id, cerrado)).Fallidos.Should().Be(2);
+        await using var datos = Contexto(_tceX.Id);
+        var id = await datos.AvisosProgramados.Select(a => a.Id).SingleAsync();
+        var lector = new LecturasDelCentro(await datos.Centros.Select(c => c.Id).SingleAsync(), fallar: true);
+        var espera = new EsperaCentrosAvisos();
+        var canal = new CanalDePrueba();
+
+        await EnvejecerReservaAsync(id);
+        await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector, espera: espera);
+        lector.Consultas.Should().Be(1);
+        await EnvejecerReservaAsync(id);
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(4);
+        await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector, espera: espera);
+        lector.Consultas.Should().Be(1);
+        (await datos.EntregasAvisoInbound.CountAsync(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente)).Should().Be(2);
+
+        await EnvejecerReservaAsync(id);
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(1);
+        (await EjecutarAvisosAsync(_tceX.Id, canal, espera: espera)).Entregados.Should().Be(2);
+        canal.Usuarios.Should().BeEquivalentTo(new[] { uno, dos });
     }
 
     [Fact]
@@ -464,6 +538,20 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         public int Consultas { get; private set; }
         public int LecturasDeAvisos { get; private set; }
+        public List<int> LecturasDelCatalogo { get; } = [];
+
+        public override InterceptionResult DataReaderDisposing(
+            DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
+        {
+            var sql = command.CommandText;
+            if (sql.Contains("\"Centros\"", StringComparison.Ordinal)
+                && sql.Contains("\"ContratosAcceso\"", StringComparison.Ordinal)
+                && sql.Contains("\"ClienteEmpresarialId\"", StringComparison.Ordinal)
+                && sql.Contains("\"Nombre\"", StringComparison.Ordinal)
+                && sql.Contains("ORDER BY", StringComparison.Ordinal))
+                LecturasDelCatalogo.Add(eventData.ReadCount);
+            return base.DataReaderDisposing(command, eventData, result);
+        }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,

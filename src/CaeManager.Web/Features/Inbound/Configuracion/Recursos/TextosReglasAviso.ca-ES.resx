@@ -36,6 +36,9 @@
   <data name="PendienteDeValidar" xml:space="preserve">
     <value>Pendent de validar</value>
   </data>
+  <data name="CentrosAdicionales" xml:space="preserve">
+    <value>{0} i {1} més</value>
+  </data>
   <data name="FilaInicio" xml:space="preserve">
     <value>{0} · {1} · Avís del {2:dd/MM/yyyy}</value>
   </data>

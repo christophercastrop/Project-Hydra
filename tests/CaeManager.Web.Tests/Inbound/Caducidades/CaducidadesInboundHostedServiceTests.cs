@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
@@ -148,6 +149,36 @@ public class CaducidadesInboundHostedServiceTests
     }
 
     [Fact]
+    public async Task Si_un_Tenant_propietario_agota_el_plazo_el_siguiente_abre_el_proximo_ciclo()
+    {
+        var reloj = new RelojManual(Utc(2026, 12, 5, 10, 0));
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        var tenants = new[] { new Tenant("Primero"), new Tenant("Segundo") }.OrderBy(t => t.Id).ToArray();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenants[1], tenants[0]];
+        var turnos = new List<Guid>();
+        using var proveedor = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ =>
+            {
+                var id = AmbitoTenantExplicito.TenantIdActual!.Value;
+                turnos.Add(id);
+                if (id == tenants[0].Id)
+                {
+                    reloj.VencerPlazo();
+                    throw new OperationCanceledException();
+                }
+                throw new IOException();
+            }).BuildServiceProvider();
+        using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, reloj, new RegistroDeErrores(),
+            new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" });
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+        turnos.Should().Equal(tenants[0].Id);
+        await servicio.ProcesarAsync(CancellationToken.None);
+        turnos.Should().Equal(tenants[0].Id, tenants[1].Id, tenants[0].Id);
+    }
+
+    [Fact]
     public async Task El_registro_del_fallo_de_avisos_conserva_el_tipo_sin_la_direccion()
     {
         const string correo = "persona@ejemplo.test";
@@ -203,6 +234,13 @@ public class CaducidadesInboundHostedServiceTests
     private sealed class RelojManual(DateTimeOffset inicio) : TimeProvider
     {
         private DateTimeOffset _ahora = inicio;
+        public Action VencerPlazo { get; private set; } = null!;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            VencerPlazo = () => callback(state);
+            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
 
         public void Avanzar(TimeSpan intervalo) => _ahora += intervalo;
 

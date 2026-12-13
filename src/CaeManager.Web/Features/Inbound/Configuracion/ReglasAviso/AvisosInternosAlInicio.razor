@@ -27,7 +27,10 @@
                     {
                         var situacion = T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value;
                         var formato = aviso.Vencimiento.HasValue ? "FilaVencimiento" : "FilaInicio";
-                        <li>@T[formato, situacion, aviso.Centro, aviso.Vencimiento ?? aviso.DiaPrevisto]</li>
+                        var centros = aviso.CentrosAdicionales > 0
+                            ? T["CentrosAdicionales", aviso.Centro, aviso.CentrosAdicionales].Value
+                            : aviso.Centro;
+                        <li>@T[formato, situacion, centros, aviso.Vencimiento ?? aviso.DiaPrevisto]</li>
                     }
                 </ul>
                 @if (_avisos.HayMas)

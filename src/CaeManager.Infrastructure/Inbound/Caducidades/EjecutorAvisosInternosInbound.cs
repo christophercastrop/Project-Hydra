@@ -18,8 +18,8 @@ internal sealed record ResultadoAvisosInternosInbound(int Programados, int Entre
     public IReadOnlyDictionary<string, int> FallosPorTipo { get; init; } = new Dictionary<string, int>();
 }
 
-// Misma vida que el servicio de fondo. La espera afecta solo a la programación del Centro
-// fallido. Cada entrega pendiente conserva su propia reserva y su revalidación obligatoria.
+// La espera del Centro fallido se comparte entre programación y revalidación.
+// Una lectura incompleta deja la entrega pendiente, nunca la acredita.
 internal sealed class EsperaCentrosAvisos
 {
     private readonly Dictionary<(Guid Tenant, Guid Centro), (int Fallos, DateTimeOffset Hasta)> _fallos = [];
@@ -47,8 +47,9 @@ internal sealed class EjecutorAvisosInternosInbound(
         public HashSet<Guid> ClientesEmpresariales { get; } = [];
     }
 
-    private sealed class Pasada(Guid tenantId, ILogger<EjecutorAvisosInternosInbound>? registro)
+    private sealed class Pasada(Guid tenantId, ILogger<EjecutorAvisosInternosInbound>? registro, EsperaCentrosAvisos? espera)
     {
+        private readonly HashSet<Guid> _centrosFallidos = [];
         private readonly Dictionary<string, int> _exclusiones = [];
         private readonly Dictionary<string, int> _fallos = [];
         public int Programados { get; set; }
@@ -57,6 +58,18 @@ internal sealed class EjecutorAvisosInternosInbound(
         public int Fallidos { get; private set; }
         public Dictionary<Guid, CentroDeAvisosInbound> CentroPorHecho { get; } = [];
         public Dictionary<CentroDeAvisosInbound, List<HechoParaAvisoInbound>> Valoraciones { get; } = [];
+
+        public bool OmitirLectura(Guid centroId, DateTimeOffset ahora) =>
+            _centrosFallidos.Contains(centroId) || espera?.EnEspera(tenantId, centroId, ahora) == true;
+
+        public void FalloCentro(Guid centroId, DateTimeOffset ahora, string fase, Exception error)
+        {
+            _centrosFallidos.Add(centroId);
+            espera?.Fallo(tenantId, centroId, ahora);
+            Fallo(fase, error);
+        }
+
+        public void CentroLeido(Guid centroId) => espera?.Exito(tenantId, centroId);
 
         public void Excluir(string motivo, int cantidad = 1)
         {
@@ -94,8 +107,8 @@ internal sealed class EjecutorAvisosInternosInbound(
             return new(0, 0, 0, 0);
 
         await using var raiz = ambitos.CreateAsyncScope();
-        var pasada = new Pasada(tenantId, raiz.ServiceProvider.GetService<ILogger<EjecutorAvisosInternosInbound>>());
-        await EjecutarFaseAsync("Programación", ct => ProgramarAsync(tenantId, limite, habilitado, pasada, espera, ct));
+        var pasada = new Pasada(tenantId, raiz.ServiceProvider.GetService<ILogger<EjecutorAvisosInternosInbound>>(), espera);
+        await EjecutarFaseAsync("Programación", ct => ProgramarAsync(tenantId, limite, habilitado, pasada, ct));
         if (habilitado())
             await EjecutarFaseAsync("Entrega", ct => EntregarPendientesAsync(tenantId, limite, habilitado, pasada, ct));
         return pasada.Resultado();
@@ -199,7 +212,7 @@ internal sealed class EjecutorAvisosInternosInbound(
     }
 
     private async Task ProgramarAsync(Guid tenantId, int limite, Func<bool> habilitado, Pasada pasada,
-        EsperaCentrosAvisos? espera, CancellationToken ct)
+        CancellationToken ct)
     {
         await using var lectura = ambitos.CreateAsyncScope();
         var db = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -232,7 +245,7 @@ internal sealed class EjecutorAvisosInternosInbound(
                 return;
             if (!motor.Any(r => r.AplicaEl(centro.CentroId, hoy)))
                 continue;
-            if (espera?.EnEspera(tenantId, centro.CentroId, reloj.GetUtcNow()) == true)
+            if (pasada.OmitirLectura(centro.CentroId, reloj.GetUtcNow()))
             {
                 noLeidos.Add(centro);
                 continue;
@@ -265,12 +278,11 @@ internal sealed class EjecutorAvisosInternosInbound(
                         }
                     }
                 }
-                espera?.Exito(tenantId, centro.CentroId);
+                pasada.CentroLeido(centro.CentroId);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                pasada.Fallo("Centro de Trabajo", ex);
-                espera?.Fallo(tenantId, centro.CentroId, reloj.GetUtcNow());
+                pasada.FalloCentro(centro.CentroId, reloj.GetUtcNow(), "Centro de Trabajo", ex);
                 noLeidos.Add(centro);
             }
         }
@@ -503,6 +515,10 @@ internal sealed class EjecutorAvisosInternosInbound(
         EntregaAvisoInbound entrega, ReglaAvisoTenantInbound regla, ReglaAvisoInbound[] motor,
         Pasada pasada, CancellationToken ct)
     {
+        // Al cabo de una semana el motor solo puede acreditar una ocurrencia posterior.
+        if (regla.Disparador == DisparadorAvisoInbound.ResumenPeriodico && hoy.DayNumber - clave.DiaPrevisto.DayNumber >= 7)
+            return (MotivoDescarteAvisoInbound.HechoNoVigente, null);
+
         var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, reloj.GetUtcNow(), entrega.UsuarioId, ct);
         if (cuentas.Count == 0)
             return (MotivoDescarteAvisoInbound.DestinatarioNoVigente, null);
@@ -518,6 +534,11 @@ internal sealed class EjecutorAvisosInternosInbound(
             if (!aplicable.AplicaEl(centro.CentroId, clave.DiaPrevisto)
                 || !cuentas.Any(c => c.ClienteEmpresarialId == null || c.ClienteEmpresarialId == centro.ClienteEmpresarialId))
                 continue;
+            if (pasada.OmitirLectura(centro.CentroId, reloj.GetUtcNow()))
+            {
+                lecturaIncompleta = true;
+                continue;
+            }
             if (pasada.Valoraciones.TryGetValue(centro, out var previos) && !Contiene(previos))
                 continue;
 
@@ -530,10 +551,11 @@ internal sealed class EjecutorAvisosInternosInbound(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                pasada.Fallo("Revalidación de Centro de Trabajo", ex);
+                pasada.FalloCentro(centro.CentroId, reloj.GetUtcNow(), "Revalidación de Centro de Trabajo", ex);
                 lecturaIncompleta = true;
                 continue;
             }
+            pasada.CentroLeido(centro.CentroId);
             pasada.Valoraciones[centro] = hechos;
             if (!Contiene(hechos))
                 continue;
