@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>La teva feina d’avui</value>
+  </data>
+  <data name="PorValidar" xml:space="preserve">
+    <value>Veure documents per validar</value>
+  </data>
+</root>
