@@ -429,6 +429,38 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.GetRequiredService<BunitNavigationManager>().History.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Al_terminar_el_recorrido_se_cuenta_toda_la_cola_aunque_el_selector_tenga_una_busqueda()
+    {
+        PrepararEmpate(3);
+        var id = Fila(_mediador.Cola[0].DocumentoOrigenId);
+        Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([id]);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
+        cut.Find(".vd-pendientes-boton").Click();
+        cut.Find(".vd-pendientes-panel input").Input("Persona 0");
+        cut.FindAll(".vd-pendientes-panel tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Persona 0");
+        cut.Find(".vd-pendientes-boton").Click();
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        cut.Markup.Should().Contain("Has terminado este recorrido.").And.Contain("Quedan 2 documentos por validar en la cola.")
+            .And.NotContain("No te queda nada por validar");
+    }
+
+    [Fact]
+    public void Si_falla_la_relectura_tras_validar_el_unico_documento_se_descuenta_el_resuelto_y_se_termina_la_cola()
+    {
+        var id = PrepararEmpate(1).Single();
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
+        Pulsar(cut, "Validar");
+        _mediador.RetenerLectura().SetException(new InvalidOperationException());
+        Confirmar(cut);
+
+        _mediador.Comandos.Should().ContainSingle();
+        _mediador.Consultas.Should().Be(2);
+        cut.Markup.Should().Contain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

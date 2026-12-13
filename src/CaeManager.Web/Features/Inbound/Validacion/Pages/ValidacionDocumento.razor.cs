@@ -201,11 +201,13 @@ public partial class ValidacionDocumento : IDisposable
     private IReadOnlyList<DocumentoPorValidar> Pendientes =>
         _cola?.Documentos.Where(d => !_resueltos.Contains(d.Id)).ToList() ?? [];
 
+    private IReadOnlyList<Guid> IdsSinFiltroDelSelector => _cola?.IdsSinFiltroDelSelector ?? _cola?.Ids ?? [];
+
     private int TotalPorValidar => _ids.Count == 0 && !_resuelto ? 1 : _ids.Count(x => !_resueltos.Contains(x));
 
     private (string Titulo, string Detalle) FinDelRecorrido()
     {
-        var pendientes = _cola?.Ids.Count(x => !_resueltos.Contains(x)) ?? 0;
+        var pendientes = IdsSinFiltroDelSelector.Count(x => !_resueltos.Contains(x));
         if (pendientes == 0)
             return (TextosValidacion["ColaTerminada"], TextosValidacion["ColaTerminadaDetalle"]);
 
@@ -221,7 +223,7 @@ public partial class ValidacionDocumento : IDisposable
 
     private void ActualizarRecorrido()
     {
-        var autorizados = _cola?.IdsSinFiltroDelSelector ?? _cola?.Ids ?? [];
+        var autorizados = IdsSinFiltroDelSelector;
         if (_resuelto)
         {
             var restantes = autorizados.ToHashSet();
@@ -325,10 +327,10 @@ public partial class ValidacionDocumento : IDisposable
                 if (lectura.IsCancellationRequested) return;
                 _avance = null;
                 _cola = colaRespuesta.Valor;
-                if (automatico && _cola is not null && !_cola.Ids.Contains(Id))
+                if (automatico && _cola is not null && !IdsSinFiltroDelSelector.Contains(Id))
                 {
                     var posteriores = _ids.SkipWhile(x => x != Id).Skip(1).ToHashSet();
-                    _ids = [.. _ids.Intersect(_cola.Ids).Where(x => !_resueltos.Contains(x))];
+                    _ids = [.. _ids.Intersect(IdsSinFiltroDelSelector).Where(x => !_resueltos.Contains(x))];
                     if (_ids.Count == 0)
                     {
                         _terminado = true;
