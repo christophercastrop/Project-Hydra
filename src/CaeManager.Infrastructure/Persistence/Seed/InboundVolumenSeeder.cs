@@ -39,8 +39,8 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// estado) es <see cref="PerfilVolumenInbound"/>: puro y determinista, sin aleatoriedad.
 ///
 /// <para>
-/// <b>Qué deja.</b> En el Tenant TCE: su Gestora CAE con la Asignación de Cartera del Tenant entero, el Cliente empresarial
-/// titular de los Centros, las Empresas contraparte locales de cada Empresa contratista, un contrato de acceso Activo y vinculado
+/// <b>Qué deja.</b> En el Tenant TCE: su Gestora CAE con la Asignación de Cartera del Tenant entero, su Empresa propia,
+/// el Cliente empresarial titular de los Centros, las Empresas contraparte locales y un contrato de acceso Activo y vinculado
 /// por cada Empresa contratista y Centro, la plantilla de exigencias del Cliente empresarial y una plantilla por Centro con
 /// tipos repetidos entre las dos capas (los que ejercitan «Cubre N niveles»). En cada Tenant TEC: su Usuario único, la Empresa
 /// propia, 40 Trabajadores con su documentación, su consentimiento de lectura (revocado en uno de ellos), su confirmación del
@@ -69,7 +69,7 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// producción. Idempotente por artefacto: la estructura del Tenant TCE va en una transacción y se da por sembrada si tiene historial de
 /// vigencia de contratos (el primero lleva un cambio de fin, y nada lo edita ni lo borra); cada Tenant TEC, en la suya, si existe su primer Trabajador; y las evidencias, en otra, si el Tenant TCE tiene
 /// alguna. Una pasada cortada deja lo que ya estaba entero y la siguiente completa el resto, sin duplicar nada. Los archivos
-/// se adjuntan solo a los documentos que aún no los tienen, sin resembrar.
+/// se adjuntan solo a los documentos que aún no los tienen. En la demo antigua se añade la Empresa propia del Tenant TCE.
 /// </para>
 ///
 /// <para>
@@ -86,7 +86,9 @@ public static class InboundVolumenSeeder
     public const string ClaveConfiguracion = "DatosPrueba:InboundVolumen:Activo";
 
     public const string NombreTenantTce = "Logística Volumen Norte S.A. (Inbound volumen)";
-    public const string ClienteEmpresarial = "Logística Volumen Norte S.A.";
+    private const string RazonSocialTce = "Logística Volumen Norte S.A.";
+    private static readonly string CifTce = DatosPruebaSeeder.GenerarCifValido(8_400_100);
+    public const string ClienteEmpresarial = "Centros Volumen Norte S.A.";
 
     public const string EmailGestoraTce = "gestora.volumen.inbound@caemanager.local";
 
@@ -253,8 +255,13 @@ public static class InboundVolumenSeeder
                     await writer.AsegurarCarteraTenantEnteroAsync(tceId, gestora.Id, c);
                     await dbContext.SaveChangesAsync(c);
 
+                    await SiembraEmpresaPropia.AsegurarAsync(dbContext, tceId, RazonSocialTce, CifTce, c);
                     await new ConstructorTce(dbContext, hoy, tecs, gestora.Id, logger).ConstruirAsync(c);
                 }, cancellationToken);
+            else
+                await SiembraEmpresaPropia.RepararTceInboundAsync(
+                    dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Volumen Norte, S.A.", CifTce, cancellationToken);
+
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
             if (tceSembrado)
