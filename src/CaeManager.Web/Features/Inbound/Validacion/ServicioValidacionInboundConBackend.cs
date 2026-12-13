@@ -155,11 +155,11 @@ public sealed class ServicioValidacionInboundConBackend(
             : RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(veredictoId, _veredictos.GetValueOrDefault(veredictoId), Deshacible: false));
     }
 
-    // shortcut: sin backend, cablear cuando entre B-27 (lote con muestreo, R-2).
+    // shortcut: lote sin conectar, conectar cuando B-26 acredite la elegibilidad y se confirme la revisión del original completo.
     public Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
 
-    // shortcut: sin backend, cablear cuando entre B-27 (lote con muestreo, R-2) sobre el Deshacer de B-22.
+    // shortcut: Deshacer sin conectar, conectar al recibir el comprobante del lote tras revisar el original completo.
     public Task<RespuestaValidacion<LoteRegistrado>> DeshacerLoteAsync(Guid loteId, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
 

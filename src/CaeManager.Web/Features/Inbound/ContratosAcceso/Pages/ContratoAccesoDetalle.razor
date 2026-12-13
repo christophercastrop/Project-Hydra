@@ -1,7 +1,7 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Requerimientos muestra los requisitos con
-   sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
+   (fin y notas, condiciones, renovar, finalizar, eliminar, vincular con la Empresa contratista e invitarla al alta).
+   Requerimientos muestra los requisitos con sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -87,6 +87,10 @@
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _editandoCondiciones = true; }">@Textos["AccionEditar"]</Boton>
                     }
+                    @if (PuedeEditarFinONotas)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _editandoFinYNotas = true; }">@Textos[ClaveEditarFinYNotas]</Boton>
+                    }
                     @if (PuedeFinalizar)
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Finalizar)">@Textos["BotonFinalizar"]</Boton>
@@ -133,7 +137,7 @@
                     @if (_avisoInvitacion is not null)
                     {
                         <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeAbrirDialogo)" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
                     }
                     @if (PuedeInvitar)
                     {
@@ -202,7 +206,11 @@
             </section>
         }
 
-        @if (!string.IsNullOrWhiteSpace(contrato.Notas))
+        @if (!contrato.NotasVisibles)
+        {
+            <p class="inbound-secundario">@Textos["NotasOcultas"]</p>
+        }
+        else if (!string.IsNullOrWhiteSpace(contrato.Notas))
         {
             <p class="inbound-notas" data-pieza="notas-contrato">@contrato.Notas</p>
         }
@@ -211,7 +219,8 @@
             @if (_pestanaActiva == PestanaRequerimientos)
             {
                 @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
-                <PanelRequerimientosContrato ContratoId="@contrato.Id" SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
+                <PanelRequerimientosContrato ContratoId="@contrato.Id" FechaFin="@contrato.FechaFin"
+                                             SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
             }
             else if (_pestanaActiva == PestanaTrabajadores)
             {
@@ -238,19 +247,39 @@
 
 @if (_fila is { } f)
 {
-    <DialogoRenovarContrato Visible="_renovando" VisibleChanged="v => _renovando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
-                            FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
+    var claves = new ClavesDeHermanos();
+    var visita = _visita;
+    Task SiSigueEnFicha(Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
 
-    <DialogoVincularContrato Visible="_vinculando" VisibleChanged="v => _vinculando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
-                             Fila="@f" OnVinculado="VinculadoAsync" OnFallo="RefrescarTrasFalloAsync" OnActualizar="CargarAsync" />
+    <DialogoRenovarContrato @key="claves.De((nameof(DialogoRenovarContrato), f.Contrato.Id))"
+                            Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"
+                            ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre"
+                            OnRenovado="fecha => SiSigueEnFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnFicha(RefrescarTrasFalloAsync)" />
 
-    <EditarCondicionesContratoDrawer Visible="_editandoCondiciones" VisibleChanged="v => _editandoCondiciones = v" Contrato="@f.Contrato"
-                                     OnGuardado="CondicionesGuardadasAsync" OnFallo="RefrescarTrasFalloAsync" />
+    <DialogoVincularContrato @key="claves.De((nameof(DialogoVincularContrato), f.Contrato.Id))"
+                             Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
+                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" OnVinculado="() => SiSigueEnFicha(VinculadoAsync)"
+                             OnFallo="() => SiSigueEnFicha(RefrescarTrasFalloAsync)" OnActualizar="() => SiSigueEnFicha(CargarAsync)" />
 
-    <DialogoConfirmacion @key="f.Contrato.Id" Visible="_accion != AccionContrato.Ninguna" VisibleChanged="CerrarAccion" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
+    @if (_editandoFinYNotas && PuedeEditarFinONotas)
+    {
+        <EditarFinYNotasContratoDrawer @key="claves.De((nameof(EditarFinYNotasContratoDrawer), f.Contrato.Id))"
+                                      Contrato="f.Contrato" Titulo="@Textos[ClaveEditarFinYNotas]" NombresPorParticipacion="_nombresPorParticipacion"
+                                      VisibleChanged="v => { if (visita == _visita) _editandoFinYNotas = v; }"
+                                      OnGuardado="id => SiSigueEnFicha(() => FinYNotasGuardadosAsync(id))"
+                                      OnRecargar="id => SiSigueEnFicha(() => RecargarEdicionAsync(id))" />
+    }
+
+    <EditarCondicionesContratoDrawer @key="claves.De((nameof(EditarCondicionesContratoDrawer), f.Contrato.Id))"
+                                     Visible="_editandoCondiciones" VisibleChanged="v => { if (visita == _visita) _editandoCondiciones = v; }"
+                                     Contrato="@f.Contrato" OnGuardado="() => SiSigueEnFicha(CondicionesGuardadasAsync)"
+                                     OnFallo="() => SiSigueEnFicha(RefrescarTrasFalloAsync)" />
+
+    <DialogoConfirmacion @key="claves.De((nameof(DialogoConfirmacion), f.Contrato.Id))" Visible="_accion != AccionContrato.Ninguna"
+                         VisibleChanged="v => { if (visita == _visita) CerrarAccion(v); }" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
                          TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@(_accion == AccionContrato.Invitar ? Textos["InvCancelar"] : Textos["BotonCancelar"])"
                          VarianteConfirmar="@(_accion == AccionContrato.Invitar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
-                         EnProgreso="_enProgreso" OnConfirmar="ConfirmarAccionAsync">
+                         EnProgreso="_enProgreso" OnConfirmar="() => SiSigueEnFicha(ConfirmarAccionAsync)">
         @if (_errorAccion is not null)
         {
             <p class="campo-mensaje-error" role="alert" data-pieza="error-accion">@_errorAccion</p>

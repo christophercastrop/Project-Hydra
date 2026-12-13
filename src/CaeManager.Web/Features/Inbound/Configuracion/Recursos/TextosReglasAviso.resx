@@ -22,7 +22,7 @@
     <value>Las reglas se guardan, pero todavía no se envían avisos.</value>
   </data>
   <data name="SerieAyuda" xml:space="preserve">
-    <value>Las reglas de serie conservan el nombre y el disparador. Puedes ajustarlas o pausarlas.</value>
+    <value>Las reglas de serie conservan el nombre y el disparador. Puedes ajustarlas o pausarlas si ves todos sus Centros de Trabajo.</value>
   </data>
   <data name="NotaCentro" xml:space="preserve">
     <value>Cada Centro de Trabajo añadido solo genera avisos desde el día en que se añade.</value>
@@ -261,11 +261,38 @@
   <data name="SinCentros" xml:space="preserve">
     <value>Ningún Centro de Trabajo coincide con la búsqueda.</value>
   </data>
-  <data name="Ocultos" xml:space="preserve">
-    <value>Se conservan los Centros de Trabajo que no puedes ver.</value>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>Solo lectura. Tu cartera no incluye todos los Centros de Trabajo de esta regla.</value>
   </data>
-  <data name="TodosConOcultos" xml:space="preserve">
-    <value>Para activar o desactivar la opción «Todos», necesitas ver todos los Centros de Trabajo.</value>
+  <data name="Ocultos" xml:space="preserve">
+    <value>Necesitas ver todos los Centros de Trabajo a los que se aplica la regla.</value>
+  </data>
+  <data name="SoloAlgunos" xml:space="preserve">
+    <value>Solo puedes elegir Centros de Trabajo de tu cartera.</value>
+  </data>
+  <data name="SinCentrosActivos" xml:space="preserve">
+    <value>Sin Centros de Trabajo activos</value>
+  </data>
+  <data name="CambioPausa" xml:space="preserve">
+    <value>Regla pausada</value>
+  </data>
+  <data name="CambioReanudacion" xml:space="preserve">
+    <value>Regla reanudada</value>
+  </data>
+  <data name="Resumen semanal" xml:space="preserve">
+    <value>Resumen semanal</value>
+  </data>
+  <data name="Rechazo inmediato" xml:space="preserve">
+    <value>Rechazo inmediato</value>
+  </data>
+  <data name="Vencimiento a 30 días" xml:space="preserve">
+    <value>Vencimiento a 30 días</value>
+  </data>
+  <data name="Vencimiento a 15 días" xml:space="preserve">
+    <value>Vencimiento a 15 días</value>
+  </data>
+  <data name="Vencimiento a 7 días" xml:space="preserve">
+    <value>Vencimiento a 7 días</value>
   </data>
   <data name="NombreInvalido" xml:space="preserve">
     <value>El nombre de la regla admite hasta 200 caracteres y no puede contener caracteres de control.</value>

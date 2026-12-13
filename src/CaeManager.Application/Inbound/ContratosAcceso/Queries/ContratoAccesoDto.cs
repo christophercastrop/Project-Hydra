@@ -2,7 +2,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries;
 
-/// <param name="Notas">Solo para quien lee la «Nota interna» (<c>IPoliticaNotaInterna</c>), igual que las notas de Proyecto; null para el resto.</param>
+/// <param name="Notas">Nulas si la política de «Nota interna» impide leerlas, aunque tengan contenido.</param>
 /// <param name="VigenteHoy">El criterio de <c>ContratoAcceso.VigenteEn</c> evaluado en el día de negocio de hoy.</param>
 /// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo y al Suspendido finalizado (que conserva la columna en Suspendido para no dar acceso).</param>
 /// <param name="CupoTrabajadores">Null = sin límite; igual en <paramref name="CupoSubcontratas"/>.</param>
@@ -38,6 +38,9 @@ public record ContratoAccesoDto(
     /// </summary>
     public IReadOnlyList<Guid>? PlantillaIds { get; init; }
 
+    /// <summary>Depende solo de la política de lectura, incluso cuando las notas están vacías.</summary>
+    public bool NotasVisibles { get; init; }
+
     /// <summary>En el índice del listado, la lista vacía indica que no se consultaron las participaciones.</summary>
     public bool ParticipacionesCargadas { get; init; } = true;
 
@@ -52,7 +55,7 @@ public record ContratoAccesoDto(
                 .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
                 .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
             c.TenantContratistaId is not null)
-        { ParticipacionesCargadas = incluirParticipaciones };
+        { NotasVisibles = conNotaInterna, ParticipacionesCargadas = incluirParticipaciones };
 }
 
 /// <summary>

@@ -522,7 +522,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new CrearContratoAccesoCommand(c.ClienteEmpresarialId, id, _empresaContratistaLocal, _hoy, null, null,
                 ContactoNombre: "Ana Ruiz", ContactoCorreo: "ana.ruiz@example.com"));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
-            id => new ActualizarContratoAccesoCommand(id, null, "Revisión", c.Version));
+            id => new ActualizarContratoAccesoCommand(id, null, CambioNotasContrato.Fijar("Revisión"), c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new CancelarContratoAccesoCommand(id, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,

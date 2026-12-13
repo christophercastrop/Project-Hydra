@@ -22,7 +22,7 @@ public sealed record CambioReglaAvisoDto
     public required Guid Id { get; init; }
     public required Guid ReglaId { get; init; }
     public required DateTime FechaUtc { get; init; }
-    public required bool Alta { get; init; }
+    public required AccionReglaAviso Accion { get; init; }
 }
 
 public interface IReglasAvisoInboundRepository
@@ -43,11 +43,11 @@ public sealed record AjustesReglaAviso(
     IReadOnlyList<EstadoParaAvisoInbound> Estados, DayOfWeek? DiaResumen, bool ParaEmpresa,
     bool PorCorreo, bool AlIniciarSesion, bool TodosLosCentros, IReadOnlyList<Guid> Centros, string Asunto, string Cuerpo);
 
-public sealed record ReglaAvisoDto(ReferenciaReglaAviso Referencia, AjustesReglaAviso Ajustes, bool Activa, bool HayCentrosOcultos);
+public sealed record ReglaAvisoDto(ReferenciaReglaAviso Referencia, AjustesReglaAviso Ajustes, bool Activa, bool SoloLectura);
 
 public sealed record ReglasAvisoDto(
     IReadOnlyList<ReglaAvisoDto> Reglas, IReadOnlyList<CentroReglaAvisoDto> Centros,
-    IReadOnlyList<CambioReglaAvisoDto> Historial, CursorAvisos? Siguiente);
+    IReadOnlyList<CambioReglaAvisoDto> Historial, CursorAvisos? Siguiente, bool PuedeElegirTodos);
 
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerReglasAvisoInboundQuery(CursorAvisos? AntesDe = null) : IRequest<ReglasAvisoDto?>
@@ -55,13 +55,19 @@ public sealed record ObtenerReglasAvisoInboundQuery(CursorAvisos? AntesDe = null
     public const int TamanoPagina = 20;
 }
 
-internal sealed class CarteraReglasAviso(IReadOnlyList<CentroReglaAvisoDto> centros, bool sinRecorte)
+internal sealed class CarteraReglasAviso(IReadOnlyList<CentroReglaAvisoDto> centros, HashSet<Guid> ocultos)
 {
     public IReadOnlyList<CentroReglaAvisoDto> Centros { get; } = centros;
     public HashSet<Guid> Ids { get; } = centros.Select(c => c.Id).ToHashSet();
 
+    public bool VeTodos => ocultos.Count == 0;
+
     public bool Incluye(ReglaAvisoTenantInbound regla) =>
-        sinRecorte || regla.TodosLosCentros || regla.Centros.Any(c => Ids.Contains(c.CentroId));
+        VeTodos || regla.TodosLosCentros || regla.Centros.Any(c => Ids.Contains(c.CentroId));
+
+    // Solo se evalúa para reglas consultables. Un vínculo de baja no pertenece a ninguno de los dos conjuntos.
+    public bool SoloLectura(ReglaAvisoTenantInbound regla) =>
+        !VeTodos && (regla.TodosLosCentros || regla.Centros.Any(c => ocultos.Contains(c.CentroId)));
 
     public static async Task<CarteraReglasAviso?> ObtenerAsync(
         IAlcanceDatosService alcanceDatos, IReglasAvisoInboundRepository repositorio, CancellationToken cancellationToken)
@@ -82,7 +88,11 @@ internal sealed class CarteraReglasAviso(IReadOnlyList<CentroReglaAvisoDto> cent
         if (centros.Count == 0 && (ids is not null || candidatos.Count > 0))
             return null;
 
-        return new CarteraReglasAviso(centros, ids is null);
+        // El catálogo excluye las bajas. De los Centros ajenos a la cartera solo se necesitan los identificadores.
+        var visibles = centros.Select(c => c.Id).ToArray();
+        var ocultos = await repositorio.Centros.Where(c => !visibles.Contains(c.Id))
+            .Select(c => c.Id).ToListAsync(cancellationToken);
+        return new CarteraReglasAviso(centros, ocultos.ToHashSet());
     }
 }
 
@@ -108,11 +118,11 @@ public sealed class ObtenerReglasAvisoInboundQueryHandler(
         foreach (var inicial in ReglaAvisoTenantInbound.DeSerieIniciales(DiaDeNegocio.Hoy(reloj)))
         {
             if (!guardadas.Any(r => r.DeSerie && r.Nombre == inicial.Nombre))
-                reglas.Add(Proyectar(inicial, new(null, inicial.Nombre, 0), cartera.Ids));
+                reglas.Add(Proyectar(inicial, new(null, inicial.Nombre, 0), cartera));
         }
 
         foreach (var regla in visibles.Where(r => !r.Retirada).OrderByDescending(r => r.DeSerie).ThenBy(r => r.Nombre))
-            reglas.Add(Proyectar(regla, new(regla.Id, null, regla.Revision), cartera.Ids));
+            reglas.Add(Proyectar(regla, new(regla.Id, null, regla.Revision), cartera));
 
         var ids = visibles.Select(r => r.Id).ToArray();
         var cambios = repositorio.Cambios.Where(c => ids.Contains(c.ReglaId));
@@ -129,14 +139,14 @@ public sealed class ObtenerReglasAvisoInboundQueryHandler(
             siguiente = new(pagina[^1].FechaUtc, pagina[^1].Id);
         }
 
-        return new(reglas, cartera.Centros, pagina, siguiente);
+        return new(reglas, cartera.Centros, pagina, siguiente, cartera.VeTodos);
     }
 
-    private static ReglaAvisoDto Proyectar(ReglaAvisoTenantInbound regla, ReferenciaReglaAviso referencia, HashSet<Guid> ids) =>
+    private static ReglaAvisoDto Proyectar(ReglaAvisoTenantInbound regla, ReferenciaReglaAviso referencia, CarteraReglasAviso cartera) =>
         new(referencia, new AjustesReglaAviso(
             regla.Nombre, regla.DeSerie, regla.Disparador, regla.DiasUmbral, regla.RepetirCadaDias,
             [.. regla.Estados.Select(e => (EstadoParaAvisoInbound)e)], regla.DiaResumen, false,
             regla.PorCorreo, regla.AlIniciarSesion, regla.TodosLosCentros,
-            [.. regla.Centros.Where(c => ids.Contains(c.CentroId)).Select(c => c.CentroId)], regla.Asunto, regla.Cuerpo),
-            regla.Activa, regla.ContarCentrosNoVisibles(ids) > 0);
+            [.. regla.Centros.Where(c => cartera.Ids.Contains(c.CentroId)).Select(c => c.CentroId)], regla.Asunto, regla.Cuerpo),
+            regla.Activa, cartera.SoloLectura(regla));
 }
