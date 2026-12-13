@@ -45,6 +45,7 @@ using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
 using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
@@ -65,6 +66,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -109,6 +111,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private Guid _consentimientoAjeno;
     private Documento _documento = null!;
     private DocumentoInformacionCentro _informacion = null!;
+    private ReglaAvisoTenantInbound _reglaAjena = null!;
     private CredencialAcceso _credencial = null!;
     private EvidenciaInbound _evidencia = null!;
     private PlantillaRequisitos _plantilla = null!;
@@ -212,6 +215,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         _informacion = DocumentoInformacionCentro.Publicar(_contrato.CentroId, "Normas del centro", TipoInformacionCentro.InformacionRiesgos,
             ModalidadAcuseInformacion.Leido, new($"{_contrato.TenantId:N}/normas.pdf", "Normas.pdf", new string('a', 64)), autor, ahora, _hoy);
         db.DocumentosInformacionCentro.Add(_informacion);
+        _reglaAjena = ReglaAvisoTenantInbound.Propia("Aviso de documento nuevo", PautaAvisoInbound.DocumentoNuevo(),
+            _hoy, false, [_contrato.CentroId], new HashSet<Guid> { _contrato.CentroId });
+        db.ReglasAvisoInbound.Add(_reglaAjena);
         _credencial = CredencialAcceso.Emitir(new(_asignacion.TenantId, _asignacion.TrabajadorId, "Ana Pérez", "12345678Z"), autor, ahora, null);
         db.CredencialesAcceso.Add(_credencial);
         await db.SaveChangesAsync();
@@ -431,7 +437,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
         var antes = await ContarAsync(recuentos);
-        antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
+        antes.Select(r => r.Tabla.Trim('"')).Should().Contain("ReglasAvisoInbound").And.Contain("ReglasAvisoCentrosInbound");
         var casos = Casos(veredictoAjeno).ToArray();
         const string raiz = "CaeManager.Application.Inbound";
         var comandos = typeof(CrearContratoAccesoCommand).Assembly.GetTypes()
@@ -491,6 +497,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         Comprobar(await Servicio<IEquivalenciaDocumentalRepository>().ObtenerPorIdAsync(_equivalencia.Id), _equivalencia.Id);
         Comprobar(await Servicio<IAjusteRequisitoContratoRepository>().ObtenerPorIdAsync(_ajuste.Id), _ajuste.Id);
         Comprobar(await Servicio<IDocumentoInformacionCentroRepository>().ObtenerConVersionesAsync(_informacion.Id), _informacion.Id);
+        var regla = await Servicio<IReglasAvisoInboundRepository>().ObtenerParaEditarAsync(_reglaAjena.Id, CancellationToken.None);
+        Comprobar(regla, _reglaAjena.Id);
         Comprobar(await Servicio<ICredencialAccesoRepository>().ObtenerPorIdAsync(_credencial.Id), _credencial.Id);
         // Emitir y regenerar exigen también una asignación confirmada en el contrato de la evidencia.
         var asignaciones = await Servicio<IContratosAccesoQueryContext>().ListarAsignacionesConfirmadasAsync(
@@ -499,6 +507,11 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             .Should().Be(esTce);
         if (!esTce)
         {
+            // La consulta exige la misma capacidad, línea Inbound vigente y cartera que el comando.
+            var reglas = await Servicio<ISender>().Send(new ObtenerReglasAvisoInboundQuery());
+            reglas.EsExitoso.Should().BeTrue();
+            reglas.Valor.Centros.Should().Contain(c => c.Id == _centroLocal.Id);
+
             // DeclararPerfilTrabajador vuelve a comprobar la pertenencia al bloquear al Trabajador.
             (await Servicio<IPerfilTrabajadorRepository>().ExisteTrabajadorDelTenantAsync(
                 _asignacion.TrabajadorId, CancellationToken.None)).Should().BeFalse();
@@ -507,6 +520,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 .Should().BeTrue("el ámbito efectivo del usuario debe permitir llegar a la búsqueda del Centro");
             return;
         }
+
+        regla!.Revision.Should().Be(_reglaAjena.Revision);
+        regla.Centros.Should().ContainSingle().Which.CentroId.Should().Be(_contrato.CentroId);
 
         // Con la cuenta visible bajo RLS, solo cambia el Tenant que se pide al directorio.
         var directorio = Servicio<IDirectorioUsuariosService>();
@@ -642,6 +658,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(trabajador, DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado,
             id => new DeclararPerfilTrabajadorCommand(id, "montador", [], [], "metal"));
 
+        yield return new(_reglaAjena.Id, ConfiguracionInboundErrores.Conflicto,
+            id => new GuardarReglaAvisoInboundCommand(AccionReglaAviso.Pausar, new(id, null, _reglaAjena.Revision)));
         yield return new(_informacion.VersionVigente.Id, InformacionCentroErrores.VersionNoEncontrada,
             id => new AcusarInformacionCentroCommand(id, null, null));
         yield return new(c.CentroId, InformacionCentroErrores.CentroNoEncontrado,
