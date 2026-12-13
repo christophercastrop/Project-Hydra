@@ -1489,6 +1489,20 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         await ForzarGuardadoAltaAsync(cut);
         mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().HaveCount(agrupada ? 0 : 1);
         mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().HaveCount(agrupada ? 1 : 0);
+
+        // El COMMIT se hace visible después de la primera recarga, mientras el cajón sigue abierto.
+        var primero = SinVincular();
+        mediador.Contratos = agrupada
+            ? [primero, primero with { Id = Guid.NewGuid(), CentroId = CentroSurId }]
+            : [primero];
+        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        await BotonPie(cut, "Descartar cambios").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            cut.FindAll("tbody tr").Select(f => f.GetAttribute("data-contrato"))
+                .Should().BeEquivalentTo(mediador.Contratos.Select(c => c.Id.ToString()));
+        }, TimeSpan.FromSeconds(5));
     }
 
     // Revisión Codex 6.3 de la PR #528: el contacto es de la Empresa contratista elegida. Si se cambia por otra, el nombre y el

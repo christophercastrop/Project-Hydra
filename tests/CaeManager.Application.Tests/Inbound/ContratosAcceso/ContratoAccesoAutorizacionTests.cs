@@ -94,9 +94,10 @@ public class ContratoAccesoAutorizacionTests
     private static readonly CondicionesContratoAccesoDatos ConCupo =
         new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
 
-    private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance) =>
+    private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance, TransaccionDeComandoFalsa? transaccion = null) =>
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
-            new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite());
+            new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
+            transaccion ?? new TransaccionDeComandoFalsa());
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {
@@ -113,7 +114,7 @@ public class ContratoAccesoAutorizacionTests
             ContactoNombre, ContactoCorreo), ids[1..]);
 
     private CrearContratosAccesoCommandHandler CrearAgrupada(TransaccionDeComandoFalsa transaccion, AlcanceDatosServiceFalso? cartera = null) =>
-        new(Crear(cartera ?? AlcanceSinAcceso(_cliente.Id)), transaccion, new AutorizacionInboundQuePermite());
+        new(Crear(cartera ?? AlcanceSinAcceso(_cliente.Id), transaccion), transaccion, new AutorizacionInboundQuePermite());
 
     [Fact]
     public async Task El_alta_agrupada_conserva_los_datos_y_guarda_en_orden_de_Centro_en_una_transaccion()
@@ -231,10 +232,12 @@ public class ContratoAccesoAutorizacionTests
     [Fact]
     public async Task Crear_con_el_Cliente_empresarial_visible_guarda_el_contrato()
     {
-        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+        var transaccion = new TransaccionDeComandoFalsa();
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id), transaccion).Handle(
             new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        transaccion.Confirmadas.Should().Be(1);
         var guardado = _repositorio.Contratos.Should().ContainSingle().Subject;
         guardado.Id.Should().Be(resultado.Valor);
         guardado.EmpresaContratistaId.Should().Be(_contratista.Id);

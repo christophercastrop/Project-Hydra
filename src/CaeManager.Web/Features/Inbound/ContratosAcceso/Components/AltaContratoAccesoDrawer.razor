@@ -13,7 +13,7 @@
 @inject ToastService Toasts
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 
-<DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["AltaTitulo"]" Ancho="AnchoDrawer.Ancho"
+<DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Textos["AltaTitulo"]" Ancho="AnchoDrawer.Ancho"
                   Pasos="_pasos" PasoActual="@_paso" PasosCompletados="_completados" EtiquetaPasos="@Textos["AltaTitulo"]"
                   OnPasoSeleccionado="IrAPaso" OnSiguiente="SiguienteAsync" OnAtras="Atras"
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
@@ -253,6 +253,14 @@
         _eraVisible = Visible;
         if (abriendo)
             await IniciarAsync();
+    }
+
+    private async Task CambiarVisibilidadAsync(bool visible)
+    {
+        var recargarAlCerrar = !visible && _confirmacionIncierta;
+        await VisibleChanged.InvokeAsync(visible);
+        if (recargarAlCerrar)
+            await OnConfirmacionIncierta.InvokeAsync();
     }
 
     // Un error de campo en un paso que no está a la vista no se puede corregir: se vuelve al paso del primer campo con error.

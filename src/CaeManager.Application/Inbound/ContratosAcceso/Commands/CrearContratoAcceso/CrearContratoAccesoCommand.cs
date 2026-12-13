@@ -82,7 +82,7 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 public class CrearContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
-    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
     public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
@@ -93,6 +93,31 @@ public class CrearContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
+        // El alta agrupada ya confirma todos los Centros en una sola transacción.
+        if (indiceEnGrupo is not null)
+            return await CrearConCapacidadAsync(request, indiceEnGrupo, cancellationToken);
+
+        var primerIntento = true;
+        var id = Guid.Empty;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            // La primera comprobación precede a la transacción. Cada reintento vuelve a comprobar la capacidad.
+            if (!primerIntento && !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, ct))
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+            primerIntento = false;
+            var creado = await CrearConCapacidadAsync(request, null, ct);
+            if (creado.EsFallido)
+                return Result.Fallo(creado.Error);
+            id = creado.Valor;
+            return Result.Exito();
+        }, cancellationToken);
+
+        return resultado.EsExitoso ? Result.Exito(id) : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearConCapacidadAsync(
+        CrearContratoAccesoCommand request, int? indiceEnGrupo, CancellationToken cancellationToken)
+    {
         // Un único error para «no existe», «está dado de baja» y «no lo ves», sea el Cliente empresarial, el Centro o la
         // Empresa contratista: la respuesta no sirve de oráculo de qué Empresas o Centros hay en el Tenant ni fuera del
         // alcance del actor.
