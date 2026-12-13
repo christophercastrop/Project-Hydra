@@ -29,14 +29,15 @@ public abstract class FuncionesLecturaDocumentalInbound
     }
 
     // Partir de los ids parametrizados evita que la RLS de ContratosAcceso oculte un contexto sin firma.
+    // MultipleParameters y no Parameter: EF 10 con Npgsql no traduce unnest junto a una función tabular en FromExpression.
     protected Expression<Func<IQueryable<Guid>>> ContratosVigentes(Guid[] ids) =>
-        () => from id in EF.Parameter(ids).AsQueryable()
+        () => from id in EF.MultipleParameters(ids).AsQueryable()
               from autorizacion in Autorizacion(id)
               where autorizacion.VigenteHoy
               select id;
 
     protected Expression<Func<IQueryable<DocumentoPorContrato>>> Originales(Guid[] ids) =>
-        () => from id in EF.Parameter(ids).AsQueryable()
+        () => from id in EF.MultipleParameters(ids).AsQueryable()
               from d in Documentos(id)
               orderby id, d.TrabajadorId != null, d.TrabajadorId, d.TipoDocumentoNombre, d.FechaEmision, d.DocumentoId
               select new DocumentoPorContrato(id, new DocumentoInboundDto(
