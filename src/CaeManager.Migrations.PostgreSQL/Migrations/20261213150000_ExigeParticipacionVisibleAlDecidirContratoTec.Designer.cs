@@ -15098,6 +15098,53 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaAutorizacionContrato", b =>
+                {
+                    b.Property<bool>("VigenteHoy")
+                        .HasColumnType("boolean");
+
+                    b.ToTable((string)null);
+                });
+
+            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaDocumentoContrato", b =>
+                {
+                    b.Property<Guid>("DocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("EstadoVigencia")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("SoloConclusionAptitud")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("SubidoPorQuienLee")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("TipoDocumentoNombre")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TrabajadorApellidos")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TrabajadorDni")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("TrabajadorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TrabajadorNombre")
+                        .HasColumnType("text");
+
+                    b.ToTable((string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
