@@ -549,7 +549,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find(".aviso-error").TextContent.Should().Contain("La Empresa del selector ha cambiado desde que subiste el PDF."));
         descarga.Invocations.Should().BeEmpty("ningún tramo sale tras cambiar el Tenant durante la importación");
-        _presupuesto.Reservado.Should().Be(0);
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "la reserva se suelta al terminar, después de pintar el aviso");
     }
 
     [Fact]
