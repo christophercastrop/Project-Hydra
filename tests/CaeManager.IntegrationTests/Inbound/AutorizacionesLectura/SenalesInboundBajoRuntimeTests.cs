@@ -470,7 +470,7 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         (await TieneAsync("cae_app_runtime", "SELECT")).Should().BeTrue();
-        (await TieneAsync("cae_app_runtime", "INSERT")).Should().BeFalse("solo app_inbound_senalar inserta señales");
+        (await TieneAsync("cae_app_runtime", "INSERT")).Should().BeFalse("solo las funciones de señalización insertan señales");
         (await TieneAsync("cae_app_runtime", "DELETE")).Should().BeFalse();
         (await TieneAsync("cae_app_runtime", "UPDATE")).Should().BeFalse("solo UPDATE por columna");
         (await TieneColumnaAsync("cae_app_runtime", "ProcesadaEnUtc")).Should().BeTrue();
