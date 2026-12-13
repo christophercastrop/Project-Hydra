@@ -10,6 +10,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignaciones
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -46,6 +47,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         _mediador.Rol = rol;
         Services.AddLocalization();
         Services.AddSingleton<IMediator>(_mediador);
+        Services.AddSingleton<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada>(new CoordenadaSesionPrivilegiadaDePrueba(false));
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton<ICurrentUserService>(_mediador);
@@ -390,6 +392,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             {
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
                 ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
+                ObtenerEstadoInvitacionAltaTecQuery => null,
                 ObtenerAsignacionesContratoAccesoQuery => Array.Empty<AsignacionContratoAccesoDto>(),
                 ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),

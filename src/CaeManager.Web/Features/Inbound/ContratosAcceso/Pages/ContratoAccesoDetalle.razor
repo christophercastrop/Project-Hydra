@@ -119,6 +119,30 @@
                     <dt>@Textos["VincCuenta"]</dt><dd>@Textos["VincSinVincular"]</dd>
                 }
             </dl>
+            @if (MostrarInvitacion)
+            {
+                <div data-pieza="invitacion-alta">
+                    @if (EstadoInvitacion is { } estadoInvitacion)
+                    {
+                        <p class="inbound-secundario" role="status">@estadoInvitacion</p>
+                    }
+                    @if (FaltaContacto)
+                    {
+                        <p class="inbound-aviso" role="note">@Textos["InvSinContacto"]</p>
+                    }
+                    @if (_avisoInvitacion is not null)
+                    {
+                        <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["VincBotonActualizar"]</Boton>
+                    }
+                    @if (PuedeInvitar)
+                    {
+                        <SoloConEscritura>
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Invitar)">@BotonInvitacion</Boton>
+                        </SoloConEscritura>
+                    }
+                </div>
+            }
             @if (Vinculado && TextoCorregirVinculo is { } textoCorregir)
             {
                 <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@textoCorregir</span></p>
@@ -223,9 +247,9 @@
     <EditarCondicionesContratoDrawer Visible="_editandoCondiciones" VisibleChanged="v => _editandoCondiciones = v" Contrato="@f.Contrato"
                                      OnGuardado="CondicionesGuardadasAsync" OnFallo="RefrescarTrasFalloAsync" />
 
-    <DialogoConfirmacion Visible="_accion != AccionContrato.Ninguna" VisibleChanged="CerrarAccion" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
-                         TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@Textos["BotonCancelar"]"
-                         VarianteConfirmar="VarianteBoton.Destructivo"
+    <DialogoConfirmacion @key="f.Contrato.Id" Visible="_accion != AccionContrato.Ninguna" VisibleChanged="CerrarAccion" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
+                         TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@(_accion == AccionContrato.Invitar ? Textos["InvCancelar"] : Textos["BotonCancelar"])"
+                         VarianteConfirmar="@(_accion == AccionContrato.Invitar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
                          EnProgreso="_enProgreso" OnConfirmar="ConfirmarAccionAsync">
         @if (_errorAccion is not null)
         {
