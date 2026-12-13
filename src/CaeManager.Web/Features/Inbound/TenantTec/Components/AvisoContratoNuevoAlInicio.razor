@@ -17,9 +17,7 @@
 @foreach (var aviso in _soloActivos)
 {
     <BandaAccion Tono="TonoBanda.Neutro">
-        @(aviso.Cliente == Textos["QlClienteSinNombre"].Value
-            ? Textos["AvSoloActivosSinNombre"]
-            : Textos["AvSoloActivos", aviso.Cliente]) <a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.
+        @TextoSoloActivos(aviso) <a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.
     </BandaAccion>
 }
 @if (_indice < _pendientes.Count)
@@ -33,6 +31,11 @@
     private int _indice;
     private bool _visible;
     private bool _respondido;
+
+    private LocalizedString TextoSoloActivos(AvisoContratoTec aviso) =>
+        aviso.Cliente == Textos["QlClienteSinNombre"].Value
+            ? Textos["AvSoloActivosSinNombre"]
+            : Textos["AvSoloActivos", aviso.Cliente];
 
     protected override async Task OnInitializedAsync()
     {
