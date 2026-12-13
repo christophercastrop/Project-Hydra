@@ -263,7 +263,7 @@
     <value>CIF o NIF de l’empresa</value>
   </data>
   <data name="AltaAdministrador" xml:space="preserve">
-    <value>Primer Administrador de l’organització</value>
+    <value>Primer Administrador</value>
   </data>
   <data name="AltaPersona" xml:space="preserve">
     <value>Nom i cognoms</value>

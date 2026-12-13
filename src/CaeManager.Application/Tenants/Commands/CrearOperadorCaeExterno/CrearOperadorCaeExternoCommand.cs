@@ -210,7 +210,16 @@ public class CrearOperadorCaeExternoCommandHandler(
         Tenant tenant, (string RazonSocial, string Cif)? empresaPropia, string correo, string nombre,
         Error falloCuenta, CancellationToken cancellationToken)
     {
-        var primerAdministrador = new NuevaCuentaUsuario(correo.Trim(), nombre.Trim(), tenant.Id, null, null, false);
+        var primerAdministrador = new NuevaCuentaUsuario(correo.Trim(), nombre.Trim(), tenant.Id, null, null, false)
+        {
+            DistinguirCorreoNoValido = empresaPropia is not null,
+        };
+
+        Result FalloDelPaso(string paso, Error causa, Error errorVisible)
+        {
+            logger.LogError("Falló el paso {Paso} del alta del primer Administrador con el código {Codigo}.", paso, causa.Codigo);
+            return Result.Fallo(errorVisible);
+        }
 
         Guid primerAdministradorId = default;
         var tokenActivacion = string.Empty;
@@ -258,17 +267,21 @@ public class CrearOperadorCaeExternoCommandHandler(
 
                     var creada = await cuentas.CrearAsync(primerAdministrador, ct);
                     if (creada.EsFallido)
-                        return Result.Fallo(empresaPropia is not null && creada.Error.Codigo == IGestionCuentasUsuario.CodigoCorreoDuplicado
-                            ? ErroresCrearTenantPropietario.PrimerAdministradorNoCreado : falloCuenta);
+                    {
+                        var revisarCorreo = empresaPropia is not null && creada.Error.Codigo is
+                            IGestionCuentasUsuario.CodigoCorreoDuplicado or IGestionCuentasUsuario.CodigoCorreoNoValido;
+                        return FalloDelPaso("Cuenta", creada.Error,
+                            revisarCorreo ? ErroresCrearTenantPropietario.PrimerAdministradorNoCreado : falloCuenta);
+                    }
                     primerAdministradorId = creada.Valor;
 
                     var rol = await cuentas.AsignarRolAsync(primerAdministradorId, AutoridadSobreCuentas.Administrador, ct);
                     if (rol.EsFallido)
-                        return Result.Fallo(falloCuenta);
+                        return FalloDelPaso("Rol", rol.Error, falloCuenta);
 
                     var token = await cuentas.GenerarTokenActivacionAsync(primerAdministradorId, ct);
                     if (token.EsFallido)
-                        return Result.Fallo(falloCuenta);
+                        return FalloDelPaso("Token", token.Error, falloCuenta);
                     tokenActivacion = token.Valor;
                     // Tras volver del delegado puede perderse la confirmación. En el alta con Empresa
                     // propia ese desenlace no se puede presentar como un rechazo de la cuenta.
@@ -285,9 +298,8 @@ public class CrearOperadorCaeExternoCommandHandler(
                 // Se captura fuera de la lambda a propósito: dentro le quitaría a la
                 // estrategia de ejecución los fallos transitorios que sí reintenta.
                 //
-                // No se revelan cuentas de otros Tenants. La causa queda en el registro: un
-                // rechazo de la RLS o de una clave foránea llega por aquí igual que el índice
-                // único, y sin esto nadie lo vería. Sin el correo, el token ni el enlace.
+                // Como en /usuarios, ante un duplicado el Actor de Plataforma TALVEG
+                // puede saber que el correo está en uso, pero no en qué Tenant.
                 if (empresaPropia is null)
                     logger.LogError(ex, "El alta del Operador CAE externo no pudo escribir la cuenta de su primer Administrador; no se creó el Tenant.");
                 else

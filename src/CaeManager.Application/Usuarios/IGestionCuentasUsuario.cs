@@ -21,6 +21,7 @@ namespace CaeManager.Application.Usuarios;
 public interface IGestionCuentasUsuario
 {
     const string CodigoCorreoDuplicado = "Usuarios.CorreoDuplicado";
+    const string CodigoCorreoNoValido = "Usuarios.CorreoNoValido";
 
     /// <summary>
     /// La cuenta, o <c>null</c> si no existe. Sin filtro de Tenant a propósito:
@@ -142,7 +143,11 @@ public record NuevaCuentaUsuario(
     Guid TenantId,
     Guid? CoordinadorUsuarioId,
     Guid? ClienteId,
-    bool PermisoConsultarAccesoDocumentosSensibles);
+    bool PermisoConsultarAccesoDocumentosSensibles)
+{
+    // El alta del Tenant propietario distingue los datos corregibles sin mostrar el mensaje de Identity.
+    public bool DistinguirCorreoNoValido { get; init; }
+}
 
 public record DatosCuentaUsuario(
     string NombreCompleto,

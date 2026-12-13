@@ -1,12 +1,28 @@
+using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Email;
 using CaeManager.Web.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Tests;
 
 public class EnlacesPublicosTests
 {
+    [Fact]
+    public void La_caducidad_anunciada_para_la_activacion_coincide_con_la_configurada_en_Identity()
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddInfrastructure(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = "Testing" });
+        using var proveedor = servicios.BuildServiceProvider();
+
+        var opciones = proveedor.GetRequiredService<IOptions<DataProtectionTokenProviderOptions>>().Value;
+        opciones.TokenLifespan.Should().Be(TimeSpan.FromMinutes(EnlacesPublicos.MinutosCaducidadActivacion));
+    }
+
     [Fact]
     public void La_base_configurada_prevalece_sobre_un_host_manipulado()
     {
