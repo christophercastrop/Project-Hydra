@@ -276,16 +276,18 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
             "control positivo: el contrato abierto con la misma Empresa contratista sí se vincula");
     }
 
-    [Fact]
-    public async Task Los_limites_del_cotejo_cuentan_tambien_para_el_vinculo()
-    {
-        await EjecutarComoPropietarioAsync($"""
+    private Task AgotarLimiteDeCotejosPorUsuarioAsync() =>
+        EjecutarComoPropietarioAsync($"""
             INSERT INTO public."ConsultasCifInbound"
                    ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
             SELECT gen_random_uuid(), '{_tce.Id}', '{_tce.Id}', '{_gestora}', '{CifSinTenant}', 'Consultante', false, now()
               FROM generate_series(1, {AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora});
             """);
 
+    [Fact]
+    public async Task Los_limites_del_cotejo_cuentan_tambien_para_el_vinculo()
+    {
+        await AgotarLimiteDeCotejosPorUsuarioAsync();
         var version = await VersionAsync(_contrato);
         var llamada = () => VincularComoRuntimeAsync(_tce.Id, _contrato, version);
 

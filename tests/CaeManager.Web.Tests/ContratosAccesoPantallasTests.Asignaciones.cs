@@ -45,6 +45,12 @@ public partial class ContratosAccesoPantallasTests
         return cut;
     }
 
+    private static async Task CambiarSeleccionAsync(IRenderedComponent<ContratoAccesoDetalle> cut, string selector, bool marcada = true)
+    {
+        await cut.Find(selector).ChangeAsync(marcada);
+        cut.WaitForState(() => cut.Find(selector).HasAttribute("checked") == marcada);
+    }
+
     private static Task PulsarAsignacionAsync(IRenderedComponent<ContratoAccesoDetalle> cut, string texto, string zona = Panel) =>
         cut.FindAll($"{zona} button").Single(b => b.TextContent.Trim() == texto).ClickAsync(new MouseEventArgs());
 
@@ -68,7 +74,7 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{FilaAsignacion(rechazada)} button").Should().BeEmpty();
         cut.Markup.Should().NotContain("12345678Z");
 
-        cut.Find($"{FilaAsignacion(pendiente)} input").Change(true);
+        await CambiarSeleccionAsync(cut, $"{FilaAsignacion(pendiente)} input");
         await PulsarAsignacionAsync(cut, "Quitar selección");
         await PulsarAsignacionAsync(cut, "Rechazadas 1");
         cut.FindAll($"{Panel} tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Eva Sanz");
@@ -88,21 +94,21 @@ public partial class ContratosAccesoPantallasTests
         });
 
         cut.Find(CabeceraAsignaciones).GetAttribute("aria-checked").Should().Be("false");
-        cut.Find($"{FilaAsignacion(ana)} input").Change(true);
+        await CambiarSeleccionAsync(cut, $"{FilaAsignacion(ana)} input");
         cut.Find(CabeceraAsignaciones).GetAttribute("aria-checked").Should().Be("mixed");
         cut.Find(CabeceraAsignaciones).GetAttribute("aria-label").Should().Be("Seleccionar todas las asignaciones por decidir (1 de 2 seleccionadas)");
         cut.WaitForAssertion(() => modulo.Invocations["sincronizarCabecera"].Should().ContainSingle());
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         cut.Find(CabeceraAsignaciones).HasAttribute("checked").Should().BeTrue();
         cut.Find(CabeceraAsignaciones).GetAttribute("aria-checked").Should().Be("true");
         cut.FindAll($"{Panel} tbody input[checked]").Should().HaveCount(2);
         cut.Find(Panel).TextContent.Should().Contain("2 asignaciones seleccionadas");
-        cut.Find(CabeceraAsignaciones).Change(false);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones, marcada: false);
         cut.FindAll($"{Panel} input[checked]").Should().BeEmpty();
         await PulsarAsignacionAsync(cut, "Confirmadas 1");
         cut.FindAll($"{Panel} input").Should().BeEmpty();
         await PulsarAsignacionAsync(cut, "Por decidir 2");
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         await PulsarAsignacionAsync(cut, "Rechazadas 1");
         cut.Find(Panel).TextContent.Should().NotContain("seleccionadas");
         cut.FindAll($"{Panel} input").Should().BeEmpty();
@@ -116,10 +122,10 @@ public partial class ContratosAccesoPantallasTests
         var ana = Asignacion("Ana");
         var cut = await TrabajadoresAsync(new() { Asignaciones = [ana, Asignacion("Eva")] });
 
-        cut.Find($"{FilaAsignacion(ana)} input").Change(true);
+        await CambiarSeleccionAsync(cut, $"{FilaAsignacion(ana)} input");
         cut.WaitForAssertion(() => modulo.Invocations["sincronizarCabecera"].Should().ContainSingle());
         cut.Find(CabeceraAsignaciones).GetAttribute("aria-checked").Should().Be("mixed");
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         cut.FindAll($"{Panel} tbody input[checked]").Should().HaveCount(2);
     }
 
@@ -171,7 +177,7 @@ public partial class ContratosAccesoPantallasTests
                 : Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada));
         };
         var cut = await TrabajadoresAsync(mediador);
-        foreach (var fila in new[] { sara, eva, ana }) cut.Find($"{FilaAsignacion(fila)} input").Change(true);
+        foreach (var fila in new[] { sara, eva, ana }) await CambiarSeleccionAsync(cut, $"{FilaAsignacion(fila)} input");
         await PulsarAsignacionAsync(cut, "Confirmar 3 asignaciones");
         cut.Find(Dialogo).TextContent.Should().Contain("Cada asignación se confirma por separado");
         await PulsarAsignacionAsync(cut, "Confirmar 3 asignaciones", Dialogo);
@@ -196,8 +202,8 @@ public partial class ContratosAccesoPantallasTests
             DecidirAsync = _ => Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada)),
         };
         var cut = await TrabajadoresAsync(mediador);
-        cut.Find($"{FilaAsignacion(eva)} input").Change(true);
-        cut.Find($"{FilaAsignacion(ana)} input").Change(true);
+        await CambiarSeleccionAsync(cut, $"{FilaAsignacion(eva)} input");
+        await CambiarSeleccionAsync(cut, $"{FilaAsignacion(ana)} input");
         await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones");
         cut.Find(Dialogo).TextContent.Should().Contain("Ana Sanz · Se confirma").And.Contain("Eva Sanz · Queda pendiente");
         await PulsarAsignacionAsync(cut, "Confirmar 1 asignación", Dialogo);
@@ -505,7 +511,7 @@ public partial class ContratosAccesoPantallasTests
             DecidirAsync = _ => Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada)),
         };
         var cut = await TrabajadoresAsync(mediador);
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones");
         mediador.LeerAsignacionesAsync = () =>
         {
@@ -547,7 +553,7 @@ public partial class ContratosAccesoPantallasTests
             return Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada));
         };
         var cut = await TrabajadoresAsync(mediador);
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones");
         await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones", Dialogo);
 
@@ -594,7 +600,7 @@ public partial class ContratosAccesoPantallasTests
                 })),
         };
         var cut = await TrabajadoresAsync(mediador);
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         await PulsarAsignacionAsync(cut, "Confirmar 3 asignaciones");
         await PulsarAsignacionAsync(cut, "Confirmar 3 asignaciones", Dialogo);
 
@@ -639,7 +645,7 @@ public partial class ContratosAccesoPantallasTests
             DecidirAsync = _ => Task.FromResult(Result.Fallo<ResultadoDecisionAsignacionTrabajador>(Error.Crear(codigo, motivo))),
         };
         var cut = await TrabajadoresAsync(mediador);
-        cut.Find(CabeceraAsignaciones).Change(true);
+        await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
         await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones");
         await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones", Dialogo);
 
@@ -729,7 +735,7 @@ public partial class ContratosAccesoPantallasTests
             await PulsarAsignacionAsync(cut, "Confirmar asignación", FilaAsignacion(ana));
         else
         {
-            cut.Find(CabeceraAsignaciones).Change(true);
+            await CambiarSeleccionAsync(cut, CabeceraAsignaciones);
             await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones");
             await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones", Dialogo);
         }
