@@ -554,7 +554,7 @@ html[data-menu-compacto] .barra-lateral .nav-fila ::deep .nav-asignaciones-pendi
     height: var(--space-2);
     padding: 0;
     overflow: hidden;
-    background: var(--color-primary-700);
+    background: var(--color-primario-fondo);
     font-size: 0;
 }
 

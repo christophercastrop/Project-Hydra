@@ -379,7 +379,7 @@
     /// <summary>
     /// ¿Está la pestaña oculta? Con la pestaña oculta nadie ve el contador, y cada refresco son cinco
     /// consultas que compiten por la puerta de acceso a la base de datos del circuito. Si no se puede
-    /// saber por un fallo del módulo se responde «no». La cancelación y la desconexión salen al bucle.
+    /// saber por un fallo del módulo se responde «no». La cancelación del componente y la desconexión salen al bucle.
     /// </summary>
     private async Task<bool> PaginaOcultaAsync()
     {
@@ -388,7 +388,8 @@
             _moduloVisibilidad ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/visibilidad-pagina.js");
             return await _moduloVisibilidad.InvokeAsync<bool>("estaOculta");
         }
-        catch (Exception ex) when (EsFalloDeCarga(ex))
+        catch (Exception ex) when (EsFalloDeCarga(ex)
+            || (ex is OperationCanceledException && !_cancelacion.IsCancellationRequested))
         {
             return false;
         }
@@ -412,7 +413,8 @@
                 {
                     await InvokeAsync(RefrescarAsync);
                 }
-                catch (Exception ex) when (EsFalloDeCarga(ex))
+                catch (Exception ex) when (EsFalloDeCarga(ex)
+                    || (ex is OperationCanceledException && !token.IsCancellationRequested))
                 {
                     Logger.LogWarning(ex, "Falló un ciclo de refresco de CampanaAvisos.");
                 }
@@ -421,6 +423,10 @@
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Componente desechado.
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se desconectó.
         }
         catch (Exception ex)
         {

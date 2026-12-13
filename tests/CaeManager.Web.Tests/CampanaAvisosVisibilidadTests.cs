@@ -121,6 +121,40 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     }
 
     [Fact]
+    public void Si_vence_el_plazo_de_visibilidad_lee_y_pide_el_contador_en_ese_ciclo_y_el_siguiente()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        MontarYEsperarAlReloj();
+        _js.AgotaPlazo = true;
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _contador.Lecturas == 1, "sin respuesta de visibilidad se debe refrescar el contador");
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2);
+
+        _js.AgotaPlazo = false;
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 2, "el reloj debe seguir tras vencer el plazo de JS");
+        _js.Preguntas.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 3);
+    }
+
+    [Fact]
+    public void Si_se_cancela_solo_la_carga_el_siguiente_ciclo_lee_y_pide_el_contador()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        MontarYEsperarAlReloj();
+        _mediador.CancelarSiguiente = true;
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _mediador.Consultas.Count == FuentesPorCarga + 1, "se debe intentar la carga que se cancela");
+
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 1, "el reloj debe seguir tras la cancelación ajena al componente");
+        _js.Preguntas.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2 + 1);
+    }
+
+    [Fact]
     public void Si_no_se_puede_saber_la_visibilidad_el_tick_lee_como_antes()
     {
         MontarYEsperarAlReloj();
@@ -173,6 +207,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         private int _preguntas;
         public volatile bool Oculta;
         public volatile bool Falla;
+        public volatile bool AgotaPlazo;
         public int Preguntas => Volatile.Read(ref _preguntas);
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
@@ -189,6 +224,8 @@ public class CampanaAvisosVisibilidadTests : BunitContext
                     return default;
 
                 Interlocked.Increment(ref js._preguntas);
+                if (js.AgotaPlazo)
+                    throw new TaskCanceledException("Venció el plazo de JS");
                 if (js.Falla)
                     throw new JSException("módulo roto");
                 return ValueTask.FromResult((TValue)(object)js.Oculta);
@@ -206,6 +243,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         private readonly List<Type> _consultas = [];
         private readonly object _cerrojo = new();
         public volatile bool Fallar;
+        public volatile bool CancelarSiguiente;
 
         public IReadOnlyList<Type> Consultas
         {
@@ -215,6 +253,11 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             lock (_cerrojo) _consultas.Add(request.GetType());
+            if (CancelarSiguiente)
+            {
+                CancelarSiguiente = false;
+                throw new OperationCanceledException();
+            }
             if (Fallar) throw new InvalidOperationException("Fallo de la campana");
             object respuesta = request switch
             {

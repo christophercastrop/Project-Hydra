@@ -74,6 +74,29 @@ public class AcabadoTooltipsYVeloTests : BunitContext
     }
 
     [Fact]
+    public void El_menu_compacto_conserva_el_rotulo_accesible_y_el_punto_de_asignaciones_pendientes()
+    {
+        var css = Leer("Components", "Layout", "NavMenu.razor.css");
+        const string fila = "html[data-menu-compacto] .barra-lateral .nav-fila";
+        string Regla(string selector) => Regex.Match(css, Regex.Escape(fila + selector) + @"\s*\{([^}]*)\}").Groups[1].Value;
+
+        Regla("[data-enlace=\"inbound-contratos\"] .nav-item-texto").Should()
+            .Contain("display: block").And.Contain("clip-path: inset(50%)");
+        Regla(" ::deep .nav-asignaciones-pendientes").Should()
+            .Contain("background: var(--color-primario-fondo)").And.NotMatchRegex(@"display\s*:\s*none");
+    }
+
+    [Fact]
+    public void El_tooltip_de_contratos_se_actualiza_al_cambiar_el_nombre_accesible_del_contador()
+    {
+        var js = Leer("wwwroot", "js", "menu-lateral.js");
+        js.Should().Contain("enlace.querySelector('.nav-asignaciones-pendientes')?.getAttribute('aria-label')")
+            .And.Contain("enlace.setAttribute('data-tooltip', pendientes ? `${texto} · ${pendientes}` : texto)");
+        js.Should().MatchRegex(@"closest\?\.\('\[data-enlace=""inbound-contratos""\]'\)[^{]*\{\s*actualizarTooltips\(\)");
+        js.Should().MatchRegex(@"\.observe\(document\.body,\s*\{[^}]*attributeFilter:\s*\[[^\]]*'aria-label'");
+    }
+
+    [Fact]
     public void La_hoja_global_del_tooltip_va_por_encima_de_modales_y_toasts_y_se_apaga_sin_movimiento()
     {
         var css = Leer("wwwroot", "css", "base.css");
