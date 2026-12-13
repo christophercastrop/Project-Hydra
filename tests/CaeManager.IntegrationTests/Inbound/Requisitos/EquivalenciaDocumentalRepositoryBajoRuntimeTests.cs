@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -77,6 +78,47 @@ public class EquivalenciaDocumentalRepositoryBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task La_consulta_bajo_runtime_distingue_el_tipo_archivado_en_cada_equivalencia_activa()
+    {
+        await using var escritura = Contexto(_tceX.Id, _usuarioX);
+        var otro = new TipoDocumento("Segundo certificado", null, false, 2, AmbitoAplicacion.Trabajador);
+        escritura.TiposDocumento.Add(otro);
+        await escritura.SaveChangesAsync();
+        var segunda = EquivalenciaDocumental.Crear(otro, _requisito);
+        escritura.EquivalenciasDocumentales.Add(segunda);
+        await escritura.SaveChangesAsync();
+
+        var certificado = await escritura.TiposDocumento.SingleAsync(t => t.Id == _certificado.Id);
+        certificado.Archivar(sustituto: null);
+        await escritura.SaveChangesAsync();
+        await ComprobarFilasAsync(propioArchivado: false);
+
+        var propio = await escritura.TiposDocumento.SingleAsync(t => t.Id == _requisito.TipoDocumentoId);
+        propio.Archivar(sustituto: null);
+        await escritura.SaveChangesAsync();
+        await ComprobarFilasAsync(propioArchivado: true);
+
+        async Task ComprobarFilasAsync(bool propioArchivado)
+        {
+            await using var lectura = Contexto(_tceX.Id, _usuarioX);
+            var consulta = new ObtenerEquivalenciasDocumentalesQueryHandler(
+                lectura, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+            var datos = await consulta.Handle(new(_requisito.Id), CancellationToken.None);
+
+            datos.Should().NotBeNull();
+            datos!.Activas.Should().HaveCount(2);
+            var primera = datos.Activas.Single(e => e.Id == _equivalencia);
+            primera.TipoRequisitoArchivado.Should().Be(propioArchivado);
+            primera.TipoEquivalenteArchivado.Should().BeTrue();
+            primera.SinEfectoPorTipoArchivado.Should().BeTrue();
+            var restante = datos.Activas.Single(e => e.Id == segunda.Id);
+            restante.TipoRequisitoArchivado.Should().Be(propioArchivado);
+            restante.TipoEquivalenteArchivado.Should().BeFalse();
+            restante.SinEfectoPorTipoArchivado.Should().Be(propioArchivado);
+        }
+    }
 
     [Fact]
     public async Task Un_alta_duplicada_activa_la_rechaza_el_indice_unico_y_el_repositorio_devuelve_false()

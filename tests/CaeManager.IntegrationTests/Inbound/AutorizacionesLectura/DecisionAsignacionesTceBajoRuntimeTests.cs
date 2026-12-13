@@ -318,6 +318,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
             ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
 
+        reclamacion.ParticipacionesSinValorar.Should().Be(1, "la segunda Participación sigue sin vínculo con un Tenant TEC");
         var empresa = reclamacion.EmpresasContratistas.Should().ContainSingle().Which;
         empresa.EmpresaContratistaId.Should().Be(_contratistaEnTce);
         if (propio)

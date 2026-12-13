@@ -28,8 +28,9 @@
     @if (_participacionesSinValorar > 0)
     {
         <BandaAccion Tono="TonoBanda.Advertencia">
-            <span data-pieza="sin-valorar">@(_participacionesSinValorar == 1
-                ? Textos["SinValorarUna"] : Textos["SinValorarVarias", _participacionesSinValorar])</span>
+            <span data-pieza="sin-valorar">
+                @(_participacionesSinValorar == 1 ? Textos["SinValorarUna"] : Textos["SinValorarVarias", _participacionesSinValorar])
+            </span>
         </BandaAccion>
     }
 

@@ -167,8 +167,9 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// <para>
 /// <b>Huecos declarados.</b> (1) Contacto: no hay en el modelo un contacto de reclamación de la Empresa contratista que el Tenant
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
-/// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
-/// requisito por sujeto y Participación vigente, como el informe. Sin vínculo único con el Tenant TEC solo se cuenta la
+/// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaContratistaId</c> para resolver el contacto.
+/// (2) Un «No aplica» vigente en todos los niveles deja el requisito cumplido y sin aviso.
+/// (3) La unidad es el requisito por sujeto y Participación vigente, como en el informe. Sin vínculo único con el Tenant TEC solo se cuenta la
 /// Participación como sin valorar, sin atribuir la fila a ninguna Empresa contratista. (4) Solo aparece el Trabajador con evidencia y
 /// asignación confirmada y vigente en el contrato de acceso.
 /// Con un <c>Dia</c> futuro se omiten los Trabajadores de un contrato que hoy aún no ha empezado, aunque ya esté vigente

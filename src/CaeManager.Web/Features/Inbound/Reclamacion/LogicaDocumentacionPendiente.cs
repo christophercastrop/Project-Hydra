@@ -5,9 +5,9 @@ namespace CaeManager.Web.Features.Inbound.Reclamacion;
 
 /// <summary>
 /// Lo que la pantalla «Documentación pendiente» hace con la respuesta de <see cref="ObtenerReclamacionRequisitosInboundQuery"/>
-/// antes de pintarla. La consulta devuelve la unidad «requisito por sujeto y contrato de acceso» (hueco 3 del selector): la misma
-/// Empresa contratista con dos contratos puede traer repetido un requisito, y a quien reclama le importa el documento, no el
-/// contrato. Aquí se deja una fila por documento; si una repetida está en tolerancia y la otra no, manda la que no lo está.
+/// antes de pintarla. La consulta devuelve un requisito por sujeto y Participación vigente. Si la misma Empresa
+/// contratista participa en varios contratos de acceso, la pantalla agrupa las filas repetidas de cada documento
+/// dentro de esa Empresa. Si una está en tolerancia y otra no, manda la que no lo está.
 /// </summary>
 public static class LogicaDocumentacionPendiente
 {

@@ -12,6 +12,69 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="Automatizaciones" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="BloqueosYRevocaciones" xml:space="preserve">
+    <value>Apagar una automatización no quita los bloqueos de acceso ni las revocaciones.</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="CambiarModo" xml:space="preserve">
+    <value>Cambiar modo</value>
+  </data>
+  <data name="CambiarModoCadena" xml:space="preserve">
+    <value>Cambiar modo de «{0}»</value>
+  </data>
+  <data name="NuevoModo" xml:space="preserve">
+    <value>Nuevo modo</value>
+  </data>
+  <data name="GuardarModo" xml:space="preserve">
+    <value>Guardar modo</value>
+  </data>
+  <data name="Apagar" xml:space="preserve">
+    <value>Apagar automatización</value>
+  </data>
+  <data name="CancelarEdicion" xml:space="preserve">
+    <value>Cancelar edición</value>
+  </data>
+  <data name="ModoGuardado" xml:space="preserve">
+    <value>Se ha guardado el modo de la automatización.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Otra persona cambió la configuración. No se guardó tu selección «{0}». Se muestra el modo actual.</value>
+  </data>
+  <data name="RolSoloLectura" xml:space="preserve">
+    <value>Tu rol solo permite consultar las automatizaciones.</value>
+  </data>
+  <data name="SesionPrivilegiadaSoloLectura" xml:space="preserve">
+    <value>Esta sesión privilegiada es de solo lectura.</value>
+  </data>
+  <data name="SinLineaInbound" xml:space="preserve">
+    <value>La contratación de Valida no está vigente para esta organización.</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>Ya no puedes cambiar las automatizaciones de esta organización. Pide al Administrador de la organización que revise tu acceso.</value>
+  </data>
+  <data name="SeleccionObsoleta" xml:space="preserve">
+    <value>La selección de esta pestaña ya no está vigente. Vuelve a cargar la página y comprueba la organización activa.</value>
+  </data>
+  <data name="OrganizacionSuspendida" xml:space="preserve">
+    <value>La organización está suspendida. Contacta con el soporte de TALVEG para solicitar la reactivación.</value>
+  </data>
+  <data name="SoloLecturaComercial" xml:space="preserve">
+    <value>La cuenta está en modo de solo lectura por un pago pendiente. Contacta con el soporte de TALVEG para regularizarlo.</value>
+  </data>
+  <data name="SinRespuesta" xml:space="preserve">
+    <value>No se recibió la respuesta. Revisa el modo actual y el historial antes de volver a guardar.</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>No se pudo guardar el modo de la automatización.</value>
+  </data>
+  <data name="ErrorRecarga" xml:space="preserve">
+    <value>No se pudo comprobar el modo actual. Vuelve a los cambios más recientes para actualizar los datos.</value>
+  </data>
   <data name="Titulo" xml:space="preserve">
     <value>Automatizaciones · Solo lectura</value>
   </data>

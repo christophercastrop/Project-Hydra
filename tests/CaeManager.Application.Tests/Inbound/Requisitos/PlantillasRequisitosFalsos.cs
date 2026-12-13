@@ -30,6 +30,7 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
 
     public List<ExcepcionRequisito> Excepciones { get; } = [];
     public List<EquivalenciaDocumental> Equivalencias { get; } = [];
+    public IQueryable<Guid> TiposDocumentoArchivadosIds { get; init; } = Array.Empty<Guid>().AsQueryable();
 
     public IQueryable<ExcepcionRequisito> ExcepcionesRequisito => new TestAsyncQueryable<ExcepcionRequisito>(Excepciones.AsQueryable());
 
