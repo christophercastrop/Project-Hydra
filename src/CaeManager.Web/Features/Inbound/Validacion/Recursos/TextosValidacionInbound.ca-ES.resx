@@ -432,4 +432,169 @@
   <data name="ErrorDeshacer" xml:space="preserve">
     <value>No s'ha pogut desfer: ja ha passat el termini.</value>
   </data>
+  <data name="DocumentosPorValidar" xml:space="preserve">
+    <value>Documents per validar</value>
+  </data>
+  <data name="ErrorCargaCola" xml:space="preserve">
+    <value>No s'ha pogut carregar la cua</value>
+  </data>
+  <data name="ColaNoDisponible" xml:space="preserve">
+    <value>La cua de validació no està disponible</value>
+  </data>
+  <data name="ColaNoDisponibleDetalle" xml:space="preserve">
+    <value>Encara no es poden consultar els documents per validar. Quan estiguin disponibles, apareixeran aquí.</value>
+  </data>
+  <data name="ColaVacia" xml:space="preserve">
+    <value>No et queda res per validar</value>
+  </data>
+  <data name="ColaVaciaDetalle" xml:space="preserve">
+    <value>Quan les Empreses contractistes pugin documents de la teva cartera, apareixeran aquí.</value>
+  </data>
+  <data name="SinResultadosCola" xml:space="preserve">
+    <value>Cap document no coincideix amb els filtres.</value>
+  </data>
+  <data name="SinResultadosColaDetalle" xml:space="preserve">
+    <value>Prova amb altres criteris o treu els filtres.</value>
+  </data>
+  <data name="LimpiarFiltros" xml:space="preserve">
+    <value>Netejar filtres</value>
+  </data>
+  <data name="FiltrarCola" xml:space="preserve">
+    <value>Filtrar: requeriment, titular, DNI/NIE, CIF o matrícula</value>
+  </data>
+  <data name="BuscarEnFiltro" xml:space="preserve">
+    <value>Cercar a {0}</value>
+  </data>
+  <data name="SinOpciones" xml:space="preserve">
+    <value>No hi ha cap opció que coincideixi.</value>
+  </data>
+  <data name="Antiguedad" xml:space="preserve">
+    <value>Antiguitat</value>
+  </data>
+  <data name="AntiguedadCola" xml:space="preserve">
+    <value>Antiguitat a la cua</value>
+  </data>
+  <data name="MenosDe24h" xml:space="preserve">
+    <value>Menys de 24 h</value>
+  </data>
+  <data name="UnoATresDias" xml:space="preserve">
+    <value>D'1 a 3 dies</value>
+  </data>
+  <data name="MasDeTresDias" xml:space="preserve">
+    <value>Més de 3 dies</value>
+  </data>
+  <data name="AgruparPor" xml:space="preserve">
+    <value>Agrupar per</value>
+  </data>
+  <data name="SinAgrupar" xml:space="preserve">
+    <value>Sense agrupar</value>
+  </data>
+  <data name="OrdenRequerimiento" xml:space="preserve">
+    <value>Per requeriment, després per Empresa contractista i per ordre de pujada</value>
+  </data>
+  <data name="OrdenEmpresaContratista" xml:space="preserve">
+    <value>Per Empresa contractista, després per requeriment i per ordre de pujada</value>
+  </data>
+  <data name="OrdenCentro" xml:space="preserve">
+    <value>Per Centre, després per requeriment, Empresa contractista i ordre de pujada</value>
+  </data>
+  <data name="OrdenEntidad" xml:space="preserve">
+    <value>Per Entitat, després per requeriment, Empresa contractista i ordre de pujada</value>
+  </data>
+  <data name="OrdenSinAgrupar" xml:space="preserve">
+    <value>Sense agrupar: per requeriment, Empresa contractista i ordre de pujada</value>
+  </data>
+  <data name="EmpezarValidacion" xml:space="preserve">
+    <value>Començar a validar</value>
+  </data>
+  <data name="EmpezarValidacionFiltrada" xml:space="preserve">
+    <value>Començar a validar ({0})</value>
+  </data>
+  <data name="UnDocumento" xml:space="preserve">
+    <value>1 document</value>
+  </data>
+  <data name="VariosDocumentos" xml:space="preserve">
+    <value>{0} documents</value>
+  </data>
+  <data name="Seleccionar" xml:space="preserve">
+    <value>Selecciona</value>
+  </data>
+  <data name="SeleccionarTitular" xml:space="preserve">
+    <value>Selecciona {0}</value>
+  </data>
+  <data name="ColumnaSubido" xml:space="preserve">
+    <value>Pujat</value>
+  </data>
+  <data name="FiltroCorrecto" xml:space="preserve">
+    <value>Tot correcte</value>
+  </data>
+  <data name="FiltroConErrores" xml:space="preserve">
+    <value>Amb errors</value>
+  </data>
+  <data name="FiltroSinDetectar" xml:space="preserve">
+    <value>Sense detectar</value>
+  </data>
+  <data name="LecturaCorrecta" xml:space="preserve">
+    <value>✓ Tot correcte</value>
+  </data>
+  <data name="LecturaUnError" xml:space="preserve">
+    <value>✕ 1 dada amb error</value>
+  </data>
+  <data name="LecturaVariosErrores" xml:space="preserve">
+    <value>✕ {0} dades amb error</value>
+  </data>
+  <data name="LecturaSinDetectar" xml:space="preserve">
+    <value>! {0} sense detectar</value>
+  </data>
+  <data name="AnadirAlLote" xml:space="preserve">
+    <value>Afegir al lot</value>
+  </data>
+  <data name="LoteExcluidoPorTipo" xml:space="preserve">
+    <value>No es valida per lots pel tipus de document ({0}), encara que la lectura sigui «Tot correcte». Sempre s'obre el document.</value>
+  </data>
+  <data name="LoteRequiereLecturaCorrecta" xml:space="preserve">
+    <value>Només es validen per lots els documents amb el resultat «Tot correcte» en la lectura amb IA.</value>
+  </data>
+  <data name="LoteDocumentoPropio" xml:space="preserve">
+    <value>No el pots validar: el vas pujar tu en nom de l'Empresa contractista.</value>
+  </data>
+  <data name="ValidacionEnLote" xml:space="preserve">
+    <value>Validació per lots</value>
+  </data>
+  <data name="UnSeleccionado" xml:space="preserve">
+    <value>1 seleccionat</value>
+  </data>
+  <data name="VariosSeleccionados" xml:space="preserve">
+    <value>{0} seleccionats</value>
+  </data>
+  <data name="MuestraLote" xml:space="preserve">
+    <value>S'obrirà 1 de cada {0} documents per revisar-lo ({1} en aquest lot). Màxim {2} per lot.</value>
+  </data>
+  <data name="TituloValidarLote" xml:space="preserve">
+    <value>Validar documents ({0})</value>
+  </data>
+  <data name="ConfirmarLote" xml:space="preserve">
+    <value>Es validaran els documents seleccionats ({0}), tots amb el resultat «Tot correcte» en la lectura. Se n'obrirà 1 de cada {1} per revisar-lo i s'enviarà l'avís a les Empreses contractistes quan acabi el termini per desfer l'acció.</value>
+  </data>
+  <data name="TopeLote" xml:space="preserve">
+    <value>Un lot admet com a màxim {0} documents.</value>
+  </data>
+  <data name="LoteNoDisponible" xml:space="preserve">
+    <value>La validació per lots encara no està disponible.</value>
+  </data>
+  <data name="UnDocumentoValidadoEnLote" xml:space="preserve">
+    <value>1 document validat en un lot</value>
+  </data>
+  <data name="DocumentosValidadosEnLote" xml:space="preserve">
+    <value>{0} documents validats en un lot</value>
+  </data>
+  <data name="DetalleLoteValidado" xml:space="preserve">
+    <value>S'obriran els documents de la mostra ({0}) per revisar-los. L'avís a les Empreses contractistes s'enviarà quan acabi el termini.</value>
+  </data>
+  <data name="LoteDeshecho" xml:space="preserve">
+    <value>Lot desfet: els documents tornen a la cua.</value>
+  </data>
+  <data name="ErrorDeshacerLote" xml:space="preserve">
+    <value>No s'ha pogut desfer el lot.</value>
+  </data>
 </root>

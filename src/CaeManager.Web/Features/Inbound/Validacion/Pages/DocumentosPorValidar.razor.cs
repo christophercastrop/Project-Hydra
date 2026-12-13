@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
 
@@ -58,7 +59,83 @@ public partial class DocumentosPorValidar
     private IReadOnlyList<(string Titulo, IReadOnlyList<DocumentoPorValidar> Documentos)> Grupos =>
         LogicaValidacionInbound.Agrupar(Visibles, _agrupar);
 
-    private string TextoEmpezar => HayFiltrosActivos && HayDatos ? $"Empezar a validar ({Visibles.Count})" : "Empezar a validar";
+    private string TituloPagina => $"{TextosValidacion["DocumentosPorValidar"]} — {Marca.Nombre}";
+
+    private string TextoEmpezar => HayFiltrosActivos && HayDatos
+        ? TextosValidacion["EmpezarValidacionFiltrada", Visibles.Count]
+        : TextosValidacion["EmpezarValidacion"];
+
+    private string SubtituloCola => _agrupar switch
+    {
+        AgrupacionCola.Requerimiento => TextosValidacion["OrdenRequerimiento"],
+        AgrupacionCola.EmpresaContratista => TextosValidacion["OrdenEmpresaContratista"],
+        AgrupacionCola.Centro => TextosValidacion["OrdenCentro"],
+        AgrupacionCola.Entidad => TextosValidacion["OrdenEntidad"],
+        _ => TextosValidacion["OrdenSinAgrupar"]
+    };
+
+    private string TextoAgrupacion(AgrupacionCola agrupacion) => agrupacion switch
+    {
+        AgrupacionCola.Requerimiento => TextosValidacion["Requerimiento"],
+        AgrupacionCola.EmpresaContratista => TextosValidacion["EmpresaContratista"],
+        AgrupacionCola.Centro => TextosValidacion["Centro"],
+        AgrupacionCola.Entidad => TextosValidacion["Entidad"],
+        _ => TextosValidacion["SinAgrupar"]
+    };
+
+    // Se traduce el rótulo una vez formado el grupo para conservar su clave y su orden.
+    private string TituloGrupo(string titulo, DocumentoPorValidar primero) => _agrupar switch
+    {
+        AgrupacionCola.Entidad => TextoEntidad(primero.Entidad, plural: true),
+        AgrupacionCola.Centro => TextoCentros(primero.Centros),
+        _ => titulo
+    };
+
+    private string TextoDocumentos(int cantidad) => cantidad == 1
+        ? TextosValidacion["UnDocumento"]
+        : TextosValidacion["VariosDocumentos", cantidad];
+
+    private string TextoEntidad(EntidadValidable entidad, bool plural = false) => entidad switch
+    {
+        EntidadValidable.Empresa => TextosValidacion["EtiquetaEmpresa"],
+        EntidadValidable.Trabajador => plural ? TextosValidacion["Trabajadores"] : TextosValidacion["EtiquetaTrabajador"],
+        _ => plural ? TextosValidacion["Vehiculos"] : TextosValidacion["Vehiculo"]
+    };
+
+    private string TextoCentros(IReadOnlyList<string> centros) => centros.Count > 1
+        ? TextosValidacion["VariosCentros", centros.Count]
+        : LogicaValidacionInbound.TextoCentros(centros);
+
+    private string TextoFiltroLectura(ResultadoLectura resultado) => resultado switch
+    {
+        ResultadoLectura.Correcto => TextosValidacion["FiltroCorrecto"],
+        ResultadoLectura.ConError => TextosValidacion["FiltroConErrores"],
+        _ => TextosValidacion["FiltroSinDetectar"]
+    };
+
+    private string TextoLectura(DocumentoPorValidar documento) => documento.Lectura switch
+    {
+        ResultadoLectura.Correcto => TextosValidacion["LecturaCorrecta"],
+        ResultadoLectura.ConError when documento.DatosAfectados == 1 => TextosValidacion["LecturaUnError"],
+        ResultadoLectura.ConError => TextosValidacion["LecturaVariosErrores", documento.DatosAfectados],
+        _ when documento.DatosAfectados == 0 => TextosValidacion["SinLecturaIa"],
+        _ => TextosValidacion["LecturaSinDetectar", documento.DatosAfectados]
+    };
+
+    private string TituloCasilla(DocumentoPorValidar documento, string? motivo)
+    {
+        if (motivo is null)
+            return TextosValidacion["AnadirAlLote"];
+        if (!string.IsNullOrWhiteSpace(documento.ExclusionLote))
+            return TextosValidacion["LoteExcluidoPorTipo", documento.ExclusionLote];
+        if (documento.Lectura != ResultadoLectura.Correcto)
+            return TextosValidacion["LoteRequiereLecturaCorrecta"];
+        return documento.Propio ? TextosValidacion["LoteDocumentoPropio"] : motivo;
+    }
+
+    private string TextoLoteValidado(int cantidad) => cantidad == 1
+        ? TextosValidacion["UnDocumentoValidadoEnLote"]
+        : TextosValidacion["DocumentosValidadosEnLote", cantidad];
 
     private IReadOnlyList<OpcionEstado> OpcionesRequerimiento => Distintas(d => d.Requerimiento);
     private IReadOnlyList<OpcionEstado> OpcionesEmpresa => Distintas(d => d.EmpresaContratista);
@@ -67,16 +144,16 @@ public partial class DocumentosPorValidar
         _cola is null ? [] : [.. _cola.Documentos.SelectMany(d => d.Centros).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Select(c => new OpcionEstado(c, c))];
 
     private IReadOnlyList<OpcionEstado> OpcionesEntidad =>
-        [.. Enum.GetValues<EntidadValidable>().Select(e => new OpcionEstado(e.ToString(), LogicaValidacionInbound.TextoPlural(e)))];
+        [.. Enum.GetValues<EntidadValidable>().Select(e => new OpcionEstado(e.ToString(), TextoEntidad(e, plural: true)))];
 
     private IReadOnlyList<OpcionEstado> OpcionesLectura =>
-        [.. Enum.GetValues<ResultadoLectura>().Select(r => new OpcionEstado(r.ToString(), LogicaValidacionInbound.TextoLecturaGeneral(r)))];
+        [.. Enum.GetValues<ResultadoLectura>().Select(r => new OpcionEstado(r.ToString(), TextoFiltroLectura(r)))];
 
-    private static readonly IReadOnlyList<OpcionFranjaEstado> OpcionesTramo =
+    private IReadOnlyList<OpcionFranjaEstado> OpcionesTramo =>
     [
-        new(LogicaValidacionInbound.Texto(TramoAntiguedad.MenosDe24h), TonoBadge.Exito, nameof(TramoAntiguedad.MenosDe24h)),
-        new(LogicaValidacionInbound.Texto(TramoAntiguedad.UnoATresDias), TonoBadge.Advertencia, nameof(TramoAntiguedad.UnoATresDias)),
-        new(LogicaValidacionInbound.Texto(TramoAntiguedad.MasDeTresDias), TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
+        new(TextosValidacion["MenosDe24h"], TonoBadge.Exito, nameof(TramoAntiguedad.MenosDe24h)),
+        new(TextosValidacion["UnoATresDias"], TonoBadge.Advertencia, nameof(TramoAntiguedad.UnoATresDias)),
+        new(TextosValidacion["MasDeTresDias"], TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
     ];
 
     private IReadOnlyDictionary<string, int> RecuentosTramo
@@ -186,7 +263,7 @@ public partial class DocumentosPorValidar
         var tope = _cola?.TopeLote ?? 0;
         if (tope > 0 && _marcados.Count >= tope)
         {
-            Toast.Mostrar($"Un lote admite como máximo {tope} documentos.");
+            Toast.Mostrar(TextosValidacion["TopeLote", tope]);
             return;
         }
 
@@ -210,7 +287,7 @@ public partial class DocumentosPorValidar
 
             var respuesta = await Servicio.ValidarLoteAsync(ids);
             if (!respuesta.Disponible)
-                Toast.Mostrar("La validación en lote no está disponible todavía.");
+                Toast.Mostrar(TextosValidacion["LoteNoDisponible"]);
             else if (respuesta.Mensaje is not null)
                 Toast.Mostrar(respuesta.Mensaje);
             else if (respuesta.Valor is { } lote)
@@ -232,7 +309,7 @@ public partial class DocumentosPorValidar
         if (_loteHecho is not { } lote) return;
         var respuesta = await Servicio.DeshacerLoteAsync(lote.LoteId);
         _loteHecho = null;
-        Toast.Mostrar(respuesta.Aceptada ? "Lote deshecho: los documentos vuelven a la cola." : respuesta.Mensaje ?? "No se pudo deshacer el lote.");
+        Toast.Mostrar(respuesta.Aceptada ? TextosValidacion["LoteDeshecho"] : respuesta.Mensaje ?? TextosValidacion["ErrorDeshacerLote"]);
         await CargarAsync();
     }
 
