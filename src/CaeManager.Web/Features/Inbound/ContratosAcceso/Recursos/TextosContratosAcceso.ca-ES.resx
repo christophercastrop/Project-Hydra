@@ -1230,7 +1230,10 @@
   <data name="ToastAltaAgrupada" xml:space="preserve">
     <value>S’han donat d’alta {0} contractes d’accés.</value>
   </data>
+  <data name="AltaCentroOEmpresaNoEncontrados" xml:space="preserve">
+    <value>No trobem el Centre de treball o l’Empresa contractista seleccionats.</value>
+  </data>
   <data name="AltaConfirmacionIncierta" xml:space="preserve">
-    <value>No s’ha pogut confirmar l’alta. Revisa la llista de contractes abans de repetir-la.</value>
+    <value>No s’ha pogut confirmar l’alta. Tanca el formulari i revisa la llista de contractes abans d’iniciar una altra alta.</value>
   </data>
 </root>

@@ -19,7 +19,7 @@
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
                   TextoSiguiente="@Textos["BotonContinuar"]" TextoAtras="@Textos["BotonAtras"]" TextoCancelar="@Textos["BotonCancelar"]"
                   TextoGuardar="@TextoGuardar" TextoGuardarYTerminar="@TextoGuardar"
-                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeError"
+                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(AvisoIncertidumbre ?? _mensajeError)"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
     @if (_cargandoOpciones)
     {
@@ -199,6 +199,7 @@
 
     [Parameter] public EventCallback<Guid> OnCreado { get; set; }
     [Parameter] public EventCallback<int> OnCreados { get; set; }
+    [Parameter] public EventCallback OnConfirmacionIncierta { get; set; }
 
     private IReadOnlyList<PasoDefinicion> _pasos = [];
     private IReadOnlyList<EmpresaContratistaOpcionDto> _empresas = [];
@@ -230,6 +231,8 @@
     private bool _finNoValido;
     private bool _cargandoOpciones;
     private bool _guardando;
+    private bool _confirmacionIncierta;
+    private string? AvisoIncertidumbre => _confirmacionIncierta ? Textos["AltaConfirmacionIncierta"].Value : null;
     private bool _eraVisible;
     private bool _altaEmpresaEnCurso;
     private bool _avisoAltaEmpresaSinTerminar;
@@ -270,6 +273,7 @@
         _paso = PasoEmpresa;
         _completados.Clear();
         _errores.Clear();
+        _confirmacionIncierta = false;
         _mensajeError = null;
         _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
         _centroId = Origen?.Contrato.CentroId.ToString() ?? string.Empty;
@@ -348,9 +352,9 @@
 
     // «Dar de alta» desde cualquier paso: necesita lo mismo que el comando (Empresa contratista con su contacto, Centro y fecha de
     // inicio). El contacto no frena «Continuar»: como el resto de lo obligatorio del alta, se exige al dar de alta.
-    private string? MotivoGuardar => _altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
+    private string? MotivoGuardar => AvisoIncertidumbre ?? (_altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
         : SuperaMaximo ? AvisoMaximo
-        : EmpresaElegida && ContactoCompleto && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value;
+        : EmpresaElegida && ContactoCompleto && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value);
 
     private bool EmpresaElegida => Guid.TryParse(_empresaId, out _);
 
@@ -423,12 +427,16 @@
         ElegirEmpresa(empresa.Id.ToString());
         _avisoAltaEmpresaSinTerminar = false;
         _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId));
-        Toasts.Mostrar(Textos[empresa.Reutilizada ? "AltaEmpresaReutilizada" : "AltaEmpresaCreada", empresa.RazonSocial], TonoToast.Exito);
+        Toasts.Mostrar(empresa.Reutilizada ? Textos["AltaEmpresaReutilizada", empresa.RazonSocial]
+            : Textos["AltaEmpresaCreada", empresa.RazonSocial], TonoToast.Exito);
         await SiguienteAsync();
     }
 
     private async Task GuardarAsync()
     {
+        if (_confirmacionIncierta)
+            return;
+
         // Desde el paso 1, «Dar de alta contrato de acceso» tampoco deja atrás una Empresa contratista escrita sin dar de alta.
         if (!PuedeSalirDelPaso())
             return;
@@ -488,6 +496,8 @@
                     _mensajeError = Textos["AltaFalloCentro", nombre];
                     _paso = PasoContrato;
                 }
+                else if (agrupada.Error.Codigo == "ContratoAcceso.CentroNoEncontrado")
+                    _mensajeError = Textos["AltaCentroOEmpresaNoEncontrados"];
                 else
                     _mensajeError = agrupada.Error.Mensaje;
                 return;
@@ -504,7 +514,9 @@
         }
         catch (CaeManager.Application.Common.ConfirmacionDeComandoInciertaException)
         {
-            _mensajeError = Textos["AltaConfirmacionIncierta"];
+            // La recarga puede adelantarse al COMMIT. El formulario queda bloqueado hasta una apertura nueva.
+            _confirmacionIncierta = true;
+            await OnConfirmacionIncierta.InvokeAsync();
         }
         catch (ValidationException ex)
         {

@@ -69,13 +69,9 @@ public sealed class CrearContratosAccesoCommandHandler(
         {
             foreach (var (id, indice) in centros)
             {
-                var creado = await alta.Handle(request.Primero with { CentroId = id }, ct);
-                if (creado.EsExitoso)
-                    continue;
-
-                return Result.Fallo(creado.Error.Codigo is "ContratoAcceso.CentroNoEncontrado" or "ContratoAcceso.CentroNoPerteneceACliente"
-                    ? CrearContratosAccesoCommand.FalloEnCentro(indice, creado.Error)
-                    : creado.Error);
+                var creado = await alta.CrearAsync(request.Primero with { CentroId = id }, indice, ct);
+                if (creado.EsFallido)
+                    return Result.Fallo(creado.Error);
             }
             return Result.Exito();
         }, cancellationToken);

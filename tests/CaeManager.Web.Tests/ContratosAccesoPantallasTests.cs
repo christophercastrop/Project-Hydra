@@ -120,6 +120,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         /// <summary>Lo que responde CrearContratoAccesoCommand: por defecto, el contrato creado. Puede lanzar, como el pipeline.</summary>
         public Func<CrearContratoAccesoCommand, Result<Guid>> RespuestaCrear { get; init; } = _ => Result.Exito(ContratoId);
         public Result<int> RespuestaAgrupada { get; init; } = Result.Exito(2);
+        public bool ConfirmacionAltaIncierta { get; init; }
         public IReadOnlyList<CentroParaAltaContratoAccesoDto> CentrosAlta { get; init; } =
             [new(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.")];
         public ListaSegura<object> Enviadas { get; } = [];
@@ -164,6 +165,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 FijarCondicionesContratoAccesoCommand c => RespuestaCondiciones(c),
                 ObtenerEmpresasContratistasQuery => EmpresasContratistas,
                 DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
+                CrearContratoAccesoCommand or CrearContratosAccesoCommand when ConfirmacionAltaIncierta =>
+                    throw new ConfirmacionDeComandoInciertaException(new TimeoutException()),
                 CrearContratoAccesoCommand c => RespuestaCrear(c),
                 CrearContratosAccesoCommand => RespuestaAgrupada,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
@@ -1383,6 +1386,109 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 .Contain(m => m.Mensaje == "Se han dado de alta 2 contratos de acceso.");
         }, espera);
         mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().BeEmpty();
+    }
+
+    private static CentroParaAltaContratoAccesoDto[] DosCentros() =>
+    [
+        new(CentroId, "Planta norte", ClienteId, "Logística Delta"),
+        new(CentroSurId, "Planta sur", ClienteId, "Logística Delta"),
+    ];
+
+    private static Task MarcarSurAsync(IRenderedComponent<ContratosAccesoLista> cut) =>
+        cut.Find($".lista-seleccion-multiple input[id$='{CentroSurId}']").ChangeAsync(new ChangeEventArgs { Value = true });
+
+    // Invoca el formulario sin pasar por la deshabilitación del botón ni por la guarda de DrawerFormulario.
+    private static Task ForzarGuardadoAltaAsync(IRenderedComponent<ContratosAccesoLista> cut) =>
+        cut.InvokeAsync(() => cut.FindComponent<AltaContratoAccesoDrawer>().FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
+
+    [Fact]
+    public async Task El_rechazo_comun_del_alta_agrupada_conserva_las_dos_posibilidades_sin_senalar_un_Centro()
+    {
+        var cut = await AbrirAltaAsync(new MediadorDePrueba
+        {
+            CentrosAlta = DosCentros(),
+            RespuestaAgrupada = Result.Fallo<int>(Error.Crear("ContratoAcceso.CentroNoEncontrado", "Error de prueba")),
+        });
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        await MarcarSurAsync(cut);
+        await BotonPie(cut, "Dar de alta 2 contratos de acceso").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should()
+            .Contain("No encontramos el Centro de trabajo o la Empresa contratista seleccionados.")
+            .And.NotContain("«Planta"), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task El_maximo_cuenta_el_primer_Centro_y_al_superarlo_avisa_deshabilita_y_rechaza_el_envio()
+    {
+        const int maximo = CrearContratosAccesoCommand.MaximoCentros;
+        var adicionales = Enumerable.Range(1, maximo).Select(i =>
+            new CentroParaAltaContratoAccesoDto(Guid.NewGuid(), $"Nave {i}", ClienteId, "Logística Delta")).ToArray();
+        var mediador = new MediadorDePrueba
+        {
+            CentrosAlta = [new(CentroId, "Planta norte", ClienteId, "Logística Delta"), .. adicionales],
+        };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        var selector = cut.FindComponent<SelectorMultiple>();
+        foreach (var centro in adicionales[..^1])
+            await cut.InvokeAsync(() => selector.Instance.OnAlternar.InvokeAsync((centro.Id, true)));
+
+        var aviso = $"Puedes elegir hasta {maximo} Centros por alta.";
+        cut.Find("[role=dialog]").TextContent.Should().NotContain(aviso);
+        BotonPie(cut, $"Dar de alta {maximo} contratos de acceso").HasAttribute("disabled").Should().BeFalse();
+        await cut.InvokeAsync(() => selector.Instance.OnAlternar.InvokeAsync((adicionales[^1].Id, true)));
+        cut.Find("[role=dialog] .campo-mensaje-error[role=alert]").TextContent.Should().Contain(aviso);
+        BotonPie(cut, $"Dar de alta {maximo + 1} contratos de acceso").HasAttribute("disabled").Should().BeTrue();
+        await ForzarGuardadoAltaAsync(cut);
+        mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().BeEmpty();
+        mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_reabrir_el_alta_no_quedan_Centros_marcados_del_envio_anterior()
+    {
+        var mediador = new MediadorDePrueba { CentrosAlta = DosCentros() };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        await MarcarSurAsync(cut);
+        await BotonPie(cut, "Dar de alta 2 contratos de acceso").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty(), TimeSpan.FromSeconds(5));
+
+        await BotonPie(cut, "Dar de alta").ClickAsync(new MouseEventArgs());
+        // Antes de volver a elegir el primer Centro, pues cambiarlo también borra los marcados.
+        cut.WaitForAssertion(() => BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue(),
+            TimeSpan.FromSeconds(5));
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        cut.FindComponent<SelectorMultiple>().Instance.Seleccionados.Should().BeEmpty();
+        await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().ContainSingle();
+        mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_confirmacion_incierta_recarga_la_lista_y_bloquea_el_reenvio_del_formulario(bool agrupada)
+    {
+        var mediador = new MediadorDePrueba { CentrosAlta = DosCentros(), ConfirmacionAltaIncierta = true };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        if (agrupada)
+            await MarcarSurAsync(cut);
+        var boton = agrupada ? "Dar de alta 2 contratos de acceso" : "Dar de alta contrato de acceso";
+        var lecturas = mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count();
+        await BotonPie(cut, boton).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count().Should().BeGreaterThan(lecturas);
+            cut.Find("[role=dialog]").TextContent.Should().Contain("No se ha podido confirmar el alta");
+            BotonPie(cut, boton).HasAttribute("disabled").Should().BeTrue();
+        }, TimeSpan.FromSeconds(5));
+        await ForzarGuardadoAltaAsync(cut);
+        mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().HaveCount(agrupada ? 0 : 1);
+        mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().HaveCount(agrupada ? 1 : 0);
     }
 
     // Revisión Codex 6.3 de la PR #528: el contacto es de la Empresa contratista elegida. Si se cambia por otra, el nombre y el

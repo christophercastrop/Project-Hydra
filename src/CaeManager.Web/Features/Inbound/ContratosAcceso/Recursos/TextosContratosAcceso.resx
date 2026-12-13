@@ -1230,7 +1230,10 @@
   <data name="ToastAltaAgrupada" xml:space="preserve">
     <value>Se han dado de alta {0} contratos de acceso.</value>
   </data>
+  <data name="AltaCentroOEmpresaNoEncontrados" xml:space="preserve">
+    <value>No encontramos el Centro de trabajo o la Empresa contratista seleccionados.</value>
+  </data>
   <data name="AltaConfirmacionIncierta" xml:space="preserve">
-    <value>No se ha podido confirmar el alta. Revisa la lista de contratos antes de repetirla.</value>
+    <value>No se ha podido confirmar el alta. Cierra el formulario y revisa la lista de contratos antes de iniciar otra alta.</value>
   </data>
 </root>

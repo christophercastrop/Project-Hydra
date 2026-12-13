@@ -85,7 +85,10 @@ public class CrearContratoAccesoCommandHandler(
     ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
-    public async Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
+        CrearAsync(request, null, cancellationToken);
+
+    internal async Task<Result<Guid>> CrearAsync(CrearContratoAccesoCommand request, int? indiceEnGrupo, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
@@ -94,6 +97,10 @@ public class CrearContratoAccesoCommandHandler(
         // Empresa contratista: la respuesta no sirve de oráculo de qué Empresas o Centros hay en el Tenant ni fuera del
         // alcance del actor.
         var noEncontrado = ContratoAccesoErrores.CentroNoEncontrado;
+
+        // Solo los rechazos del propio Centro señalan su posición en el alta agrupada.
+        Result<Guid> RechazarCentro(Error error) => Result.Fallo<Guid>(indiceEnGrupo is { } indice
+            ? CrearContratosAccesoCommand.FalloEnCentro(indice, error) : error);
 
         if (!await ContratoAccesoAutorizacion.VisibleAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(noEncontrado);
@@ -104,14 +111,14 @@ public class CrearContratoAccesoCommandHandler(
             .FirstOrDefaultAsync(cancellationToken);
 
         if (centro is null)
-            return Result.Fallo<Guid>(noEncontrado);
+            return RechazarCentro(noEncontrado);
 
         if (centro.ClienteId != request.ClienteEmpresarialId)
         {
             // Decir «no pertenece» de un Centro cuyo Cliente empresarial no ves confirmaría que ese Centro existe.
             if (!await ContratoAccesoAutorizacion.VisibleAsync(centro.ClienteId, alcanceDatos, cancellationToken))
-                return Result.Fallo<Guid>(noEncontrado);
-            return Result.Fallo<Guid>(Error.Crear(
+                return RechazarCentro(noEncontrado);
+            return RechazarCentro(Error.Crear(
                 "ContratoAcceso.CentroNoPerteneceACliente", "Este Centro de trabajo no pertenece al Cliente seleccionado."));
         }
 

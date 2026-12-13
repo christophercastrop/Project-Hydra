@@ -191,6 +191,31 @@ public class ContratoAccesoAutorizacionTests
         transaccion.Deshechas.Should().Be(3);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_alta_agrupada_no_atribuye_a_un_Centro_el_rechazo_de_una_Empresa_comun(bool empresaContratistaDeBaja)
+    {
+        var sur = new Centro(_cliente.Id, _cliente.Id, "Planta sur");
+        _centros.ListaCentros.Add(sur);
+        if (empresaContratistaDeBaja)
+            _contratista.MarcarComoEliminado(_usuario);
+        var cartera = empresaContratistaDeBaja ? AlcanceSinAcceso(_cliente.Id) : AlcanceSinAcceso();
+        var alta = AltaAgrupada(_centro.Id, sur.Id);
+        var transaccion = new TransaccionDeComandoFalsa();
+
+        var individual = await Crear(cartera).Handle(alta.Primero, CancellationToken.None);
+        var agrupada = await CrearAgrupada(transaccion, cartera).Handle(alta, CancellationToken.None);
+
+        individual.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
+        individual.Error.Mensaje.Should().Be("No encontramos el Centro de trabajo o la Empresa contratista seleccionados.");
+        agrupada.Error.Codigo.Should().Be(individual.Error.Codigo);
+        agrupada.Error.Mensaje.Should().Be(individual.Error.Mensaje);
+        CrearContratosAccesoCommand.IndiceDelFallo(agrupada.Error).Should().BeNull();
+        transaccion.Deshechas.Should().Be(1);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task Dos_Clientes_empresariales_visibles_no_se_pueden_mezclar()
     {
