@@ -69,4 +69,367 @@
   <data name="ValidarBajoImpersonacion" xml:space="preserve">
     <value>Mentre actues en nom d'un altre usuari no es pot validar. Rebutjar continua disponible.</value>
   </data>
+  <data name="Validacion" xml:space="preserve">
+    <value>Validació</value>
+  </data>
+  <data name="Posicion" xml:space="preserve">
+    <value>{0} de {1}</value>
+  </data>
+  <data name="Anterior" xml:space="preserve">
+    <value>Anterior (K)</value>
+  </data>
+  <data name="Siguiente" xml:space="preserve">
+    <value>Següent (J)</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No s'ha pogut carregar el document</value>
+  </data>
+  <data name="ReintentoCarga" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="ColaTerminada" xml:space="preserve">
+    <value>No et queda res per validar</value>
+  </data>
+  <data name="ColaTerminadaDetalle" xml:space="preserve">
+    <value>Has acabat la cua. Si les Empreses contractistes pugen més documents de la teva cartera, apareixeran a Documents per validar.</value>
+  </data>
+  <data name="VolverACola" xml:space="preserve">
+    <value>Tornar a Documents per validar</value>
+  </data>
+  <data name="DocumentoNoDisponible" xml:space="preserve">
+    <value>El document no està disponible</value>
+  </data>
+  <data name="DocumentoNoDisponibleDetalle" xml:space="preserve">
+    <value>Encara no es pot obrir el document per validar-lo, o ja l'ha resolt una altra persona.</value>
+  </data>
+  <data name="PorValidar" xml:space="preserve">
+    <value>{0} per validar</value>
+  </data>
+  <data name="Correctos" xml:space="preserve">
+    <value>{0} correctes</value>
+  </data>
+  <data name="SinDetectar" xml:space="preserve">
+    <value>{0} sense detectar</value>
+  </data>
+  <data name="ConErrores" xml:space="preserve">
+    <value>{0} amb errors</value>
+  </data>
+  <data name="HechosHoy" xml:space="preserve">
+    <value>Avui en portes {0}</value>
+  </data>
+  <data name="Pendientes" xml:space="preserve">
+    <value>Pendents</value>
+  </data>
+  <data name="Buscar" xml:space="preserve">
+    <value>Cercar</value>
+  </data>
+  <data name="BuscarPendientes" xml:space="preserve">
+    <value>Cercar entre els pendents</value>
+  </data>
+  <data name="EntidadPendientes" xml:space="preserve">
+    <value>Entitat dels pendents</value>
+  </data>
+  <data name="SinCoincidencias" xml:space="preserve">
+    <value>No hi ha cap coincidència entre els pendents.</value>
+  </data>
+  <data name="Requerimiento" xml:space="preserve">
+    <value>Requeriment</value>
+  </data>
+  <data name="Titular" xml:space="preserve">
+    <value>Titular</value>
+  </data>
+  <data name="Entidad" xml:space="preserve">
+    <value>Entitat</value>
+  </data>
+  <data name="EmpresaContratista" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="Subido" xml:space="preserve">
+    <value>Pujat a TALVEG</value>
+  </data>
+  <data name="Documento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="Correcto" xml:space="preserve">
+    <value>Correcte</value>
+  </data>
+  <data name="ConError" xml:space="preserve">
+    <value>Amb error</value>
+  </data>
+  <data name="Pagina" xml:space="preserve">
+    <value>Pàg. {0}</value>
+  </data>
+  <data name="VersionAnterior" xml:space="preserve">
+    <value>Versió anterior del {0}: {1}.</value>
+  </data>
+  <data name="VolverAlActual" xml:space="preserve">
+    <value>Tornar al document actual</value>
+  </data>
+  <data name="DatosAVerificar" xml:space="preserve">
+    <value>Dades que cal verificar</value>
+  </data>
+  <data name="CriterioAceptacion" xml:space="preserve">
+    <value>Criteri d'acceptació</value>
+  </data>
+  <data name="VerMenos" xml:space="preserve">
+    <value>Veure menys</value>
+  </data>
+  <data name="VerTodo" xml:space="preserve">
+    <value>Veure-ho tot</value>
+  </data>
+  <data name="Ficha" xml:space="preserve">
+    <value>Fitxa a TALVEG</value>
+  </data>
+  <data name="NoDetectado" xml:space="preserve">
+    <value>No detectat</value>
+  </data>
+  <data name="LecturaIa" xml:space="preserve">
+    <value>Lectura amb IA</value>
+  </data>
+  <data name="Historial" xml:space="preserve">
+    <value>Historial ({0})</value>
+  </data>
+  <data name="SinAnteriores" xml:space="preserve">
+    <value>Aquest document no té versions anteriors.</value>
+  </data>
+  <data name="VerActual" xml:space="preserve">
+    <value>Veure l'actual</value>
+  </data>
+  <data name="VerDocumento" xml:space="preserve">
+    <value>Veure aquest document</value>
+  </data>
+  <data name="Veredicto" xml:space="preserve">
+    <value>Veredicte</value>
+  </data>
+  <data name="Fechas" xml:space="preserve">
+    <value>Dates</value>
+  </data>
+  <data name="Emision" xml:space="preserve">
+    <value>Emissió</value>
+  </data>
+  <data name="Vencimiento" xml:space="preserve">
+    <value>Venciment</value>
+  </data>
+  <data name="Vigencia" xml:space="preserve">
+    <value>(vigència de {0})</value>
+  </data>
+  <data name="Origen" xml:space="preserve">
+    <value>Origen</value>
+  </data>
+  <data name="OtrosDestinos" xml:space="preserve">
+    <value>També és vàlid per a</value>
+  </data>
+  <data name="MotivoRechazo" xml:space="preserve">
+    <value>Motiu de rebuig</value>
+  </data>
+  <data name="QueCorregir" xml:space="preserve">
+    <value>Què ha de corregir (ho veurà l'Empresa contractista)</value>
+  </data>
+  <data name="QueFalta" xml:space="preserve">
+    <value>Què falta</value>
+  </data>
+  <data name="QueCompletar" xml:space="preserve">
+    <value>Què ha de completar (ho veurà l'Empresa contractista)</value>
+  </data>
+  <data name="AvisoIncompleto" xml:space="preserve">
+    <value>El requeriment queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
+  </data>
+  <data name="PropuestaIa" xml:space="preserve">
+    <value>Proposta de la IA</value>
+  </data>
+  <data name="DecisionPropuesta" xml:space="preserve">
+    <value>La decisió és teva i es registra juntament amb la proposta.</value>
+  </data>
+  <data name="Validar" xml:space="preserve">
+    <value>Validar</value>
+  </data>
+  <data name="Rechazar" xml:space="preserve">
+    <value>Rebutjar</value>
+  </data>
+  <data name="MarcarIncompleto" xml:space="preserve">
+    <value>Marcar com a incomplet</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancel·lar</value>
+  </data>
+  <data name="RechazadoOIncompleto" xml:space="preserve">
+    <value>Rebutjat o incomplet</value>
+  </data>
+  <data name="CuandoRechazar" xml:space="preserve">
+    <value>: el document no és vàlid (il·legible, equivocat, amb dades errònies o fora de vigència). L'Empresa contractista n'ha de pujar un altre.</value>
+  </data>
+  <data name="CuandoMarcarIncompleto" xml:space="preserve">
+    <value>: el document pujat és correcte, però hi falta alguna cosa (una pàgina, la signatura o el segell, un annex). El requeriment queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
+  </data>
+  <data name="PasarAlSiguiente" xml:space="preserve">
+    <value>En acabar, passar al següent</value>
+  </data>
+  <data name="Atajos" xml:space="preserve">
+    <value>Dreceres (?)</value>
+  </data>
+  <data name="SiguienteDetalle" xml:space="preserve">
+    <value>Següent: {0}</value>
+  </data>
+  <data name="RevisarLectura" xml:space="preserve">
+    <value>Revisa el que ha detectat la lectura abans de validar.</value>
+  </data>
+  <data name="ConfirmarValidacion" xml:space="preserve">
+    <value>Prem Validar per confirmar o Esc per cancel·lar.</value>
+  </data>
+  <data name="AtajosTeclado" xml:space="preserve">
+    <value>Dreceres de teclat</value>
+  </data>
+  <data name="Espacio" xml:space="preserve">
+    <value>Espai</value>
+  </data>
+  <data name="AtajoValidar" xml:space="preserve">
+    <value>Validar (si hi ha errors o alguna dada sense detectar, demana confirmació)</value>
+  </data>
+  <data name="AtajoRechazar" xml:space="preserve">
+    <value>Rebutjar (torna a prémer R per confirmar)</value>
+  </data>
+  <data name="AtajoIncompleto" xml:space="preserve">
+    <value>Marcar com a incomplet (torna a prémer I per confirmar)</value>
+  </data>
+  <data name="AtajoEmision" xml:space="preserve">
+    <value>Anar a la data d'emissió</value>
+  </data>
+  <data name="AtajoNavegar" xml:space="preserve">
+    <value>Següent i anterior</value>
+  </data>
+  <data name="AtajoAyuda" xml:space="preserve">
+    <value>Veure aquestes dreceres</value>
+  </data>
+  <data name="AtajoCancelar" xml:space="preserve">
+    <value>Cancel·lar el que estiguis fent</value>
+  </data>
+  <data name="MotivoIlegible" xml:space="preserve">
+    <value>Document il·legible</value>
+  </data>
+  <data name="MotivoEquivocado" xml:space="preserve">
+    <value>Document equivocat</value>
+  </data>
+  <data name="MotivoDatos" xml:space="preserve">
+    <value>Dades errònies</value>
+  </data>
+  <data name="MotivoFueraVigencia" xml:space="preserve">
+    <value>Fora de vigència</value>
+  </data>
+  <data name="MotivoFirma" xml:space="preserve">
+    <value>Falta la signatura o el segell</value>
+  </data>
+  <data name="MotivoFormato" xml:space="preserve">
+    <value>Format no admès</value>
+  </data>
+  <data name="Otro" xml:space="preserve">
+    <value>Altres</value>
+  </data>
+  <data name="FaltaPagina" xml:space="preserve">
+    <value>Falta una pàgina</value>
+  </data>
+  <data name="FaltaFirma" xml:space="preserve">
+    <value>Falta la signatura o el segell</value>
+  </data>
+  <data name="FaltaAnexo" xml:space="preserve">
+    <value>Falta un annex</value>
+  </data>
+  <data name="FaltaCara" xml:space="preserve">
+    <value>Falta l'altra cara</value>
+  </data>
+  <data name="Todos" xml:space="preserve">
+    <value>Tots</value>
+  </data>
+  <data name="Trabajadores" xml:space="preserve">
+    <value>Treballadors</value>
+  </data>
+  <data name="Vehiculos" xml:space="preserve">
+    <value>Vehicles</value>
+  </data>
+  <data name="Vehiculo" xml:space="preserve">
+    <value>Vehicle</value>
+  </data>
+  <data name="VariosCentros" xml:space="preserve">
+    <value>Els {0} Centres</value>
+  </data>
+  <data name="UltimoCentro" xml:space="preserve">
+    <value>{0} i {1}</value>
+  </data>
+  <data name="VigenciaUnMes" xml:space="preserve">
+    <value>1 mes</value>
+  </data>
+  <data name="VigenciaUnAnio" xml:space="preserve">
+    <value>1 any</value>
+  </data>
+  <data name="VigenciaAnios" xml:space="preserve">
+    <value>{0} anys</value>
+  </data>
+  <data name="VigenciaMeses" xml:space="preserve">
+    <value>{0} mesos</value>
+  </data>
+  <data name="ErroresDocumento" xml:space="preserve">
+    <value>S'han detectat errors al document</value>
+  </data>
+  <data name="DatosSinDetectar" xml:space="preserve">
+    <value>Hi ha dades sense detectar al document</value>
+  </data>
+  <data name="FormatoFecha" xml:space="preserve">
+    <value>Escriu la data en el format dd/mm/aaaa.</value>
+  </data>
+  <data name="EmisionFutura" xml:space="preserve">
+    <value>La data d'emissió no pot ser futura.</value>
+  </data>
+  <data name="VencimientoAnterior" xml:space="preserve">
+    <value>El venciment no pot ser anterior a l'emissió.</value>
+  </data>
+  <data name="AyudaRechazar" xml:space="preserve">
+    <value>Revisa el motiu i torna a prémer Rebutjar (R) per confirmar.</value>
+  </data>
+  <data name="AyudaIncompleto" xml:space="preserve">
+    <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
+  </data>
+  <data name="AyudaFecha" xml:space="preserve">
+    <value>Corregeix la data per poder validar.</value>
+  </data>
+  <data name="AyudaCorrecto" xml:space="preserve">
+    <value>Tot correcte: prem Espai per validar.</value>
+  </data>
+  <data name="AyudaErrores" xml:space="preserve">
+    <value>Hi ha dades amb errors: no es pot validar sense confirmar-ho. Rebutja el document o marca'l com a incomplet.</value>
+  </data>
+  <data name="AyudaSinDetectar" xml:space="preserve">
+    <value>Hi ha dades sense detectar: revisa-les abans de validar.</value>
+  </data>
+  <data name="SiguienteDocumento" xml:space="preserve">
+    <value>document següent</value>
+  </data>
+  <data name="Validado" xml:space="preserve">
+    <value>Validat</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>Rebutjat, torna a l'Empresa contractista</value>
+  </data>
+  <data name="MarcadoIncompleto" xml:space="preserve">
+    <value>Marcat com a incomplet, torna a l'Empresa contractista</value>
+  </data>
+  <data name="ValidadoConfirmado" xml:space="preserve">
+    <value>Validat després de confirmar-ho</value>
+  </data>
+  <data name="ExplicaFalta" xml:space="preserve">
+    <value>Explica què ha de completar l'Empresa contractista.</value>
+  </data>
+  <data name="ValidacionNoDisponible" xml:space="preserve">
+    <value>Encara no es pot registrar el veredicte: la validació no està disponible.</value>
+  </data>
+  <data name="ErrorVeredicto" xml:space="preserve">
+    <value>No s'ha pogut registrar el veredicte.</value>
+  </data>
+  <data name="ErrorDeshacer" xml:space="preserve">
+    <value>No s'ha pogut desfer: ja ha passat el termini.</value>
+  </data>
 </root>
