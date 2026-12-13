@@ -153,6 +153,33 @@ public sealed partial class PanelParticipacionesContratoTests
     }
 
     [Fact]
+    public async Task Si_la_Actividad_empieza_tras_el_fin_contratado_el_cierre_posterior_no_le_da_vigencia()
+    {
+        var cut = await VerActividadesAsync([Fila(0)], abierto: false);
+        _mediador.Contrato = _mediador.Contrato with { FechaFin = _hoy.AddDays(-1) };
+        cut.FindComponent<PanelActividadesContrato>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+
+        cut.Find($"{Actividades} tbody td:nth-child(2)").TextContent.Trim().Should().Be("Fuera de vigencia");
+        cut.Find($"{Actividades} tbody td:nth-child(4)").TextContent.Should().Be("—");
+    }
+
+    [Theory]
+    [InlineData(1, null, 0)]
+    [InlineData(0, null, 0)]
+    [InlineData(-1, null, -1)]
+    [InlineData(-1, -2, -2)]
+    [InlineData(null, null, 0)]
+    public async Task El_ultimo_dia_es_el_menor_entre_el_de_la_Actividad_el_fin_contratado_y_el_cierre_real(
+        int? finContrato, int? finActividad, int ultimoDia)
+    {
+        var cut = await VerActividadesAsync([Fila(-5, finActividad)], abierto: false);
+        _mediador.Contrato = _mediador.Contrato with { FechaFin = finContrato is { } dias ? _hoy.AddDays(dias) : null };
+        cut.FindComponent<PanelActividadesContrato>().Render(p => p.Add(c => c.Contrato, _mediador.Contrato));
+
+        cut.Find($"{Actividades} tbody td:nth-child(4)").TextContent.Should().Be(MascaraFecha.Formatear(_hoy.AddDays(ultimoDia)));
+    }
+
+    [Fact]
     public async Task Si_el_fin_se_acorta_antes_del_primer_dia_solo_se_puede_anular_y_no_se_muestra_un_fin_imposible()
     {
         var fila = Fila(5);

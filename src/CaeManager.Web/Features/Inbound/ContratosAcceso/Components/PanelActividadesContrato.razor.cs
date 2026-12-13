@@ -85,7 +85,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private DateOnly? UltimoDia(ActividadContratoDto fila)
         {
             if (fila.Anulada) return null;
-            var fin = Contrato.FechaCierreReal ?? Contrato.FechaFin;
+            var fin = Contrato.FechaFin;
+            if (Contrato.FechaCierreReal is { } cierre && (fin is null || cierre < fin)) fin = cierre;
             return fila.UltimoDia is { } ultimo && (fin is null || ultimo < fin) ? ultimo : fin;
         }
 
