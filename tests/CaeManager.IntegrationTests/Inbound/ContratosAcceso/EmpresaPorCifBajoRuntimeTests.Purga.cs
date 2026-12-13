@@ -17,6 +17,34 @@ public partial class EmpresaPorCifBajoRuntimeTests
         (await CotejarComoRuntimeAsync(_tce.Id, _gestora, CifTec)).Filas.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task La_purga_resta_doce_meses_en_UTC_aunque_en_Madrid_ya_sea_marzo()
+    {
+        // En la base exclusiva de la prueba fijamos solo el reloj de la función instalada.
+        // En Madrid ya es 1 de marzo. Restar allí doce meses daría el 29 de febrero en UTC.
+        await EjecutarComoPropietarioAsync("""
+            DO $prueba$
+            BEGIN
+                EXECUTE replace(
+                    pg_get_functiondef('public.app_purgar_cotejos_cif_inbound()'::regprocedure),
+                    'pg_catalog.now()', 'TIMESTAMPTZ ''2025-02-28 23:30:00+00''');
+            END
+            $prueba$;
+            """);
+        const string corteUtc = "TIMESTAMPTZ '2024-02-28 23:30:00+00'";
+        await SembrarCotejosAsync(_tce.Id, _gestora, 1, $"{corteUtc} - interval '1 microsecond'");
+        await SembrarCotejosAsync(_tce.Id, _gestora, 1, corteUtc);
+
+        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await runtime.OpenAsync();
+        await using var purgar = new NpgsqlCommand("""
+            SET TIME ZONE 'Europe/Madrid';
+            SELECT public.app_purgar_cotejos_cif_inbound();
+            """, runtime);
+        ((int)(await purgar.ExecuteScalarAsync())!).Should().Be(1);
+        (await ContarTrazaAsync($"\"OcurridoEnUtc\" = {corteUtc}")).Should().Be(1);
+    }
+
     [Theory]
     [InlineData("public.app_purgar_cotejos_cif_inbound()", 4)]
     [InlineData("public.app_purgar_inicios_sesion()", 0)]
