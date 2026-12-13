@@ -55,14 +55,11 @@ internal static class PresentesAhora
             return PresentesAhoraDto.Vacio(centroId);
 
         var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
+        var ordenados = registros.MasRecientesPrimero();
         var presentes = await registros
             .Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
-            .Where(e => e.Id == registros
+            .Where(e => e.Id == ordenados
                 .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
-                .OrderByDescending(x => x.OcurridoEnUtc)
-                .ThenByDescending(x => x.HoraCorregida)
-                .ThenByDescending(x => x.RegistradoEnUtc)
-                .ThenByDescending(x => x.Id)
                 .Select(x => x.Id).First())
             .Select(e => new { e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
             .ToListAsync(cancellationToken);

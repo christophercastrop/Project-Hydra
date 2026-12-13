@@ -17,9 +17,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 ///
 /// <para>
 /// El archivo sigue el camino del alta individual (<c>DrawerGestionDocumento</c>): lectura con reserva del presupuesto de
-/// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Si el comando responde con un fallo o
-/// la validación lo rechaza, se borra la clave de mejor esfuerzo. Si algún intento pudo confirmar y el comando no puede
-/// comprobarlo, se conserva el PDF y se avisa a la persona que lo subió. Sin emisión se toma hoy, como el alta individual.
+/// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Ante un rechazo solo se intenta borrar
+/// el archivo huérfano. Se conserva el PDF si la clave ya está en uso o si algún intento pudo confirmar y el comando
+/// no puede comprobarlo. Sin emisión se toma hoy, como el alta individual.
 /// Todavía no hay filtro de contenido de datos de salud (B-20): nunca responde <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/>.
 /// </para>
 /// </summary>
@@ -80,7 +80,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
 
         if (resultado.EsFallido)
         {
-            await DescartarHuerfanoAsync(archivoUrl, solicitud.RequerimientoId);
+            if (!resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.ArchivoYaUtilizado))
+                await DescartarHuerfanoAsync(archivoUrl, solicitud.RequerimientoId);
             registro.LogWarning("La subida al requerimiento {RequerimientoId} no se ha guardado: {Codigo}.",
                 solicitud.RequerimientoId, resultado.Error.Codigo);
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
