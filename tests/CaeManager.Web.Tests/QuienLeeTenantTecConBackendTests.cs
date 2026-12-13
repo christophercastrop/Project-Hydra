@@ -130,7 +130,9 @@ public class QuienLeeTenantTecConBackendTests
         var seguro = new DocumentoDelRegistroTec
         {
             DocumentoId = new Guid("00000000-0000-0000-0000-000000000001"),
-            Tipo = "Seguro", FechaEmision = new DateOnly(2026, 5, 1), TitularDocumento = "Zoe",
+            Tipo = "Seguro",
+            FechaEmision = new DateOnly(2026, 5, 1),
+            TitularDocumento = "Zoe",
         };
         var alvaro = seguro with { DocumentoId = new Guid("00000000-0000-0000-0000-000000000003"), TitularDocumento = "Álvaro" };
         var equivalente = alvaro with { DocumentoId = new Guid("00000000-0000-0000-0000-000000000002"), TitularDocumento = "A\u0301lvaro" };
@@ -157,7 +159,10 @@ public class QuienLeeTenantTecConBackendTests
     {
         var ana = new DocumentoDelRegistroTec
         {
-            DocumentoId = Guid.NewGuid(), Tipo = "Formación PRL", FechaEmision = new DateOnly(2026, 5, 1), TitularDocumento = "Ana Pérez",
+            DocumentoId = Guid.NewGuid(),
+            Tipo = "Formación PRL",
+            FechaEmision = new DateOnly(2026, 5, 1),
+            TitularDocumento = "Ana Pérez",
         };
         var pau = ana with { DocumentoId = Guid.NewGuid(), TitularDocumento = "Pau Vidal" };
         var baja = ana with { DocumentoId = Guid.NewGuid(), TitularDocumento = null };
