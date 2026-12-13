@@ -11,7 +11,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <summary>
 /// El marcador de Tenant TEC participante (<c>Tenants.EsParticipanteTec</c>, D3) de los tres Tenants TEC de
 /// <see cref="InboundDemoSeeder"/>, para que el cierre de Outbound al Tenant TEC sin línea Outbound vigente se ejercite en la
-/// demo de Development y en la de staging. El Tenant TCE de esa siembra no se marca.
+/// demo de Development y en la de staging. Solo en Development, <see cref="SeedVolumenAsync"/> aplica las mismas
+/// garantías al lote independiente de siete Tenants TEC de volumen. Ningún lote incluye a su Tenant TCE.
 ///
 /// <para>
 /// <b>Por qué con bootstrap.</b> El trigger <c>proteger_es_participante_tec</c> (migración <c>AnadeEsParticipanteTecATenants</c>)
@@ -79,6 +80,22 @@ public static class ParticipanteTecDemoSeeder
         await DeclararCifsTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
     }
 
+    /// <summary>También completa bases de volumen anteriores a D3 y DN-1, aunque ya tengan contratos y evidencias.</summary>
+    public static async Task SeedVolumenAsync(
+        CaeManagerDbContext dbContextBootstrap, IConfiguration configuration, IHostEnvironment entorno, ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        if (!InboundVolumenSeeder.EstaActiva(configuration))
+            return;
+
+        InboundVolumenSeeder.RechazarFueraDeDevelopment(configuration, entorno);
+        var nombres = InboundVolumenSeeder.NombresTenantsTec;
+        var cifs = nombres.Select((nombre, indice) => (nombre, indice))
+            .ToDictionary(t => t.nombre, t => InboundVolumenSeeder.CifDeTec(t.indice));
+        await MarcarLoteAsync(dbContextBootstrap, nombres, logger, cancellationToken);
+        await DeclararCifsDelLoteAsync(dbContextBootstrap, nombres, nombre => cifs[nombre], logger, cancellationToken);
+    }
+
     /// <summary>
     /// DN-1 (decisión de Chris del 2026-12-05, opción 1, punto 2): el CIF del Tenant propietario de los tres Tenants TEC de la
     /// demostración, en <c>CifsPropietarioTenant</c>, para que un contrato de acceso se pueda vincular a ellos por su CIF. En
@@ -105,22 +122,26 @@ public static class ParticipanteTecDemoSeeder
     /// </para>
     /// </summary>
     internal static async Task<int> DeclararCifsTenantsTecAsync(
-        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
+        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken) =>
+        await DeclararCifsDelLoteAsync(dbContextBootstrap, NombresTenantsTec, CifDeclaradoDe, logger, cancellationToken);
+
+    private static async Task<int> DeclararCifsDelLoteAsync(
+        CaeManagerDbContext dbContextBootstrap, IReadOnlyList<string> nombres, Func<string, string> cifDe,
+        ILogger logger, CancellationToken cancellationToken)
     {
         var tenants = await dbContextBootstrap.Tenants
-            .Where(t => NombresTenantsTec.Contains(t.Nombre))
+            .Where(t => nombres.Contains(t.Nombre))
             .Select(t => new { t.Id, t.Nombre, t.DatosDemoCompletadosEnUtc })
             .ToListAsync(cancellationToken);
 
-        // Tenant a Tenant, como MarcarTenantsTecAsync: contar tres filas con nombre de la demo y marcador no prueba que sean
-        // los tres Tenants TEC de la demo, porque Tenants.Nombre no es único: un nombre repetido se niega con su propio motivo.
+        // Tenants.Nombre no es único. Comprobar cada nombre evita que uno repetido oculte otro ausente.
         var delLote = new List<(Guid Id, string Nombre, string Cif)>();
-        foreach (var nombre in NombresTenantsTec)
+        foreach (var nombre in nombres)
         {
             var conEseNombre = tenants.Where(t => t.Nombre == nombre).ToList();
             if (conEseNombre.Count == 0)
                 throw new InvalidOperationException(
-                    $"El CIF del Tenant propietario de la demostración necesita el Tenant «{nombre}», que siembra InboundDemoSeeder antes.");
+                    $"El CIF del Tenant propietario de la demostración necesita el Tenant «{nombre}» de su siembra Inbound.");
 
             if (conEseNombre.Count > 1)
                 throw new InvalidOperationException(
@@ -136,7 +157,7 @@ public static class ParticipanteTecDemoSeeder
 
             // Normalizar solo devuelve null si no queda ningún carácter; el CIF determinista de la siembra nunca está vacío,
             // y si algún día lo estuviera la negativa va aquí, antes de escribir, y no como un CIF vacío en la consulta.
-            var cif = ValidadorIdentificacion.Normalizar(CifDeclaradoDe(nombre))
+            var cif = ValidadorIdentificacion.Normalizar(cifDe(nombre))
                 ?? throw new InvalidOperationException(
                     $"El CIF determinista de la demostración para el Tenant TEC «{nombre}» queda vacío al normalizarlo: no se declara ninguno.");
             delLote.Add((tenant.Id, nombre, cif));
@@ -154,7 +175,7 @@ public static class ParticipanteTecDemoSeeder
                 throw new InvalidOperationException(
                     $"El CIF determinista de la demostración para el Tenant TEC «{nombre}» ya está declarado como CIF del Tenant " +
                     $"propietario de otro Tenant ({ocupado.TenantId}), que no es el de la demostración: no se declara el CIF de " +
-                    "ninguno de los tres Tenants TEC. Antes de repetir la orden, averigua qué Tenant es ese: si es un resto de " +
+                    "ninguno de los Tenants TEC del lote. Antes de repetir la orden, averigua qué Tenant es ese: si es un resto de " +
                     "pruebas, que el Actor de Plataforma TALVEG lo retire; si es un Tenant real, esta base no admite la demo Inbound.");
         }
 
@@ -167,7 +188,7 @@ public static class ParticipanteTecDemoSeeder
         if (pendientes.Count == 0)
             return 0;
 
-        // Una sola transacción para las tres altas, dentro de la estrategia de reintento como PilotoOutboundSeeder y
+        // Una sola transacción para el lote, dentro de la estrategia de reintento como PilotoOutboundSeeder y
         // TransaccionDeComando: FabricaContextoDeBootstrap.Crear() deja EnableRetryOnFailure en el arranque, en la vía
         // administrativa y en el arnés, y NpgsqlRetryingExecutionStrategy no admite una transacción abierta fuera de ella.
         // Dentro, TenantSelladoInterceptor mueve el Tenant de sesión de cada guardado con su punto de guardado. Cada intento
@@ -179,11 +200,11 @@ public static class ParticipanteTecDemoSeeder
             await using var transaccion = await dbContextBootstrap.Database.BeginTransactionAsync(ct);
             try
             {
-                foreach (var (id, nombre, _) in pendientes)
+                foreach (var (id, _, cif) in pendientes)
                 {
                     using (AmbitoTenantExplicito.Establecer(id))
                     {
-                        dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(id, CifDeclaradoDe(nombre)));
+                        dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(id, cif));
                         await dbContextBootstrap.SaveChangesAsync(ct);
                     }
                 }
@@ -258,17 +279,21 @@ public static class ParticipanteTecDemoSeeder
     /// administrativa lo cuente como escritura.
     /// </summary>
     internal static async Task<int> MarcarTenantsTecAsync(
-        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
+        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken) =>
+        await MarcarLoteAsync(dbContextBootstrap, NombresTenantsTec, logger, cancellationToken);
+
+    private static async Task<int> MarcarLoteAsync(
+        CaeManagerDbContext dbContextBootstrap, IReadOnlyList<string> nombres, ILogger logger, CancellationToken cancellationToken)
     {
         var tenants = await dbContextBootstrap.Tenants
-            .Where(t => NombresTenantsTec.Contains(t.Nombre))
+            .Where(t => nombres.Contains(t.Nombre))
             .ToListAsync(cancellationToken);
 
-        foreach (var nombre in NombresTenantsTec)
+        foreach (var nombre in nombres)
         {
             var tenant = tenants.SingleOrDefault(t => t.Nombre == nombre)
                 ?? throw new InvalidOperationException(
-                    $"El marcador de Tenant TEC participante de la demostración necesita el Tenant «{nombre}», que siembra InboundDemoSeeder antes.");
+                    $"El marcador de Tenant TEC participante de la demostración necesita el Tenant «{nombre}» de su siembra Inbound.");
 
             if (tenant.DatosDemoCompletadosEnUtc is null)
                 throw new InvalidOperationException(

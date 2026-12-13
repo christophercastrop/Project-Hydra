@@ -48,7 +48,8 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// con las mismas entidades de dominio que usan los Commands del Tenant TEC. A cada documento de un Tenant TEC se le
 /// adjunta el PDF de prueba de <see cref="InboundDemoPdf"/> por el camino de la subida real, así que Validar lo encuentra y el
 /// Tenant TEC puede descargarlo. Y, en el Tenant TCE otra vez, las evidencias de los documentos que el plan da por validados o
-/// rechazados.
+/// rechazados. El Centro mayor añade dos «No aplica» de entrega de EPI (contratos 0000 y 0001, con un acta común)
+/// y dos equivalencias de formación, una en cada capa que la exige. Así la medición de aptitud lee ambas tablas con datos.
 /// </para>
 ///
 /// <para>
@@ -65,7 +66,7 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// <b>Inerte por defecto.</b> Corre solo con <c>DatosPrueba:Activo</c> y <see cref="ClaveConfiguracion"/>, y únicamente en
 /// Development: comparte la contraseña pública de <see cref="CredencialesDemo"/>, así que cualquier otro entorno lanza antes de
 /// escribir nada, y también si uno de sus nombres de Tenant ya existe sin el marcador de datos de demo. Nunca contra staging ni
-/// producción. Idempotente por artefacto: el Tenant TCE entero va en una transacción y se da por sembrado si tiene historial de
+/// producción. Idempotente por artefacto: la estructura del Tenant TCE va en una transacción y se da por sembrada si tiene historial de
 /// vigencia de contratos (el primero lleva un cambio de fin, y nada lo edita ni lo borra); cada Tenant TEC, en la suya, si existe su primer Trabajador; y las evidencias, en otra, si el Tenant TCE tiene
 /// alguna. Una pasada cortada deja lo que ya estaba entero y la siguiente completa el resto, sin duplicar nada. Los archivos
 /// se adjuntan solo a los documentos que aún no los tienen, sin resembrar.
@@ -115,10 +116,12 @@ public static class InboundVolumenSeeder
     public const string NombreTenantTec6 = "Transportes Monegros S.L. (Inbound volumen)";
     public const string NombreTenantTec7 = "Pintura Industrial Gállego S.L. (Inbound volumen)";
 
-    private static readonly string[] NombresTenantsTec =
+    internal static readonly IReadOnlyList<string> NombresTenantsTec =
         [NombreTenantTec1, NombreTenantTec2, NombreTenantTec3, NombreTenantTec4, NombreTenantTec5, NombreTenantTec6, NombreTenantTec7];
 
     public static string NombreTenantTec(int tec) => NombresTenantsTec[tec];
+
+    internal static string CifDeTec(int tec) => DatosPruebaSeeder.GenerarCifValido(PerfilVolumenInbound.SemillaCifEmpresa(tec));
 
     public static string EmailUsuarioTec(int tec) => $"usuario.tec{tec + 1}.volumen.inbound@caemanager.local";
 
@@ -229,7 +232,7 @@ public static class InboundVolumenSeeder
                 tenantId, EmailUsuarioTec(indice), $"Usuario único {RazonSocialDeTec(indice)} (Inbound volumen)",
                 Roles.Administrador, segundoFactor: true);
             tecs.Add(new TenantTecDeVolumen(
-                tenantId, indice, RazonSocialDeTec(indice), DatosPruebaSeeder.GenerarCifValido(PerfilVolumenInbound.SemillaCifEmpresa(indice)),
+                tenantId, indice, RazonSocialDeTec(indice), CifDeTec(indice),
                 usuario.Id));
         }
 
@@ -254,6 +257,11 @@ public static class InboundVolumenSeeder
                 }, cancellationToken);
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
+            if (tceSembrado)
+            {
+                await SembrarExcepcionesYEquivalenciasAsync(dbContext, almacen, gestora.Id, hoy, logger, cancellationToken);
+                dbContext.ChangeTracker.Clear();
+            }
         }
 
         if (!tceSembrado)
@@ -319,6 +327,81 @@ public static class InboundVolumenSeeder
             "Siembra de volumen Inbound lista en {Entorno}: {Tce} con {Centros} Centros y {Tecs} Tenants TEC.",
             entorno.EnvironmentName, NombreTenantTce, PerfilVolumenInbound.Centros, tecs.Count);
         return new ResultadoSiembraVolumenInbound(tceId, [.. tecs.Select(t => t.Id)], gestora.Id);
+    }
+
+    // Pieza independiente del historial de vigencia para completar también la siembra anterior. El acta y las cuatro
+    // filas se guardan juntas. No reponer excepciones vencidas ni equivalencias retiradas por quien revisa la demo.
+    private static async Task SembrarExcepcionesYEquivalenciasAsync(
+        CaeManagerDbContext db, IFileStorageService almacen, Guid gestoraId, DateOnly hoy, ILogger logger, CancellationToken ct)
+    {
+        var codigo = PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor);
+        var notas = new[] { PerfilVolumenInbound.NotasDelContrato(0), PerfilVolumenInbound.NotasDelContrato(1) };
+        var contratos = await db.ContratosAcceso.AsNoTracking()
+            .Where(c => c.Notas != null && notas.Contains(c.Notas) && c.Estado == EstadoContratoAcceso.Activo
+                && c.TenantContratistaId != null && db.Centros.Any(centro => centro.Id == c.CentroId && centro.CodigoCentro == codigo))
+            .ToListAsync(ct);
+        var tipos = await TiposAsync(db, ct);
+        if (contratos.Count != 2 || contratos.Select(c => c.Notas).Distinct().Count() != 2
+            || contratos.Any(c => c.CentroId != contratos[0].CentroId || !c.VigenteEn(hoy))
+            || BuscarTipo(tipos, "Acta de reunión de coordinación") is not { Archivado: false } acta
+            || BuscarTipo(tipos, "Formación Riesgos Específicos") is not { Archivado: false } alternativa
+            || BuscarTipo(tipos, PerfilVolumenInbound.TipoFormacion) is not { Archivado: false } formacion
+            || BuscarTipo(tipos, PerfilVolumenInbound.TipoEpi) is not { Archivado: false } epi)
+        {
+            logger.LogWarning("La siembra de volumen Inbound omite «No aplica» y equivalencias: faltan contratos o tipos del Centro mayor.");
+            return;
+        }
+
+        var centroId = contratos[0].CentroId;
+        var clienteEmpresarialId = contratos[0].ClienteEmpresarialId;
+        var capas = await db.PlantillasRequisitos.AsNoTracking().Include(p => p.Requisitos)
+            .Where(p => p.Activa && (p.CentroId == centroId || p.ClienteEmpresarialId == clienteEmpresarialId))
+            .ToListAsync(ct);
+        var entrega = capas.Where(p => p.CentroId == centroId).SelectMany(p => p.Requisitos)
+            .SingleOrDefault(r => r.Activo && r.TipoDocumentoId == epi.Id);
+        var cursos = capas.SelectMany(p => p.Requisitos).Where(r => r.Activo && r.TipoDocumentoId == formacion.Id).ToList();
+        if (entrega is null || !ReglaNoAplicaRequisito.AdmiteNoAplica(entrega)
+            || cursos.Count != 2 || !cursos.All(EquivalenciaDocumental.AdmiteEquivalencias))
+        {
+            logger.LogWarning("La siembra de volumen Inbound omite «No aplica» y equivalencias: cambiaron los requisitos del Centro mayor.");
+            return;
+        }
+
+        var contratoIds = contratos.Select(c => c.Id).ToList();
+        var cursoIds = cursos.Select(r => r.Id).ToList();
+        if (await db.ExcepcionesRequisito.AnyAsync(e => e.RequisitoId == entrega.Id && contratoIds.Contains(e.ContratoAccesoId), ct)
+            || await db.EquivalenciasDocumentales.AnyAsync(e => e.TipoDocumentoId == alternativa.Id && cursoIds.Contains(e.RequisitoId), ct))
+            return;
+
+        foreach (var curso in cursos)
+            db.EquivalenciasDocumentales.Add(EquivalenciaDocumental.Crear(alternativa, curso));
+
+        var respaldo = Documento.DeEmpresa(clienteEmpresarialId, acta.Id, hoy, VigenciaDocumento.NoCaduca);
+        db.Documentos.Add(respaldo);
+        foreach (var contrato in contratos)
+            db.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(
+                contrato.Id, entrega, sujetoId: null, "Visitas limitadas a oficinas sin acceso a la zona de carga.",
+                "Ana Ruiz", "Responsable de prevención", respaldo.Id, gestoraId, hoy, vigenteHasta: null, hoy));
+
+        using var pdf = new MemoryStream(InboundDemoPdf.Generar("Acta de prueba · Exención de EPI en oficinas"), writable: false);
+        var clave = await almacen.GuardarAsync(pdf, "acta.pdf", ct);
+        try
+        {
+            respaldo.AdjuntarArchivo(clave);
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            try
+            {
+                await almacen.EliminarAsync(clave, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "No se pudo retirar el acta de prueba tras fallar la siembra de volumen.");
+            }
+            throw;
+        }
     }
 
     private sealed record TenantTecDeVolumen(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
