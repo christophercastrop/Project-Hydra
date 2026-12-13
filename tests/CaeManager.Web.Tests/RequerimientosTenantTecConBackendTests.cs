@@ -368,6 +368,26 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task El_refresco_sin_consentimiento_conserva_la_fila_sin_entrega_igual_que_la_carga_inicial()
+    {
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);
+        var inicial = new MediadorDePrueba([fila])
+        {
+            Panorama = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.SinConsentimiento),
+        };
+        var refresco = new MediadorDePrueba([fila]) { Panorama = new QuienLeeDto(null, [], false) };
+
+        var carga = await Adaptador(inicial).ListarAsync();
+        var filas = await Adaptador(refresco).ListarAsync(refresco: true);
+
+        refresco.SoloEntrega.Should().BeTrue();
+        carga.Should().ContainSingle().Which.Entrega.Should().Be(EstadoEntregaTec.SinEntrega);
+        var actual = filas.Should().ContainSingle().Which;
+        actual.Id.Should().Be(carga[0].Id);
+        actual.Entrega.Should().Be(carga[0].Entrega);
+    }
+
+    [Fact]
     public async Task El_refresco_pide_solo_la_entrega_y_distingue_el_fallo_de_la_denegacion()
     {
         var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);

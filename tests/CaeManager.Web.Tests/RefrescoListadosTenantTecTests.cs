@@ -214,6 +214,20 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task El_refresco_con_SinEntrega_mantiene_visible_la_lista_y_aplica_los_cambios()
+    {
+        _datos.Entrega = EstadoEntregaTec.SinEntrega;
+        _datos.Estado = EstadoRequerimientoTec.Guardado;
+        var vista = Render<Requerimientos>();
+        _datos.Nombre = "Actualizado";
+
+        await Minuto(vista);
+
+        _datos.RefrescosSolicitados.Should().Equal(false, true);
+        vista.Find(".req-nombre").TextContent.Should().Be("Actualizado");
+    }
+
+    [Fact]
     public async Task Una_entrega_indeterminada_descarta_el_refresco_entero_y_conserva_el_filtro()
     {
         var vista = Render<Requerimientos>();

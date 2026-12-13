@@ -42,9 +42,13 @@ internal sealed class EntregaDocumentalTec
     public EstadoEntregaTec ParaContrato(Guid contratoId) => _porContrato.GetValueOrDefault(contratoId, _porDefecto);
 
     public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, CancellationToken ct) =>
-        ConsultarAsync(mediator, refresco: false, ct);
+        ConsultarAsync(mediator, refresco: false, propagarDenegacion: false, ct);
 
-    public static async Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, bool refresco, CancellationToken ct)
+    public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, bool refresco, CancellationToken ct) =>
+        ConsultarAsync(mediator, refresco, propagarDenegacion: true, ct);
+
+    private static async Task<EntregaDocumentalTec> ConsultarAsync(
+        IMediator mediator, bool refresco, bool propagarDenegacion, CancellationToken ct)
     {
         QuienLeeDto? panorama;
         try
@@ -53,7 +57,8 @@ internal sealed class EntregaDocumentalTec
             // La consulta reserva null para la denegación. Sin consentimiento hay un panorama sin entrega.
             if (refresco && panorama is null) throw new UnauthorizedAccessException();
         }
-        catch (Exception ex) when (!refresco && !ct.IsCancellationRequested && !RefrescoListado<RequerimientoTec>.EsDenegacion(ex))
+        catch (Exception ex) when (!refresco && !ct.IsCancellationRequested
+            && (!propagarDenegacion || !RefrescoListado<RequerimientoTec>.EsDenegacion(ex)))
         {
             // Una lectura auxiliar fallida deja el dato sin determinar y conserva la operación principal.
             panorama = null;

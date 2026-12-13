@@ -675,6 +675,38 @@ public class ConsentimientoLecturaHandlersTests
     }
 
     [Fact]
+    public async Task Sin_consentimiento_solo_entrega_y_la_consulta_completa_devuelven_un_panorama_no_nulo()
+    {
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite());
+
+        var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
+
+        completo.Should().NotBeNull();
+        completo!.Consentimiento.Should().BeNull();
+        completo.TenantsTce.Single(t => t.TenantTceId == _tenantTce).Estado.Should().Be(EstadoLecturaTenantTce.SinConsentimiento);
+        entrega.Should().NotBeNull();
+        entrega!.Consentimiento.Should().Be(completo.Consentimiento);
+    }
+
+    [Fact]
+    public async Task Solo_entrega_conserva_el_estado_de_la_consulta_completa_con_revocacion_vigente()
+    {
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        PrepararRevocacionVigente(_tenantTce);
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite());
+
+        var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
+
+        var original = completo!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        original.Estado.Should().Be(EstadoLecturaTenantTce.RevocadaPorTi);
+        entrega!.TenantsTce.Single(t => t.TenantTceId == _tenantTce).Estado.Should().Be(original.Estado);
+    }
+
+    [Fact]
     public async Task El_panorama_da_el_consentimiento_visto_y_cada_Tenant_TCE_con_su_revocacion_confirmacion_y_contratos()
     {
         var otorgante = Guid.NewGuid();
