@@ -54,9 +54,9 @@ public class RolVigenteDePorteriaTests
     {
         public Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> centroIds) => throw new NotSupportedException();
 
-        public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaAsignadosAsync(
+        public Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
             IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>>(new Dictionary<Guid, (string, Guid)>());
 
         public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
             IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>

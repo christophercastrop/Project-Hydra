@@ -30,17 +30,16 @@ public class ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return [];
 
-        // Solo los Centros que quien consulta puede gestionar (null = sin restricción): los de fuera de su alcance no se nombran.
         var alcance = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
         var asignados = (await repositorio.ObtenerDeUsuarioAsync(request.UsuarioId, cancellationToken))
             .Select(a => a.CentroId)
-            .Where(id => alcance is null || alcance.Contains(id))
             .ToList();
         if (asignados.Count == 0)
             return [];
 
+        var gestionables = asignados.Where(id => alcance is null || alcance.Contains(id)).ToList();
         var resultado = await centros.Centros
-            .Where(c => asignados.Contains(c.Id) && !c.EstaEliminado)
+            .Where(c => gestionables.Contains(c.Id) && !c.EstaEliminado)
             .OrderBy(c => c.Nombre)
             .Select(c => new CentroDeControlAccesoDto(c.Id, c.Nombre))
             .ToListAsync(cancellationToken);
@@ -49,7 +48,7 @@ public class ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
         if (pendientes.Length == 0)
             return resultado;
 
-        var bajas = await repositorio.CentrosDeBajaAsignadosAsync(pendientes, cancellationToken);
+        var bajas = await CentrosDeBajaDePorteria.GestionablesAsync(repositorio, alcanceDatos, pendientes, cancellationToken);
         // El indicador abarca todo el Centro. Solo se puede mostrar a quien ya puede leer la bitácora sin recorte por contrato.
         var abiertas = bajas.Count > 0
             && await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken)

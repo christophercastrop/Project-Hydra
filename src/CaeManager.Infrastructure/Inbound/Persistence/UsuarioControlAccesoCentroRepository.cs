@@ -40,24 +40,25 @@ public class UsuarioControlAccesoCentroRepository(CaeManagerDbContext dbContext)
                 .Select(x => x.Id).First())
             .Select(e => e.CentroId).Distinct().ToListAsync(cancellationToken);
 
-        return await CentrosDeBajaAsignadosAsync(conEntrada, cancellationToken);
+        var bajas = await CentrosDeBajaAsignadosAsync(conEntrada, cancellationToken);
+        return bajas.ToDictionary(c => c.Key, c => c.Value.Nombre);
     }
 
-    public async Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaAsignadosAsync(
+    public async Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
         IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default)
     {
-        var nombres = new Dictionary<Guid, string>();
+        var bajas = new Dictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>();
         if (dbContext.TenantPropietarioId is not { } tenantId)
-            return nombres;
+            return bajas;
 
         // El filtro ordinario oculta las bajas. La lectura de restauración conserva el Tenant propietario y RLS.
         var centros = new CentroRepository(dbContext);
         foreach (var id in centrosAsignados)
         {
             if (await centros.ObtenerIncluidoEliminadoActualizadoAsync(id, tenantId, cancellationToken) is { EstaEliminado: true } centro)
-                nombres.Add(id, centro.Nombre);
+                bajas.Add(id, (centro.Nombre, centro.IdDelClienteEmpresarial()));
         }
-        return nombres;
+        return bajas;
     }
 
     public async Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(

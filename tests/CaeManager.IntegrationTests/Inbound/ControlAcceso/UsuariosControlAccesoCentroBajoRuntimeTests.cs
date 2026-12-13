@@ -2,10 +2,12 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ControlAcceso;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
@@ -191,13 +193,13 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
         var pausa = new GuardadoAntesDeConfirmar(primero);
         var guardados = new List<Task<Result>>
         {
-            EjecutarGuardadoAsync(primero, primerActor, tenantActual, new(), new(_portero, [_centroX1], []), pausa, plazo.Token),
+            EjecutarGuardadoAsync(primero, primerActor, tenantActual, new(_portero, [_centroX1], []), pausa, plazo.Token),
         };
         Result[] resultados;
         try
         {
             var pid = await pausa.PidDelGuardado.Task.WaitAsync(TimeSpan.FromSeconds(20), plazo.Token);
-            var segundoGuardado = EjecutarGuardadoAsync(segundo, segundoActor, tenantActual, new(), new(_portero, [_centroX2], []), segundo, plazo.Token);
+            var segundoGuardado = EjecutarGuardadoAsync(segundo, segundoActor, tenantActual, new(_portero, [_centroX2], []), segundo, plazo.Token);
             guardados.Add(segundoGuardado);
             await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, segundoGuardado,
                 "el segundo guardado espera al candado de la misma cuenta en el Tenant propietario");
@@ -213,10 +215,23 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
         (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().Equal(_centroX1);
     }
 
-    [Fact]
-    public async Task Retirar_la_baja_visible_conserva_la_invisible_y_la_de_otro_Tenant_sin_revelarlas()
+    [Theory]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    public async Task Retirar_la_baja_visible_conserva_la_invisible_y_la_de_otro_Tenant_sin_revelarlas(string rol)
     {
         await SembrarCuentaDeControlDeAccesoAsync();
+        await using (var datos = Contexto(_x.Id))
+        {
+            var ahora = DateTime.UtcNow;
+            var empresa = await datos.Centros.Where(c => c.Id == _centroX1).Select(c => c.ClienteId).SingleAsync();
+            var operacion = AsignacionOperacion.Interna(_x.Id, ServicioCae.Outbound,
+                AmbitoAsignacion.DeRelacionCliente(empresa), ahora, null, ahora);
+            datos.AsignacionesOperacion.Add(operacion);
+            datos.AsignacionesCartera.Add(AsignacionCartera.Interna(
+                operacion, _usuarioX, AmbitoAsignacion.Universal, ahora, null, ahora));
+            await datos.SaveChangesAsync();
+        }
         await AsignarAsync(_x.Id, _usuarioX, _portero, _centroX1);
         await AsignarAsync(_x.Id, _usuarioX, _portero, _centroX2);
         await AsignarAsync(_y.Id, _usuarioY, _portero, _centroY);
@@ -226,10 +241,11 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
             await DarDeBajaAsync(y, _usuarioY, [_centroY]);
 
         var tenant = new TenantActualAmbiental { TenantId = _x.Id };
-        var actor = new CurrentUserServiceFalso(_usuarioX, Roles.GestorCae, _x.Id, papel: PapelActivo.TenantDeOrigen);
-        var cartera = new AlcanceDatosServiceFalso(centroIdsParaGestion: [_centroX1, _centroY]);
+        var actor = new CurrentUserServiceFalso(_usuarioX, rol, _x.Id, papel: PapelActivo.TenantDeOrigen);
         await using (var contexto = Contexto(tenant, actor))
         {
+            var cartera = new AlcanceDatosService(contexto, actor, tenant, new SesionPrivilegiadaAusente());
+            (await cartera.ObtenerCentroIdsParaGestionAsync()).Should().BeEmpty();
             var repositorio = new UsuarioControlAccesoCentroRepository(contexto);
             var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
                 repositorio, contexto, cartera, new AutorizacionInbound(actor));
@@ -246,12 +262,28 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
             (await GuardarAsync(new(_portero, [id], []))).Error.Should().Be(ControlAccesoErrores.CentroNoEncontrado);
 
         (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().Equal(_centroX2);
+
+        // Con acceso total se puede ver y retirar la otra baja de X, pero nunca la de Y.
+        var administrador = new CurrentUserServiceFalso(Guid.NewGuid(), Roles.Administrador, _x.Id, papel: PapelActivo.TenantDeOrigen);
+        await using (var contexto = Contexto(tenant, administrador))
+        {
+            var total = new AlcanceDatosService(contexto, administrador, tenant, new SesionPrivilegiadaAusente());
+            (await total.ObtenerCentroIdsParaGestionAsync()).Should().BeNull();
+            var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+                new UsuarioControlAccesoCentroRepository(contexto), contexto, total, new AutorizacionInbound(administrador));
+            var visible = (await lectura.Handle(new(_portero), default)).Should().ContainSingle().Which;
+            visible.CentroId.Should().Be(_centroX2);
+            visible.SoloSalida.Should().BeTrue();
+            var comando = new AsignarCentrosControlAccesoCommand(_portero, [], [_centroX2]) { CentroIdsDeBajaDePartida = [_centroX2] };
+            (await EjecutarGuardadoAsync(contexto, administrador, tenant, comando, contexto, default)).EsExitoso.Should().BeTrue();
+        }
+        (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().BeEmpty();
         (await CentrosDeAsync(_y.Id, _usuarioY, _portero)).Should().Equal(_centroY);
 
         async Task<Result> GuardarAsync(AsignarCentrosControlAccesoCommand comando)
         {
             await using var contexto = Contexto(tenant, actor);
-            return await EjecutarGuardadoAsync(contexto, actor, tenant, cartera, comando, contexto, default);
+            return await EjecutarGuardadoAsync(contexto, actor, tenant, comando, contexto, default);
         }
     }
 
@@ -273,7 +305,7 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
         await using var otra = Contexto(tenant, actor);
         using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         AsignarCentrosControlAccesoCommand comando = retirar ? new(_portero, [], [_centroX1]) : new(_portero, [_centroX1], []);
-        var guardado = EjecutarGuardadoAsync(otra, actor, tenant, new(), comando, otra, plazo.Token);
+        var guardado = EjecutarGuardadoAsync(otra, actor, tenant, comando, otra, plazo.Token);
         Result resultado;
         try
         {
@@ -299,13 +331,14 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     private static async Task<Result> EjecutarGuardadoAsync(CaeManagerDbContext contexto, ICurrentUserService actor,
-        ITenantActual tenantActual, AlcanceDatosServiceFalso cartera, AsignarCentrosControlAccesoCommand comando,
+        ITenantActual tenantActual, AsignarCentrosControlAccesoCommand comando,
         IUnitOfWork guardado, CancellationToken cancellationToken)
     {
         using var usuarios = new UserManager<ApplicationUser>(new AlmacenUsuarios(contexto, tenantActual),
             Options.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(), [], [],
             new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<ApplicationUser>>.Instance);
         var directorio = new DirectorioUsuariosTenant(usuarios, contexto, tenantActual, new PuertaAccesoDatos(), contexto, actor);
+        var cartera = new AlcanceDatosService(contexto, actor, tenantActual, new SesionPrivilegiadaAusente());
         var handler = new AsignarCentrosControlAccesoCommandHandler(
             new UsuarioControlAccesoCentroRepository(contexto), directorio, contexto, cartera,
             tenantActual, guardado, new AutorizacionInbound(actor), new TransaccionDeComando(contexto));

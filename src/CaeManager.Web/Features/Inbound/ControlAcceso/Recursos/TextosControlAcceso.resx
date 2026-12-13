@@ -40,7 +40,7 @@
     <value>Centros de {0}</value>
   </data>
   <data name="AsignarAyuda" xml:space="preserve">
-    <value>Desmarca un Centro para retirar la asignación de portería al guardar.</value>
+    <value>Marca un Centro para conceder acceso a su portería o desmárcalo para retirarlo. Los cambios se aplican al guardar.</value>
   </data>
   <data name="AsignarCentroDeBaja" xml:space="preserve">
     <value>De baja. Si lo desmarcas, no podrás volver a marcarlo.</value>

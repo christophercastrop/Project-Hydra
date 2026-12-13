@@ -53,9 +53,9 @@ public static class ControlAccesoErrores
     public static readonly Error UsuarioNoValido = Error.Crear(
         "ControlAcceso.UsuarioNoValido", "Esa persona no tiene el rol de Control de acceso en esta organización.");
 
-    /// <summary>Otra persona cambió a la vez las asignaciones de esta cuenta.</summary>
+    /// <summary>Cambió la selección de partida o la vigencia de un Centro asignado.</summary>
     public static readonly Error CambioConcurrente = Error.Crear(
-        "ControlAcceso.CambioConcurrente", "Otra persona acaba de cambiar los Centros de esta cuenta. Vuelve a abrirla y repite el cambio.");
+        "ControlAcceso.CambioConcurrente", "Ha cambiado la asignación o el estado de algún Centro. Vuelve a abrir la pantalla y repite el cambio.");
 
     /// <summary>El Centro no existe en el Tenant o queda fuera del alcance de quien asigna: el mismo error para las dos.</summary>
     public static readonly Error CentroNoEncontrado = Error.Crear(
@@ -110,16 +110,17 @@ public class AsignarCentrosControlAccesoCommandHandler(
             .ToList();
 
         // El mismo cerrojo compartido de las entradas ordena el cotejo y las altas con la baja del Centro.
-        if (idsEnAlcance.Count > 0)
-            await repositorio.BloquearVigenciaDeCentrosAsync(idsEnAlcance);
+        var aBloquear = idsEnAlcance.Union(yaAsignados).ToList();
+        if (aBloquear.Count > 0)
+            await repositorio.BloquearVigenciaDeCentrosAsync(aBloquear);
         List<Guid> vigentes = idsEnAlcance.Count == 0
             ? []
             : await centros.Centros
                 .Where(c => idsEnAlcance.Contains(c.Id) && !c.EstaEliminado)
                 .Select(c => c.Id)
                 .ToListAsync(cancellationToken);
-        var pendientes = idsEnAlcance.Where(yaAsignados.Contains).Except(vigentes).ToArray();
-        var bajas = await repositorio.CentrosDeBajaAsignadosAsync(pendientes, cancellationToken);
+        var bajas = await CentrosDeBajaDePorteria.GestionablesAsync(
+            repositorio, alcanceDatos, yaAsignados.Except(vigentes).ToArray(), cancellationToken);
         var seleccionActual = vigentes.Where(yaAsignados.Contains).Union(bajas.Keys).ToHashSet();
         if (!seleccionActual.SetEquals(request.CentroIdsDePartida)
             || !bajas.Keys.ToHashSet().SetEquals(request.CentroIdsDeBajaDePartida))

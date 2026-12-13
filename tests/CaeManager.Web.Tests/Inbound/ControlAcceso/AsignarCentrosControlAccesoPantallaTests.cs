@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Reflection;
 using AngleSharp.Dom;
 using Bunit;
@@ -288,7 +289,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     // ------------------------------------------------------------------ lista de Centros
 
     [Fact]
-    public async Task Ensena_el_nombre_de_la_persona_cada_Centro_con_su_Cliente_empresarial_la_ayuda_y_las_dos_acciones()
+    public async Task Ensena_el_nombre_de_la_persona_cada_Centro_con_su_Cliente_empresarial_y_las_dos_acciones()
     {
         var cut = await AbrirAsync();
 
@@ -306,11 +307,27 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
             .QuerySelector("small")!.TextContent.Trim().Should().Be($"({ClienteDelta})");
         // El rótulo es el del Cliente empresarial del Centro, no el de su Empresa (el doble les da valores distintos).
         cut.Markup.Should().NotContain(EmpresaZaragoza).And.NotContain(EmpresaHuesca).And.NotContain(EmpresaCalatayud);
-        cut.Find("p.texto-ayuda-campo").TextContent.Trim()
-            .Should().Be("Desmarca un Centro para retirar la asignación de portería al guardar.");
         Cancelar(cut).TextContent.Trim().Should().Be("Cancelar");
         Guardar(cut).TextContent.Trim().Should().Be("Guardar");
         AlertaDelFormulario(cut).Should().BeNull("una carga correcta no enseña ningún error");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Marca un Centro para conceder acceso a su portería o desmárcalo para retirarlo. Los cambios se aplican al guardar.")]
+    [InlineData("ca-ES", "Marca un Centre per concedir accés a la seva porteria o desmarca'l per retirar-lo. Els canvis s'apliquen en desar.")]
+    public async Task La_ayuda_explica_como_conceder_y_retirar_el_acceso_a_porteria(string cultura, string ayuda)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var cut = await AbrirAsync();
+            cut.Find("p.texto-ayuda-campo").TextContent.Trim().Should().Be(ayuda);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -733,7 +750,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         var cut = await AbrirAsync();
         await AlternarAsync(cut, Zaragoza, true);
         await PulsarAsync(Guardar(cut));
-        AlertaDelFormulario(cut).Should().Be(ControlAccesoErrores.CambioConcurrente.Mensaje);
+        AlertaDelFormulario(cut).Should().Be("Ha cambiado la asignación o el estado de algún Centro. Vuelve a abrir la pantalla y repite el cambio.");
         Casillas(cut).Should().BeEmpty();
         Guardar(cut).HasAttribute("disabled").Should().BeTrue();
         await cut.InvokeAsync(() => cut.FindComponent<ModalFormulario>().Instance.OnGuardar.InvokeAsync());

@@ -792,7 +792,7 @@ public partial class ComprobarCredencialTests
 
         public Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> centroIds) => throw new NotSupportedException();
 
-        public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaAsignadosAsync(
+        public Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
             IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

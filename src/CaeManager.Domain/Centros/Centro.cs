@@ -89,6 +89,8 @@ public class Centro : EntidadBase
         ContratoVigenteHasta = contratoVigenteHasta;
     }
 
+    public Guid IdDelClienteEmpresarial() => ClienteId;
+
     public void Actualizar(
         string nombre,
         string? codigoCentro,
@@ -183,7 +185,7 @@ public class Centro : EntidadBase
         if (relacion.ProveedoraId != EmpresaId)
             return Result.Fallo(Error.Crear(
                 "Centro.RelacionEntradaDeOtraEmpresa", "Esa relación empresarial no es de la Empresa de este centro."));
-        if (relacion.ClienteId == ClienteId)
+        if (relacion.ClienteId == IdDelClienteEmpresarial())
             return Result.Fallo(Error.Crear(
                 "Centro.RelacionEntradaConElTitular",
                 "Con el titular del centro la Empresa entra como contratista principal: no hace falta indicar nada."));

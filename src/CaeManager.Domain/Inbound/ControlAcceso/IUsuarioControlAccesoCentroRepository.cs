@@ -7,7 +7,7 @@ public interface IUsuarioControlAccesoCentroRepository
     Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default);
 
     /// <summary>Centros asignados de baja del Tenant propietario, incluso sin entradas abiertas.</summary>
-    Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaAsignadosAsync(
+    Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
         IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default);
 
     /// <summary>Mantiene la vigencia de los Centros estable hasta que termine la transacción de asignación.</summary>
