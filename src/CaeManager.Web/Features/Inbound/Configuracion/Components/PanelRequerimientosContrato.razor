@@ -142,13 +142,13 @@ else
                                         <div data-pieza="trabajador">
                                             @if (f.Trabajadores.Count == 0)
                                             {
-                                                @if (f.EstadoSelector is { } estadoSelector)
+                                                @if (f.Error is null && f.EstadoSelector is { } estadoSelector)
                                                 {
                                                     <p class="na-ayuda" role="status">@Textos[estadoSelector]</p>
                                                 }
                                                 @if (!f.CargandoAsignaciones)
                                                 {
-                                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@f.Guardando"
+                                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(f.Guardando || f.Obsoleto)"
                                                            data-accion="reabrir-selector" OnClick="() => AbrirSelectorAsync(f)">@Textos["Reintentar"]</Boton>
                                                 }
                                             }
@@ -713,13 +713,15 @@ else
     private async Task TrasUnFalloAsync(Formulario f, string codigo)
     {
         f.Error = TextoError(codigo);
-        if (codigo == NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo)
+        var trabajadorNoAsignado = codigo == NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo;
+        if (trabajadorNoAsignado)
         {
             f.TrabajadorId = null;
             f.Trabajadores = [];
-            f.EstadoSelector = null; // Se descartó la selección sin volver a consultar las asignaciones.
+            f.EstadoSelector = "SeleccionDescartada";
         }
         await CargarAsync(conEsqueleto: false);
+        if (trabajadorNoAsignado && Cerrado) f.Error = Textos["TituloCerrado"];
 
         // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
         // una denegación no se convierte en un formulario de edición.

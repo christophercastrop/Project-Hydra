@@ -114,6 +114,9 @@
   <data name="SinAsignados" xml:space="preserve">
     <value>No se muestran Trabajadores. Comprueba que el contrato esté vigente.</value>
   </data>
+  <data name="SeleccionDescartada" xml:space="preserve">
+    <value>Se ha descartado la selección. Pulsa «Reintentar» para volver a cargar las asignaciones.</value>
+  </data>
   <data name="EtqTrabajador" xml:space="preserve">
     <value>Trabajador asignado al contrato</value>
   </data>

@@ -114,6 +114,9 @@
   <data name="SinAsignados" xml:space="preserve">
     <value>No es mostren treballadors. Comprova que el contracte estigui vigent.</value>
   </data>
+  <data name="SeleccionDescartada" xml:space="preserve">
+    <value>S’ha descartat la selecció. Prem «Torna-ho a provar» per tornar a carregar les assignacions.</value>
+  </data>
   <data name="EtqTrabajador" xml:space="preserve">
     <value>Treballador assignat al contracte</value>
   </data>
