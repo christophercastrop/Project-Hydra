@@ -1504,6 +1504,9 @@ using (var scope = app.Services.CreateScope())
         // Tenant (ver LineaInboundDemoSeeder y FronteraDeSeedersDeBootstrapTests).
         await LineaInboundDemoSeeder.SeedVolumenAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
+        // El marcador de participante y el CIF del Tenant propietario de los siete TEC, también en bases ya sembradas.
+        await ParticipanteTecDemoSeeder.SeedVolumenAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
         // Las asignaciones de Trabajadores que sembraron las dos siembras Inbound nacen pendientes de confirmar, y cae_app_runtime
         // no puede confirmarlas (es el Tenant TCE quien decide): se confirman con el rol propietario, solo las de la siembra, solo
         // en Development y con la clave de una de las dos (ver ConfirmacionAsignacionesDemoSeeder y FronteraDeSeedersDeBootstrapTests).
@@ -1817,15 +1820,13 @@ app.Run();
 // para todo lo demás (ver TenantRlsConnectionInterceptor). Donde
 // CaeManagerDbRuntime no está configurado (el desarrollo local con dotnet run;
 // staging, producción y el arnés E2E sí lo configuran) el tráfico cae a
-// CaeManagerDb y esto es equivalente a conectar una sola vez.
+// CaeManagerDb, pero solo EF al migrar limita cada espera de cerrojo a 2 s.
 static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceProvider servicios)
 {
-    var cadenaMigraciones = configuration.GetConnectionString("CaeManagerDb");
-    var opcionesMigraciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-        .UseNpgsql(cadenaMigraciones, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-        .Options;
+    var cadenaMigraciones = configuration.GetConnectionString("CaeManagerDb")
+        ?? throw new InvalidOperationException("Falta ConnectionStrings:CaeManagerDb para migrar.");
     await using var dbContextMigraciones = new CaeManagerDbContext(
-        opcionesMigraciones,
+        CaeManager.Infrastructure.Persistence.Migraciones.ConexionMigracionesEf.CrearOpciones(cadenaMigraciones),
         servicios.GetRequiredService<IDataProtectionProvider>(),
         new TenantActualAmbiental());
 
@@ -1844,7 +1845,7 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
     try
     {
         var transicion = await CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseCompactada.AplicarAsync(
-            cadenaMigraciones!,
+            cadenaMigraciones,
             Microsoft.EntityFrameworkCore.Infrastructure.ProductInfo.GetVersion(),
             CancellationToken.None);
         if (transicion == CaeManager.Infrastructure.Persistence.Migraciones.ResultadoTransicionLineaBase.Aplicada)
@@ -1884,7 +1885,7 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
     // migrador. Cada ejecución registra una nueva: rota en cada despliegue, y
     // relanzar el migrador la renueva sin desplegar.
     await CaeManager.Infrastructure.Persistence.ContextoRls.ClaveContextoRls.RegistrarAsync(
-        cadenaMigraciones!,
+        cadenaMigraciones,
         servicios.GetRequiredService<IDataProtectionProvider>(),
         CaeManager.Infrastructure.Persistence.ContextoRls.ClaveContextoRls.VigenciaPorDefecto,
         CancellationToken.None);

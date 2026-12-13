@@ -154,7 +154,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         inicial.Version.Should().NotBeEmpty();
         await using var otro = Contexto(_propietario.Id, _administrador);
         var editado = await otro.ContratosAcceso.SingleAsync(c => c.Id == id);
-        editado.Actualizar(editado.FechaFin, "Cambio concurrente", _administrador, DateTime.UtcNow);
+        editado.Actualizar(editado.FechaFin, CambioNotasContrato.Fijar("Cambio concurrente"), _administrador, DateTime.UtcNow);
         await otro.SaveChangesAsync();
         editado.Version.Should().NotBeEmpty().And.NotBe(inicial.Version);
 
@@ -270,8 +270,9 @@ public partial class ContratosAccesoBajoRuntimeTests
         return renovar
             ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion)
                 .Handle(new(_contratoVigente, fin, version), CancellationToken.None)
-            : new ActualizarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion)
-                .Handle(new(_contratoVigente, fin, "Edición", version), CancellationToken.None);
+            : new ActualizarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
+                new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new TransaccionDeComando(db))
+                .Handle(new(_contratoVigente, fin, CambioNotasContrato.Fijar("Edición"), version), CancellationToken.None);
     }
 
     private sealed class CambiaNotasAlGuardar(Func<CaeManagerDbContext> abrir, Guid contratoId, Guid usuarioId) : SaveChangesInterceptor
@@ -281,7 +282,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         {
             await using var otro = abrir();
             var contrato = await otro.ContratosAcceso.SingleAsync(c => c.Id == contratoId, cancellationToken);
-            contrato.Actualizar(contrato.FechaFin, "Cambio concurrente", usuarioId, DateTime.UtcNow);
+            contrato.Actualizar(contrato.FechaFin, CambioNotasContrato.Fijar("Cambio concurrente"), usuarioId, DateTime.UtcNow);
             await otro.SaveChangesAsync(cancellationToken);
             return result;
         }

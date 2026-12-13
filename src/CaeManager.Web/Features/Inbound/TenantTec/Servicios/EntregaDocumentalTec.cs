@@ -1,0 +1,58 @@
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using MediatR;
+
+namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+
+public enum EstadoEntregaTec
+{
+    NoDisponible,
+    SinEntrega,
+    LecturaVigente,
+}
+
+/// <summary>Información para la pantalla. Nunca decide si se puede asignar o subir.</summary>
+internal sealed class EntregaDocumentalTec
+{
+    private readonly Dictionary<Guid, EstadoEntregaTec> _porContrato = [];
+    private readonly EstadoEntregaTec _porDefecto = EstadoEntregaTec.NoDisponible;
+
+    private EntregaDocumentalTec(QuienLeeDto? panorama)
+    {
+        if (panorama is null)
+            return;
+
+        // La consulta solo devuelve el consentimiento sin revocar.
+        if (panorama.Consentimiento is null)
+        {
+            _porDefecto = EstadoEntregaTec.SinEntrega;
+            return;
+        }
+
+        foreach (var destinatario in panorama.TenantsTce)
+        {
+            foreach (var contrato in destinatario.Contratos)
+            {
+                _porContrato[contrato.ContratoAccesoId] = destinatario.Estado == EstadoLecturaTenantTce.Lee && contrato.EnVigor
+                    ? EstadoEntregaTec.LecturaVigente
+                    : EstadoEntregaTec.SinEntrega;
+            }
+        }
+    }
+
+    public EstadoEntregaTec ParaContrato(Guid contratoId) => _porContrato.GetValueOrDefault(contratoId, _porDefecto);
+
+    public static async Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, CancellationToken ct)
+    {
+        QuienLeeDto? panorama;
+        try
+        {
+            panorama = await mediator.Send(new ObtenerQuienLeeQuery(), ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Una lectura auxiliar fallida deja el dato sin determinar y conserva la operación principal.
+            panorama = null;
+        }
+        return new EntregaDocumentalTec(panorama);
+    }
+}

@@ -67,12 +67,26 @@ public class VersionVistaComandosContratoTests
     }
 
     [Fact]
+    public void Actualizar_exige_elegir_que_hacer_con_las_notas_y_conserva_el_limite_al_fijarlas()
+    {
+        var notas = typeof(ActualizarContratoAccesoCommand).GetConstructors().Single().GetParameters().Single(p => p.Name == "Notas");
+        notas.ParameterType.Should().Be(typeof(CambioNotasContrato));
+        notas.HasDefaultValue.Should().BeFalse();
+
+        var validador = new ActualizarContratoAccesoCommandValidator();
+        var conservar = new ActualizarContratoAccesoCommand(Guid.NewGuid(), null, CambioNotasContrato.Conservar, Guid.NewGuid());
+        validador.Validate(conservar).IsValid.Should().BeTrue();
+        var exceso = new string('a', ContratoAcceso.LongitudMaximaNotas + 1);
+        validador.Validate(conservar with { Notas = CambioNotasContrato.Fijar(exceso) }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void Actualizar_no_rechaza_la_version_vacia_en_la_validacion_el_codigo_sale_del_handler()
     {
         var validador = new ActualizarContratoAccesoCommandValidator();
 
-        validador.Validate(new ActualizarContratoAccesoCommand(Guid.NewGuid(), null, "Nota", Guid.Empty)).IsValid.Should().BeTrue();
-        validador.Validate(new ActualizarContratoAccesoCommand(Guid.Empty, null, "Nota", Guid.NewGuid())).IsValid.Should().BeFalse(
+        validador.Validate(new ActualizarContratoAccesoCommand(Guid.NewGuid(), null, CambioNotasContrato.Fijar("Nota"), Guid.Empty)).IsValid.Should().BeTrue();
+        validador.Validate(new ActualizarContratoAccesoCommand(Guid.Empty, null, CambioNotasContrato.Fijar("Nota"), Guid.NewGuid())).IsValid.Should().BeFalse(
             "el resto de reglas del validador siguen vigentes");
     }
 
@@ -136,7 +150,7 @@ public class VersionVistaComandosContratoTests
         var hoy = DiaDeNegocio.Hoy();
         object comando = tipo.Name switch
         {
-            nameof(ActualizarContratoAccesoCommand) => new ActualizarContratoAccesoCommand(contrato.Id, hoy.AddDays(40), "Cambiada", Guid.Empty),
+            nameof(ActualizarContratoAccesoCommand) => new ActualizarContratoAccesoCommand(contrato.Id, hoy.AddDays(40), CambioNotasContrato.Fijar("Cambiada"), Guid.Empty),
             nameof(RenovarContratoAccesoCommand) => new RenovarContratoAccesoCommand(contrato.Id, hoy.AddDays(40), Guid.Empty),
             nameof(FijarCondicionesContratoAccesoCommand) => new FijarCondicionesContratoAccesoCommand(contrato.Id, new(Tipo: TipoContratoAcceso.Obra), Guid.Empty),
             nameof(CancelarContratoAccesoCommand) => new CancelarContratoAccesoCommand(contrato.Id, Guid.Empty),
@@ -186,6 +200,8 @@ public class VersionVistaComandosContratoTests
         servicios.AddSingleton<IContratoAccesoRepository>(repositorio);
         servicios.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [contrato.ClienteEmpresarialId]));
         servicios.AddSingleton<IUnitOfWork>(unitOfWork);
+        servicios.AddSingleton<IPoliticaNotaInterna>(new PoliticaNotaInternaFalsa(true));
+        servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComandoFalsa());
         servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(Guid.NewGuid()));
         servicios.AddSingleton(TimeProvider.System);
         servicios.AddSingleton<IAutorizacionInbound>(new AutorizacionInboundQuePermite());
