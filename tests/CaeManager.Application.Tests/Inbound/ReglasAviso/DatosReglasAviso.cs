@@ -25,13 +25,20 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
     public List<HechoParaAvisoInbound> Hechos { get; } = [];
     public List<Guid> CentrosConsultados { get; } = [];
     public IQueryable<AvisoProgramadoInbound> Avisos => new TestAsyncQueryable<AvisoProgramadoInbound>(Programados.AsQueryable());
-    public IQueryable<CentroReglaAvisoDto> CentrosConContrato(Guid tenantId, DateOnly hoy) => Centros;
+    public IQueryable<CentroAvisoAlInicioDto> CentrosConContrato(Guid tenantId, DateOnly hoy) =>
+        Centros.Select(c => new CentroAvisoAlInicioDto { Id = c.Id, Nombre = c.Nombre, ClienteEmpresarialId = c.Id });
+
+    public Task<Guid[]?> ClientesEmpresarialesDelDestinatarioAsync(
+        Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken) =>
+        Task.FromResult<Guid[]?>(null);
+
+    public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(true);
 
     public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
-        Guid tenantId, Guid centroId, DateTime ahoraUtc, CancellationToken cancellationToken)
+        Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken)
     {
-        CentrosConsultados.Add(centroId);
-        return Task.FromResult(Hechos.Where(h => h.CentroId == centroId).ToList());
+        CentrosConsultados.Add(centro.CentroId);
+        return Task.FromResult(Hechos.Where(h => h.CentroId == centro.CentroId).ToList());
     }
 
     public List<CambioReglaAvisoDto> Historial { get; } = [];

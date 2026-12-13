@@ -8,6 +8,10 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAvisosInboundRepository
 {
+    internal static async Task<bool> CaducidadesActivasAsync(CaeManagerDbContext db, Guid tenantId, CancellationToken ct) =>
+        (await db.ConfiguracionesInboundTenant.AsNoTracking().SingleOrDefaultAsync(c => c.TenantId == tenantId, ct))
+            ?.ModoDe(CadenaInbound.DocumentoCaducado) == ModoCadena.Activa;
+
     public void Agregar(ReglaAvisoTenantInbound regla) => dbContext.ReglasAvisoInbound.Add(regla);
     public void Agregar(GrupoDestinoAvisoInbound grupo) => dbContext.GruposDestinoAvisoInbound.Add(grupo);
     public void Agregar(AvisoProgramadoInbound aviso) => dbContext.AvisosProgramados.Add(aviso);

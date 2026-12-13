@@ -198,7 +198,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             .Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto >= desde && a.DiaPrevisto <= hoy)
             .Select(a => new ClaveAvisoInbound(a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto))
             .ToListAsync(ct)).ToHashSet();
-        var activas = await CaducidadesActivasAsync(db, ct);
+        var activas = await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
         var motor = reglas.Values.Select(r => r.ParaMotor()).ToArray();
         pasada.Excluir("PendienteDeSubirSinFecha", motor.Count(r => r.Pauta.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)));
         var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, ahora, null, ct);
@@ -391,7 +391,8 @@ internal sealed class EjecutorAvisosInternosInbound(
         }
 
         if (!await LineaVigenteAsync(db, tenantId, ct)
-            || (regla.Disparador == DisparadorAvisoInbound.Vencimiento && !await CaducidadesActivasAsync(db, ct)))
+            || (regla.Disparador == DisparadorAvisoInbound.Vencimiento
+                && !await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct)))
             motivo = MotivoDescarteAvisoInbound.CanalNoVigente;
         var corte = await InstanteReservaAsync(db, ct) - AvisoProgramadoInbound.LimiteReserva;
         var vigente = await db.AvisosProgramados.AnyAsync(a => a.Id == id && a.Intentos == intento
@@ -468,7 +469,7 @@ internal sealed class EjecutorAvisosInternosInbound(
         var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, reloj.GetUtcNow(), entrega.UsuarioId, ct);
         if (cuentas.Count == 0)
             return (MotivoDescarteAvisoInbound.DestinatarioNoVigente, null);
-        var activas = await CaducidadesActivasAsync(db, ct);
+        var activas = await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
         var aplicable = regla.ParaMotor();
         var centros = await HechosAvisosInbound.CentrosAsync(db, hoy, ct);
         if (clave.HechoId is { } id && pasada.CentroPorHecho.TryGetValue(id, out var origen))
@@ -508,12 +509,6 @@ internal sealed class EjecutorAvisosInternosInbound(
         return (MotivoDescarteAvisoInbound.HechoNoVigente, null);
 
         bool Contiene(List<HechoParaAvisoInbound> hechos) =>
-            hechos.Any(h => (clave.HechoId is null || clave.HechoId == h.HechoId)
-                && AvisosInternosInbound.Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, motor, h, activas)
-                    .Any(a => a.Clave == clave && a.ToleranciaHasta == toleranciaHasta));
+            AvisosInternosInbound.HechoVigente(hoy, clave, toleranciaHasta, motor, hechos, activas) is not null;
     }
-
-    private static async Task<bool> CaducidadesActivasAsync(CaeManagerDbContext db, CancellationToken ct) =>
-        (await db.ConfiguracionesInboundTenant.AsNoTracking().SingleOrDefaultAsync(ct))
-            ?.ModoDe(CadenaInbound.DocumentoCaducado) == ModoCadena.Activa;
 }

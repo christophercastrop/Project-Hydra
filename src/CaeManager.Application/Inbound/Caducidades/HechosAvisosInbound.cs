@@ -33,27 +33,36 @@ public static class HechosAvisosInbound
 
     // La FK del contrato incluye el Cliente empresarial del Centro. Se conserva el mismo
     // universo de Clientes empresariales que para la cartera universal del papel de origen.
-    public static Task<List<CentroDeAvisosInbound>> CentrosAsync<TContexto>(
-        TContexto datos, DateOnly hoy, CancellationToken cancellationToken)
+    public static IQueryable<ContratoAcceso> ContratosVigentes<TContexto>(TContexto datos, Guid tenantId, DateOnly hoy)
         where TContexto : IContratosAccesoQueryContext, IEmpresasQueryContext
     {
-        var tenantId = TenantTceDeProceso();
         var clientes = datos.ClientesEmpresarialesParaPlantillas().Select(e => e.Id);
         var vigentes = datos.CentrosVigentes;
         return datos.ContratosAcceso.AsNoTracking().Where(ContratoAcceso.EstaVigenteEn(hoy))
             .Where(c => c.TenantId == tenantId && c.Estado == EstadoContratoAcceso.Activo && vigentes.Contains(c.CentroId)
-                && clientes.Contains(c.ClienteEmpresarialId))
-            .Select(c => new { c.CentroId, c.ClienteEmpresarialId }).Distinct().OrderBy(c => c.CentroId)
-            .Select(c => new CentroDeAvisosInbound(c.CentroId, c.ClienteEmpresarialId)).ToListAsync(cancellationToken);
+                && clientes.Contains(c.ClienteEmpresarialId));
     }
 
-    public static async Task<List<HechoParaAvisoInbound>> LeerAsync<TContexto>(
+    public static Task<List<CentroDeAvisosInbound>> CentrosAsync<TContexto>(
+        TContexto datos, DateOnly hoy, CancellationToken cancellationToken)
+        where TContexto : IContratosAccesoQueryContext, IEmpresasQueryContext =>
+        ContratosVigentes(datos, TenantTceDeProceso(), hoy)
+            .Select(c => new { c.CentroId, c.ClienteEmpresarialId }).Distinct().OrderBy(c => c.CentroId)
+            .Select(c => new CentroDeAvisosInbound(c.CentroId, c.ClienteEmpresarialId)).ToListAsync(cancellationToken);
+
+    public static Task<List<HechoParaAvisoInbound>> LeerAsync<TContexto>(
         TContexto datos, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken,
+        Action<int>? contarSubidasAmbiguas = null)
+        where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
+            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext =>
+        LeerAsync(datos, TenantTceDeProceso(), centro, ahoraUtc, cancellationToken, contarSubidasAmbiguas);
+
+    public static async Task<List<HechoParaAvisoInbound>> LeerAsync<TContexto>(
+        TContexto datos, Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken,
         Action<int>? contarSubidasAmbiguas = null)
         where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
             IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext
     {
-        var tenantId = TenantTceDeProceso();
         var hoy = DiaDeNegocio.De(ahoraUtc);
         var centroId = centro.CentroId;
         var contratos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(datos, centroId, hoy, cancellationToken);

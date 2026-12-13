@@ -2,6 +2,7 @@ using System.Text.Json;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,15 +19,37 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
     public IQueryable<ReglaAvisoTenantInbound> Reglas => dbContext.ReglasAvisoInbound.AsNoTracking();
     public IQueryable<AvisoProgramadoInbound> Avisos => dbContext.AvisosProgramados.AsNoTracking();
 
-    public IQueryable<CentroReglaAvisoDto> CentrosConContrato(Guid tenantId, DateOnly hoy)
+    public IQueryable<CentroAvisoAlInicioDto> CentrosConContrato(Guid tenantId, DateOnly hoy)
     {
-        var ids = HechosDeSesionInbound.CentrosConContrato(dbContext, tenantId, hoy);
-        return Centros.Where(c => ids.Contains(c.Id));
+        var centros = HechosAvisosInbound.ContratosVigentes(dbContext, tenantId, hoy)
+            .Select(c => new { c.CentroId, c.ClienteEmpresarialId }).Distinct();
+        return from c in dbContext.Centros.AsNoTracking()
+               join origen in centros on c.Id equals origen.CentroId
+               where c.TenantId == tenantId && !c.EstaEliminado
+               select new CentroAvisoAlInicioDto
+               {
+                   Id = c.Id,
+                   Nombre = c.Nombre,
+                   ClienteEmpresarialId = origen.ClienteEmpresarialId,
+               };
     }
 
+    public async Task<Guid[]?> ClientesEmpresarialesDelDestinatarioAsync(
+        Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken)
+    {
+        var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(
+            dbContext, tenantId, ahora, usuarioId, cancellationToken);
+        // Solo una Asignación de Cartera universal acreditada deja la selección sin filtro.
+        return cuentas.Any(c => c.ClienteEmpresarialId is null)
+            ? null : cuentas.Select(c => c.ClienteEmpresarialId!.Value).ToArray();
+    }
+
+    public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        AvisosInboundRepository.CaducidadesActivasAsync(dbContext, tenantId, cancellationToken);
+
     public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
-        Guid tenantId, Guid centroId, DateTime ahoraUtc, CancellationToken cancellationToken) =>
-        HechosDeSesionInbound.LeerAsync(dbContext, tenantId, centroId, ahoraUtc, cancellationToken);
+        Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken) =>
+        HechosAvisosInbound.LeerAsync(dbContext, tenantId, centro, ahoraUtc, cancellationToken);
 
     // El historial no expone las instantáneas de auditoría ni las filas de vínculos a Centros.
     public IQueryable<CambioReglaAvisoDto> Cambios => dbContext.RegistrosAuditoria.AsNoTracking()

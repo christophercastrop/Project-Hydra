@@ -31,9 +31,12 @@ public interface IReglasAvisoInboundRepository
     IQueryable<CentroReglaAvisoDto> Centros { get; }
     IQueryable<ReglaAvisoTenantInbound> Reglas { get; }
     IQueryable<AvisoProgramadoInbound> Avisos { get; }
-    IQueryable<CentroReglaAvisoDto> CentrosConContrato(Guid tenantId, DateOnly hoy);
+    IQueryable<CentroAvisoAlInicioDto> CentrosConContrato(Guid tenantId, DateOnly hoy);
+    Task<Guid[]?> ClientesEmpresarialesDelDestinatarioAsync(
+        Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken);
+    Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken);
     Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
-        Guid tenantId, Guid centroId, DateTime ahoraUtc, CancellationToken cancellationToken);
+        Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken);
     IQueryable<CambioReglaAvisoDto> Cambios { get; }
     Task<ReglaAvisoTenantInbound?> ObtenerParaEditarAsync(Guid id, CancellationToken cancellationToken);
     void Agregar(ReglaAvisoTenantInbound regla);

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -15,6 +16,8 @@ using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Caducidades;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -68,6 +71,78 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var lectura = Contexto(_tceX.Id, sistema: true);
         (await lectura.EntregasAvisoInbound.SingleAsync()).UsuarioId.Should().Be(local);
         (await lectura.ReglasAvisoInbound.CountAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("vigente")]
+    [InlineData("vencido")]
+    [InlineData("centro")]
+    [InlineData("cartera")]
+    [InlineData("rol")]
+    [InlineData("desactivacion")]
+    public async Task El_Inicio_y_el_reintento_de_correo_revalidan_la_misma_ocurrencia(string cambio)
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var dia = DiaDeNegocio.Hoy(_relojAvisos);
+        var regla = ReglaAvisoTenantInbound.Propia("Vence", PautaAvisoInbound.Vencimiento(7), dia, true);
+        regla.EditarMensaje(true, true, "Aviso", "Revisa los requisitos.");
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
+
+        var inicial = new CanalDePrueba { AceptarCorreo = false };
+        (await EjecutarAvisosAsync(_tceX.Id, inicial)).Entregados.Should().Be(1);
+        inicial.Canales.Should().BeEquivalentTo([CanalAvisoInbound.InicioSesion, CanalAvisoInbound.Correo]);
+        var esperado = new AvisoInternoAlInicioDto(EstadoParaAvisoInbound.Vigente, "Nave", dia);
+        (await LeerInicioAsync()).Should().Equal(esperado);
+
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var id = await datos.AvisosProgramados.Select(a => a.Id).SingleAsync();
+        await EnvejecerReservaAsync(id);
+        switch (cambio)
+        {
+            case "vencido":
+                _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(8);
+                break;
+            case "centro":
+                (await datos.Centros.SingleAsync()).MarcarComoEliminado(_usuarioX);
+                break;
+            case "cartera":
+                var cartera = await datos.AsignacionesCartera.SingleAsync(c => c.UsuarioId == local);
+                cartera.Cerrar(MotivoCierreAsignacion.Revocada, _relojAvisos.Ahora.UtcDateTime);
+                break;
+            case "rol":
+                datos.UserRoles.Remove(await datos.UserRoles.SingleAsync(r => r.UserId == local));
+                break;
+            case "desactivacion":
+                (await datos.Users.SingleAsync(u => u.Id == local)).LockoutEnd = _relojAvisos.Ahora.AddYears(100);
+                break;
+        }
+        await datos.SaveChangesAsync();
+
+        var vigente = cambio == "vigente";
+        var inicio = await LeerInicioAsync();
+        var correo = new CanalDePrueba();
+        var reintento = await EjecutarAvisosAsync(_tceX.Id, correo);
+        reintento.Programados.Should().Be(0);
+        reintento.Descartados.Should().Be(vigente ? 0 : 1);
+        reintento.Entregados.Should().Be(vigente ? 1 : 0);
+        inicio.Should().HaveCount(reintento.Entregados);
+        if (vigente)
+        {
+            inicio.Should().Equal(esperado);
+            correo.Canales.Should().Equal(CanalAvisoInbound.Correo);
+        }
+        else
+            correo.Canales.Should().BeEmpty();
+
+        async Task<IReadOnlyList<AvisoInternoAlInicioDto>> LeerInicioAsync()
+        {
+            await using var lectura = Contexto(_tceX.Id, local);
+            var usuario = new CurrentUserServiceFalso(local, Roles.GestorCae, _tceX.Id);
+            return await new ObtenerAvisosInternosAlInicioQueryHandler(new TenantActualAmbiental { TenantId = _tceX.Id },
+                usuario, new ActorAvisos(ActorAuditoria.Normal(local)), new AutorizacionInboundQuePermite(),
+                new LineaVigente(), new AlcanceDatosServiceFalso(), new ReglasAvisoInboundRepository(lectura),
+                _relojAvisos, new(true)).Handle(new(), default);
+        }
     }
 
     [Theory]
@@ -516,6 +591,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
     private sealed class CanalDePrueba(Func<Guid, Task<bool>>? aceptar = null) : ICanalAvisosInternosInbound
     {
+        public bool AceptarCorreo { get; init; } = true;
         public List<Guid> Usuarios { get; } = [];
         public List<CanalAvisoInbound> Canales { get; } = [];
         public bool RecibioDireccion { get; private set; }
@@ -526,6 +602,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             Usuarios.Add(usuarioId);
             Canales.Add(canal);
             RecibioDireccion |= correo != null;
+            if (canal == CanalAvisoInbound.Correo && !AceptarCorreo)
+                return Task.FromResult(false);
             return aceptar?.Invoke(usuarioId) ?? Task.FromResult(true);
         }
     }

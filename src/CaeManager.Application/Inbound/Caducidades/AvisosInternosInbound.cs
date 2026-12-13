@@ -11,6 +11,12 @@ public interface ICanalAvisosInternosInbound
 
 public static class AvisosInternosInbound
 {
+    public static HechoParaAvisoInbound? HechoVigente(DateOnly hoy, ClaveAvisoInbound clave, DateOnly? toleranciaHasta,
+        IReadOnlyList<ReglaAvisoInbound> reglas, IEnumerable<HechoParaAvisoInbound> hechos, bool caducidadesActivas) =>
+        hechos.FirstOrDefault(h => (clave.HechoId is null || clave.HechoId == h.HechoId)
+            && Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, reglas, h, caducidadesActivas)
+                .Any(a => a.Clave == clave && a.ToleranciaHasta == toleranciaHasta));
+
     // Se evalúa cada hecho con todas sus olas aplicables. Así un resumen conserva la procedencia
     // por Centro de Trabajo hasta intersectarla con la Asignación de Cartera de cada Gestor CAE.
     public static IEnumerable<AvisoProgramableInbound> Evaluar(DateOnly hoy, DateOnly? ultimaPasada,

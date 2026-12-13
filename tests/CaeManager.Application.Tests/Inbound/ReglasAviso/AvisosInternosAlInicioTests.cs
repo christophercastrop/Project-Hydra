@@ -16,6 +16,13 @@ public sealed class AvisosInternosAlInicioTests
     private readonly Guid _persona = Guid.NewGuid();
     private readonly Guid _centro = Guid.NewGuid();
     private readonly DatosReglasAviso _datos = new();
+    private readonly RelojInicio _reloj = new();
+
+    private sealed class RelojInicio : TimeProvider
+    {
+        public DateOnly Hoy { get; set; } = Dia;
+        public override DateTimeOffset GetUtcNow() => new(Hoy.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc));
+    }
 
     public AvisosInternosAlInicioTests()
     {
@@ -24,11 +31,11 @@ public sealed class AvisosInternosAlInicioTests
     }
 
     private Task<IReadOnlyList<AvisoInternoAlInicioDto>> LeerAsync(
-        ActorAuditoria? actor = null, bool habilitados = true, Guid? origen = null) =>
+        ActorAuditoria? actor = null, Guid? origen = null) =>
         new ObtenerAvisosInternosAlInicioQueryHandler(new TenantActualFijo(_tenant),
             new CurrentUserServiceFalso(_persona, "GestorCae", origen ?? _tenant),
             new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(_persona)), _datos, _datos,
-            _datos.Cartera, _datos, TimeProvider.System, new(habilitados)).Handle(new(), CancellationToken.None);
+            _datos.Cartera, _datos, _reloj, new(true)).Handle(new(), CancellationToken.None);
 
     private static void Sellar(EntidadConTenant entidad, Guid tenant) =>
         typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenant);
@@ -63,6 +70,7 @@ public sealed class AvisosInternosAlInicioTests
     [Fact]
     public async Task Solo_la_entrega_confirmada_de_sesion_propia_aunque_el_correo_siga_pendiente()
     {
+        _reloj.Hoy = Dia.AddDays(4);
         Entregar();
         Entregar(destinatario: Guid.NewGuid(), dias: 1);
         Entregar(tenant: Guid.NewGuid(), dias: 2);
@@ -99,10 +107,17 @@ public sealed class AvisosInternosAlInicioTests
     }
 
     [Fact]
-    public async Task Sin_linea_con_usuario_simulado_sesion_privilegiada_o_interruptor_apagado_no_lee_hechos()
+    public async Task Apagado_no_consulta_ni_la_sesion_ni_el_repositorio()
+    {
+        var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(new TenantActualFijo(_tenant),
+            null!, null!, null!, null!, null!, null!, _reloj, new(false));
+        (await consulta.Handle(new(), default)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_linea_con_usuario_simulado_o_sesion_privilegiada_no_lee_hechos()
     {
         Entregar();
-        (await LeerAsync(habilitados: false)).Should().BeEmpty();
         (await LeerAsync(ActorAuditoria.Normal(_persona) with { UsuarioSimuladoId = _persona })).Should().BeEmpty();
         (await LeerAsync(new ActorAuditoria(_persona, null, TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid()))).Should().BeEmpty();
         _datos.Linea = false;
@@ -132,8 +147,41 @@ public sealed class AvisosInternosAlInicioTests
     }
 
     [Fact]
+    public async Task El_mismo_hecho_de_otro_dia_no_acredita_la_entrega()
+    {
+        Entregar();
+        _reloj.Hoy = Dia.AddDays(1);
+        (await LeerAsync()).Should().ContainSingle();
+        _datos.Hechos[0] = _datos.Hechos[0] with { Desde = _reloj.Hoy };
+        (await LeerAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_resumen_anterior_deja_de_mostrarse_al_llegar_el_siguiente_dia_previsto()
+    {
+        Entregar(resumen: true);
+        _reloj.Hoy = Dia.AddDays(6);
+        (await LeerAsync()).Should().ContainSingle();
+        _reloj.Hoy = Dia.AddDays(7);
+        (await LeerAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Solo_valora_los_primeros_veinte_centros_de_trabajo()
+    {
+        Entregar();
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        for (var i = 0; i < 20; i++)
+            _datos.Catalogo.Add(new() { Id = Guid.NewGuid(), Nombre = $"Centro {i}" });
+
+        (await LeerAsync()).Should().BeEmpty();
+        _datos.CentrosConsultados.Should().HaveCount(20).And.NotContain(_centro);
+    }
+
+    [Fact]
     public async Task Acota_las_entregas_y_ordena_por_fecha_descendente()
     {
+        _reloj.Hoy = Dia.AddDays(10);
         for (var dia = 0; dia <= 10; dia++)
             Entregar(dias: dia);
 
