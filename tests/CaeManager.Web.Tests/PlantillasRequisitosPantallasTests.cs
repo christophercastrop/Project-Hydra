@@ -1169,7 +1169,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         cut.Find(".pl-fila-t").TextContent.Should().Contain("Almacén Sur");
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
-        cut.Find("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
+        cut.WaitForElement("[role=dialog] select").TextContent.Should().Contain("Planta Norte").And.NotContain("Almacén Sur");
     }
 
     // Mutación: ofrecer todos los niveles y todos los Centros visibles, o seleccionar Actividad por defecto.
