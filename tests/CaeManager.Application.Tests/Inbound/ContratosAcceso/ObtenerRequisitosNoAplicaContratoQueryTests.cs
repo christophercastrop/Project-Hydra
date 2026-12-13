@@ -225,6 +225,104 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     }
 
     [Fact]
+    public async Task El_ajuste_sustituye_solo_su_nivel_en_su_contrato_y_conserva_la_Version()
+    {
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var segundaCapa = Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), Hoy, null, null);
+        _contratosConsulta.ListaContratos.Add(otro);
+        var ajuste = Ajustar(requisito, Hoy);
+
+        var lectura = (await Leer())!;
+        var fila = lectura.Requisitos.Single(r => r.RequisitoId == requisito.Id);
+        fila.Ajustes.Single().Should().Be(new AjusteContratoDto(ajuste.Id, ajuste.Version, Hoy, null, ajuste.Motivo,
+            new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), null));
+        fila.BloqueaAcceso.Should().BeTrue("el dato original de la plantilla sigue intacto");
+        fila.NivelHoy!.Vigencias.Single().Meses.Should().Be(6);
+        fila.NivelHoy.BloqueaAcceso.Should().BeFalse();
+        fila.NivelHoy.CubreNiveles.Should().Be(2);
+        fila.NivelHoy.BloqueaAccesoConjunto.Should().BeTrue("la segunda capa sigue bloqueando");
+        lectura.Requisitos.Single(r => r.RequisitoId == segundaCapa.Id).NivelHoy!.Vigencias.Single().Meses.Should().Be(12);
+
+        var otraFila = (await Leer(contratoId: otro.Id))!.Requisitos.Single(r => r.RequisitoId == requisito.Id);
+        otraFila.Ajustes.Should().BeEmpty();
+        otraFila.NivelHoy!.Vigencias.Single().Meses.Should().Be(12);
+        otraFila.NivelHoy.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_ajuste_de_una_plantilla_invisible_no_sale_ni_suma_un_nivel_del_mismo_tipo()
+    {
+        var oculto = Ajustar(Requisito(PlantillaRequisitos.ParaCentro(_centro)), Hoy);
+        var visible = Ajustar(Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente)), Hoy);
+        var acotada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: []);
+
+        var fila = (await Leer(acotada))!.Requisitos.Single();
+        fila.Ajustes.Single().AjusteId.Should().Be(visible.Id);
+        fila.NivelHoy!.CubreNiveles.Should().Be(1);
+        (await Leer())!.Requisitos.SelectMany(r => r.Ajustes).Select(a => a.AjusteId)
+            .Should().BeEquivalentTo([visible.Id, oculto.Id], "con ambos requisitos visibles se leen los dos ajustes");
+    }
+
+    [Fact]
+    public async Task El_fin_de_hoy_es_inclusivo_el_futuro_no_sustituye_aun_y_el_anulado_y_el_vencido_desaparecen()
+    {
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var pasado = Hoy.AddDays(-2);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(_contrato.Id, requisito, _formacion,
+            new ValoresModificadosRequisito(null, null, null, false), "Anterior", _usuario, pasado, Hoy.AddDays(-1), pasado));
+        var actual = Ajustar(requisito, Hoy);
+        actual.Acabar(Hoy, Hoy);
+        var futuro = Ajustar(requisito, Hoy.AddDays(1));
+        futuro.EditarModificacion(requisito, _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, null, null),
+            "Nuevo periodo", Hoy.AddDays(1), null, Hoy);
+
+        var fila = (await Leer())!.Requisitos.Single();
+        fila.Ajustes.Select(a => a.AjusteId).Should().Equal(actual.Id, futuro.Id);
+        fila.Ajustes.First().VigenteHasta.Should().Be(Hoy);
+        fila.Ajustes.Last().Valores!.VigenciaMeses.Should().Be(3);
+        fila.NivelHoy!.Vigencias.Single().Meses.Should().Be(6);
+
+        futuro.Anular("Se cancela la ampliación", _usuario, Ahora.UtcDateTime);
+        (await Leer())!.Requisitos.Single().Ajustes.Single().AjusteId.Should().Be(actual.Id);
+    }
+
+    [Fact]
+    public async Task La_inclusion_conserva_sus_atributos_y_suma_un_nivel_sin_crear_otra_fila_de_No_aplica()
+    {
+        var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 4, 7, true, TiposContratacion.Todos,
+            true, "Documento completo", AmbitoDocumentoRequisito.EspecificoCentro);
+        var ajuste = AjusteRequisitoContrato.Incluir(_contrato.Id, _formacion, atributos, "Exigencia local", _usuario, Hoy, null, Hoy);
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        var sinPlantilla = (await Leer())!;
+        sinPlantilla.Requisitos.Should().BeEmpty();
+        var incluida = sinPlantilla.Inclusiones.Single();
+        incluida.TipoDocumentoId.Should().Be(_formacion.Id);
+        incluida.Ajuste.Should().Be(new AjusteContratoDto(ajuste.Id, ajuste.Version, Hoy, null, ajuste.Motivo, null, atributos));
+        incluida.NivelHoy!.Vigencias.Single().Meses.Should().Be(4);
+        incluida.NivelHoy.ToleranciaDias.Should().Be(7);
+        incluida.NivelHoy.CubreNiveles.Should().Be(1);
+
+        _formacion.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var conPlantilla = (await Leer())!;
+        conPlantilla.Inclusiones.Single().NivelHoy!.ToleranciaDias.Should().Be(0, "la formación obligatoria no admite tolerancia");
+        conPlantilla.Inclusiones.Single().Ajuste.Atributos!.ToleranciaDias.Should().Be(7, "el ajuste conserva lo registrado");
+        var fila = conPlantilla.Requisitos.Single();
+        fila.RequisitoId.Should().Be(requisito.Id);
+        fila.Ajustes.Should().BeEmpty();
+        fila.NivelHoy!.CubreNiveles.Should().Be(2);
+    }
+
+    private AjusteRequisitoContrato Ajustar(RequisitoPlantilla requisito, DateOnly desde)
+    {
+        var ajuste = AjusteRequisitoContrato.Modificar(_contrato.Id, requisito, _formacion,
+            new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), "Revisión semestral", _usuario, desde, null, Hoy);
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        return ajuste;
+    }
+
+    [Fact]
     public async Task Un_contrato_finalizado_se_lee_marcado_como_cerrado()
     {
         Requisito(PlantillaRequisitos.ParaCentro(_centro));

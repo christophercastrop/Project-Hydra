@@ -14,12 +14,14 @@
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato
 @using CaeManager.Domain.Inbound.Requisitos
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using static CaeManager.Web.Features.Inbound.Configuracion.Components.DialogoAjusteRequisitoContrato
 @using CaeManager.Web.Features.Inbound.Plantillas
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosNoAplica> Textos
+@inject IStringLocalizer<TextosAjustesContrato> Ajustes
 @inject IStringLocalizer<TextosPlantillasRequisitos> TextosPlantillas
 
 @if (_cargando)
@@ -32,12 +34,13 @@ else if (_error is not null)
         <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarAsync(conEsqueleto: true)">@Textos["Reintentar"]</Boton></Accion>
     </EstadoVacio>
 }
-else if (_datos is not { Requisitos.Count: > 0 } datos)
+else if (_datos is null || (_datos.Requisitos.Count == 0 && _datos.Inclusiones.Count == 0))
 {
     <EstadoVacio NombreIcono="documentos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]" />
 }
 else
 {
+    var datos = _datos;
     <table class="tabla-datos prc-tabla" aria-label="@Textos["TablaEtiqueta"]" data-pieza="tabla-requerimientos">
         <thead><tr>
             <th scope="col">@Textos["ColRequisito"]</th>
@@ -60,13 +63,21 @@ else
                 <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
                 <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)]</td>
                 <td>
-                    @if (TodoElContrato(r) is not null)
+                    @if (TodoElContrato(r) is not null || (r.ModoPlantilla is not null && r.NivelHoy is null))
                     {
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoNoExigido"]</Badge>
                     }
                     else
                     {
                         <span class="inbound-secundario">@Textos["EstadoSeExige"]</span>
+                        @if (r.NivelHoy is { } nivel)
+                        {
+                            <div class="na-ayuda" data-pieza="nivel-hoy">@Condiciones(nivel)</div>
+                            @if (nivel.CubreNiveles > 1)
+                            {
+                                <div class="na-ayuda">@Ajustes["Conjunto", nivel.CubreNiveles, Bloqueo(nivel.BloqueaAccesoConjunto)]</div>
+                            }
+                        }
                     }
                 </td>
                 <td class="prc-acciones">
@@ -86,10 +97,24 @@ else
                                        aria-expanded="@Expandido(r.RequisitoId, e.ExcepcionId)" data-accion="editar"
                                        OnClick="() => AbrirEditar(r, e)">@Textos["BotonEditarExcepcion"]</Boton>
                             }
+                            @if (PuedeAjustar && r.ModoPlantilla is not null && r.Entidad != EntidadRequisito.VehiculoOMaquina
+                                && !r.Ajustes.Any(a => a.VigenteDesde <= datos.Hoy && a.VigenteHasta is null))
+                            {
+                                <div>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="crear-ajuste"
+                                           OnClick="() => AbrirAjuste(Operacion.Crear, r)">@Ajustes["Crear"]</Boton>
+                                </div>
+                            }
                         </SoloConEscritura>
                     }
                 </td>
             </tr>
+            @foreach (var ajuste in r.Ajustes)
+            {
+                <tr class="prc-na" @key="ajuste.AjusteId">
+                    <td colspan="5">@DetalleAjuste(datos, ajuste, r, null)</td>
+                </tr>
+            }
             @if (_form is { } f && f.RequisitoId == r.RequisitoId)
             {
                 <tr class="prc-na" data-pieza="fila-no-aplica">
@@ -173,8 +198,34 @@ else
                 </tr>
             }
         }
+        @foreach (var inclusion in datos.Inclusiones)
+        {
+            <tr class="prc-na" @key="inclusion.Ajuste.AjusteId">
+                <td>@inclusion.TipoDocumentoNombre</td>
+                <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveEntidad(inclusion.Entidad)]</td>
+                <td>@Ajustes["NivelPropio"]</td>
+                <td colspan="2">@DetalleAjuste(datos, inclusion.Ajuste, null, inclusion)</td>
+            </tr>
+        }
         </tbody>
     </table>
+}
+
+@if (!_cargando && _datos is { } lectura && PuedeAjustar)
+{
+    <SoloConEscritura>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="incluir-requisito"
+               OnClick="() => AbrirAjuste(Operacion.Incluir)">@Ajustes["Incluir"]</Boton>
+        @if (_edicion is { } edicion)
+        {
+            <DialogoAjusteRequisitoContrato @key="edicion" Datos="lectura" Edicion="edicion"
+                AlCerrar="() => _edicion = null" AlRecargar="RecargarAjustesAsync" />
+        }
+    </SoloConEscritura>
+}
+@if (_avisoAjuste is not null)
+{
+    <p class="campo-error" role="alert">@_avisoAjuste</p>
 }
 
 @code {
@@ -193,6 +244,89 @@ else
     private bool _cargando = true;
     private Formulario? _form;
     private Guid? _cargadoDe;
+    private Solicitud? _edicion;
+    private string? _avisoAjuste;
+
+    private bool PuedeAjustar => _puedeGestionar && !Cerrado && _form is null;
+
+    private string Bloqueo(bool bloquea) => Ajustes[bloquea ? "Bloquea" : "NoBloquea"];
+
+    private string Vigencia(ModoVigenciaRequisito modo, int? meses) => modo == ModoVigenciaRequisito.Fija
+        ? meses == 1 ? TextosPlantillas["VigenciaUnMes"] : TextosPlantillas["VigenciaMeses", meses!]
+        : TextosPlantillas[PlantillaRequisitosUi.ClaveModoVigencia(modo)];
+
+    private string Condiciones(NivelContratoDto nivel) => Ajustes["Condiciones",
+        string.Join(" / ", nivel.Vigencias.Select(v => Vigencia(v.Modo, v.Meses))), nivel.ToleranciaDias, Bloqueo(nivel.BloqueaAcceso)];
+
+    private string Cambios(AjusteContratoDto ajuste)
+    {
+        if (ajuste.Atributos is { } a)
+            return Ajustes["Condiciones", Vigencia(a.ModoVigencia, a.VigenciaMeses), a.ToleranciaDias ?? 0, Bloqueo(a.BloqueaAcceso)];
+        var partes = new List<string>();
+        if (ajuste.Valores?.ModoVigencia is { } modo) partes.Add(Vigencia(modo, ajuste.Valores.VigenciaMeses));
+        if (ajuste.Valores?.ToleranciaDias is { } dias) partes.Add(Ajustes["Dias", dias]);
+        if (ajuste.Valores?.BloqueaAcceso is { } bloquea) partes.Add(Bloqueo(bloquea));
+        return string.Join(" · ", partes);
+    }
+
+    private RenderFragment DetalleAjuste(RequisitosNoAplicaContratoDto datos, AjusteContratoDto a,
+        RequisitoNoAplicaContratoDto? fila, InclusionContratoDto? inclusion) =>
+        @<div class="na-campo" data-ajuste="@a.AjusteId">
+            <div class="na-fila">
+                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Ajustes[a.VigenteDesde > datos.Hoy ? "Previsto" : "Vigente"]</Badge>
+                <span>@Textos["DesdeFecha", MascaraFecha.Formatear(a.VigenteDesde)]
+                    @if (a.VigenteHasta is { } fin)
+                    {
+                        @Ajustes["Hasta", MascaraFecha.Formatear(fin)]
+                    }
+                </span>
+                <span>@(inclusion?.NivelHoy is { } nivel ? Condiciones(nivel) : Ajustes["Valores", Cambios(a)].Value)</span>
+                @if (inclusion?.NivelHoy is { CubreNiveles: > 1 } conjunto)
+                {
+                    <span>@Ajustes["Conjunto", conjunto.CubreNiveles, Bloqueo(conjunto.BloqueaAccesoConjunto)]</span>
+                }
+                @if (a.Atributos is { BloqueaPago: true })
+                {
+                    <span>@Ajustes["Pago"]</span>
+                }
+            </div>
+            <span class="na-ayuda">@a.Motivo</span>
+            @if (PuedeAjustar)
+            {
+                <SoloConEscritura>
+                    <div class="na-fila">
+                        @if ((a.VigenteDesde > datos.Hoy || (a.VigenteHasta != datos.Hoy && datos.FechaFin != datos.Hoy))
+                            && fila?.Entidad != EntidadRequisito.VehiculoOMaquina)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="cambiar-ajuste"
+                                   OnClick="() => AbrirAjuste(Operacion.Cambiar, fila, inclusion, a)">@Ajustes["Cambiar"]</Boton>
+                        }
+                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="acabar-ajuste"
+                               OnClick="() => AbrirAjuste(Operacion.Acabar, fila, inclusion, a)">@Ajustes["Acabar"]</Boton>
+                        @if (a.VigenteDesde > datos.Hoy)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="anular-ajuste"
+                                   OnClick="() => AbrirAjuste(Operacion.Anular, fila, inclusion, a)">@Ajustes["Anular"]</Boton>
+                        }
+                    </div>
+                </SoloConEscritura>
+            }
+        </div>;
+
+    private void AbrirAjuste(Operacion accion, RequisitoNoAplicaContratoDto? fila = null,
+        InclusionContratoDto? inclusion = null, AjusteContratoDto? ajuste = null)
+    {
+        _avisoAjuste = null;
+        _edicion = new Solicitud(accion, fila, inclusion, ajuste);
+    }
+
+    private async Task RecargarAjustesAsync(string? aviso)
+    {
+        _edicion = null;
+        _avisoAjuste = aviso;
+        await CargarAsync(conEsqueleto: true);
+        if (aviso is null) ToastService.Mostrar(Ajustes["Guardado"], TonoToast.Exito);
+    }
 
     private bool Cerrado => SoloLectura || _datos is { ContratoCerrado: true };
 
@@ -203,27 +337,34 @@ else
         // Solo se vuelve a leer si cambia el contrato: un re-render del padre no puede vaciar la tabla ni cerrar la fila abierta.
         if (_cargadoDe == ContratoId) return;
         _cargadoDe = ContratoId;
+        _edicion = null;
+        _avisoAjuste = null;
         _form = null;
         await CargarAsync(conEsqueleto: true);
     }
 
     private async Task CargarAsync(bool conEsqueleto)
     {
+        var contratoId = ContratoId;
         _cargando = conEsqueleto;
         _error = null;
         // Una lectura completa (primera o «Reintentar») parte sin fila abierta: lo que hubiera se leyó con otra Version.
         if (conEsqueleto) _form = null;
         try
         {
-            _datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(ContratoId));
+            var datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(contratoId));
+            if (contratoId != ContratoId) return;
             // Nula si quien lee no puede marcar en este contrato (sin la capacidad de gestionar, desde el portal, fuera de cartera o
             // con el contrato cerrado): entonces no se ofrece ni marcar ni editar. El servidor vuelve a decidirlo en cada Command.
-            var respaldos = await Mediator.Send(new ObtenerRespaldosNoAplicaContratoQuery(ContratoId));
+            var respaldos = await Mediator.Send(new ObtenerRespaldosNoAplicaContratoQuery(contratoId));
+            if (contratoId != ContratoId) return;
+            _datos = datos;
             _puedeGestionar = respaldos is not null;
             _respaldos = respaldos ?? [];
         }
         catch (Exception)
         {
+            if (contratoId != ContratoId) return;
             _datos = null;
             _error = Textos["ErrorCargaDescripcion"];
         }

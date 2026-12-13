@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Crear" xml:space="preserve">
+    <value>Crear ajuste</value>
+  </data>
+  <data name="Incluir" xml:space="preserve">
+    <value>Incluir requisito</value>
+  </data>
+  <data name="Cambiar" xml:space="preserve">
+    <value>Cambiar ajuste</value>
+  </data>
+  <data name="Acabar" xml:space="preserve">
+    <value>Acabar ajuste</value>
+  </data>
+  <data name="Anular" xml:space="preserve">
+    <value>Anular ajuste</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar edición</value>
+  </data>
+  <data name="NivelPropio" xml:space="preserve">
+    <value>Solo en este contrato</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Ajuste vigente</value>
+  </data>
+  <data name="Previsto" xml:space="preserve">
+    <value>Ajuste previsto</value>
+  </data>
+  <data name="Hasta" xml:space="preserve">
+    <value>hasta el {0}</value>
+  </data>
+  <data name="Condiciones" xml:space="preserve">
+    <value>{0} · {1} días de tolerancia · {2}</value>
+  </data>
+  <data name="Conjunto" xml:space="preserve">
+    <value>En conjunto, {0} niveles · {1}</value>
+  </data>
+  <data name="Dias" xml:space="preserve">
+    <value>{0} días de tolerancia</value>
+  </data>
+  <data name="Bloquea" xml:space="preserve">
+    <value>Bloquea el acceso</value>
+  </data>
+  <data name="NoBloquea" xml:space="preserve">
+    <value>No bloquea el acceso</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>Se ha guardado el ajuste del contrato.</value>
+  </data>
+  <data name="FinInclusivo" xml:space="preserve">
+    <value>El ajuste se aplica hasta el día indicado, incluido. Deja la fecha en blanco para quitar el fin.</value>
+  </data>
+  <data name="ConfirmarAnulacion" xml:space="preserve">
+    <value>El ajuste previsto para el {0} quedará anulado y no llegará a aplicarse.</value>
+  </data>
+  <data name="MotivoAnulacion" xml:space="preserve">
+    <value>Motivo de la anulación</value>
+  </data>
+  <data name="Tipo" xml:space="preserve">
+    <value>Tipo de documento</value>
+  </data>
+  <data name="ElegirTipo" xml:space="preserve">
+    <value>Elige un tipo de documento.</value>
+  </data>
+  <data name="SinTipos" xml:space="preserve">
+    <value>No hay tipos de documento disponibles para este contrato.</value>
+  </data>
+  <data name="Sustituye" xml:space="preserve">
+    <value>El ajuste vigente acaba hoy. El cambio se aplicará desde el {0}.</value>
+  </data>
+  <data name="Desde" xml:space="preserve">
+    <value>Primer día del ajuste</value>
+  </data>
+  <data name="Fin" xml:space="preserve">
+    <value>Último día del ajuste (opcional)</value>
+  </data>
+  <data name="Plantilla" xml:space="preserve">
+    <value>En la plantilla, {0} · {1} días de tolerancia · {2}</value>
+  </data>
+  <data name="Legal" xml:space="preserve">
+    <value>Un requisito legal solo admite condiciones igual de exigentes o más estrictas.</value>
+  </data>
+  <data name="Heredar" xml:space="preserve">
+    <value>Mantener el valor de la plantilla</value>
+  </data>
+  <data name="Tolerancia" xml:space="preserve">
+    <value>Días de tolerancia</value>
+  </data>
+  <data name="SinTolerancia" xml:space="preserve">
+    <value>Sin tolerancia</value>
+  </data>
+  <data name="Acceso" xml:space="preserve">
+    <value>Acceso sin acreditar el requisito</value>
+  </data>
+  <data name="Pago" xml:space="preserve">
+    <value>Bloquea el pago</value>
+  </data>
+  <data name="Ambito" xml:space="preserve">
+    <value>Validez del documento</value>
+  </data>
+  <data name="GeneralTec" xml:space="preserve">
+    <value>General para la empresa contratista</value>
+  </data>
+  <data name="EspecificoTce" xml:space="preserve">
+    <value>Solo para este cliente</value>
+  </data>
+  <data name="EspecificoCentro" xml:space="preserve">
+    <value>Solo para este centro de trabajo</value>
+  </data>
+  <data name="Contratacion" xml:space="preserve">
+    <value>Tipos de contratación</value>
+  </data>
+  <data name="FaltaContratacion" xml:space="preserve">
+    <value>Elige al menos un tipo de contratación.</value>
+  </data>
+  <data name="CriterioLargo" xml:space="preserve">
+    <value>El criterio admite hasta {0} caracteres.</value>
+  </data>
+  <data name="IndicarMotivo" xml:space="preserve">
+    <value>Indica el motivo en un máximo de {0} caracteres.</value>
+  </data>
+  <data name="FinInvalido" xml:space="preserve">
+    <value>El último día debe ser hoy o posterior, dentro del contrato y desde el inicio del ajuste.</value>
+  </data>
+  <data name="MismoFin" xml:space="preserve">
+    <value>El ajuste ya tiene ese fin.</value>
+  </data>
+  <data name="InicioInvalido" xml:space="preserve">
+    <value>Elige una fecha a partir del {0} dentro del contrato.</value>
+  </data>
+  <data name="DiasInvalidos" xml:space="preserve">
+    <value>Revisa los días de tolerancia permitidos para este documento.</value>
+  </data>
+  <data name="SinValores" xml:space="preserve">
+    <value>Indica qué condición de la plantilla quieres ajustar.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>Modifica algún valor del ajuste.</value>
+  </data>
+  <data name="Solapado" xml:space="preserve">
+    <value>Ya hay un ajuste en esas fechas. Elige otro periodo.</value>
+  </data>
+  <data name="Invalido" xml:space="preserve">
+    <value>Revisa las fechas, la vigencia y la tolerancia permitidas para el requisito.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Otra persona ha cambiado el ajuste. Vuelve a abrirlo para revisar los datos actuales.</value>
+  </data>
+  <data name="Revisar" xml:space="preserve">
+    <value>No se ha guardado el ajuste. Revisa el estado actual del contrato y del requisito.</value>
+  </data>
+  <data name="Valores" xml:space="preserve">
+    <value>Condiciones del ajuste · {0}</value>
+  </data>
+</root>
