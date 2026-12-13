@@ -12,6 +12,7 @@ public enum EstadoRequerimientoTec
     Incompleto,
     PendienteDeValidar,
     Validado,
+    Guardado,
 }
 
 public enum VigenciaRequerimientoTec
@@ -92,7 +93,8 @@ public sealed record RequerimientoTec(
     bool EsAptitudMedica,
     IReadOnlyList<CriterioLecturaTec> Lectura,
     IReadOnlyList<NivelRequerimientoTec> Niveles,
-    IReadOnlyList<VersionDocumentoTec> Historial);
+    IReadOnlyList<VersionDocumentoTec> Historial,
+    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

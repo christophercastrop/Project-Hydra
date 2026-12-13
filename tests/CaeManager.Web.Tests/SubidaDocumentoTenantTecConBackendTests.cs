@@ -3,6 +3,7 @@ using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
@@ -59,6 +60,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         public int Consultas { get; private set; }
 
         public bool ConVeredictosEsperado { get; init; }
+        public EstadoLecturaTenantTce? Lectura { get; init; }
 
         /// <summary>El comando lanza en vez de responder (un fallo fuera del <see cref="Result"/>).</summary>
         public Exception? ExcepcionAlSubir { get; init; }
@@ -71,6 +73,10 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             await Task.Yield();
             switch (request)
             {
+                case ObtenerQuienLeeQuery:
+                    return Lectura is { } estado
+                        ? (TResponse)(object)LecturaParaEntregaTec.Panorama(filas.Single().ContratoAccesoId, estado)
+                        : throw new InvalidOperationException("Fallo de lectura");
                 case ObtenerRequerimientosTecQuery consulta:
                     consulta.ConVeredictos.Should().Be(ConVeredictosEsperado,
                         "la subida solo consulta la aplicabilidad, antes y después del comando");
@@ -347,13 +353,18 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Guardados.Should().BeEmpty();
     }
 
-    [Fact]
-    public void La_pantalla_con_los_adaptadores_reales_sube_y_al_cerrar_refresca_el_estado_del_requerimiento()
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.Lee, "Pendiente de validar")]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, "Ahora mismo no se entregan ni se validan.")]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, "Ahora mismo no se entregan ni se validan.")]
+    [InlineData(null, "El estado de la entrega y la validación no está disponible.")]
+    public void La_pantalla_con_los_adaptadores_reales_sube_y_al_cerrar_refresca_el_estado_del_requerimiento(
+        EstadoLecturaTenantTce? lectura, string mensaje)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
         var filas = new List<RequerimientoTecDto> { fila };
         var mediador = new MediadorDePrueba(filas);
-        var mediadorListado = new MediadorDePrueba(filas) { ConVeredictosEsperado = true };
+        var mediadorListado = new MediadorDePrueba(filas) { ConVeredictosEsperado = true, Lectura = lectura };
         var almacen = new AlmacenEnMemoria();
         Services.AddSingleton<IMediator>(mediador);
         Services.AddSingleton<IFileStorageService>(almacen);
@@ -366,11 +377,14 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Formación en altura"));
         FilaDe(cut, "Formación en altura").TextContent.Should().Contain("Pendiente de subir");
+        if (lectura != EstadoLecturaTenantTce.Lee)
+            cut.Find("[role=dialog]").TextContent.Should().Contain(mensaje);
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary(PdfDeUnaPagina(), "formacion.pdf", contentType: "application/pdf"));
         BotonDelDialogo(cut, "Subir").Click();
 
-        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Pendiente de validar"));
+        cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));
+        almacen.Guardados.Should().ContainSingle();
         mediador.Subidas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
         mediador.Consultas.Should().Be(2);
         var consultasAntesDeCerrar = mediadorListado.Consultas;
@@ -381,7 +395,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         cut.WaitForAssertion(() =>
         {
             var refrescada = FilaDe(cut, "Formación en altura");
-            refrescada.TextContent.Should().Contain("Pendiente de validar");
+            refrescada.TextContent.Should().Contain(lectura == EstadoLecturaTenantTce.Lee ? "Pendiente de validar" : "Guardado");
             refrescada.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Subir");
         });
     }

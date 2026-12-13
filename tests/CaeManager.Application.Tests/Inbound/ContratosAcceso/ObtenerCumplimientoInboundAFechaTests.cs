@@ -241,7 +241,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, ayer);
         var esperado = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, inicio);
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(esperado);
-        contrato.Actualizar(inicio, null, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(hoy));
+        contrato.Actualizar(inicio, CambioNotasContrato.Conservar, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(hoy));
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(esperado);
         estado.Aplicar(nameof(EstadoAptitudInbound.NoApto), null, null, hoy, revelaSalud: true).Should().BeNull();
         (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();

@@ -76,8 +76,9 @@ public class ContratoAccesoAutorizacionTests
     private CerrarContratoAccesoCommandHandler Cerrar(TimeProvider reloj, BandejaSalidaFalsa bandeja) =>
         new(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), bandeja, reloj);
 
-    private ActualizarContratoAccesoCommandHandler Actualizar(AlcanceDatosServiceFalso alcance) =>
-        new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), AntesDelInicio, new AutorizacionInboundQuePermite());
+    private ActualizarContratoAccesoCommandHandler Actualizar(AlcanceDatosServiceFalso alcance, bool notasVisibles = true) =>
+        new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), AntesDelInicio, new AutorizacionInboundQuePermite(),
+            new PoliticaNotaInternaFalsa(notasVisibles), new TransaccionDeComandoFalsa());
 
     private RenovarContratoAccesoCommandHandler Renovar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null) =>
         new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), reloj ?? AntesDelInicio, new AutorizacionInboundQuePermite());
@@ -414,7 +415,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var resultado = await Actualizar(AlcanceSinAcceso())
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", contrato.Version), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
         contrato.FechaFin.Should().BeNull();
@@ -428,9 +429,9 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var propio = await Actualizar(AlcanceSinAcceso(_cliente.Id))
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", Guid.Empty), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), Guid.Empty), CancellationToken.None);
         var ajeno = await Actualizar(AlcanceSinAcceso())
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", Guid.Empty), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), Guid.Empty), CancellationToken.None);
 
         propio.Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
         ajeno.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado", "la versión ausente no debe revelar que el contrato existe");
@@ -462,7 +463,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", contrato.Version), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         contrato.FechaFin.Should().Be(Inicio.AddDays(10));
@@ -474,13 +475,79 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task Editar_el_fin_sin_ver_las_notas_las_conserva()
+    {
+        var contrato = ContratoExistente();
+        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id), notasVisibles: false)
+            .Handle(new(contrato.Id, Inicio, CambioNotasContrato.Conservar, contrato.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        contrato.FechaFin.Should().Be(Inicio);
+        contrato.Notas.Should().Be("Nota");
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("Otra")]
+    [InlineData("Nota")]
+    [InlineData(null)]
+    public async Task Sin_ver_las_notas_pedir_fijarlas_rechaza_tambien_el_cambio_de_fin(string? valor)
+    {
+        var contrato = ContratoExistente();
+        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id), notasVisibles: false)
+            .Handle(new(contrato.Id, Inicio, CambioNotasContrato.Fijar(valor), contrato.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.NotasNoVisibles");
+        contrato.FechaFin.Should().BeNull();
+        contrato.HistorialVigencia.Should().BeEmpty();
+        contrato.Notas.Should().Be("Nota");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Vaciar_las_notas_visibles_no_cambia_su_visibilidad()
+    {
+        var contrato = ContratoExistente();
+        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+            .Handle(new(contrato.Id, null, CambioNotasContrato.Fijar(null), contrato.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        contrato.Notas.Should().BeNull();
+        ContratoAccesoDto.Desde(contrato, Inicio, conNotaInterna: true).NotasVisibles.Should().BeTrue();
+        ContratoAccesoDto.Desde(contrato, Inicio, conNotaInterna: false).NotasVisibles.Should().BeFalse();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_version_antigua_o_un_contrato_cerrado_impiden_cambiar_el_fin_y_vaciar_las_notas(bool cerrado)
+    {
+        var contrato = ContratoExistente();
+        var version = contrato.Version;
+        if (cerrado)
+            contrato.Finalizar(Inicio);
+        else
+            contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+
+        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+            .Handle(new(contrato.Id, Inicio, CambioNotasContrato.Fijar(null), cerrado ? contrato.Version : version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(cerrado ? "ContratoAcceso.TransicionNoPermitida" : ConcurrenciaOptimista.CodigoConflicto);
+        contrato.Notas.Should().Be("Nota");
+        contrato.FechaFin.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Actualizar_sin_usuario_no_guarda()
     {
         var contrato = ContratoExistente();
 
         var resultado = await new ActualizarContratoAccesoCommandHandler(
-                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite())
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", contrato.Version), CancellationToken.None);
+                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite(),
+                new PoliticaNotaInternaFalsa(true), new TransaccionDeComandoFalsa())
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         contrato.FechaFin.Should().BeNull();
@@ -493,7 +560,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(-1), "Cambiada", contrato.Version), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(-1), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
         contrato.FechaFin.Should().BeNull();
@@ -504,12 +571,12 @@ public class ContratoAccesoAutorizacionTests
     [Fact]
     public async Task Actualizar_a_un_fin_anterior_a_una_Participacion_responde_FechaFinInvalida_con_el_mensaje_generico_sin_guardar()
     {
-        // El texto específico del rechazo está a falta del visto bueno de Chris: no viaja ningún texto nuevo (DECISION_LOG, 2026-12-12).
+        // El rechazo no revela la Participación. La ficha solo usa datos de la lectura autorizada.
         var contrato = ContratoExistente();
         var posterior = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(20));
 
         var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", contrato.Version), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
         resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
@@ -881,8 +948,9 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var resultado = await new ActualizarContratoAccesoCommandHandler(
-                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite())
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, null, "Solo la nota", contrato.Version), CancellationToken.None);
+                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite(),
+                new PoliticaNotaInternaFalsa(true), new TransaccionDeComandoFalsa())
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, null, CambioNotasContrato.Fijar("Solo la nota"), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         contrato.Notas.Should().Be("Solo la nota");
@@ -897,7 +965,7 @@ public class ContratoAccesoAutorizacionTests
         contrato.Suspender();
 
         var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
-            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(90), "Nota", contrato.Version), CancellationToken.None);
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(90), CambioNotasContrato.Fijar("Nota"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida", "la vía para ampliar el fin de un Suspendido es Renovar");
         contrato.FechaFin.Should().Be(Inicio.AddDays(30));
@@ -1208,10 +1276,12 @@ public class ContratoAccesoAutorizacionTests
             .Handle(new ObtenerContratoAccesoPorIdQuery(contrato.Id), CancellationToken.None);
         visible!.Id.Should().Be(contrato.Id);
         visible.Notas.Should().Be("Nota");
+        visible.NotasVisibles.Should().BeTrue();
 
         var sinNota = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratoAccesoPorIdQuery(contrato.Id), CancellationToken.None);
         sinNota!.Notas.Should().BeNull("las notas siguen la política de la «Nota interna»");
+        sinNota.NotasVisibles.Should().BeFalse();
     }
 
     [Fact]
