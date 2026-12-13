@@ -61,6 +61,7 @@ using FluentValidation.Results;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
@@ -4083,6 +4084,45 @@ public partial class ComunicacionesGen2Tests : BunitContext
     }
 
     // ---------------------------------------------------------------- envío
+
+    [Fact]
+    public async Task El_redactor_de_correo_conserva_el_textarea_al_teclear_y_lo_vacia_al_enviar()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+
+        // La clave es local al campo. Al recargar el hilo puede montarse otro con la misma clave inicial.
+        (int Componente, object? Clave) IdentidadDelTextarea()
+        {
+            var campo = cut.FindComponent<ComposerBar>().FindComponent<CampoTextarea>();
+#pragma warning disable BL0006
+            var marcos = ClavesDeRender.MarcosActuales(this, campo.ComponentId);
+            var textarea = marcos.Array.Take(marcos.Count).Single(marco =>
+                marco.FrameType == RenderTreeFrameType.Element && marco.ElementName == "textarea");
+            return (campo.ComponentId, textarea.ElementKey);
+#pragma warning restore BL0006
+        }
+
+        var inicial = IdentidadDelTextarea();
+        inicial.Clave.Should().NotBeNull();
+        foreach (var texto in new[] { "H", "Ho", "Hola" })
+        {
+            await Escribir(cut, texto);
+            TextoDelRedactor(cut).Should().Be(texto);
+            IdentidadDelTextarea().Should().Be(inicial);
+            TextareaCorreo(cut).TextContent.Should().BeEmpty("el navegador ya muestra lo tecleado y Blazor conserva el contenido inicial");
+        }
+
+        await Enviar(cut);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle().Which.CuerpoHtml.Should().Be("Hola");
+        TextoDelRedactor(cut).Should().BeEmpty();
+        IdentidadDelTextarea().Should().NotBe(inicial, "al recargar el hilo tras el envío se monta otro redactor");
+        TextareaCorreo(cut).TextContent.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Un_doble_clic_en_enviar_manda_un_solo_correo()

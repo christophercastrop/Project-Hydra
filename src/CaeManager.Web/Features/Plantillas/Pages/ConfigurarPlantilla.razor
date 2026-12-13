@@ -43,7 +43,7 @@
     {
         <div class="editor-plantilla-alta">
             <CampoTexto Etiqueta="Nombre" Valor="@_nombre" ValorChanged="v => _nombre = v" />
-            <CampoTextarea Etiqueta="Descripción (opcional)" Valor="@(_descripcion ?? "")" ValorChanged="v => _descripcion = string.IsNullOrWhiteSpace(v) ? null : v" />
+            <CampoTextarea Etiqueta="Descripción (opcional)" Valor="@_descripcion" ValorChanged="v => _descripcion = v" />
 
             <CampoSelect Etiqueta="Ámbito" Valor="@_ambitoAplicacion.ToString()" ValorChanged="CambiarAmbitoAsync">
                 <option value="@AmbitoAplicacion.Trabajador">Trabajador</option>

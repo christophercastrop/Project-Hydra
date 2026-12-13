@@ -24,8 +24,9 @@ namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPer
 /// </para>
 /// <para>
 /// <b>Reintentos.</b> La transacción puede repetirse tras un fallo transitorio, también si el COMMIT llegó y solo se perdió su
-/// respuesta. Un reintento responde éxito si encuentra guardada su propia versión; conflicto si la última versión ya no es la
-/// que vio el primer intento, traiga o no <c>Version</c> la solicitud; y solo si no ha cambiado aplica otra vez la solicitud.
+/// respuesta. Si encuentra guardada su propia versión, emite la señal una sola vez y responde éxito salvo en el alta
+/// con <c>ExigirSinPerfil</c>, que responde conflicto. Solo se vuelve a aplicar la solicitud si la última versión sigue
+/// siendo la que vio el primer intento.
 /// </para>
 /// <para>
 /// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
@@ -38,7 +39,7 @@ namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPer
 [AreaDelEncargo("AutorizacionesLectura")]
 public record DeclararPerfilTrabajadorCommand(
     Guid TrabajadorId, string CodigoPuesto, IReadOnlyList<string> CodigosActividades,
-    IReadOnlyList<string> CodigosRiesgos, string CodigoConvenio, Guid Version = default) : ICommand<Guid>;
+    IReadOnlyList<string> CodigosRiesgos, string? CodigoConvenio, Guid Version = default, bool ExigirSinPerfil = false) : ICommand<Guid>;
 
 public class DeclararPerfilTrabajadorCommandValidator : AbstractValidator<DeclararPerfilTrabajadorCommand>
 {
@@ -59,15 +60,15 @@ public class DeclararPerfilTrabajadorCommandValidator : AbstractValidator<Declar
             .NotNull()
             .Must(codigos => codigos.Count <= MaximoDeActividadesORiesgos)
             .WithMessage("Demasiados riesgos.");
-        RuleFor(c => c.CodigoConvenio).NotEmpty();
+        // Solo una edición con versión puede conservar el convenio sin enviarlo al formulario.
+        RuleFor(c => c.CodigoConvenio).NotEmpty().When(c => c.Version == Guid.Empty || c.CodigoConvenio is not null);
     }
 }
 
 public static class DeclararPerfilTrabajadorErrores
 {
-    // shortcut: mensaje reutilizado de la autorización de lectura hasta que haya un texto propio aprobado, al crear la pantalla del perfil
     public static readonly Error SoloAdministrador = Error.Crear(
-        "PerfilTrabajador.SoloAdministrador", AutorizacionLecturaAutoridad.SoloAdministrador.Mensaje);
+        "PerfilTrabajador.SoloAdministrador", "Solo quien administra la organización puede declarar el perfil del trabajador.");
 
     public static readonly Error TrabajadorNoEncontrado = Error.Crear(
         "Trabajador.NoEncontrado", "No encontramos este trabajador.");
@@ -79,9 +80,15 @@ public static class DeclararPerfilTrabajadorErrores
         "PerfilTrabajador.RiesgoNoActivo", "Selecciona riesgos activos del catálogo de riesgos.");
 
     public static readonly Error Conflicto = Error.Crear(
-        ConcurrenciaOptimista.CodigoConflicto, "Otra persona ha cambiado este perfil a la vez. Vuelve a abrirlo.");
+        ConcurrenciaOptimista.CodigoConflicto, "Revisa la última declaración del perfil del trabajador antes de volver a guardar.");
 
     public static Error Invalido(string mensaje) => Error.Crear("PerfilTrabajador.Invalido", mensaje);
+}
+
+/// <summary>Permiso de declaración para la ficha. La visibilidad del Trabajador se comprueba por separado.</summary>
+public interface IPermisoDeclararPerfilTrabajador
+{
+    Task<Result> ComprobarAsync(CancellationToken cancellationToken);
 }
 
 public class DeclararPerfilTrabajadorCommandHandler(
@@ -92,15 +99,25 @@ public class DeclararPerfilTrabajadorCommandHandler(
     IUnitOfWork unitOfWork,
     ITransaccionDeComando transaccion,
     ISenalizadorInbound senalizador,
-    ILogger<DeclararPerfilTrabajadorCommandHandler> logger) : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>
+    ILogger<DeclararPerfilTrabajadorCommandHandler> logger)
+    : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>, IPermisoDeclararPerfilTrabajador
 {
-    public async Task<Result<Guid>> Handle(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
+    public async Task<Result> ComprobarAsync(CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
-            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.SoloAdministrador);
+            return Result.Fallo(DeclararPerfilTrabajadorErrores.SoloAdministrador);
+
+        return Result.Exito();
+    }
+
+    public async Task<Result<Guid>> Handle(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
+    {
+        var permiso = await ComprobarAsync(cancellationToken);
+        if (permiso.EsFallido)
+            return Result.Fallo<Guid>(permiso.Error);
 
         // El rol efectivo Administrador tiene acceso total. Se conserva la consulta de cartera como defensa en profundidad.
         if (!await repositorio.ExisteTrabajadorDelTenantAsync(request.TrabajadorId, cancellationToken)
@@ -108,16 +125,20 @@ public class DeclararPerfilTrabajadorCommandHandler(
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
         PerfilTrabajador? perfilGuardado = null;
+        var altaYaConfirmada = false;
         UltimaObservada? observada = null;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
             if (await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, ct) is not { } hoy)
                 return Result.Fallo(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
-            // SaveChanges ya asignó el token definitivo. Si se perdió la respuesta del COMMIT, se recupera el éxito
-            // antes de comprobar el token de la solicitud o de volver a aplicar el cambio.
+            // Si se perdió la respuesta del COMMIT, la escritura propia ya merece su señal, incluso si el alta
+            // de pantalla debe informar del conflicto. No se repite la escritura.
             if (perfilGuardado is not null && await repositorio.CoincideVersionGuardadaAsync(perfilGuardado, ct))
+            {
+                altaYaConfirmada = request.ExigirSinPerfil;
                 return Result.Exito();
+            }
 
             // El cerrojo se suelta entre intentos. Si la última versión ya no es la que vio el primero, otra declaración ha
             // confirmado entre medias (quizá encima de la nuestra) y volver a aplicar la solicitud la pisaría: con Version
@@ -142,7 +163,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
         // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
         var perfilId = perfilGuardado!.Id;
         await SenalarAsync(request.TrabajadorId, perfilId);
-        return Result.Exito(perfilId);
+        return altaYaConfirmada ? Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto) : Result.Exito(perfilId);
     }
 
     /// <summary>
@@ -156,21 +177,25 @@ public class DeclararPerfilTrabajadorCommandHandler(
 
     /// <summary>
     /// Con el cerrojo por Tenant propietario y Trabajador (<see cref="IPerfilTrabajadorRepository.BloquearYObtenerHoyAsync"/>),
-    /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda recibe en <paramref name="ultima"/> la
-    /// versión que confirmó la primera y, si trae la <c>Version</c> que leyó, ya no coincide y es conflicto. Con <c>Version</c>
-    /// vacía (el formulario de un Trabajador sin perfil) no hay token que comparar: la segunda se aplica sobre la primera como
-    /// un cambio desde mañana, igual que dos envíos seguidos. Eso vale para lo confirmado antes de su primer intento; lo que
-    /// confirme otra entre sus intentos es conflicto, con <c>Version</c> o sin ella, y no llega aquí. El disparador de D-1
-    /// comprueba el día de la base al guardar.
+    /// el alta desde pantalla exige que <paramref name="ultima"/> siga siendo nula. Si ya hay declaración, incluso
+    /// al reenviar el alta tras perder la respuesta, es conflicto. La edición compara la versión que vio la pantalla.
+    /// Sin <c>ExigirSinPerfil</c> ni versión, la solicitud se aplica sobre la última declaración observada en el primer
+    /// intento. El disparador de D-1 comprueba el día de la base al guardar.
     /// </summary>
     private async Task<Result<PerfilTrabajador>> DeclararBajoCerrojoAsync(
         DeclararPerfilTrabajadorCommand request, PerfilTrabajador? ultima, DateOnly hoy, CancellationToken cancellationToken)
     {
+        if ((request.ExigirSinPerfil && ultima is not null) || (ultima is null && request.Version != Guid.Empty))
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
+        if (ultima is not null && ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil del trabajador") is { } conflicto)
+            return Result.Fallo<PerfilTrabajador>(conflicto);
+
+        var convenio = request.CodigoConvenio ?? (request.Version != Guid.Empty ? ultima?.CodigoConvenio : null);
         PerfilTrabajador declaracion;
         try
         {
             declaracion = PerfilTrabajador.Declarar(
-                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, request.CodigoConvenio, hoy);
+                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, convenio ?? string.Empty, hoy);
         }
         catch (ArgumentException ex)
         {
@@ -187,9 +212,6 @@ public class DeclararPerfilTrabajadorCommandHandler(
         PerfilTrabajador guardada;
         if (ultima is not null)
         {
-            if (ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil") is { } conflicto)
-                return Result.Fallo<PerfilTrabajador>(conflicto);
-
             var nueva = ultima.Cambiar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
                 declaracion.CodigosRiesgos, declaracion.CodigoConvenio, hoy);
             if (nueva is not null)
@@ -198,8 +220,6 @@ public class DeclararPerfilTrabajadorCommandHandler(
         }
         else
         {
-            if (request.Version != Guid.Empty)
-                return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
             repositorio.Agregar(declaracion);
             guardada = declaracion;
         }
