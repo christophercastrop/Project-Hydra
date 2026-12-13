@@ -117,6 +117,7 @@ public partial class AcreditarTenantTec
         ["Comercial.Suspendido"] = "ErrorOrganizacionSinCambios",
         [ErroresMarcarParticipanteTec.NoAutorizado.Codigo] = "ErrorNoAutorizado",
         [ErroresMarcarParticipanteTec.CifNoValido.Codigo] = "ErrorCifNoValido",
+        [ErroresMarcarParticipanteTec.CifNoCoincideConEmpresaPropia.Codigo] = "ErrorCifNoCoincideConEmpresaPropia",
         [ErroresMarcarParticipanteTec.CifYaDeclarado.Codigo] = "ErrorCifYaDeclarado",
         [ErroresMarcarParticipanteTec.CifYaDeclaradoEnLaOrganizacion.Codigo] = "ErrorCifYaDeclaradoEnLaOrganizacion",
     };

@@ -68,7 +68,10 @@
                             MensajeError="@_errorCif" Deshabilitado="_enviando" autocomplete="off" required />
                 <div class="acreditar-tec-aviso" role="note">
                     <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" />
-                    <div><strong>@Textos["AvisoCambio"]</strong> @Textos["AvisoAcredita"]</div>
+                    <div>
+                        <strong>@Textos["AvisoCambio"]</strong> @Textos["AvisoAcredita"]
+                        <div>@Textos["AvisoDniNie"]</div>
+                    </div>
                 </div>
                 <label class="acreditar-tec-confirmacion">
                     <input type="checkbox" checked="@_confirmado" disabled="@_enviando" @onchange="CambiarConfirmacion" />

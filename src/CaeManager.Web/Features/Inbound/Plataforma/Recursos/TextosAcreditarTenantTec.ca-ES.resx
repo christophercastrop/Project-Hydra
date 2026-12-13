@@ -57,6 +57,9 @@
   <data name="AvisoCambio" xml:space="preserve">
     <value>Un cop registrat, no podràs canviar el CIF o NIF des d’aquí.</value>
   </data>
+  <data name="AvisoDniNie" xml:space="preserve">
+    <value>Pots registrar un DNI o NIE, però la cerca per CIF del contracte d’accés no trobarà l’organització amb aquest identificador.</value>
+  </data>
   <data name="AvisoAcredita" xml:space="preserve">
     <value>Després de l’acreditació, l’organització no podrà fer servir Acredita mentre no tingui una línia d’Acredita vigent.</value>
   </data>
@@ -70,7 +73,7 @@
     <value>Organització acreditada</value>
   </data>
   <data name="HechoTexto" xml:space="preserve">
-    <value>{0} ja consta com a empresa contractista participant a Valida.</value>
+    <value>{0} ja consta com a empresa contractista participant a Valida. El pas següent el fa el Client des del contracte d’accés.</value>
   </data>
   <data name="VolverPlataforma" xml:space="preserve">
     <value>Tornar a Administració global</value>
@@ -80,6 +83,9 @@
   </data>
   <data name="ErrorCifNoValido" xml:space="preserve">
     <value>Indica un CIF o NIF vàlid de l’organització.</value>
+  </data>
+  <data name="ErrorCifNoCoincideConEmpresaPropia" xml:space="preserve">
+    <value>Comprova que l’organització tingui una sola empresa pròpia activa i que el CIF o NIF coincideixi amb el de la seva fitxa.</value>
   </data>
   <data name="ErrorCifYaDeclarado" xml:space="preserve">
     <value>Aquest CIF ja consta com a identificador d’una organització. No s’ha modificat.</value>

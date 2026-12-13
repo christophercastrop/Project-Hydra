@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -37,11 +38,12 @@ public sealed class InboundVolumenSeederMarcadorTests : IAsyncLifetime
     public Task DisposeAsync() => _arnes.DisposeAsync().AsTask();
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
     public async Task El_marcador_y_el_CIF_exigen_los_siete_TEC_de_volumen_de_demo_y_ningun_CIF_ajeno(
-        bool loteCompleto, bool cifOcupado)
+        bool loteCompleto, bool cifOcupado, bool cifDistinto)
     {
         using var ambito = _arnes.Servicios.CreateScope();
         var fabrica = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>();
@@ -59,8 +61,17 @@ public sealed class InboundVolumenSeederMarcadorTests : IAsyncLifetime
                 {
                     db.Tenants.Add(tenant);
                     await db.SaveChangesAsync();
+                    var indice = InboundVolumenSeeder.NombresTenantsTec.ToList().IndexOf(nombre);
+                    if (indice >= 0)
+                    {
+                        var cif = cifDistinto && nombre == InboundVolumenSeeder.NombreTenantTec7
+                            ? "B12345674" : InboundVolumenSeeder.CifDeTec(indice);
+                        db.Empresas.Add(new Empresa(nombre, cif));
+                        await db.SaveChangesAsync();
+                    }
                     if (cifOcupado && nombre == InboundDemoSeeder.NombreTenantMoncayo)
                     {
+                        db.Empresas.Add(new Empresa(nombre, cifDelUltimo));
                         db.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, cifDelUltimo));
                         await db.SaveChangesAsync();
                     }
@@ -75,7 +86,7 @@ public sealed class InboundVolumenSeederMarcadorTests : IAsyncLifetime
             await ParticipanteTecDemoSeeder.SeedVolumenAsync(db, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         }
 
-        var aceptado = loteCompleto && !cifOcupado;
+        var aceptado = loteCompleto && !cifOcupado && !cifDistinto;
         if (aceptado)
             await CompletarAsync();
 
@@ -88,6 +99,7 @@ public sealed class InboundVolumenSeederMarcadorTests : IAsyncLifetime
             Func<Task> completar = CompletarAsync;
             await completar.Should().ThrowAsync<InvalidOperationException>().WithMessage(cifOcupado
                 ? $"*{InboundVolumenSeeder.NombreTenantTec7}*ya está declarado*otro Tenant*"
+                : cifDistinto ? $"*{InboundVolumenSeeder.NombreTenantTec7}*Empresa propia viva*"
                 : "*no tiene el marcador de datos de demo*");
         }
         (await control.RegistrosAuditoria.IgnoreQueryFilters().CountAsync()).Should().Be(auditoria,
