@@ -17,7 +17,9 @@
 @foreach (var aviso in _soloActivos)
 {
     <BandaAccion Tono="TonoBanda.Neutro">
-        @Textos["AvSoloActivos", aviso.Cliente] <a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.
+        @(aviso.Cliente == Textos["QlClienteSinNombre"].Value
+            ? Textos["AvSoloActivosSinNombre"]
+            : Textos["AvSoloActivos", aviso.Cliente]) <a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.
     </BandaAccion>
 }
 @if (_indice < _pendientes.Count)

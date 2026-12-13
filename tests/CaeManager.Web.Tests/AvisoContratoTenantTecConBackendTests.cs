@@ -220,6 +220,31 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
     // ---- Aviso que engancha el Inicio ----------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData("es-ES", "Puedes confirmar al Cliente sin nombre disponible en")]
+    [InlineData("ca-ES", "Pots confirmar el Client sense nom disponible a")]
+    public void La_banda_de_contratos_activos_no_repite_el_rotulo_si_falta_el_nombre(string idioma, string frase)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var mediador = new MediatorFalso
+            {
+                Avisos = [Dto(Tce, null, Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null)) with { TienePendientes = false }],
+            };
+            Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+
+            var cut = Render<AvisoContratoNuevoAlInicio>();
+
+            cut.Find("[data-pieza=banda]").TextContent.Should().Contain(frase);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public async Task El_par_con_solo_activos_se_queda_en_la_pagina_al_confirmar_el_par_con_pendientes()
     {

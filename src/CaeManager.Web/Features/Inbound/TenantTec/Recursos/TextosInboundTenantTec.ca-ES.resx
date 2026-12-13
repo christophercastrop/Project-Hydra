@@ -63,6 +63,9 @@
   <data name="AvSoloActivos" xml:space="preserve">
     <value>Pots confirmar el Client {0} a</value>
   </data>
+  <data name="AvSoloActivosSinNombre" xml:space="preserve">
+    <value>Pots confirmar el Client sense nom disponible a</value>
+  </data>
   <data name="AvSubeA" xml:space="preserve">
     <value>Puja la teva</value>
   </data>
