@@ -115,20 +115,20 @@ public partial class ContratoAccesoDetalle
         !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
     private bool PuedeInvitar => PuedeVincular && _puedeEscribir && !Coordenada.HaySeleccionada
-        && _invitacion is { PuedeEnviar: true, SinContacto: false }
+        && _invitacion is { Habilitada: true, PuedeEnviar: true, SinContacto: false }
         && (_invitacion.Estado is null or EstadoInvitacionAltaTecInbound.Pendiente
             || _invitacion is { Estado: EstadoInvitacionAltaTecInbound.Fallida, Version: not null });
 
     private bool EsReintento => _invitacion?.Estado == EstadoInvitacionAltaTecInbound.Fallida;
     private string BotonInvitacion => EsReintento ? Textos["InvReintentar"] : Textos["InvEnviar"];
     private bool FaltaContacto => PuedeVincular && _invitacion is
-    { SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
+    { Habilitada: true, SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
     private bool MostrarInvitacion => _puedeEscribir && !Coordenada.HaySeleccionada
-        && (_avisoInvitacion is not null || _invitacion?.Estado is not null || PuedeInvitar || FaltaContacto);
+        && (_avisoInvitacion is not null || PuedeInvitar || FaltaContacto || EstadoInvitacion is not null);
 
     private string? EstadoInvitacion => _invitacion?.Estado switch
     {
-        EstadoInvitacionAltaTecInbound.Pendiente => Textos["InvPendiente"].Value,
+        EstadoInvitacionAltaTecInbound.Pendiente when PuedeInvitar => Textos["InvPendiente"].Value,
         EstadoInvitacionAltaTecInbound.Enviada => Textos["InvEnviada"].Value,
         EstadoInvitacionAltaTecInbound.Fallida => Textos["InvFallida"].Value,
         EstadoInvitacionAltaTecInbound.ResultadoIncierto => Textos["InvIncierta"].Value,
@@ -472,7 +472,7 @@ public partial class ContratoAccesoDetalle
         {
             if (lectura != _lecturaFicha) return;
             _invitacion = null;
-            _avisoInvitacion = Textos["InvIncierta"];
+            _avisoInvitacion = Textos["InvActualizarEstado"];
             return;
         }
         finally

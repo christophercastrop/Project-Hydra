@@ -130,6 +130,22 @@ public class InvitarAlAltaTecCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_contacto_la_consulta_distingue_si_la_invitacion_esta_habilitada(bool habilitada)
+    {
+        _correo.Habilitado = habilitada;
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.ContactoCorreo))!.SetValue(_contrato, null);
+
+        var estado = await ConsultarAsync();
+
+        estado!.Estado.Should().BeNull();
+        estado.Habilitada.Should().Be(habilitada);
+        estado.SinContacto.Should().BeTrue();
+        estado.PuedeEnviar.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("deshabilitada")]
     [InlineData("transacción exterior o cambios pendientes")]
     [InlineData("CIF inválido")]
@@ -158,9 +174,6 @@ public class InvitarAlAltaTecCommandTests
                 break;
             case "sin contacto":
                 typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.ContactoCorreo))!.SetValue(_contrato, null);
-                var estado = await ConsultarAsync();
-                estado!.SinContacto.Should().BeTrue();
-                estado.PuedeEnviar.Should().BeFalse();
                 break;
         }
 

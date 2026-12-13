@@ -1228,7 +1228,7 @@
     <value>Enviarem un correu a la persona de contacte de {0} perquè sol·liciti l'alta de la seva empresa a TALVEG. La invitació no vincula el contracte.</value>
   </data>
   <data name="InvPendiente" xml:space="preserve">
-    <value>La invitació a l'alta està pendent d'enviament.</value>
+    <value>La invitació a l'alta no s'ha enviat.</value>
   </data>
   <data name="InvEnviada" xml:space="preserve">
     <value>S'ha enviat la invitació a l'alta.</value>
@@ -1240,7 +1240,10 @@
     <value>No podem confirmar si s'ha enviat la invitació. Per evitar duplicats, no es pot tornar a enviar.</value>
   </data>
   <data name="InvSinContacto" xml:space="preserve">
-    <value>Falta un correu de contacte vàlid al contracte d'accés per enviar la invitació.</value>
+    <value>No es pot enviar la invitació perquè el contracte d'accés es va crear sense un correu de contacte vàlid.</value>
+  </data>
+  <data name="InvActualizarEstado" xml:space="preserve">
+    <value>Actualitza la fitxa per consultar l'estat de la invitació.</value>
   </data>
   <data name="InvNoDisponible" xml:space="preserve">
     <value>L'enviament d'invitacions no està disponible per a aquest contracte.</value>

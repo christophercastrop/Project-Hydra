@@ -1228,7 +1228,7 @@
     <value>Enviaremos un correo a la persona de contacto de {0} para que solicite el alta de su empresa en TALVEG. La invitación no vincula el contrato.</value>
   </data>
   <data name="InvPendiente" xml:space="preserve">
-    <value>La invitación al alta está pendiente de envío.</value>
+    <value>La invitación al alta no se ha enviado.</value>
   </data>
   <data name="InvEnviada" xml:space="preserve">
     <value>Se ha enviado la invitación al alta.</value>
@@ -1240,7 +1240,10 @@
     <value>No podemos confirmar si se ha enviado la invitación. Para evitar duplicados, no se puede volver a enviar.</value>
   </data>
   <data name="InvSinContacto" xml:space="preserve">
-    <value>Falta un correo de contacto válido en el contrato de acceso para enviar la invitación.</value>
+    <value>No se puede enviar la invitación porque el contrato de acceso se creó sin un correo de contacto válido.</value>
+  </data>
+  <data name="InvActualizarEstado" xml:space="preserve">
+    <value>Actualiza la ficha para consultar el estado de la invitación.</value>
   </data>
   <data name="InvNoDisponible" xml:space="preserve">
     <value>El envío de invitaciones no está disponible para este contrato.</value>

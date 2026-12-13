@@ -11,7 +11,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoIn
 public record ObtenerEstadoInvitacionAltaTecQuery(Guid ContratoAccesoId) : IRequest<EstadoInvitacionAltaTecDto?>;
 
 public sealed record EstadoInvitacionAltaTecDto(
-    EstadoInvitacionAltaTecInbound? Estado, Guid? Version, bool SinContacto, bool PuedeEnviar);
+    EstadoInvitacionAltaTecInbound? Estado, Guid? Version, bool SinContacto, bool PuedeEnviar, bool Habilitada);
 
 public sealed class ObtenerEstadoInvitacionAltaTecQueryHandler(
     IContratoAccesoRepository contratos,
@@ -34,8 +34,9 @@ public sealed class ObtenerEstadoInvitacionAltaTecQueryHandler(
 
         var invitacion = await invitaciones.ObtenerAsync(contrato.Id, cancellationToken);
         var sinContacto = contrato.ContactoCorreo is not { } direccion || !CorreoDeContacto.TieneFormatoValido(direccion);
-        var puedeEnviar = correo.Habilitado && !sinContacto && contrato.EstaAbierto && contrato.TenantContratistaId is null
+        var habilitada = correo.Habilitado;
+        var puedeEnviar = habilitada && !sinContacto && contrato.EstaAbierto && contrato.TenantContratistaId is null
             && invitacion?.Estado is null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida;
-        return new(invitacion?.Estado, invitacion?.Version, sinContacto, puedeEnviar);
+        return new(invitacion?.Estado, invitacion?.Version, sinContacto, puedeEnviar, habilitada);
     }
 }
