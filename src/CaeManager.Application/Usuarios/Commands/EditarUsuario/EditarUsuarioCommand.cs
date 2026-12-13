@@ -180,6 +180,9 @@ public class EditarUsuarioCommandHandler(
                     return quedaAdministrador;
             }
 
+            // Cambiar o quitar CoordinadorUsuarioId puede recortar el ámbito efectivo del anterior
+            // Coordinador CAE incluso sin cambio de rol. Esta edición no toma el exclusivo de cartera
+            // de la cuenta editada y puede confirmarse durante una decisión del Tenant TCE.
             var datos = await cuentas.ActualizarDatosAsync(request.UsuarioId, new DatosCuentaUsuario(
                 request.NombreCompleto,
                 request.Rol == AutoridadSobreCuentas.RolGestorCae ? request.CoordinadorUsuarioId : null,

@@ -40,8 +40,19 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task La_decision_y_la_retirada_se_esperan_hasta_el_commit_de_quien_gana(bool ganaRetirada, bool porEquipo)
+    public Task La_decision_y_la_retirada_se_esperan_hasta_el_commit_de_quien_gana(bool ganaRetirada, bool porEquipo) =>
+        ComprobarAsync(ganaRetirada ? Retirada.ExclusivoPrimero : Retirada.CompartidoPrimero, porEquipo);
+
+    [Fact]
+    public Task La_retirada_sin_exclusivo_mientras_la_funcion_espera_el_contrato_deshace_la_decision_sin_auditar() =>
+        ComprobarAsync(Retirada.SinExclusivoDuranteLaEsperaDelContrato, porEquipo: false);
+
+    private enum Retirada { ExclusivoPrimero, CompartidoPrimero, SinExclusivoDuranteLaEsperaDelContrato }
+
+    private async Task ComprobarAsync(Retirada orden, bool porEquipo)
     {
+        var ganaRetirada = orden != Retirada.CompartidoPrimero;
+        var esperaContrato = orden == Retirada.SinExclusivoDuranteLaEsperaDelContrato;
         var escenario = new EscenarioInbound(_datos);
         await using var control = escenario.Propietario();
         var gestora = await control.Users.IgnoreQueryFilters().SingleAsync(u => u.Email == InboundDemoSeeder.EmailGestoraTce);
@@ -65,11 +76,12 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         await using var retirada = await control.Database.BeginTransactionAsync(ct);
         var pidRetirada = ((NpgsqlConnection)control.Database.GetDbConnection()).ProcessID;
 
-        // El comando de retirada de carteras externas no admite la interna del Tenant de origen.
-        // Ejercemos su mismo protocolo de escritura con la fila interna de la Gestora CAE.
+        // En los casos con exclusivo simulamos sobre la cartera interna de la Gestora CAE
+        // el protocolo de retirada de carteras externas.
         async Task RetirarAsync()
         {
-            await new BloqueoCarteraUsuario(control).BloquearExclusivoAsync(gestora.Id, ct);
+            if (!esperaContrato)
+                await new BloqueoCarteraUsuario(control).BloquearExclusivoAsync(gestora.Id, ct);
             cartera.Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
             await control.SaveChangesAsync(ct);
         }
@@ -95,8 +107,11 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             new RegistroAccesoDatoSensibleRepository(db, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance),
             new TransaccionDeComando(db, alcance), alcance);
 
-        if (ganaRetirada)
+        if (orden == Retirada.ExclusivoPrimero)
             await RetirarAsync();
+        else if (esperaContrato)
+            await control.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM public.\"ContratosAcceso\" WHERE \"Id\" = {contrato.Id} FOR NO KEY UPDATE", ct);
 
         // Rechazar una asignación confirmada produce una transición y una auditoría observables.
         var decision = handler.Handle(new DecidirAsignacionTrabajadorCommand(
@@ -105,8 +120,12 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         {
             try
             {
-                await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pidRetirada, decision,
-                    "la decisión debe esperar al exclusivo de cartera aunque el contrato esté libre");
+                await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pidRetirada, decision, esperaContrato
+                    ? "la función debe estar esperando al contrato antes de retirar la cartera"
+                    : "la decisión debe esperar al exclusivo de cartera aunque el contrato esté libre");
+                // Si la función espera al contrato, la primera relectura ya pasó. Solo la segunda verá el cierre.
+                if (esperaContrato)
+                    await RetirarAsync();
                 await retirada.CommitAsync(ct);
             }
             catch

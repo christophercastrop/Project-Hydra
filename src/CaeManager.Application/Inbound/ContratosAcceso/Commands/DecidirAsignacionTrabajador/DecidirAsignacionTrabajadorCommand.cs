@@ -100,11 +100,16 @@ public static class DecisionAsignacionTrabajadorErrores
 /// <para>
 /// Orden en cada intento hasta el COMMIT: cartera por usuario (compartido), contrato (FOR NO KEY UPDATE), asignación
 /// (FOR UPDATE) y, al confirmar, Trabajador y después Participación Activa (FOR SHARE cuando proceda).
-/// La retirada toma el exclusivo de cartera sin pedir esas filas. El cierre actualiza el contrato y la baja de Centro
-/// toma el cerrojo de vigencia y actualiza el Centro. La emisión de la credencial bloquea contratos antes que Centros
-/// y asignaciones. Ninguna de estas tres vías pide después la cartera, y la decisión no pide el Centro.
-/// Se relee el ámbito efectivo tras el bloqueo de cartera y tras la función. Con papel Inbound la Asignación de
-/// Operación sigue dando acceso sin exigir una Asignación de Cartera (Q25).
+/// El cierre actualiza el contrato y la baja de Centro toma el cerrojo de vigencia y actualiza el Centro.
+/// La emisión de la credencial bloquea contratos antes que Centros y asignaciones. Ninguna de estas tres vías
+/// pide después la cartera, y la decisión no pide el Centro.
+/// </para>
+/// <para>
+/// El compartido solo serializa la decisión frente a quien tome el exclusivo de cartera de una de las cuentas
+/// bloqueadas. Hoy ninguna vía de producción lo toma para cerrar la Asignación de Cartera interna del Tenant TCE.
+/// Se relee el ámbito efectivo tras el bloqueo y tras la función. Entre la última comprobación y el COMMIT aún
+/// pueden cambiar el equipo o el rol, expirar la cartera interna o cerrarse la Asignación de Operación.
+/// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).
 /// </para>
 /// <para>
 /// El FOR UPDATE de la función sobre la asignación choca con el FOR SHARE que toma la subida del Tenant TEC a un

@@ -19,8 +19,10 @@ public class DecisorAsignacionTrabajadorTceEnBase(CaeManagerDbContext dbContext)
     public async Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
     {
         // En el Tenant de origen el Coordinador CAE puede decidir por la cartera de su equipo
-        // (AlcanceDatosService.ObtenerCarteraParaCoordinadorAsync). El bloqueo ordena las claves
-        // de todas las cuentas juntas. Solo la relectura del ámbito efectivo decide la autorización.
+        // (AlcanceDatosService.ObtenerCarteraParaCoordinadorAsync). Se ordenan juntas las claves conocidas.
+        // Una cuenta incorporada después de esta consulta puede aportar cartera en la relectura del
+        // ámbito efectivo sin estar bloqueada. Repetir la consulta no estabiliza el equipo y añadir
+        // claves menores con las mayores ya tomadas puede provocar un interbloqueo.
         var equipo = await dbContext.Users
             .Where(u => u.CoordinadorUsuarioId == usuarioId)
             .Select(u => u.Id)
