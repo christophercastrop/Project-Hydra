@@ -263,7 +263,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
 
     /// <summary>
     /// La señal X-3 (B-12, <c>app_inbound_senalar</c>) escribe en Tenants TCE. Hoy la emiten la subida a un requerimiento,
-    /// después de crear o renovar el Documento (<c>DocumentoSubido</c>), y la declaración del perfil del Trabajador, después
+    /// después de crear o renovar el Documento (<c>DocumentoSubido</c>), su recuperación por evento (#184)
+    /// y la declaración del perfil del Trabajador, después
     /// de guardarlo (<c>PerfilTrabajadorCambiado</c>, IN-43b; es el único punto que escribe el perfil, y la purga por
     /// anonimización lo borra sin señal porque la lectura y la señal excluyen al anonimizado). Un emisor nuevo es un punto de
     /// entrada que el inventario de B-12 tiene que recoger (con su test) antes de entrar aquí.
@@ -278,6 +279,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
                 // IN-43b: la señal del perfil, con su fila en el inventario de B-12 y DeclararPerfilTrabajadorCommandTests.
                 typeof(CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador.DeclararPerfilTrabajadorCommandHandler),
                 typeof(CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase),
+                // #184: recupera la señal de una subida ya confirmada, solo por evento del Tenant TEC y con X-1 vigente.
+                typeof(CaeManager.Infrastructure.Inbound.Senales.SuscriptorSenalesInbound),
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
             "un emisor nuevo de la señal entre Tenants entra con su fila en el inventario de B-12 y su test");

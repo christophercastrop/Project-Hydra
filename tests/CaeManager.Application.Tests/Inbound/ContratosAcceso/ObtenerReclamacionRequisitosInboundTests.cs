@@ -547,6 +547,85 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task El_No_aplica_y_el_ajuste_solo_afectan_a_su_contrato_aunque_los_Centros_compartan_exigencias()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var comunes = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        var recibo = Tipo("Recibo del seguro", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var certificado = Tipo("Certificado de cobertura", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var exento = Requisito(comunes, recibo, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var ajustado = Requisito(comunes, certificado, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(comunes);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, exento, null, "Pago exento", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, Dia, null, Dia));
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(
+            _contrato.Id, ajustado, certificado, new ValoresModificadosRequisito(null, null, null, false),
+            "Solo informativo", _usuario, Dia, null, Dia));
+        Subido(null, _seguro);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        empresa.Pendientes.Select(p => (p.CentroId, p.ContratoAccesoId, p.TipoDocumentoId)).Should().BeEquivalentTo(
+            new[] { (sur.Id, contratoSur.Id, recibo.Id), (sur.Id, contratoSur.Id, certificado.Id) });
+        empresa.Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Solo_acredita_la_equivalencia_de_su_Centro_con_ambos_tipos_sin_archivar()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var plantillaSur = PlantillaRequisitos.ParaCentro(sur.Id);
+        var seguroSur = Requisito(plantillaSur, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantillaSur);
+        var poliza = Tipo("Póliza general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var anterior = Tipo("Póliza anterior", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(anterior, seguroSur));
+        Subido(null, poliza);
+        Subido(null, poliza, contratoSur);
+        Subido(null, anterior, contratoSur);
+        anterior.Archivar(sustituto: null);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        var pendiente = empresa.Pendientes.Should().ContainSingle().Subject;
+        (pendiente.CentroId, pendiente.ContratoAccesoId, pendiente.TipoDocumentoId).Should().Be((sur.Id, contratoSur.Id, _seguro.Id));
+        pendiente.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
+        empresa.Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_lote_reclama_solo_lo_que_falta_en_cada_Centro_aunque_se_repitan_la_Empresa_y_el_Trabajador()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(plantilla);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var pilar = Guid.NewGuid();
+        foreach (var contrato in new[] { _contrato, contratoSur })
+            Dar(pilar, "Pilar", _formacion, new DateOnly(2026, 6, 1), contrato)
+                .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Subido(pilar, _formacion, contratoSur);
+        Subido(null, _seguro, _contrato);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        _contratos.TenantsTecConsultados.Should().Equal(_tenantContratista);
+        empresa.Pendientes.Select(p => (p.CentroId, p.ContratoAccesoId, p.TipoDocumentoId, p.TrabajadorOrigenId)).Should().Equal(
+            (_centro.Id, _contrato.Id, _formacion.Id, (Guid?)pilar),
+            (sur.Id, contratoSur.Id, _seguro.Id, (Guid?)null));
+        empresa.Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Lo_subido_en_un_contrato_no_quita_el_requisito_de_otro_contrato_de_la_misma_Empresa_en_el_mismo_Centro()
     {
         // Dos contratos de acceso de la misma Empresa contratista en el mismo Centro: el seguro solo se subió en el primero.

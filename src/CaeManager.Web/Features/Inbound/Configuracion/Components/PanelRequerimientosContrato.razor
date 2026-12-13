@@ -4,21 +4,25 @@
    respaldo es obligatorio (D-23) y se elige entre los Documentos operativos del Cliente empresarial del contrato
    (ObtenerRespaldosNoAplicaContratoQuery; DL 2026-12-10). Qué requisito admite «No aplica» lo decide el servidor
    (AdmiteNoAplica, falso en un N1): la pantalla no añade reglas propias. Vale desde que se marca (DL 2026-11-25). Desde la
-   fila solo se marca para todo el contrato de acceso: marcar para un Trabajador, un vehículo o una máquina concretos (Q-9)
-   espera a una lectura de los sujetos del contrato para el Tenant TCE. *@
+   fila se marca para todo el contrato de acceso o para un Trabajador asignado. Los vehículos y las máquinas aún
+   carecen de modelo de asignación. *@
 @using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato
+@using CaeManager.Domain.Inbound.ConsentimientoLectura
 @using CaeManager.Domain.Inbound.Requisitos
+@using CaeManager.Domain.Trabajadores
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using static CaeManager.Web.Features.Inbound.Configuracion.Components.DialogoAjusteRequisitoContrato
 @using CaeManager.Web.Features.Inbound.Plantillas
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
+@implements IDisposable
 @inject MediatR.IMediator Mediator
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosNoAplica> Textos
@@ -127,10 +131,50 @@ else
                         <div class="na-form" role="group" aria-label="@Textos["FormularioEtiqueta", r.TipoDocumentoNombre]">
                             <div class="na-campo">
                                 <span class="na-etiqueta">@Textos["EtqAQuien"]</span>
-                                <span data-pieza="alcance">@AlcanceDelFormulario(r, f)</span>
-                                @if (r.Entidad == EntidadRequisito.Empresa)
+                                @if (f.Excepcion is null && r.Entidad == EntidadRequisito.Trabajador)
                                 {
-                                    <p class="na-ayuda">@Textos["AyudaAlcanceEmpresa"]</p>
+                                    <div class="na-segmentos" role="group" aria-label="@Textos["EtqAQuien"]">
+                                        <button type="button" aria-pressed="@Pulsado(!f.Individual)" disabled="@f.Guardando"
+                                                data-accion="todo-contrato" @onclick="() => ElegirDestinatarioAsync(f, false)">@Textos["AlcanceTodo"]</button>
+                                        <button type="button" aria-pressed="@Pulsado(f.Individual)" disabled="@f.Guardando"
+                                                data-accion="individual" @onclick="() => ElegirDestinatarioAsync(f, true)">@Textos["UnTrabajador"]</button>
+                                    </div>
+                                    @if (f.Individual)
+                                    {
+                                        <div data-pieza="trabajador">
+                                            @if (f.Trabajadores.Count == 0)
+                                            {
+                                                @if (f.Error is null && f.EstadoSelector is { } estadoSelector)
+                                                {
+                                                    <p class="na-ayuda" role="status">@Textos[estadoSelector]</p>
+                                                }
+                                                @if (!f.CargandoAsignaciones)
+                                                {
+                                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(f.Guardando || f.Obsoleto)"
+                                                           data-accion="reabrir-selector" OnClick="() => AbrirSelectorAsync(f)">@Textos["Reintentar"]</Boton>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <CampoSelect Etiqueta="@Textos["EtqTrabajador"]" Valor="@(f.TrabajadorId?.ToString() ?? string.Empty)" Deshabilitado="@f.Guardando"
+                                                             ValorChanged="v => ElegirTrabajador(f, v)">
+                                                    <option value="">@Textos["ElegirTrabajador"]</option>
+                                                    @foreach (var o in f.Trabajadores)
+                                                    {
+                                                        <option value="@o.Id">@o.Texto</option>
+                                                    }
+                                                </CampoSelect>
+                                            }
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span data-pieza="alcance">@AlcanceDelFormulario(r, f)</span>
+                                    @if (r.Entidad == EntidadRequisito.Empresa)
+                                    {
+                                        <p class="na-ayuda">@Textos["AyudaAlcanceEmpresa"]</p>
+                                    }
                                 }
                             </div>
 
@@ -187,16 +231,16 @@ else
                                 <p class="na-ayuda">@Textos["AyudaAutoriza"]</p>
                             </div>
 
-                            @if (f.Error is not null)
+                            @if ((f.Error ?? BloqueoRegistro) is { } avisoRegistro)
                             {
-                                <p class="campo-error" role="alert" data-pieza="error-no-aplica">@f.Error</p>
+                                <p class="campo-error" role="alert" data-pieza="error-no-aplica">@avisoRegistro</p>
                             }
 
                             <div class="na-pie">
-                                <span class="na-ayuda">@Textos["PieVeraComo", Empresa]</span>
+                                <span class="na-ayuda">@TextoExcepcion(r, f, guardado: false)</span>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="Descartar">@Textos["BotonDescartar"]</Boton>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Falta(f) is not null)"
-                                       Cargando="f.Guardando" title="@Falta(f)" data-accion="registrar" OnClick="GuardarAsync">@Textos["BotonRegistrar"]</Boton>
+                                       Cargando="f.Guardando" title="@Falta(f)" data-accion="registrar" OnClick="() => GuardarAsync(r)">@Textos["BotonRegistrar"]</Boton>
                             </div>
                         </div>
                     </td>
@@ -369,6 +413,16 @@ else
 
     private string? TituloSiCerrado => Cerrado ? Textos["TituloCerrado"].Value : null;
 
+    private string? BloqueoRegistro => TituloSiCerrado ?? (_puedeGestionar ? null : Textos["ErrorSinPermiso"].Value);
+
+    public void Dispose()
+    {
+        _visita++;
+        _generacion++;
+        _form = null;
+        _edicion = null;
+    }
+
     protected override Task OnParametersSetAsync()
     {
         if (_cargadoDe == ContratoId)
@@ -494,7 +548,7 @@ else
     private void AbrirMarcar(RequisitoNoAplicaContratoDto r)
     {
         if (!PuedeMarcar(r) || _datos is null || GuardandoOtra) return;
-        _form = new Formulario { RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Desde = _datos.Hoy };
+        _form = new Formulario { RequisitoId = r.RequisitoId, Desde = _datos.Hoy };
     }
 
     private void AbrirEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
@@ -506,7 +560,7 @@ else
     // Cada apertura empieza con lo que el «No aplica» tiene hoy y la Version leída: Editar la exige (concurrencia optimista).
     private static Formulario FormularioDeEdicion(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e) => new()
     {
-        RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Excepcion = e, Desde = e.VigenteDesde,
+        RequisitoId = r.RequisitoId, Excepcion = e, Desde = e.VigenteDesde,
         ConVigencia = e.VigenteHasta is not null, Hasta = e.VigenteHasta, Motivo = e.Motivo,
         AutorizaNombre = e.AutorizadoPorNombre, AutorizaCargo = e.AutorizadoPorCargo, Respaldo = e.DocumentoRespaldoId,
     };
@@ -522,6 +576,55 @@ else
         cambio();
         // Un error corregible se borra al cambiar algo; el de una Version que ya no vale, no: solo se resuelve volviendo a abrir.
         if (_form is { Obsoleto: false }) _form.Error = null;
+    }
+
+    private async Task ElegirDestinatarioAsync(Formulario f, bool individual)
+    {
+        if (f.Guardando || f.Obsoleto || f.Individual == individual) return;
+        Cambiar(() => f.Individual = individual);
+        f.TrabajadorId = null;
+        f.Trabajadores = [];
+        if (individual) await AbrirSelectorAsync(f);
+    }
+
+    private async Task AbrirSelectorAsync(Formulario f)
+    {
+        if (f.CargandoAsignaciones || f.Obsoleto || !f.Individual) return;
+        f.Error = null;
+
+        // La lectura deja traza en el Tenant TEC. Solo se pide al abrir el selector de esta fila.
+        var visita = _visita;
+        bool SigueVigente() => visita == _visita && ReferenceEquals(f, _form) && f.Individual && !f.Obsoleto;
+
+        f.CargandoAsignaciones = true;
+        f.EstadoSelector = "CargandoAsignaciones";
+        try
+        {
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (!SigueVigente()) return;
+            var asignaciones = await Mediator.Send(new ObtenerAsignacionesContratoAccesoQuery(ContratoId));
+            if (!SigueVigente()) return;
+            var visibles = (asignaciones ?? [])
+                .Where(a => a.Estado is EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar or EstadoAsignacionTrabajadorContrato.Confirmada)
+                .DistinctBy(a => a.TrabajadorId).ToList();
+            var nombres = Distinguir(visibles.Select(a => $"{a.Nombre} {a.Apellidos}").ToList());
+            f.Trabajadores = visibles.Select((a, i) => (a.TrabajadorId, nombres[i])).ToList();
+            f.EstadoSelector = "SinAsignados";
+        }
+        catch (Exception)
+        {
+            if (SigueVigente()) f.EstadoSelector = "ErrorAsignaciones";
+        }
+        finally
+        {
+            f.CargandoAsignaciones = false;
+        }
+    }
+
+    private void ElegirTrabajador(Formulario f, string valor)
+    {
+        if (!f.Individual || f.Guardando) return;
+        Cambiar(() => f.TrabajadorId = Guid.TryParse(valor, out var id) && f.Trabajadores.Any(t => t.Id == id) ? id : null);
     }
 
     private void ElegirRespaldo(Formulario f, string valor) => Cambiar(() => f.Respaldo = Guid.TryParse(valor, out var id) ? id : null);
@@ -560,6 +663,7 @@ else
         [ContratoAccesoErrores.NoEncontrado.Codigo] = "ErrorContratoNoEncontrado",
         [NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo] = "ErrorRequisitoNoEncontrado",
         [NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo] = "ErrorRespaldoNoEncontrado",
+        [NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo] = "ErrorTrabajadorNoAsignado",
         [NoAplicaRequisitoErrores.Duplicado.Codigo] = "ErrorDuplicado",
         [NoAplicaRequisitoErrores.ContratoCerrado.Codigo] = "TituloCerrado",
         [NoAplicaRequisitoErrores.CodigoNoPermitido] = "ErrorNoPermitido",
@@ -582,7 +686,9 @@ else
 
     private string? Falta(Formulario f)
     {
+        if (BloqueoRegistro is { } bloqueo) return bloqueo;
         if (f.Obsoleto) return f.Error;
+        if (f.Individual && f.TrabajadorId is null) return Textos["ElegirTrabajador"];
         if (string.IsNullOrWhiteSpace(f.Motivo)) return Textos["FaltaMotivo"];
         if (f.Motivo.Trim().Length > ExcepcionRequisito.LongitudMaximaMotivo) return Textos["MotivoLargo", ExcepcionRequisito.LongitudMaximaMotivo];
         if (string.IsNullOrWhiteSpace(f.AutorizaNombre)) return Textos["FaltaAutoriza"];
@@ -602,7 +708,69 @@ else
         && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == e.AutorizadoPorCargo
         && f.Respaldo == e.DocumentoRespaldoId && (f.ConVigencia ? f.Hasta : null) == e.VigenteHasta;
 
-    private async Task GuardarAsync()
+    private string TextoExcepcion(RequisitoNoAplicaContratoDto r, Formulario f, bool guardado)
+    {
+        var aviso = AvisoExigencia(r, f.Excepcion?.SujetoId ?? f.TrabajadorId);
+        if (!f.EsIndividual && aviso is null && _datos is not null)
+        {
+            if (!guardado) return Textos["PieVeraComo", Empresa];
+            return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.TipoDocumentoNombre];
+        }
+
+        var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)];
+        var sufijo = aviso is null ? string.Empty : " " + aviso;
+        if (!f.EsIndividual)
+            return (guardado
+                ? Textos["GuardadoContrato", r.TipoDocumentoNombre, r.NivelOrigen, capa].Value
+                : Textos["PieContrato", r.TipoDocumentoNombre, r.NivelOrigen, capa].Value) + sufijo;
+
+        var sujeto = f.Excepcion is { } e ? Alcance(r, e)
+            : f.Trabajadores.FirstOrDefault(t => t.Id == f.TrabajadorId).Texto ?? Textos["AlcanceUnTrabajador"].Value;
+        return (guardado
+            ? Textos["GuardadoIndividual", r.TipoDocumentoNombre, sujeto, r.NivelOrigen, capa].Value
+            : Textos["PieIndividual", r.TipoDocumentoNombre, sujeto, r.NivelOrigen, capa].Value) + sufijo;
+    }
+
+    private string? AvisoExigencia(RequisitoNoAplicaContratoDto r, Guid? sujetoId)
+    {
+        if (_datos is null) return null;
+
+        // El «No aplica» solo quita el nivel de plantilla, incluso para todo el contrato.
+        // Ni NivelHoy ni las asignaciones del selector indican el tipo de contratación del Trabajador.
+        bool ExigeSinCondicion(TiposContratacion? tipos) =>
+            r.Entidad != EntidadRequisito.Trabajador || tipos == TiposContratacion.Todos;
+
+        var inclusionParcial = false;
+        foreach (var inclusion in _datos.Inclusiones)
+        {
+            if (inclusion.TipoDocumentoId != r.TipoDocumentoId || inclusion.Entidad != r.Entidad || inclusion.NivelHoy is null)
+                continue;
+            if (ExigeSinCondicion(inclusion.Ajuste.Atributos?.TiposContratacion))
+                return Textos["SigueExigiendoInclusion"].Value;
+            inclusionParcial = true;
+        }
+
+        var hoy = _datos.Hoy;
+        bool CubiertoPorExcepcion(RequisitoNoAplicaContratoDto otro) =>
+            otro.AdmiteNoAplica && otro.NoAplica.Any(n => (n.SujetoId is null || n.SujetoId == sujetoId)
+                && n.VigenteDesde <= hoy && (n.VigenteHasta is null || hoy <= n.VigenteHasta));
+
+        var plantillaParcial = false;
+        foreach (var otro in _datos.Requisitos)
+        {
+            if (otro.RequisitoId == r.RequisitoId || otro.TipoDocumentoId != r.TipoDocumentoId
+                || otro.Entidad != r.Entidad || otro.NivelHoy is null || CubiertoPorExcepcion(otro))
+                continue;
+            if (ExigeSinCondicion(otro.TiposContratacion))
+                return Textos["OtraPlantilla"].Value;
+            plantillaParcial = true;
+        }
+
+        if (!inclusionParcial && !plantillaParcial) return null;
+        return inclusionParcial ? Textos["InclusionSegunContratacion"] : Textos["OtraPlantillaSegunContratacion"];
+    }
+
+    private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)
     {
         if (_form is not { } f || Falta(f) is not null || f.Respaldo is not { } respaldo) return;
 
@@ -623,7 +791,7 @@ else
             else
             {
                 var resultado = await Mediator.Send(new MarcarNoAplicaRequisitoCommand(
-                    ContratoId, f.RequisitoId, null, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
+                    ContratoId, f.RequisitoId, f.TrabajadorId, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
 
@@ -637,7 +805,7 @@ else
             if (ReferenceEquals(_form, f)) _form = null;
             await CargarAsync(conEsqueleto: false);
             if (visita != _visita) return;
-            ToastService.Mostrar(f.Excepcion is null ? Textos["Guardado", f.Nombre] : Textos["GuardadoEdicion", f.Nombre], TonoToast.Exito);
+            ToastService.Mostrar(TextoExcepcion(r, f, guardado: true), TonoToast.Exito);
         }
         catch (Exception)
         {
@@ -651,21 +819,29 @@ else
 
     /// <summary>
     /// La fila sigue abierta con lo escrito y el motivo del fallo, y se vuelve a leer. Si otra persona ya registró el «No aplica»
-    /// de todo el contrato que se iba a marcar, la fila pasa a editar ese, con su Version. Si el fallo no se corrige cambiando lo
+    /// del mismo destinatario, la fila pasa a editar ese, con su Version. Si el fallo no se corrige cambiando lo
     /// escrito (conflicto, duplicado, contrato cerrado, ya no existe) o el «No aplica» que se editaba ya no está o tiene otra
     /// Version, la fila queda sin poder registrar hasta volver a abrirla: un conflicto no se resuelve guardando encima.
     /// </summary>
     private async Task TrasUnFalloAsync(Formulario f, string codigo)
     {
         f.Error = TextoError(codigo);
+        var trabajadorNoAsignado = codigo == NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo;
+        if (trabajadorNoAsignado)
+        {
+            f.TrabajadorId = null;
+            f.Trabajadores = [];
+            f.EstadoSelector = "SeleccionDescartada";
+        }
         await CargarAsync(conEsqueleto: false);
         if (!ReferenceEquals(_form, f)) return;
+        if (trabajadorNoAsignado && Cerrado) f.Error = Textos["TituloCerrado"];
 
         // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
         // una denegación no se convierte en un formulario de edición.
         if (codigo == NoAplicaRequisitoErrores.Duplicado.Codigo && f.Excepcion is null && _puedeGestionar && !Cerrado
             && _datos?.Requisitos.FirstOrDefault(r => r.RequisitoId == f.RequisitoId) is { } requisito
-            && TodoElContrato(requisito) is { } yaRegistrado)
+            && requisito.NoAplica.FirstOrDefault(e => e.SujetoId == f.TrabajadorId) is { } yaRegistrado)
         {
             _form = FormularioDeEdicion(requisito, yaRegistrado);
             _form.Error = Textos["ErrorDuplicadoEditar"];
@@ -695,8 +871,13 @@ else
         /// <summary>La Version con la que se abrió ya no es la vigente: no se puede registrar hasta volver a abrir la fila.</summary>
         public bool Obsoleto { get; set; }
         public Guid RequisitoId { get; init; }
-        public string Nombre { get; init; } = string.Empty;
+        public bool EsIndividual => Individual || Excepcion?.SujetoId is not null;
         public NoAplicaVigenteDto? Excepcion { get; init; }
+        public bool Individual { get; set; }
+        public bool CargandoAsignaciones { get; set; }
+        public string? EstadoSelector { get; set; }
+        public IReadOnlyList<(Guid Id, string Texto)> Trabajadores { get; set; } = [];
+        public Guid? TrabajadorId { get; set; }
         public DateOnly Desde { get; init; }
         public bool ConVigencia { get; set; }
         public DateOnly? Hasta { get; set; }
