@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Application.Plataforma.OrdenMenu;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
@@ -15,6 +17,7 @@ using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -444,7 +447,8 @@ public class NavMenuCaracterizacionTests
     }
 
     // Rótulos separadores de línea (D-2, enmienda D2 del 2026-11-19): «Acredita» y «Valida» solo cuando el menú enseña las dos líneas.
-    private static IRenderedComponent<NavMenu> PintarConLineaInbound(bool inboundVigente, string rol = Roles.Administrador)
+    private static IRenderedComponent<NavMenu> PintarConLineaInbound(
+        bool inboundVigente, string rol = Roles.Administrador, PendientesDePrueba? pendientes = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -452,10 +456,87 @@ public class NavMenuCaracterizacionTests
         ctx.AddAuthorization().SetAuthorized("usuario@prueba").SetRoles(rol);
         ctx.Services.AddSingleton<IOptions<ComunicacionesOptions>>(Options.Create(new ComunicacionesOptions { Activo = false }));
         ctx.Services.AddScoped<ContextoMarcoDelAmbito>();
+        if (pendientes is not null)
+        {
+            ctx.Services.AddSingleton<IAutorizacionInbound>(pendientes);
+            ctx.Services.AddScoped<IContadorAsignacionesPendientesMenu, ContadorAsignacionesPendientesConBackend>();
+            ctx.Services.AddScoped<RefrescoContadoresMenu>();
+        }
         ctx.Services.AddSingleton<IMediator>(new MediatorDeMenu(
-            new Combinacion(rol, null, false, false, PerfilVocabularioTenant.Consultora, 1)));
+            new Combinacion(rol, null, false, false, PerfilVocabularioTenant.Consultora, 1), pendientes: pendientes));
         ctx.Services.AddSingleton<ILineaInboundVigente>(new LineaInboundDePrueba(inboundVigente ? "vigente" : "no-vigente"));
         return ctx.Render<NavMenu>();
+    }
+
+    [Theory]
+    [InlineData("es-ES", 1, "1 asignación de trabajador pendiente de decisión")]
+    [InlineData("es-ES", 3, "3 asignaciones de trabajadores pendientes de decisión")]
+    [InlineData("ca-ES", 1, "1 assignació d’un treballador pendent de decisió")]
+    [InlineData("ca-ES", 3, "3 assignacions de treballadors pendents de decisió")]
+    public void El_contador_solo_acompana_a_Contratos_de_acceso_y_no_repite_al_repintar(string cultura, int total, string nombre)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var pendientes = new PendientesDePrueba { Total = total };
+            var cut = PintarConLineaInbound(true, pendientes: pendientes);
+            cut.Render();
+
+            cut.FindAll(".nav-asignaciones-pendientes").Should().ContainSingle();
+            var cifra = cut.Find("[data-enlace='inbound-contratos'] a .nav-asignaciones-pendientes");
+            cifra.TextContent.Should().Be(total.ToString());
+            cifra.GetAttribute("aria-label").Should().Be(nombre);
+            pendientes.Consultas.Should().Be(1);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Sin_linea_o_sin_capacidad_no_hay_contador_ni_consulta(bool vigente, bool gestionar)
+    {
+        var pendientes = new PendientesDePrueba { Gestionar = gestionar };
+        var cut = PintarConLineaInbound(vigente, pendientes: pendientes);
+
+        cut.FindAll(".nav-asignaciones-pendientes").Should().BeEmpty();
+        pendientes.Consultas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Perder_la_capacidad_oculta_el_total_sin_volver_a_consultar()
+    {
+        var pendientes = new PendientesDePrueba();
+        var cut = PintarConLineaInbound(true, pendientes: pendientes);
+        cut.FindAll(".nav-asignaciones-pendientes").Should().ContainSingle();
+        pendientes.Gestionar = false;
+
+        await cut.InvokeAsync(cut.Services.GetRequiredService<RefrescoContadoresMenu>().Solicitar);
+
+        pendientes.Consultas.Should().Be(1);
+        cut.FindAll(".nav-asignaciones-pendientes").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_fallo_o_un_cero_retiran_la_cifra_anterior_y_conservan_el_enlace(bool fallo)
+    {
+        var pendientes = new PendientesDePrueba();
+        var cut = PintarConLineaInbound(true, pendientes: pendientes);
+        cut.FindAll(".nav-asignaciones-pendientes").Should().ContainSingle();
+        pendientes.Fallar = fallo;
+        pendientes.Total = 0;
+
+        await cut.InvokeAsync(cut.Services.GetRequiredService<RefrescoContadoresMenu>().Solicitar);
+
+        pendientes.Consultas.Should().Be(2);
+        cut.FindAll(".nav-asignaciones-pendientes").Should().BeEmpty();
+        cut.FindAll("[data-enlace='inbound-contratos'] a").Should().ContainSingle();
     }
 
     [Fact]
@@ -835,11 +916,29 @@ public class NavMenuCaracterizacionTests
         return $"\"{a.GetAttribute("href")}\"@{icono}'{texto}'<{clase}>";
     }
 
-    private sealed class MediatorDeMenu(Combinacion c, OrdenMenuLateralDto? orden = null) : IMediator
+    private sealed class PendientesDePrueba : IAutorizacionInbound
+    {
+        public bool Gestionar { get; set; } = true;
+        public int Total { get; set; } = 1;
+        public bool Fallar { get; set; }
+        public int Consultas { get; private set; }
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.GestionarInbound && Gestionar);
+
+        public int Leer()
+        {
+            Consultas++;
+            return Fallar ? throw new InvalidOperationException() : Total;
+        }
+    }
+
+    private sealed class MediatorDeMenu(Combinacion c, OrdenMenuLateralDto? orden = null, PendientesDePrueba? pendientes = null) : IMediator
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult((TResponse)(request switch
             {
+                ContarAsignacionesPendientesQuery => pendientes!.Leer(),
                 ObtenerPerfilVocabularioActualQuery => (object)c.Perfil,
                 UsaRotulosPrimeraPersonaQuery => c.Perfil == PerfilVocabularioTenant.ClienteDirecto && !c.OtroTenant,
                 EsAdministradorPlataformaQuery => c.AdminPlataforma,

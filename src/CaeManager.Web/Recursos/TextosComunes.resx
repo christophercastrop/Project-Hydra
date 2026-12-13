@@ -920,6 +920,12 @@
   <data name="MenuLineaInboundTce" xml:space="preserve">
     <value>Valida</value>
   </data>
+  <data name="MenuAsignacionPendiente" xml:space="preserve">
+    <value>{0} asignación de trabajador pendiente de decisión</value>
+  </data>
+  <data name="MenuAsignacionesPendientes" xml:space="preserve">
+    <value>{0} asignaciones de trabajadores pendientes de decisión</value>
+  </data>
   <data name="MenuInboundContratos" xml:space="preserve">
     <value>Contratos de acceso</value>
   </data>

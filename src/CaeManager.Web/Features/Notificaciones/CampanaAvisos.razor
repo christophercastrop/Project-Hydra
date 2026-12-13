@@ -407,6 +407,7 @@
                             return;
 
                         await CargarAsync();
+                        ProveedorDeServicios.GetService<RefrescoContadoresMenu>()?.Solicitar();
                         StateHasChanged();
                     });
                 }
