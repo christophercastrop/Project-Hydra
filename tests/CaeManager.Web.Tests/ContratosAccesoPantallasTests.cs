@@ -13,6 +13,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaCo
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
@@ -71,6 +72,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     private sealed class MediadorDePrueba : IMediator
     {
+        public Func<InformeCumplimientoInboundDto?> LeerInforme { get; set; } = () => null;
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [];
         public IReadOnlyList<ContratoAccesoDto> ContratosProximosAVencer { get; init; } = [];
         public Func<Guid, Task<ContratoAccesoDto?>>? LeerContratoAsync { get; init; }
@@ -135,6 +137,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
             return (TResponse)(request switch
             {
                 CotejarCifEmpresaContratistaQuery q => RespuestaCotejo(q.Cif),
+                ObtenerInformeCumplimientoInboundQuery => LeerInforme()!,
                 ObtenerContratosAccesoQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
                 ObtenerContratosAccesoQuery { SoloProximosAVencer: true } => (object)ContratosProximosAVencer,
                 ObtenerContratosAccesoQuery => (object)Contratos,

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -76,6 +77,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["ContratosAcceso.AptosHoy.ObtenerAptosHoyDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Cumplimiento.ObtenerCumplimientoInboundAFechaQueryHandler"] = CapacidadInbound.ValidarInbound,
+        ["ContratosAcceso.Cumplimiento.PuedeConsultarHistorialContratoQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Informes.ObtenerInformeCumplimientoInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Informes.ObtenerReclamacionRequisitosInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.QueSeLePedira.ObtenerQueSeLePediraInboundQueryHandler"] = CapacidadInbound.LeerInbound,
@@ -183,6 +185,20 @@ public class HandlersInboundDeniegaSinCapacidadTests
         var datos = new TheoryData<string>();
         foreach (var h in HandlersConPuerta()) datos.Add(h.FullName![Espacio.Length..]);
         return datos;
+    }
+
+    [Fact]
+    public async Task El_permiso_de_declaracion_de_la_ficha_deniega_antes_de_consultar_el_rol_o_los_datos()
+    {
+        var puerta = new PuertaQueNiega();
+        IPermisoDeclararPerfilTrabajador permiso = new DeclararPerfilTrabajadorCommandHandler(
+            puerta, null!, null!, null!, null!, null!, null!, null!);
+
+        var resultado = await permiso.ComprobarAsync(CancellationToken.None);
+
+        puerta.Pedidas.Should().Equal(CapacidadInbound.ParticipanteTec);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
     }
 
     [Fact]

@@ -56,6 +56,10 @@ public class InboundVolumenGuardasTests
             NullLogger.Instance);
 
         await siembra.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
+
+        var participantes = () => ParticipanteTecDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(true, true), new Entorno(entorno), NullLogger.Instance);
+        await participantes.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
     }
 
     [Theory]
@@ -72,6 +76,10 @@ public class InboundVolumenGuardasTests
 
         await siembra.Should().NotThrowAsync();
         resultado.Should().BeNull("inerte: no devuelve nada ni toca la base");
+
+        var participantes = () => ParticipanteTecDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno), NullLogger.Instance);
+        await participantes.Should().NotThrowAsync();
     }
 
     // La línea Inbound del Tenant TCE de volumen, con el rol propietario (DECISION_LOG 2026-12-05, opción (a)): solo en

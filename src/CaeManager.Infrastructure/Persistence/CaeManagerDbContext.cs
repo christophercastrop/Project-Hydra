@@ -425,7 +425,7 @@ public partial class CaeManagerDbContext(
     // B-22: veredicto previo a la copia, con su ventana de Deshacer; la evidencia nace al materializarse.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> VeredictosInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
-    // Cotejo de CIF del alta de una Empresa contratista (B-07): traza y contador. Solo la escribe app_inbound_empresa_por_cif.
+    // Traza y contador compartidos por el cotejo y el vínculo por CIF (B-07). El runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound> ConsultasCifInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound>();
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso> CredencialesAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso>();
@@ -1023,6 +1023,9 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    internal static bool TrabajadorAsignadoAlContrato(Guid contratoId, Guid trabajadorId) =>
+        throw new InvalidOperationException("La asignación del Trabajador solo se comprueba en PostgreSQL.");
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -1031,6 +1034,8 @@ public partial class CaeManagerDbContext(
         builder.MapearTextoDeBusqueda();
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
+        builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
+            .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
 
         // Cifrado en reposo de credenciales de plataformas externas (ver Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Datos sensibles").
         var conversorCredenciales = new ValueConverter<string?, string?>(

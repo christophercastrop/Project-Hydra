@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
@@ -102,11 +103,12 @@ public record ReclamacionRequisitosInboundDto(IReadOnlyList<ReclamacionEmpresaCo
 /// habría reclamado; lo rechaza <see cref="ObtenerReclamacionRequisitosInboundQueryValidator"/> y, sin el pipeline, el handler lo
 /// trata como hoy. <paramref name="Modo"/> elige los avisos: las olas exactas del reclamo diario o el rango de 30 días de la
 /// pantalla.
+/// Sin línea Inbound vigente devuelve <c>null</c> porque no se pueden consultar las asignaciones confirmadas.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerReclamacionRequisitosInboundQuery(
     DateOnly? Dia = null, ModoAvisosVencimientoInbound Modo = ModoAvisosVencimientoInbound.OlasDelDia)
-    : IRequest<ReclamacionRequisitosInboundDto>;
+    : IRequest<ReclamacionRequisitosInboundDto?>;
 
 /// <summary>Rechaza un día anterior a hoy y un modo fuera de la lista antes de leer nada.</summary>
 public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidator<ObtenerReclamacionRequisitosInboundQuery>
@@ -135,8 +137,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// TCE (B-21, <see cref="IPendientesValidacionInboundQueryContext"/>). El requisito no sale ni en Pendientes ni en Avisos solo si
 /// cada uno de sus niveles (una capa que lo exige: el Centro, las exigencias del Cliente empresarial, una Actividad...) tiene al
 /// menos una entrada pendiente de veredicto del mismo contrato de acceso, el mismo sujeto (la Empresa contratista o el mismo
-/// Trabajador) y un tipo de ese nivel: el del requisito o una equivalencia activa que apunta a ese nivel, los mismos con los que
-/// el valorador acepta una evidencia para ese nivel. Los tipos no se juntan entre niveles, porque el valorador valora cada nivel
+/// Trabajador) y un tipo que acredite ese nivel, el propio o el de una equivalencia activa sin tipos archivados.
+/// Los tipos no se juntan entre niveles, porque el valorador valora cada nivel
 /// con los suyos y se queda con el peor: lo subido de un tipo equivalente solo para el Centro no oculta un requisito que las
 /// exigencias del Cliente empresarial piden del tipo propio sin equivalencia. Lo subido para otro contrato de acceso, aunque sea
 /// de la misma Empresa contratista y del mismo Centro, no cuenta. También un Aviso es una reclamación, y lo que lo renovaría ya
@@ -146,10 +148,11 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// </para>
 ///
 /// <para>
-/// <b>Actividades del contrato con fecha (B15b-5).</b> Todo se valora en el día pedido, con la regla de la aptitud: no se reclama
+/// <b>Actividades del contrato con fecha (B15b-5).</b> Las asignaciones se leen con su vigencia actual, como en la aptitud.
+/// Las Actividades y los ajustes se valoran en el día pedido. No se reclama
 /// lo de una Actividad que aún no vale ese día (anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
 /// empezado), igual que lo de un ajuste que aún no ha empezado. Con un <c>Dia</c> futuro cuentan las Actividades vigentes ese
-/// día. Lo mismo vale para las caducidades (<c>EmisorCaducidadesInbound</c>), que pasan por el mismo recorrido.
+/// día. Las caducidades (<c>EmisorCaducidadesInbound</c>) comparten la valoración de las Actividades y los ajustes.
 /// </para>
 ///
 /// <para>
@@ -162,8 +165,10 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
 /// requisito por sujeto y contrato de acceso, como el informe: la misma Empresa con dos contratos puede repetir un requisito; quien
-/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud,
-/// ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
+/// envía agrupa. (4) Solo aparece el Trabajador con evidencia y asignación confirmada y vigente en el contrato de acceso.
+/// Con un <c>Dia</c> futuro se omiten los Trabajadores de un contrato que hoy aún no ha empezado, aunque ya esté vigente
+/// el día pedido, porque las asignaciones se consultan con la vigencia de hoy.
+/// (5) Si el tipo revela salud, ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
 /// 2026-12-02, «Ocultarla en ambos»). Que el Aviso exista sí dice que vence en los próximos 30 días (o, con las olas, a 30, 15 o 7),
 /// y varias peticiones con días futuros distintos acotan la fecha: el día en que deja de salir como Aviso y pasa a Pendiente (sin
 /// tolerancia, R-6) es el vencimiento. No da más que lo que ya ve quien tiene <see cref="CapacidadInbound.ValidarInbound"/> (la
@@ -179,21 +184,24 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
-    ICurrentUserService usuario)
-    : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto>
+    ICurrentUserService usuario,
+    ISender mediador)
+    : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>
 {
     private static readonly IReadOnlyList<int> OlasEnDias = OlasAvisoVencimientoInbound.Dias;
 
     /// <summary>Hasta cuántos días después del día pedido entra un vencimiento en <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>.</summary>
     public const int DiasDelRangoDeAvisos = 30;
 
-    public async Task<ReclamacionRequisitosInboundDto> Handle(
+    public async Task<ReclamacionRequisitosInboundDto?> Handle(
         ObtenerReclamacionRequisitosInboundQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return ReclamacionRequisitosInboundDto.Vacio;
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return ReclamacionRequisitosInboundDto.Vacio;
+        if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
+            return null;
 
         // Un día pasado lo rechaza el validador; sin el pipeline, se trata como hoy (ver la petición).
         var diaDeNegocio = DiaDeNegocio.Hoy();
@@ -204,7 +212,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken))
         {
             var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
-                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
+                soloTrabajadoresConfirmados: true, cancellationToken);
             var subidosSinValidar = await SubidosSinValidarAsync(contratos.Select(c => c.Contrato.Id).ToList(), cancellationToken);
             foreach (var (contrato, requisitos) in contratos)
             {

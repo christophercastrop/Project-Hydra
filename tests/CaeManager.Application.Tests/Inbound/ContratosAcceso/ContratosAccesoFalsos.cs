@@ -17,6 +17,19 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
     /// <summary>Contratos leídos con <see cref="ObtenerBloqueandoCierreAsync"/>, en orden.</summary>
     public List<Guid> Bloqueados { get; } = [];
 
+    public HashSet<(Guid Contrato, Guid Trabajador)> Asignados { get; } = [];
+
+    public Guid AsignarTrabajador(Guid contratoId)
+    {
+        var trabajador = Guid.NewGuid();
+        Asignados.Add((contratoId, trabajador));
+        return trabajador;
+    }
+
+    public Task<bool> ComprobarAsignacionBloqueandoRetiradaAsync(
+        Guid contratoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Asignados.Contains((contratoId, trabajadorId)));
+
     /// <summary>
     /// Un cierre que confirma mientras el escritor espera el bloqueo. Como la base tras la espera, el fake devuelve una copia
     /// nueva con el cierre aplicado y la pone en <see cref="Contratos"/>: una referencia obtenida antes con
@@ -51,6 +64,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 {
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
+    public Action<Guid>? AlLeerAsignaciones { get; set; }
     public List<Guid> TenantsTecConsultados { get; } = [];
 
     private int _profundidadInstantanea;
@@ -68,6 +82,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
     {
         AnotarLectura();
+        AlLeerAsignaciones?.Invoke(tenantTecId);
         TenantsTecConsultados.Add(tenantTecId);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
@@ -121,7 +136,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         EstadoAsignacionTrabajadorContrato estado = EstadoAsignacionTrabajadorContrato.Confirmada, Guid? centroId = null)
     {
         var centro = centroId ?? contrato.CentroId;
-        var existente = AsignacionesIndividuales.SingleOrDefault(a => a.ContratoAccesoId == contrato.Id
+        var existente = AsignacionesIndividuales.SingleOrDefault(a => a.EstaVigente && a.ContratoAccesoId == contrato.Id
             && a.CentroId == centro && a.TenantId == tenantTecId && a.TrabajadorId == trabajadorId);
         if (existente is not null)
             return existente;

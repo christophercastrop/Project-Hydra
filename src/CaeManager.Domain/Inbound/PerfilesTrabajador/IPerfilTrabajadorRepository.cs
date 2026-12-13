@@ -1,7 +1,12 @@
 ﻿namespace CaeManager.Domain.Inbound.PerfilesTrabajador;
 
+public record DeclaracionPerfilTrabajador(DateOnly VigenteDesde, string CodigoPuesto,
+    string[] CodigosActividades, string[] CodigosRiesgos, Guid Version);
+
 public interface IPerfilTrabajadorRepository
 {
+    Task<IReadOnlyList<DeclaracionPerfilTrabajador>> ObtenerDosUltimasAsync(Guid trabajadorId, CancellationToken cancellationToken);
+
     Task<bool> ExisteTrabajadorDelTenantAsync(Guid trabajadorId, CancellationToken cancellationToken);
     Task<bool> ActividadesActivasAsync(IReadOnlyList<string> codigosActividades, CancellationToken cancellationToken);
     Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken);

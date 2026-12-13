@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoA
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
@@ -37,6 +38,7 @@ public sealed partial class PanelParticipacionesContratoTests
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> VerActividadesAsync(
         ActividadContratoDto[] filas, string rol = Roles.GestorCae, bool abierto = true)
     {
+        _mediador.Requisitos = [];
         var cut = await AbrirAsync([_primera], rol, abierto, actividades: filas);
         await VerPestanaAsync(cut, "Actividades");
         return cut;
@@ -55,8 +57,8 @@ public sealed partial class PanelParticipacionesContratoTests
         await FechaAsync(cut, nueva.PrimerDia);
         _mediador.Contrato = _mediador.Contrato with { Actividades = [nueva] };
         _mediador.Requisitos = [new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.PorActividad,
-            Guid.NewGuid(), "Formación en montaje", EntidadRequisito.Empresa, OrigenRequisito.Convenio,
-            NivelExigencia.N2, true, true, []) { ModoPlantilla = ModoVigenciaRequisito.Fija, MesesPlantilla = 12 }];
+            Guid.NewGuid(), "Formación en montaje", EntidadRequisito.Empresa, TiposContratacion.Todos,
+            OrigenRequisito.Convenio, NivelExigencia.N2, true, true, []) { ModoPlantilla = ModoVigenciaRequisito.Fija, MesesPlantilla = 12 }];
         await PulsarAsync(cut, Alta, ".modal-pie");
 
         _mediador.Enviadas.OfType<AnadirActividadContratoCommand>().Should().ContainSingle()

@@ -9,6 +9,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
@@ -66,6 +67,7 @@ public partial class ContratoAccesoDetalle
             return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
         }
     }
+    private readonly SerieDeLecturas _serie = new();
     private int _lecturaFicha;
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
@@ -81,10 +83,12 @@ public partial class ContratoAccesoDetalle
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
+    private Guid? _participacionHistorial;
     private PanelActividadesContrato? _actividades;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
+    private int _visita;
 
     private const string PestanaSolicitudes = "Solicitudes";
     private const string PestanaTrabajadores = "Trabajadores";
@@ -212,7 +216,19 @@ public partial class ContratoAccesoDetalle
         if (_idCargado != Id)
         {
             _idCargado = Id;
+            _visita++;
+            _fila = null;
+            _participaciones = null;
+            _actividades = null;
+            _renovando = false;
+            _vinculando = false;
+            _editarYaAbierto = false;
+            _editandoCondiciones = false;
             _editandoFinYNotas = false;
+            _accion = AccionContrato.Ninguna;
+            _enProgreso = false;
+            _errorAccion = null;
+            _participacionHistorial = null;
             _resultadoAsignaciones = null;
             await CargarAsync();
         }
@@ -251,6 +267,8 @@ public partial class ContratoAccesoDetalle
         _errorCarga = false;
         try
         {
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (lectura != _lecturaFicha) return;
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contratoId) { IncluirActividades = true });
             if (lectura != _lecturaFicha) return;
             if (contrato is null)
@@ -332,11 +350,15 @@ public partial class ContratoAccesoDetalle
     /// </summary>
     private async Task RefrescarTrasFalloAsync()
     {
+        var lectura = _lecturaFicha;
         try
         {
+            using var turno = await _serie.TomarAsync(CancellationToken.None);
+            if (lectura != _lecturaFicha) return;
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id) { IncluirActividades = true });
-            if (contrato is null) return;
-            (_fila, _nombresPorParticipacion) = await Resolutor.ResolverFichaAsync(contrato);
+            if (contrato is null || lectura != _lecturaFicha) return;
+            var ficha = await Resolutor.ResolverFichaAsync(contrato);
+            if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
         }
         catch (Exception)
         {
@@ -435,9 +457,10 @@ public partial class ContratoAccesoDetalle
 
     private async Task ConfirmarAccionAsync()
     {
-        if (_fila is not { } fila)
+        if (_fila is not { } fila || _accion == AccionContrato.Ninguna || _enProgreso)
             return;
 
+        var visita = _visita;
         var contrato = fila.Contrato;
         _enProgreso = true;
         _errorAccion = null;
@@ -449,6 +472,7 @@ public partial class ContratoAccesoDetalle
                 _ => await Mediator.Send(new EliminarContratoAccesoCommand(contrato.Id, contrato.Version)),
             };
 
+            if (visita != _visita) return;
             if (!resultado.EsExitoso)
             {
                 _errorAccion = resultado.Error.Mensaje;
@@ -470,11 +494,11 @@ public partial class ContratoAccesoDetalle
         }
         catch (Exception)
         {
-            _errorAccion = Textos["ErrorAccion"];
+            if (visita == _visita) _errorAccion = Textos["ErrorAccion"];
         }
         finally
         {
-            _enProgreso = false;
+            if (visita == _visita) _enProgreso = false;
         }
     }
 }
