@@ -22,7 +22,7 @@ namespace CaeManager.IntegrationTests.Inbound.Configuracion;
 /// borra ni reasigna el Tenant; el historial solo se inserta (sin UPDATE ni DELETE); Soporte y aprovisionamiento no tocan
 /// ninguna de las dos; y los CHECK rechazan un historial que no encadena versiones o lleva un valor ajeno a su ajuste.
 /// </summary>
-public class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
+public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
 {
     private const string Configuraciones = "ConfiguracionesInboundTenant";
     private const string Cambios = "CambiosConfiguracionInbound";
@@ -386,16 +386,21 @@ public class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
     }
 
-    // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    // Con usuario o Sistema se usa cae_app_runtime con contexto firmado. La identidad propietaria siembra y verifica.
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, bool sistema = false, IActorAuditoria? actor = null,
+        Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor? lector = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id
             ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId)
-            : null;
+            : sistema ? new CurrentUserServiceFalso() : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (lector is not null)
+            opciones.AddInterceptors(lector);
+        if (actor is not null)
+            opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(actor));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

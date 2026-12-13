@@ -613,6 +613,7 @@ public partial class EvidenciasInboundTests
         (await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
+        evidencia.SubidoEnUtc.Should().Be(_lector.Documentos.Single().SubidoUtc);
         _orden.Should().Equal(["Documentos", "SaveChanges"]);
     }
 
@@ -1004,6 +1005,37 @@ public partial class EvidenciasInboundTests
             empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
 
     [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task La_cola_y_la_validacion_tardia_respetan_la_subida_del_original(TratamientoRequisitosReingreso tratamiento)
+    {
+        var corte = new DateTime(2026, 3, 5, 12, 0, 0, DateTimeKind.Utc);
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(new DateTimeOffset(corte)));
+        var hoy = new DateOnly(2026, 3, 5);
+        var usuario = Guid.NewGuid();
+        var anterior = _contrato.Participaciones.Single();
+        (await Cola().Handle(new(), CancellationToken.None)).Should().ContainSingle();
+        _contrato.AnadirParticipacion(Guid.NewGuid(), _contrato.FechaInicio);
+        _contrato.RetirarParticipacion(anterior.EmpresaContratistaId, hoy.AddDays(-1), usuario, corte.AddDays(-1));
+        var nueva = _contrato.AnadirParticipacion(anterior.EmpresaContratistaId, hoy, tratamiento, usuario, corte);
+        var posterior = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false) with { SubidoUtc = corte.AddSeconds(1) };
+        _lector.Documentos.Add(posterior);
+
+        var cola = await Cola().Handle(new(), CancellationToken.None);
+
+        var conserva = tratamiento == TratamientoRequisitosReingreso.Conservar;
+        cola.Should().ContainSingle(d => d.DocumentoOrigenId == posterior.DocumentoId);
+        cola.Any(d => d.DocumentoOrigenId == _documento).Should().Be(conserva);
+        // Un veredicto ya iniciado puede materializarse después del reingreso.
+        (await Registrar().Handle(Comando(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var evidencia = _repositorio.Agregadas.Single();
+        evidencia.SubidoEnUtc.Should().Be(_lector.Documentos[0].SubidoUtc);
+        nueva.AdmiteSubida(evidencia.SubidoEnUtc).Should().Be(conserva);
+        anterior.AdmiteSubida(evidencia.SubidoEnUtc).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task La_cola_conserva_los_pares_y_solo_nombra_a_la_Empresa_de_la_Participacion_vigente_del_Tenant_TEC(
@@ -1024,7 +1056,7 @@ public partial class EvidenciasInboundTests
         var segunda = _contrato.AnadirParticipacion(otra.Id, hoy);
         VincularEnMemoria(segunda, mismoTenantTec ? _tenantContratista : Guid.NewGuid());
         _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy, Guid.NewGuid(), ahora.UtcDateTime);
-        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar, Guid.NewGuid(), ahora.UtcDateTime);
 
         var despues = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 

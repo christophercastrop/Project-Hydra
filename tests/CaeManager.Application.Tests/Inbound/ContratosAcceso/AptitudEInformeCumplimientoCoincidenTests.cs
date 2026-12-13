@@ -73,6 +73,51 @@ public class AptitudEInformeCumplimientoCoincidenTests
     }
 
     [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, EstadoAptitudInbound.Apto, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto, 3)]
+    public async Task La_aptitud_y_el_informe_cortan_por_subida_y_conservan_el_bloqueo_medico(
+        TratamientoRequisitosReingreso tratamiento, EstadoAptitudInbound antesDeOtraSubida, int reincorporaciones)
+    {
+        var hoy = new DateOnly(2026, 11, 17);
+        var ultima = Ahora.UtcDateTime.AddHours(-1);
+        var corte = reincorporaciones == 1 ? ultima : ultima.AddDays(-2);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-6));
+        void Volver(TratamientoRequisitosReingreso eleccion, DateTime instante)
+        {
+            var alta = DateOnly.FromDateTime(instante);
+            _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, alta.AddDays(-1), _usuario, instante.AddDays(-1));
+            _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, alta, eleccion, _usuario, instante);
+        }
+
+        if (reincorporaciones == 3)
+            Volver(TratamientoRequisitosReingreso.Conservar, corte.AddDays(-2));
+        Volver(tratamiento, corte);
+        if (reincorporaciones > 1)
+            Volver(TratamientoRequisitosReingreso.Conservar, ultima);
+
+        Dar(_formacion, hoy, subida: corte.AddDays(-2));
+        var fila = await ComprobarQueCoinciden(antesDeOtraSubida, "validar después un documento de la cola anterior no cambia su subida");
+        fila.Causa.Should().Be(tratamiento switch
+        {
+            TratamientoRequisitosReingreso.Rechazar => CausaNoAptitudInbound.Rechazado,
+            TratamientoRequisitosReingreso.Limpiar => CausaNoAptitudInbound.PendienteDeSubir,
+            _ => null,
+        });
+        Dar(_formacion, hoy, subida: corte.AddMinutes(1));
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "se subió y se validó después");
+
+        var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro));
+        Dar(aptitud, hoy.AddMonths(-1), ConclusionAptitud.NoApto, corte.AddDays(-2));
+        await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "un «No apto» vigente anterior sigue bloqueando");
+    }
+
+    [Theory]
     [InlineData("2026-06-01", EstadoAptitudInbound.Apto, "vigente para los dos niveles")]
     [InlineData("2025-11-10", EstadoAptitudInbound.NoApto, "en tolerancia para el Centro y vencida para el Cliente: manda el peor")]
     public async Task Con_capas_el_mismo_tipo_del_Centro_y_del_Cliente_da_el_mismo_veredicto_en_la_aptitud_y_en_el_informe(
@@ -444,7 +489,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
             _contrato.Id, requisito, sujeto, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
             _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
 
-    private void Dar(TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null)
+    private void Dar(TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateTime? subida = null)
     {
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
         _evidencias.Add(EvidenciaInbound.Registrar(
@@ -452,7 +497,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
             tipo.Id, new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"),
             emision, null, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
-            _usuario, Ahora.UtcDateTime));
+            _usuario, Ahora.UtcDateTime, subida));
     }
 
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext

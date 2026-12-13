@@ -107,6 +107,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         cut.FindAll("select option").Select(o => o.GetAttribute("value")).Should()
             .Equal(string.Empty, _segunda.EmpresaContratistaId.ToString());
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = _segunda.EmpresaContratistaId.ToString() });
+        cut.FindAll("input[name=requisitos-reingreso]").Should().BeEmpty();
         await FechaAsync(cut, _segunda.FechaAlta);
         _mediador.Contrato = inicial with { Version = Guid.NewGuid(), Participaciones = [_primera, _segunda] };
         _mediador.NombresPorParticipacion[_segunda.Id] = "Andamios del Ebro";
@@ -264,12 +265,44 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
     }
 
     [Fact]
-    public async Task El_reingreso_exige_un_alta_posterior_a_la_ultima_retirada()
+    public async Task La_eleccion_no_se_presupone_ni_se_arrastra_al_cambiar_de_Empresa_contratista()
+    {
+        var anulada = _segunda with { Estado = EstadoParticipacionContrato.Anulada, FechaAlta = _hoy.AddDays(3) };
+        var cut = await AbrirAsync([_primera, anulada]);
+        await PulsarAsync(cut, "Añadir Participación");
+        var empresa = anulada.EmpresaContratistaId.ToString();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = empresa });
+        const string opciones = "input[name=requisitos-reingreso]";
+        cut.FindAll(opciones).Should().HaveCount(3);
+        cut.FindAll($"{opciones}:checked").Should().BeEmpty();
+        cut.FindAll($"{opciones}:disabled").Should().BeEmpty();
+        cut.Find("fieldset.campo").TextContent.Should().Contain("vigencia original").And.Contain("Rechazar todos").And.Contain("desde cero")
+            .And.Contain("se suban y validen después").And.Contain("«No apto» vigente").And.NotContain("no disponible");
+
+        await cut.Find($"{opciones}[value=Conservar]").ChangeAsync(new ChangeEventArgs { Value = "Conservar" });
+        cut.FindAll($"{opciones}:checked").Should().ContainSingle();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = string.Empty });
+        cut.FindAll(opciones).Should().BeEmpty();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = empresa });
+        cut.FindAll($"{opciones}:checked").Should().BeEmpty();
+        await FechaAsync(cut, _hoy);
+        await PulsarAsync(cut, "Añadir Participación", ".modal-pie");
+
+        _mediador.Enviadas.OfType<AnadirParticipacionContratoAccesoCommand>().Should().BeEmpty();
+        cut.Find(".campo-mensaje-error").TextContent.Should().Contain("Elige qué hacer");
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task El_reingreso_exige_un_alta_posterior_a_la_ultima_retirada(TratamientoRequisitosReingreso tratamiento)
     {
         var retirada = _segunda with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = _hoy.AddDays(-2) };
         var cut = await AbrirAsync([_primera, retirada]);
         await PulsarAsync(cut, "Añadir Participación");
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = retirada.EmpresaContratistaId.ToString() });
+        await cut.Find($"input[name=requisitos-reingreso][value={tratamiento}]").ChangeAsync(new ChangeEventArgs { Value = tratamiento.ToString() });
         await FechaAsync(cut, _hoy.AddDays(-2));
         await PulsarAsync(cut, "Añadir Participación", ".modal-pie");
         _mediador.Enviadas.OfType<AnadirParticipacionContratoAccesoCommand>().Should().BeEmpty();
@@ -277,7 +310,8 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         await FechaAsync(cut, _hoy.AddDays(-1));
         await PulsarAsync(cut, "Añadir Participación", ".modal-pie");
         _mediador.Enviadas.OfType<AnadirParticipacionContratoAccesoCommand>().Should().ContainSingle()
-            .Which.FechaAlta.Should().Be(_hoy.AddDays(-1));
+            .Which.Should().Be(new AnadirParticipacionContratoAccesoCommand(_mediador.Contrato.Id, retirada.EmpresaContratistaId,
+                _hoy.AddDays(-1), _mediador.Contrato.Version, tratamiento));
     }
 
     [Fact]

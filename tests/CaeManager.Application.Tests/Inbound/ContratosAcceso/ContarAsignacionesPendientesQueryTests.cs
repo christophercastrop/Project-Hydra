@@ -1,0 +1,97 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Configuracion;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+public class ContarAsignacionesPendientesQueryTests
+{
+    private readonly Guid _tce = Guid.NewGuid();
+    private readonly Guid _clienteEmpresarial = Guid.NewGuid();
+    private readonly Guid _centro = Guid.NewGuid();
+    private readonly ContratosAccesoQueryContextFalso _contratos = new();
+    private readonly ContadorFalso _contador = new();
+
+    private Guid Crear(Guid? tenant = null, Guid? clienteEmpresarial = null, Guid? centro = null)
+    {
+        var contrato = ContratoAcceso.Crear(clienteEmpresarial ?? _clienteEmpresarial, centro ?? _centro,
+            Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(-1), null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        _contratos.ListaContratos.Add(TenantDeEntidad.Fijar(contrato, tenant ?? _tce));
+        return contrato.Id;
+    }
+
+    private Task<int?> ConsultarAsync(bool gestionar = true, bool ladoGestion = true, bool simular = false)
+    {
+        var actor = ActorAuditoria.Normal(Guid.NewGuid()) with { UsuarioSimuladoId = simular ? Guid.NewGuid() : null };
+        var handler = new ContarAsignacionesPendientesQueryHandler(_contratos,
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
+                centroIdsVisibles: [_centro], ladoDeGestion: ladoGestion),
+            new CapacidadFalsa(gestionar), new TenantActualFijo(_tce), new SinSesionPrivilegiada(), new ActorFijo(actor), _contador);
+        return handler.Handle(new ContarAsignacionesPendientesQuery(), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Solo_entrega_al_recuento_los_contratos_del_Tenant_y_de_la_cartera_con_Centro_visible()
+    {
+        var primero = Crear();
+        Crear(tenant: Guid.NewGuid());
+        Crear(clienteEmpresarial: Guid.NewGuid());
+        Crear(centro: Guid.NewGuid());
+        var segundo = Crear();
+
+        (await ConsultarAsync()).Should().Be(7);
+        _contador.Consultas.Should().ContainSingle().Which.Should().BeEquivalentTo([primero, segundo]);
+    }
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Sin_gestion_desde_el_portal_o_en_impersonacion_no_consulta(bool gestionar, bool ladoGestion, bool simular)
+    {
+        Crear();
+
+        (await ConsultarAsync(gestionar, ladoGestion, simular)).Should().BeNull();
+        _contador.Consultas.Should().BeEmpty();
+    }
+
+    private sealed class ContadorFalso : IContadorAsignacionesPendientesTce
+    {
+        public List<Guid[]> Consultas { get; } = [];
+
+        public Task<int> ContarAsync(IQueryable<Guid> contratosVisibles, CancellationToken cancellationToken)
+        {
+            Consultas.Add(contratosVisibles.ToArray());
+            return Task.FromResult(7);
+        }
+    }
+
+    private sealed class CapacidadFalsa(bool gestionar) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.LeerInbound || (gestionar && capacidad == CapacidadInbound.GestionarInbound));
+    }
+
+    private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            ObtenerAsync(cancellationToken);
+    }
+
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+}

@@ -253,6 +253,20 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         });
     }
 
+    [Fact]
+    public async Task El_rechazo_por_reingreso_permite_subir_sin_inventar_ni_motivo_ni_version_rechazada()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false)
+            with { Estado = EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso };
+        var fila = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
+
+        fila.Estado.Should().Be(EstadoRequerimientoTec.Rechazado);
+        fila.Accion.Should().Be(AccionRequerimientoTec.Subir);
+        fila.HayDocumento.Should().BeFalse();
+        fila.Motivo.Should().BeNull();
+        fila.Historial.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("El escaneo no se lee en la segunda página.")]
     [InlineData(null)]

@@ -40,6 +40,10 @@ public enum CausaNoAptitudInbound
     /// la causa no delate la conclusión médica (decisión del 2026-11-13: el certificado de aptitud solo dice «vencido»).
     /// </summary>
     NoAcreditado = 4,
+
+    // Solo en las vistas de hoy. El historial conserva SinDocumentoValidado, también durante el relevo de versiones.
+    Rechazado = 5,
+    PendienteDeSubir = 6,
 }
 
 /// <summary>A quién se le pide el requisito que bloquea o vence.</summary>

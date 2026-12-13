@@ -48,6 +48,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Importacion;
 using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -685,6 +686,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IPlantillaCredencialRepository, CaeManager.Infrastructure.Inbound.Persistence.PlantillaCredencialRepository>();
         services.AddScoped<CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.Configuracion.IConfiguracionInboundTenantRepository, CaeManager.Infrastructure.Inbound.Persistence.ConfiguracionInboundTenantRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.Configuracion.IAvisosInboundRepository, CaeManager.Infrastructure.Inbound.Persistence.AvisosInboundRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ReglasAviso.IReglasAvisoInboundRepository, CaeManager.Infrastructure.Inbound.Persistence.ReglasAvisoInboundRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IEquivalenciaDocumentalRepository, CaeManager.Infrastructure.Inbound.Persistence.EquivalenciaDocumentalRepository>();
         services.AddScoped<CaeManager.Application.Empresas.IUsoCifEmpresaContratista, CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
@@ -827,6 +830,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
         // Asignaciones confirmables, PR 2: el Tenant TCE confirma o rechaza una asignación por app_inbound_tce_decidir_asignacion (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce, DecisorAsignacionTrabajadorTceEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes.IContadorAsignacionesPendientesTce, ContadorAsignacionesPendientesTceEnBase>();
         // Asignaciones confirmables: el Tenant TCE lee las asignaciones de su contrato por app_inbound_reservar_lectura y
         // app_inbound_tce_asignaciones_del_contrato_v2 (DEFINER, VOLATILE; traza confirmada antes de entregar datos).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce, LectorAsignacionesContratoTceEnBase>();
@@ -1080,7 +1084,9 @@ public static class InfrastructureServiceCollectionExtensions
         // Tenant con C-1 encendida, una vez por día de negocio y por elección de líder.
         services.AddScoped<CaeManager.Application.BandejaSalida.IClavesDeBandejaSalida, CaeManager.Infrastructure.BandejaSalida.ClavesDeBandejaSalida>();
         services.AddScoped<CaeManager.Application.Inbound.Caducidades.EmisorCaducidadesInbound>();
-        services.AddHostedService<CaeManager.Infrastructure.Inbound.Caducidades.CaducidadesInboundHostedService>();
+        services.AddScoped<EjecutorAvisosInternosInbound>();
+        services.AddScoped<CaeManager.Application.Inbound.Caducidades.ICanalAvisosInternosInbound, CorreoAvisosInternosInbound>();
+        services.AddHostedService<CaducidadesInboundHostedService>();
 
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();

@@ -195,7 +195,7 @@ internal sealed class EvaluadorAptitudInbound(
 
                 var evaluadasEmpresa = ValoradorRequisitoInbound.Evaluar(
                     exigidosEmpresa, delTenantTec.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
-                    SujetoDelRequisitoInbound.EmpresaContratista);
+                    SujetoDelRequisitoInbound.EmpresaContratista, participacion: participacion);
 
                 foreach (var porTrabajador in delTenantTec.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
                 {
@@ -206,7 +206,7 @@ internal sealed class EvaluadorAptitudInbound(
                     var evaluadas = evaluadasEmpresa.Concat(
                         ValoradorRequisitoInbound.Evaluar(
                             exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                            SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet())).ToList();
+                            SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet(), participacion)).ToList();
                     var identidad = propias.OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).First();
                     identidades[(porTrabajador.Key, contrato.Id)] = identidad;
                     empresasCitadas[(porTrabajador.Key, contrato.Id)] = participacion.EmpresaContratistaId;
@@ -258,7 +258,7 @@ internal sealed class EvaluadorAptitudInbound(
         // causa y sin fecha), para que la causa no delate la conclusión médica.
         var ocultaCausa = estado == EstadoAptitudInbound.NoApto && peor!.RevelaSalud;
         var causa = estado != EstadoAptitudInbound.NoApto ? null
-            : ocultaCausa ? CausaNoAptitudInbound.NoAcreditado : peor!.Resultado.Causa;
+            : ocultaCausa ? CausaNoAptitudInbound.NoAcreditado : peor!.CausaParaMostrar;
         var fecha = peor is null ? proximo : ocultaCausa ? null : peor.Resultado.Vencimiento;
 
         // El estado de la fila depende de un «No apto» ajeno solo si todo lo que lo fija lo cumple (si otro requisito, o la
@@ -273,7 +273,7 @@ internal sealed class EvaluadorAptitudInbound(
             .Where(e => e.Resultado.Estado != EstadoAptitudInbound.Apto)
             .Select(e => new RequisitoPendienteEvaluado(
                 e.Nombre, e.Sujeto, e.Resultado.Estado,
-                e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.Resultado.Causa,
+                e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.CausaParaMostrar,
                 e.RevelaSalud ? null : e.Resultado.Vencimiento,
                 e.RevelaSalud, e.HayRechazada))
             .ToList();

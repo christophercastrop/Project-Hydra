@@ -75,7 +75,7 @@
                          EnProgreso="_ocupado" HayCambios="HayCambios" OnConfirmar="ConfirmarAsync">
         @if (actual == Accion.Anadir)
         {
-            <CampoSelect Etiqueta="@Textos["Empresa"]" Valor="@_empresa" ValorChanged="v => { _empresa = v; _error = null; }">
+            <CampoSelect Etiqueta="@Textos["Empresa"]" Valor="@_empresa" ValorChanged="v => { _empresa = v; _tratamiento = null; _error = null; }">
                 <option value="">@Comunes["AltaEmpresaElegir"]</option>
                 @foreach (var opcion in _opciones)
                 {
@@ -88,6 +88,33 @@
             <CampoFecha Etiqueta="@Textos[actual == Accion.Anadir ? "FechaAlta" : "FechaRetirada"]"
                         Valor="_fecha" ValorChanged="v => { _fecha = v; _error = null; }" @bind-NoValido="_fechaNoValida"
                         Minimo="Minimo" Maximo="Maximo" />
+        }
+        @if (actual == Accion.Anadir && EsReingreso)
+        {
+            <fieldset class="campo">
+                <legend>@Textos["RequisitosAnteriores"]</legend>
+                <div class="lista-seleccion-multiple">
+                    <label class="campo-checkbox">
+                        <input type="radio" name="requisitos-reingreso" value="Conservar" disabled="@_ocupado"
+                               checked="@(_tratamiento == TratamientoRequisitosReingreso.Conservar)"
+                               @onchange="() => { _tratamiento = TratamientoRequisitosReingreso.Conservar; _error = null; }" />
+                        @Textos["Conservar"]
+                    </label>
+                    <label class="campo-checkbox">
+                        <input type="radio" name="requisitos-reingreso" value="Rechazar" disabled="@_ocupado"
+                               checked="@(_tratamiento == TratamientoRequisitosReingreso.Rechazar)"
+                               @onchange="() => { _tratamiento = TratamientoRequisitosReingreso.Rechazar; _error = null; }" />
+                        @Textos["Rechazar"]
+                    </label>
+                    <label class="campo-checkbox">
+                        <input type="radio" name="requisitos-reingreso" value="Limpiar" disabled="@_ocupado"
+                               checked="@(_tratamiento == TratamientoRequisitosReingreso.Limpiar)"
+                               @onchange="() => { _tratamiento = TratamientoRequisitosReingreso.Limpiar; _error = null; }" />
+                        @Textos["Limpiar"]
+                    </label>
+                </div>
+                <p>@Textos["EfectoReingreso"]</p>
+            </fieldset>
         }
         @if (_error is not null)
         {

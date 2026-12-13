@@ -168,6 +168,10 @@
         <NavLink class="@ClaseDeEnlace(enlace)" href="@enlace.RutaPara(_contexto!)"
                  Match="@(enlace.CoincidenciaExacta ? NavLinkMatch.All : NavLinkMatch.Prefix)">
             <Icono Nombre="@enlace.Icono" /> <span class="nav-item-texto">@enlace.RotuloPara(_contexto!, Textos)</span>
+            @if (enlace.Id == "inbound-contratos")
+            {
+                <ContadorAsignacionesPendientes @rendermode="InteractiveServer" />
+            }
         </NavLink>
     </div>;
 

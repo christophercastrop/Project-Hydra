@@ -20,7 +20,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// sin un segundo criterio: por cada contrato de acceso que el usuario puede validar (<see cref="LecturaInboundAutoridad"/>)
 /// y con autorización vigente hoy, los Documentos autorizados por el listado agrupado de <see cref="ILectorDocumentosInbound"/>
 /// que todavía no tienen evidencia en ese contrato, en ningún estado, ni un veredicto previo en su ventana de Deshacer
-/// (B-22). Cada listado deja su traza en el Tenant de la Empresa
+/// (B-22). IN-48 excluye las subidas anteriores al reingreso que ya no sirven para ninguna Participación vigente
+/// del Tenant TEC. Cada listado deja su traza en el Tenant de la Empresa
 /// contratista, como cualquier lectura Inbound.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -163,12 +164,16 @@ public class ObtenerColaValidacionInboundQueryHandler(
             if (!porContrato.TryGetValue(contrato.Id, out var documentos) || documentos.Count == 0)
                 continue;
 
+            var vigentes = contrato.Participaciones.Where(p => p.VigenteEn(hoy)).ToList();
             var conVeredicto = conVeredictoPorContrato[contrato.Id].ToHashSet();
             var empresa = empresaPorContrato[contrato.Id] is { } id ? empresas.GetValueOrDefault(id) : null;
             var centro = centros.GetValueOrDefault(contrato.CentroId);
 
             foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))
             {
+                if (vigentes.Count > 0 && !vigentes.Any(p => p.AdmiteSubida(documento.SubidoUtc)))
+                    continue;
+
                 var deTrabajador = documento.TrabajadorId is not null;
                 var ambito = deTrabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
                 var tipo = tipos.GetValueOrDefault(ambito)?.GetValueOrDefault(documento.TipoDocumentoNombre.Trim());

@@ -84,6 +84,9 @@
   <data name="EstadoCancelado" xml:space="preserve">
     <value>Cancelado</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Pendiente de subir</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rechazado</value>
   </data>
