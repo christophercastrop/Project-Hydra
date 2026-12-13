@@ -9754,6 +9754,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaRetirada")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("ReingresoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReingresoPorUsuarioId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("RetiradaEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9765,6 +9771,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TratamientoReingreso")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<Guid>("Version")
                         .IsConcurrencyToken()
@@ -10099,6 +10109,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<bool>("SoloConclusionAptitud")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("SubidoEnUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("SujetoDocumentoIdentidad")
                         .HasMaxLength(50)
