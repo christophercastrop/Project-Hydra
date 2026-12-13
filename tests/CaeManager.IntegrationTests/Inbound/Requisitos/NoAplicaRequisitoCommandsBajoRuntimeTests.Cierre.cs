@@ -35,7 +35,7 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
     [InlineData(true)]
     public async Task El_cierre_impide_marcar_o_ampliar_un_No_aplica_que_esperaba_el_bloqueo(bool editar)
     {
-        var alta = new MarcarNoAplicaRequisitoCommand(_contrato, _requisitoN2, Guid.NewGuid(), "Solo acompaña",
+        var alta = new MarcarNoAplicaRequisitoCommand(_contrato, _requisitoN2, _trabajador, "Solo acompaña",
             "Ana Ruiz", "Directora de PRL", _respaldo, Hoy.AddDays(5));
         if (editar)
         {

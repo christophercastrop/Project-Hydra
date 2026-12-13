@@ -102,6 +102,30 @@
   <data name="EstadoSeExige" xml:space="preserve">
     <value>Se exige</value>
   </data>
+  <data name="UnTrabajador" xml:space="preserve">
+    <value>Un Trabajador</value>
+  </data>
+  <data name="CargandoAsignaciones" xml:space="preserve">
+    <value>Cargando las asignaciones…</value>
+  </data>
+  <data name="ErrorAsignaciones" xml:space="preserve">
+    <value>No se han podido cargar las asignaciones. Pulsa «Reintentar».</value>
+  </data>
+  <data name="SinAsignados" xml:space="preserve">
+    <value>No se muestran Trabajadores. Comprueba que el contrato esté vigente.</value>
+  </data>
+  <data name="SeleccionDescartada" xml:space="preserve">
+    <value>Se ha descartado la selección. Pulsa «Reintentar» para volver a cargar las asignaciones.</value>
+  </data>
+  <data name="EtqTrabajador" xml:space="preserve">
+    <value>Trabajador asignado al contrato</value>
+  </data>
+  <data name="ElegirTrabajador" xml:space="preserve">
+    <value>Elige un Trabajador</value>
+  </data>
+  <data name="ErrorTrabajadorNoAsignado" xml:space="preserve">
+    <value>No se ha podido confirmar la asignación. Comprueba que el contrato esté vigente y pulsa «Reintentar».</value>
+  </data>
   <data name="EtqAQuien" xml:space="preserve">
     <value>A quién se aplica</value>
   </data>
@@ -139,22 +163,43 @@
     <value>Falta el documento de respaldo.</value>
   </data>
   <data name="FormularioEtiqueta" xml:space="preserve">
-    <value>No exigido en este contrato: {0}</value>
+    <value>Excepción para «{0}»</value>
   </data>
   <data name="Guardado" xml:space="preserve">
     <value>Guardado: «{0}» queda como «No exigido en este contrato».</value>
   </data>
+  <data name="GuardadoContrato" xml:space="preserve">
+    <value>Se ha guardado la excepción de «{0}» para todo el contrato de acceso en la plantilla {1} ({2}).</value>
+  </data>
   <data name="GuardadoEdicion" xml:space="preserve">
     <value>Guardado: «{0}».</value>
+  </data>
+  <data name="GuardadoIndividual" xml:space="preserve">
+    <value>Se ha guardado la excepción de «{0}» solo para {1} en la plantilla {2} ({3}).</value>
   </data>
   <data name="HastaAnterior" xml:space="preserve">
     <value>La fecha de fin no puede ser anterior a hoy.</value>
   </data>
+  <data name="InclusionSegunContratacion" xml:space="preserve">
+    <value>La inclusión contractual N3 puede exigir el documento según el tipo de contratación.</value>
+  </data>
   <data name="OpcionRespaldo" xml:space="preserve">
     <value>{0} · emitido el {1}</value>
   </data>
+  <data name="OtraPlantilla" xml:space="preserve">
+    <value>Otra plantilla sigue exigiendo el documento.</value>
+  </data>
+  <data name="OtraPlantillaSegunContratacion" xml:space="preserve">
+    <value>Otra plantilla puede seguir exigiendo el documento según el tipo de contratación.</value>
+  </data>
   <data name="Permanente" xml:space="preserve">
     <value>Permanente</value>
+  </data>
+  <data name="PieContrato" xml:space="preserve">
+    <value>La excepción de «{0}» se aplica a todo el contrato de acceso y solo afecta a la plantilla {1} ({2}).</value>
+  </data>
+  <data name="PieIndividual" xml:space="preserve">
+    <value>Solo la plantilla {2} ({3}) dejará de exigir «{0}» a {1}.</value>
   </data>
   <data name="PieVeraComo" xml:space="preserve">
     <value>{0} lo verá como «No exigido en este contrato».</value>
@@ -173,6 +218,9 @@
   </data>
   <data name="RespaldoActual" xml:space="preserve">
     <value>El documento que ya tenía</value>
+  </data>
+  <data name="SigueExigiendoInclusion" xml:space="preserve">
+    <value>La inclusión contractual N3 sigue exigiendo el documento.</value>
   </data>
   <data name="SinRespaldos" xml:space="preserve">
     <value>No hay ningún documento que pueda servir de respaldo.</value>

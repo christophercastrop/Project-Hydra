@@ -12,6 +12,69 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="Automatizaciones" xml:space="preserve">
+    <value>Automatitzacions</value>
+  </data>
+  <data name="BloqueosYRevocaciones" xml:space="preserve">
+    <value>Desactivar una automatització no elimina els bloquejos d’accés ni les revocacions.</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="CambiarModo" xml:space="preserve">
+    <value>Canvia el mode</value>
+  </data>
+  <data name="CambiarModoCadena" xml:space="preserve">
+    <value>Canvia el mode de «{0}»</value>
+  </data>
+  <data name="NuevoModo" xml:space="preserve">
+    <value>Mode nou</value>
+  </data>
+  <data name="GuardarModo" xml:space="preserve">
+    <value>Desa el mode</value>
+  </data>
+  <data name="Apagar" xml:space="preserve">
+    <value>Desactiva l’automatització</value>
+  </data>
+  <data name="CancelarEdicion" xml:space="preserve">
+    <value>Cancel·la l’edició</value>
+  </data>
+  <data name="ModoGuardado" xml:space="preserve">
+    <value>S’ha desat el mode de l’automatització.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat la configuració. No s’ha desat la teva selecció «{0}». Es mostra el mode actual.</value>
+  </data>
+  <data name="RolSoloLectura" xml:space="preserve">
+    <value>El teu rol només permet consultar les automatitzacions.</value>
+  </data>
+  <data name="SesionPrivilegiadaSoloLectura" xml:space="preserve">
+    <value>Aquesta sessió privilegiada és només de lectura.</value>
+  </data>
+  <data name="SinLineaInbound" xml:space="preserve">
+    <value>La contractació de Valida no està vigent per a aquesta organització.</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>Ja no pots canviar les automatitzacions d’aquesta organització. Demana a l’Administrador de l’organització que revisi el teu accés.</value>
+  </data>
+  <data name="SeleccionObsoleta" xml:space="preserve">
+    <value>La selecció d’aquesta pestanya ja no és vigent. Torna a carregar la pàgina i comprova l’organització activa.</value>
+  </data>
+  <data name="OrganizacionSuspendida" xml:space="preserve">
+    <value>L’organització està suspesa. Contacta amb el servei de suport de TALVEG per sol·licitar la reactivació.</value>
+  </data>
+  <data name="SoloLecturaComercial" xml:space="preserve">
+    <value>El compte està en mode de només lectura per un pagament pendent. Contacta amb el servei de suport de TALVEG per regularitzar-lo.</value>
+  </data>
+  <data name="SinRespuesta" xml:space="preserve">
+    <value>No s’ha rebut la resposta. Revisa el mode actual i l’historial abans de tornar a desar el canvi.</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>No s’ha pogut desar el mode de l’automatització.</value>
+  </data>
+  <data name="ErrorRecarga" xml:space="preserve">
+    <value>No s’ha pogut comprovar el mode actual. Torna als canvis més recents per actualitzar les dades.</value>
+  </data>
   <data name="Titulo" xml:space="preserve">
     <value>Automatitzacions · Només lectura</value>
   </data>

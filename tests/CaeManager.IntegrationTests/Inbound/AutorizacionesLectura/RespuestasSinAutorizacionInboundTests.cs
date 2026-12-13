@@ -287,6 +287,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 comando.Parameters.AddWithValue("tec", _asignacion.TenantId);
                 comando.Parameters.AddWithValue("centro", _contrato.CentroId);
                 comando.Parameters.AddWithValue("asignacion", _asignacion.Id);
+                comando.Parameters.AddWithValue("trabajador", _asignacion.TrabajadorId);
                 comando.Parameters.AddWithValue("version", _contrato.Version);
                 comando.Parameters.AddWithValue("desde", _hoy.AddDays(-1));
                 comando.Parameters.AddWithValue("hasta", _hoy.AddDays(1));
@@ -327,6 +328,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
+        await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_trabajador_asignado(@id, @trabajador)", false);
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(@id)", false);
         // app_operacion_inbound_amparada no va aquí: con una Asignación de Operación interna devuelve false para cualquier
         // llamante, así que el caso no podría fallar. Su frontera de Tenant la prueba FuncionAmparoInboundBajoRuntimeTests.

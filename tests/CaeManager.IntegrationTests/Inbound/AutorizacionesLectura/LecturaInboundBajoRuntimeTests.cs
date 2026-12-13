@@ -642,6 +642,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
+            ["app_inbound_tce_trabajador_asignado"] = "p_contrato uuid, p_trabajador uuid",
             // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la reserva del testigo y la
             // lectura de asignaciones que solo entrega filas contra una reserva confirmada del mismo actor y contrato. Su
             // consumidor es LectorAsignacionesContratoTceEnBase; el Tenant lector, el usuario y el Tenant de origen salen del
@@ -812,6 +813,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
     [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_del_contrato_v2(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(NULL, NULL)")]
+    [InlineData("app_inbound_tce_trabajador_asignado(uuid,uuid)", "SELECT public.app_inbound_tce_trabajador_asignado(NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

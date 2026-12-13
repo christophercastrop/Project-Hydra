@@ -15,6 +15,9 @@ public static class NoAplicaRequisitoErrores
     public static Error RespaldoNoEncontrado =>
         Error.Crear("NoAplicaRequisito.RespaldoNoEncontrado", "El documento de respaldo no existe.");
 
+    public static Error TrabajadorNoAsignado =>
+        Error.Crear("NoAplicaRequisito.TrabajadorNoAsignado", "No se ha podido confirmar la asignación del Trabajador al contrato.");
+
     /// <summary>Q12: ya hay un «No aplica» vigente sobre ese requisito y ese sujeto en el contrato.</summary>
     public static Error Duplicado =>
         Error.Crear("NoAplicaRequisito.Duplicado", "Ya hay un «No aplica» vigente sobre este requisito para el mismo destinatario.");
