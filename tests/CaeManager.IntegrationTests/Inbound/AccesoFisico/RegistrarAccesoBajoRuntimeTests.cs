@@ -133,23 +133,26 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Una_salida_empatada_en_hora_de_ocurrencia_cierra_la_entrada(bool empataTambienElRegistro)
+    [InlineData(1)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Una_salida_empatada_en_hora_efectiva_cierra_la_entrada(int desfaseSegundos)
     {
         var ocurrido = DateTime.UtcNow.AddMinutes(-30);
         var sujeto = new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez");
         var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
             _asignado, sujeto, VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido, _portero, null, Guid.NewGuid());
+        var registrado = ocurrido.AddSeconds(desfaseSegundos);
         var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
-            VeredictoRegistroAcceso.Autorizado, ocurrido, empataTambienElRegistro ? ocurrido : ocurrido.AddSeconds(1),
+            VeredictoRegistroAcceso.Autorizado, desfaseSegundos < 0 ? registrado : ocurrido, registrado,
             _portero, null, Guid.NewGuid());
 
         var menor = Guid.CreateVersion7(new DateTimeOffset(ocurrido));
         var mayor = Guid.CreateVersion7(new DateTimeOffset(ocurrido.AddSeconds(1)));
         await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
         {
-            // Si el registro desempata, el Id mayor es el de la entrada para que ambos criterios sean observables.
+            // Si la corrección o el registro desempatan, el Id mayor es el de la entrada.
+            var empataTambienElRegistro = desfaseSegundos == 0;
             contexto.Entry(entrada).Property(r => r.Id).CurrentValue = empataTambienElRegistro ? menor : mayor;
             contexto.Entry(salida).Property(r => r.Id).CurrentValue = empataTambienElRegistro ? mayor : menor;
             contexto.RegistrosAcceso.AddRange(entrada, salida);

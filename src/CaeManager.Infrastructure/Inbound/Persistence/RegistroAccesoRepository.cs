@@ -22,6 +22,7 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
         dbContext.RegistrosAcceso.AsNoTracking()
             .Where(r => r.CentroId == centroId && r.TenantOrigenId == tenantOrigenId && r.TrabajadorOrigenId == trabajadorOrigenId)
             .OrderByDescending(r => r.OcurridoEnUtc)
+            .ThenByDescending(r => r.HoraCorregida)
             .ThenByDescending(r => r.RegistradoEnUtc)
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(cancellationToken);

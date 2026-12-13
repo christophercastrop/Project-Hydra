@@ -42,6 +42,7 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
         builder.Property(r => r.Tipo).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(r => r.Medio).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(r => r.VeredictoAlRegistrar).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(r => r.HoraCorregida).HasDefaultValue(false);
 
         // La bitácora se lee por Centro y rango de horas (AF-08, AF-10).
         builder.HasIndex(r => new { r.TenantId, r.CentroId, r.OcurridoEnUtc })

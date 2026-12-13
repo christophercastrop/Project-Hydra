@@ -36,9 +36,9 @@ public sealed record PresentesAhoraDto(
 
 /// <summary>
 /// La definición única de «presente» (AF-10, sin tabla nueva): un Trabajador está presente en un Centro cuando la <b>última</b>
-/// fila de su registro en él es una entrada. El orden es el del comando de salida (<c>UltimoDelTrabajadorEnCentroAsync</c>: hora
-/// del evento, hora de registro e Id), así que quien tiene una entrada abierta que el comando admitiría cerrar es el que sale
-/// aquí. Una entrada anterior sin salida, con otra posterior del mismo Trabajador, no cuenta: es la bitácora la que la señala
+/// fila de su registro en él es una entrada. Como en <c>UltimoDelTrabajadorEnCentroAsync</c>, a igual hora efectiva la
+/// salida corregida prevalece sobre su entrada aunque también haya retrocedido el reloj del servidor. Después desempatan
+/// la hora de registro y el Id. Una entrada anterior sin salida, con otra posterior del mismo Trabajador, no cuenta: es la bitácora la que la señala
 /// «Sin salida», y el Trabajador no está dos veces dentro. Precondición: el llamador ya comprobó la capacidad y el alcance del
 /// Centro; aquí no se vuelve a decidir quién puede verlo, y por eso nada de él (ni su nombre) se lee antes.
 /// </summary>
@@ -60,6 +60,7 @@ internal static class PresentesAhora
             .Where(e => e.Id == registros
                 .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
                 .OrderByDescending(x => x.OcurridoEnUtc)
+                .ThenByDescending(x => x.HoraCorregida)
                 .ThenByDescending(x => x.RegistradoEnUtc)
                 .ThenByDescending(x => x.Id)
                 .Select(x => x.Id).First())
