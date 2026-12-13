@@ -211,12 +211,13 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
     }
 
     [Fact]
-    public async Task El_correo_de_otro_Tenant_da_el_fallo_neutro_y_revierte_el_alta()
+    public async Task El_Actor_de_Plataforma_sabe_que_el_correo_esta_en_uso_sin_saber_en_que_Tenant_y_el_alta_se_revierte()
     {
         var ajena = await SembrarUsuarioAsync("otra", _tenantBeneficiario, Roles.GestorCae);
         var antes = await ContarAsync();
         var resultado = await CrearPropietarioAsync(AltaPropietario(ajena.Email!));
         resultado.Error.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
+        resultado.Error.Mensaje.Should().Contain("Revisa el correo").And.NotContain(_tenantBeneficiario.ToString());
         (await ContarAsync()).Should().Be(antes);
         (await CrearPropietarioAsync(AltaPropietario())).EsExitoso.Should().BeTrue();
     }

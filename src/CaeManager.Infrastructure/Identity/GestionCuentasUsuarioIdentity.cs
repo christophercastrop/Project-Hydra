@@ -8,6 +8,7 @@ using CaeManager.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace CaeManager.Infrastructure.Identity;
@@ -35,7 +36,8 @@ public class GestionCuentasUsuarioIdentity(
     UserManager<ApplicationUser> userManager,
     PuertaAccesoDatos puertaAccesoDatos,
     DirectorioUsuariosTenant directorio,
-    CaeManagerDbContext contexto)
+    CaeManagerDbContext contexto,
+    ILogger<GestionCuentasUsuarioIdentity>? logger = null)
     : IGestionCuentasUsuario
 {
     private static readonly Error ErrorCuentaNoEncontrada =
@@ -98,10 +100,14 @@ public class GestionCuentasUsuarioIdentity(
             if (resultado.Succeeded) return Result.Exito(usuario.Id);
 
             // El nombre de usuario es el correo. No se interpreta el texto localizado de Identity.
-            var duplicado = resultado.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.DuplicateUserName)
-                or nameof(IdentityErrorDescriber.DuplicateEmail));
-            return Result.Fallo<Guid>(ErrorDeIdentity(
-                duplicado ? IGestionCuentasUsuario.CodigoCorreoDuplicado : "Usuarios.FalloAlCrear", resultado));
+            var codigo = "Usuarios.FalloAlCrear";
+            if (resultado.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.DuplicateUserName)
+                or nameof(IdentityErrorDescriber.DuplicateEmail)))
+                codigo = IGestionCuentasUsuario.CodigoCorreoDuplicado;
+            else if (cuenta.DistinguirCorreoNoValido && resultado.Errors.Any(e =>
+                e.Code is nameof(IdentityErrorDescriber.InvalidUserName) or nameof(IdentityErrorDescriber.InvalidEmail)))
+                codigo = IGestionCuentasUsuario.CodigoCorreoNoValido;
+            return Result.Fallo<Guid>(ErrorDeIdentity(codigo, resultado, logger));
         }, cancellationToken);
 
     public bool EsConflictoDeCorreo(Exception excepcion) =>
@@ -117,7 +123,7 @@ public class GestionCuentasUsuarioIdentity(
             // SEG-1: AddToRoleAsync no rota el sello; lo persiste la propia escritura del rol.
             await RotarSelloSiPuedeTenerSesionAsync(usuario);
             var resultado = await userManager.AddToRoleAsync(usuario, rol);
-            return resultado.Succeeded ? Result.Exito() : Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlAsignarRol", resultado));
+            return resultado.Succeeded ? Result.Exito() : Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlAsignarRol", resultado, logger));
         }, cancellationToken);
 
     public Task<Result> ActualizarDatosAsync(Guid usuarioId, DatosCuentaUsuario datos, CancellationToken cancellationToken = default) =>
@@ -222,7 +228,7 @@ public class GestionCuentasUsuarioIdentity(
             if (!sellado.Succeeded)
             {
                 DescartarEmisionFallida(usuarioId);
-                return Result.Fallo<string>(ErrorDeIdentity("Usuarios.FalloAlEmitirActivacion", sellado));
+                return Result.Fallo<string>(ErrorDeIdentity("Usuarios.FalloAlEmitirActivacion", sellado, logger));
             }
 
             var token = await userManager.GeneratePasswordResetTokenAsync(usuario);
@@ -319,6 +325,11 @@ public class GestionCuentasUsuarioIdentity(
     private static string DescribirErrores(IdentityResult resultado) =>
         string.Join(" ", resultado.Errors.Select(e => e.Description));
 
-    private static Error ErrorDeIdentity(string codigo, IdentityResult resultado) =>
-        Error.Crear(codigo, DescribirErrores(resultado));
+    private static Error ErrorDeIdentity(string codigo, IdentityResult resultado, ILogger? registro = null)
+    {
+        // Las descripciones de Identity pueden incluir el correo.
+        registro?.LogError("Identity devolvió {Codigo} con los códigos {CodigosIdentity}.",
+            codigo, string.Join(", ", resultado.Errors.Select(e => e.Code)));
+        return Error.Crear(codigo, DescribirErrores(resultado));
+    }
 }

@@ -218,9 +218,8 @@ public static class InfrastructureServiceCollectionExtensions
         // cambiar el texto y cambiar la vigencia, lo correcto es que el sistema
         // haga lo que dice, no que diga lo que hace.
         //
-        // Si se cambia aquí, hay que cambiarlo también en las dos constantes
-        // que lo anuncian al usuario: OlvideContrasena.MinutosCaducidad y
-        // Usuarios.MinutosCaducidadActivacion.
+        // Si cambia la vigencia, actualizar también OlvideContrasena.MinutosCaducidad,
+        // Usuarios.MinutosCaducidadActivacion y EnlacesPublicos.MinutosCaducidadActivacion.
         services.Configure<DataProtectionTokenProviderOptions>(
             opciones => opciones.TokenLifespan = TimeSpan.FromMinutes(60));
 
