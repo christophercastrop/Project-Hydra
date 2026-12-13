@@ -23,6 +23,8 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
     public List<ReglaAvisoTenantInbound> Filas { get; } = [];
     public List<AvisoProgramadoInbound> Programados { get; } = [];
     public List<HechoParaAvisoInbound> Hechos { get; } = [];
+    public Guid[]? ClientesEmpresariales { get; set; }
+    public HashSet<Guid> CentrosFallidos { get; } = [];
     public List<Guid> CentrosConsultados { get; } = [];
     public IQueryable<AvisoProgramadoInbound> Avisos => new TestAsyncQueryable<AvisoProgramadoInbound>(Programados.AsQueryable());
     public IQueryable<CentroAvisoAlInicioDto> CentrosConContrato(Guid tenantId, DateOnly hoy) =>
@@ -30,7 +32,7 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
 
     public Task<Guid[]?> ClientesEmpresarialesDelDestinatarioAsync(
         Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken) =>
-        Task.FromResult<Guid[]?>(null);
+        Task.FromResult(ClientesEmpresariales);
 
     public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(true);
 
@@ -38,6 +40,8 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
         Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken)
     {
         CentrosConsultados.Add(centro.CentroId);
+        if (CentrosFallidos.Contains(centro.CentroId))
+            throw new InvalidOperationException();
         return Task.FromResult(Hechos.Where(h => h.CentroId == centro.CentroId).ToList());
     }
 

@@ -92,16 +92,18 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public async Task Con_avisos_internos_activos_el_filtro_no_cambia_la_disponibilidad()
+    public async Task Al_actualizar_la_pantalla_se_lee_el_interruptor_actual()
     {
-        Services.AddSingleton(new OpcionesAvisosInternosInbound(true));
+        var valor = "";
+        Services.AddSingleton(new OpcionesAvisosInternosInbound(() => valor));
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
 
+        cut.WaitForAssertion(() => cut.Find(".ra-subtitulo").TextContent.Should().Contain("todavía no se envían avisos"));
+        valor = "true";
         await cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).ClickAsync(new MouseEventArgs());
-
-        cut.Find(".ra-subtitulo").TextContent.Should().Contain("Los avisos internos están activados")
-            .And.NotContain("todavía no se envían avisos");
+        cut.WaitForAssertion(() => cut.Find(".ra-subtitulo").TextContent.Should().Contain("Los avisos internos están activados")
+            .And.NotContain("todavía no se envían avisos"));
     }
 
     [Fact]
@@ -181,6 +183,32 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Cursor.Should().Be(cursor);
         cut.Find(".ra-historial").TextContent.Should().Contain("Regla creada").And.Contain("Regla modificada");
         cut.FindAll(".ra-historial button").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pendiente_de_subir_se_conserva_sin_poder_elegirlo_y_el_correo_explica_el_texto_fijo(bool guardado)
+    {
+        var regla = Regla("Rechazado o pendiente");
+        if (guardado)
+            regla = regla with { Ajustes = regla.Ajustes with { Estados = [EstadoParaAvisoInbound.PendienteDeSubir] } };
+        _reglas.Datos = ReglasEjemplo() with { Reglas = [regla] };
+        var cut = Render<ReglasAvisoInbound>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle());
+        cut.Find("button[aria-label='Editar la regla Rechazado o pendiente']").Click();
+        cut.WaitForAssertion(() =>
+        {
+            var opcion = cut.FindAll("[aria-labelledby=ra-est] button").Single(b => b.TextContent.Contains("Pendiente de subir"));
+            opcion.HasAttribute("disabled").Should().BeTrue();
+            opcion.TextContent.Should().Contain("Todavía no disponible");
+            opcion.GetAttribute("aria-pressed").Should().Be(guardado ? "true" : "false");
+            cut.Find("[role=dialog]").TextContent.Should().Contain("El correo usa un texto fijo")
+                .And.Contain("todavía no se envían");
+        });
+        Guardar(cut).Click();
+        cut.WaitForAssertion(() => _reglas.Comandos.Single().Ajustes!.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)
+            .Should().Be(guardado));
     }
 
     [Fact]
@@ -279,10 +307,10 @@ public class InboundConfiguracionTests : BunitContext
 
     [Theory]
     [InlineData("es", "7 días antes del vencimiento y cada 2 días hasta que vence", "El día que vence",
-        "Resumen semanal los viernes", "Una vez por rechazo (Rechazado, Incompleto)",
+        "Resumen semanal los viernes", "Una vez por rechazo en la pasada diaria (Rechazado, Incompleto)",
         "Selecciona al menos un canal.", "Montajes Moncayo S.L. Planta Zaragoza Norte {desconocida}")]
     [InlineData("ca-ES", "7 dies abans del venciment i cada 2 dies fins que venç", "El dia que venç",
-        "Resum setmanal els divendres", "Un cop per rebuig (Rebutjat, Incomplet)",
+        "Resum setmanal els divendres", "Un cop per rebuig a la passada diària (Rebutjat, Incomplet)",
         "Selecciona almenys un canal.", "Muntatges Moncayo S.L. Planta Saragossa Nord {desconocida}")]
     public void La_logica_de_las_reglas_describe_cuando_avisa_pide_canal_y_conserva_variables_desconocidas(
         string idioma, string hastaVencer, string alVencer, string semanal, string unaVez, string faltaCanal, string ejemplo)
@@ -310,6 +338,8 @@ public class InboundConfiguracionTests : BunitContext
                 Estados = [EstadoParaAvisoInbound.Rechazado, EstadoParaAvisoInbound.Incompleto],
             }).Should().Be(unaVez);
 
+            logica.Cuando(ajustes with { Disparador = DisparadorAvisoInbound.DocumentoNuevo })
+                .Should().Contain(idioma == "es" ? "pasada diaria" : "passada diària");
             var borrador = BorradorRegla.De(regla);
             borrador.PorCorreo = false;
             borrador.AlIniciarSesion = false;
@@ -323,8 +353,8 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es", "Resumen semanal", "Vencimiento a 30 días", "Rechazo inmediato")]
-    [InlineData("ca-ES", "Resum setmanal", "Venciment a 30 dies", "Rebuig immediat")]
+    [InlineData("es", "Resumen semanal", "Vencimiento a 30 días", "Rechazo en la pasada diaria")]
+    [InlineData("ca-ES", "Resum setmanal", "Venciment a 30 dies", "Rebuig a la passada diària")]
     public async Task El_nombre_de_serie_se_traduce_sin_cambiar_la_clave_ni_el_nombre_guardado(
         string idioma, string resumen, string vencimiento, string rechazo)
     {
@@ -335,8 +365,8 @@ public class InboundConfiguracionTests : BunitContext
             var datos = new DatosReglasAviso();
             Services.AddScoped<ISender>(_ => datos);
             var cut = Render<ReglasAvisoInbound>();
-            cut.FindAll(".ra-nombre").Select(e => e.TextContent).Should().Equal(
-                resumen, vencimiento, vencimiento.Replace("30", "15"), vencimiento.Replace("30", "7"), rechazo);
+            cut.WaitForAssertion(() => cut.FindAll(".ra-nombre").Select(e => e.TextContent).Should().Equal(
+                resumen, vencimiento, vencimiento.Replace("30", "15"), vencimiento.Replace("30", "7"), rechazo));
             cut.FindAll("tbody tr")[1].QuerySelector(".ra-acciones button")!.Click();
             cut.Find("[role=dialog] input[type=text]").GetAttribute("value").Should().Be(vencimiento);
             Escribir(cut, "[role=dialog] input[type=number]", "20");

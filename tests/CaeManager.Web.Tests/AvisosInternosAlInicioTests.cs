@@ -33,8 +33,8 @@ public sealed class AvisosInternosAlInicioTests : BunitContext
 
     private readonly Seleccion _seleccion = new();
     private readonly RegistroQueCapturaTodo<AvisosInternosAlInicio> _registro = new();
-    private static readonly AvisoInternoAlInicioDto[] Filas =
-        [new(EstadoParaAvisoInbound.PendienteDeValidar, "Nave", new DateOnly(2026, 12, 8))];
+    private static readonly AvisosAlInicioDto Filas = new(
+        [new(EstadoParaAvisoInbound.Vigente, "Nave", new DateOnly(2026, 12, 8), new DateOnly(2026, 12, 15))], 1);
 
     private MediadorPorFuncion Preparar(Func<object, object?> leer, bool habilitados = true)
     {
@@ -47,40 +47,96 @@ public sealed class AvisosInternosAlInicioTests : BunitContext
         return mediador;
     }
 
-    [Fact]
-    public void Solo_se_registra_con_el_interruptor_encendido()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("invalido")]
+    [InlineData("false")]
+    public void La_disponibilidad_se_lee_de_la_configuracion_actual(string? inicial)
     {
-        var apagado = InboundServicios.Registrar(new ServiceCollection());
-        apagado.Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
-            .Should().NotContain(c => c.Componente == typeof(AvisosInternosAlInicio));
-
-        var configuracion = new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" };
-        var encendido = InboundServicios.Registrar(new ServiceCollection(), configuracion);
-        encendido.Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
+        var configuracion = new ConfigurationManager { [OpcionesAvisosInternosInbound.Clave] = inicial };
+        var servicios = InboundServicios.Registrar(new ServiceCollection(), configuracion);
+        servicios.Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
             .Should().ContainSingle(c => c.Componente == typeof(AvisosInternosAlInicio));
+        var opciones = servicios.Select(d => d.ImplementationInstance).OfType<OpcionesAvisosInternosInbound>().Single();
+        opciones.Habilitados.Should().BeFalse();
+        configuracion[OpcionesAvisosInternosInbound.Clave] = " TRUE ";
+        opciones.Habilitados.Should().BeTrue();
+        configuracion[OpcionesAvisosInternosInbound.Clave] = "";
+        opciones.Habilitados.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Al_desmontar_cancela_la_lectura_sin_registrar_un_error()
+    {
+        Preparar(_ => throw new InvalidOperationException());
+        var lectura = new LecturaPendiente();
+        Services.AddSingleton<ISender>(lectura);
+        var cut = Render<AvisosInternosAlInicio>();
+        cut.WaitForAssertion(() => lectura.Token.CanBeCanceled.Should().BeTrue());
+        await DisposeComponentsAsync();
+        lectura.Token.IsCancellationRequested.Should().BeTrue();
+        _registro.Entradas.Should().BeEmpty();
+    }
+
+    private sealed class LecturaPendiente : ISender
+    {
+        public CancellationToken Token { get; private set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Token = cancellationToken;
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException();
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void Avisa_de_la_lectura_parcial_y_de_las_filas_que_no_caben()
+    {
+        Preparar(_ => new AvisosAlInicioDto(Enumerable.Repeat(Filas.Elementos.Single(), 10).ToArray(), 12, true));
+        var cut = Render<AvisosInternosAlInicio>();
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[role=status]").TextContent.Should().Contain("Faltan avisos");
+            cut.FindAll("li").Should().HaveCount(10);
+            cut.Markup.Should().Contain("10 de 12");
+        });
     }
 
     [Fact]
     public void Apagado_ni_siquiera_consulta()
     {
         var mediador = Preparar(_ => Filas, habilitados: false);
-        Render<AvisosInternosAlInicio>().Markup.Should().BeNullOrWhiteSpace();
+        var cut = Render<AvisosInternosAlInicio>();
+        cut.WaitForAssertion(() => cut.Markup.Should().BeNullOrWhiteSpace());
         mediador.Enviadas.Should().BeEmpty();
     }
 
     [Fact]
     public void Sin_entregas_no_aparece_la_tarjeta()
     {
-        Preparar(_ => Array.Empty<AvisoInternoAlInicioDto>());
-        Render<AvisosInternosAlInicio>().Markup.Should().BeNullOrWhiteSpace();
+        Preparar(_ => AvisosAlInicioDto.Vacio);
+        var cut = Render<AvisosInternosAlInicio>();
+        cut.WaitForAssertion(() => cut.Markup.Should().BeNullOrWhiteSpace());
         _registro.Entradas.Should().BeEmpty();
     }
 
     [Fact]
-    public void El_error_se_oculta_y_solo_se_registra_el_tipo()
+    public void El_error_se_distingue_del_vacio_y_solo_se_registra_el_tipo()
     {
         Preparar(_ => throw new InvalidOperationException("Dato reservado"));
-        Render<AvisosInternosAlInicio>().Markup.Should().BeNullOrWhiteSpace();
+        var cut = Render<AvisosInternosAlInicio>();
+        cut.WaitForAssertion(() => cut.Find("[role=status]").TextContent.Should().Contain("No se han podido consultar"));
+        cut.Markup.Should().NotContain("Dato reservado");
         var entrada = _registro.Entradas.Should().ContainSingle().Which;
         entrada.Excepcion.Should().BeNull();
         entrada.Contenido.Should().Contain(nameof(InvalidOperationException)).And.NotContain("Dato reservado");
@@ -95,7 +151,8 @@ public sealed class AvisosInternosAlInicioTests : BunitContext
             return Filas;
         });
 
-        Render<AvisosInternosAlInicio>().Markup.Should().BeNullOrWhiteSpace();
+        var cut = Render<AvisosInternosAlInicio>();
+        cut.WaitForAssertion(() => cut.Markup.Should().BeNullOrWhiteSpace());
         _registro.Entradas.Should().BeEmpty();
     }
 
@@ -104,15 +161,15 @@ public sealed class AvisosInternosAlInicioTests : BunitContext
     {
         Preparar(_ => Filas);
         var cut = Render<AvisosInternosAlInicio>();
-        cut.Find("li").TextContent.Should().Contain("Nave");
+        cut.WaitForAssertion(() => cut.Find("li").TextContent.Should().Contain("Nave"));
         await cut.InvokeAsync(_seleccion.Cambiar);
         cut.WaitForAssertion(() => cut.FindAll("li").Should().BeEmpty());
     }
 
     [Theory]
-    [InlineData("es-ES", "Avisos internos", "Pendiente de validar", "Ver Centros de Trabajo")]
-    [InlineData("ca-ES", "Avisos interns", "Pendent de validar", "Veure els Centres de Treball")]
-    public void Muestra_la_situacion_el_centro_y_la_fecha_con_enlace_generico(
+    [InlineData("es-ES", "Avisos internos", "Próximo vencimiento", "Ver Centros de Trabajo")]
+    [InlineData("ca-ES", "Avisos interns", "Venciment proper", "Veure els Centres de Treball")]
+    public void Muestra_el_vencimiento_real_y_no_el_dia_del_aviso_con_enlace_generico(
         string idioma, string titulo, string situacion, string enlace)
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -121,9 +178,13 @@ public sealed class AvisosInternosAlInicioTests : BunitContext
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
             Preparar(p => p is ObtenerAvisosInternosAlInicioQuery ? Filas : throw new NotSupportedException());
             var cut = Render<AvisosInternosAlInicio>();
-            cut.Find("h2").TextContent.Should().Contain(titulo);
-            cut.Find("li").TextContent.Should().Contain(situacion).And.Contain("Nave").And.Contain("08/12/2026");
-            cut.Find("a[href='/inbound/centros']").TextContent.Should().Be(enlace);
+            cut.WaitForAssertion(() =>
+            {
+                cut.Find("h2").TextContent.Should().Contain(titulo);
+                cut.Find("li").TextContent.Should().Contain(situacion).And.Contain("Nave").And.Contain("15/12/2026")
+                    .And.NotContain("08/12/2026");
+                cut.Find("a[href='/inbound/centros']").TextContent.Should().Be(enlace);
+            });
         }
         finally
         {

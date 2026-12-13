@@ -210,7 +210,8 @@
                         @foreach (var e in LogicaReglasAviso.EstadosElegibles)
                         {
                             var estado = e;
-                            <button type="button" class="ra-opcion" aria-pressed="@d.Estados.Contains(estado)" @onclick="() => Editado(() => Alternar(d.Estados, estado))">
+                            <button type="button" class="ra-opcion" disabled="@(estado == EstadoParaAvisoInbound.PendienteDeSubir)"
+                                    aria-pressed="@(d.Estados.Contains(estado) ? "true" : "false")" @onclick="() => Editado(() => Alternar(d.Estados, estado))">
                                 <span class="ra-caja">@(d.Estados.Contains(estado) ? "✓" : "")</span><span class="ra-opcion-t">@T[estado.ToString()]</span>
                             </button>
                         }
@@ -292,6 +293,7 @@
             </div>
 
             <div class="ra-campo">
+                <p class="ra-ayuda">@T["CorreoFijo"]</p>
                 <CampoTexto Etiqueta="@T["Asunto"]" Valor="@d.Asunto" ValorChanged="v => Editado(() => d.Asunto = v)" />
                 <CampoTextarea Etiqueta="@T["Cuerpo"]" Valor="@d.Cuerpo" ValorChanged="v => Editado(() => d.Cuerpo = v)" Filas="6" />
                 <div class="ra-variables"><span class="ra-ayuda">@T["Variables"]</span>

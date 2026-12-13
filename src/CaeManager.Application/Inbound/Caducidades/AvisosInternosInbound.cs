@@ -14,7 +14,7 @@ public static class AvisosInternosInbound
     public static HechoParaAvisoInbound? HechoVigente(DateOnly hoy, ClaveAvisoInbound clave, DateOnly? toleranciaHasta,
         IReadOnlyList<ReglaAvisoInbound> reglas, IEnumerable<HechoParaAvisoInbound> hechos, bool caducidadesActivas) =>
         hechos.FirstOrDefault(h => (clave.HechoId is null || clave.HechoId == h.HechoId)
-            && Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, reglas, ParaRevalidar(clave, h), caducidadesActivas)
+            && Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, reglas, h, caducidadesActivas)
                 .Any(a => a.Clave == clave && a.ToleranciaHasta == toleranciaHasta));
 
     // El mismo documento puede haber entrado en tolerancia o vencido desde el resumen.
@@ -48,7 +48,7 @@ public static class AvisosInternosInbound
                 && r.Pauta.Disparador == DisparadorAvisoInbound.Vencimiento && r.Pauta.DiasUmbral == 0))
                 yield return aviso with { ToleranciaHasta = null };
             // Una validación posterior al día previsto de una ola no la dispara retroactivamente.
-            else if (dia >= hecho.Desde)
+            else if (dia >= ParaRevalidar(aviso.Clave, hecho).Desde)
                 yield return aviso;
         }
     }

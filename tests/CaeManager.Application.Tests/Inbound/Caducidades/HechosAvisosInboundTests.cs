@@ -199,6 +199,20 @@ public class HechosAvisosInboundTests
         Revalidar(3, Evidencia(Hoy.AddDays(90), Ahora.AddDays(1))).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Al_programar_tarde_el_resumen_cuenta_la_validacion_previa_pero_no_la_renovacion_posterior(int dias)
+    {
+        var regla = ReglaAvisoInbound.Propia(Guid.NewGuid(), "Resumen", PautaAvisoInbound.ResumenSemanal(Hoy.DayOfWeek), Hoy);
+        IEnumerable<AvisoProgramableInbound> Programar(EvidenciaInbound evidencia) =>
+            AvisosInternosInbound.Evaluar(Hoy.AddDays(dias), Hoy.AddDays(-1), Guid.NewGuid(), [regla],
+                Hechos([evidencia], ahora: Ahora.AddDays(dias)).Single(), true);
+
+        Programar(Evidencia(Hoy, Ahora.AddDays(-1))).Single().Clave.DiaPrevisto.Should().Be(Hoy);
+        Programar(Evidencia(Hoy.AddDays(1), Ahora.AddDays(1))).Should().BeEmpty();
+    }
+
     [Fact]
     public void La_primera_pasada_solo_programa_hoy_y_C1_solo_gobierna_el_vencimiento()
     {

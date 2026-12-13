@@ -18,6 +18,24 @@ internal sealed record ResultadoAvisosInternosInbound(int Programados, int Entre
     public IReadOnlyDictionary<string, int> FallosPorTipo { get; init; } = new Dictionary<string, int>();
 }
 
+// Misma vida que el servicio de fondo. La espera afecta solo a la programación del Centro
+// fallido. Cada entrega pendiente conserva su propia reserva y su revalidación obligatoria.
+internal sealed class EsperaCentrosAvisos
+{
+    private readonly Dictionary<(Guid Tenant, Guid Centro), (int Fallos, DateTimeOffset Hasta)> _fallos = [];
+
+    public bool EnEspera(Guid tenant, Guid centro, DateTimeOffset ahora) =>
+        _fallos.TryGetValue((tenant, centro), out var fallo) && ahora < fallo.Hasta;
+
+    public void Fallo(Guid tenant, Guid centro, DateTimeOffset ahora)
+    {
+        var fallos = _fallos.GetValueOrDefault((tenant, centro)).Fallos + 1;
+        _fallos[(tenant, centro)] = (fallos, ahora + CaducidadesInboundHostedService.EsperaTrasFallos(fallos));
+    }
+
+    public void Exito(Guid tenant, Guid centro) => _fallos.Remove((tenant, centro));
+}
+
 /// <summary>Una pasada en el ámbito firmado de un Tenant TCE. El llamador mantiene el liderazgo y el interruptor.</summary>
 internal sealed class EjecutorAvisosInternosInbound(
     IServiceScopeFactory ambitos, TimeProvider reloj, ICanalAvisosInternosInbound canal)
@@ -65,7 +83,7 @@ internal sealed class EjecutorAvisosInternosInbound(
     private enum Resultado { Entregado, Descartado, CanalCerrado, SinReserva, LecturaIncompleta }
 
     public async Task<ResultadoAvisosInternosInbound> EjecutarAsync(Func<bool> habilitado,
-        CancellationToken cancellationToken, int limite = 50)
+        CancellationToken cancellationToken, int limite = 50, EsperaCentrosAvisos? espera = null)
     {
         if (limite is < 1 or > 100)
             throw new ArgumentOutOfRangeException(nameof(limite));
@@ -77,7 +95,7 @@ internal sealed class EjecutorAvisosInternosInbound(
 
         await using var raiz = ambitos.CreateAsyncScope();
         var pasada = new Pasada(tenantId, raiz.ServiceProvider.GetService<ILogger<EjecutorAvisosInternosInbound>>());
-        await EjecutarFaseAsync("Programación", ct => ProgramarAsync(tenantId, limite, habilitado, pasada, ct));
+        await EjecutarFaseAsync("Programación", ct => ProgramarAsync(tenantId, limite, habilitado, pasada, espera, ct));
         if (habilitado())
             await EjecutarFaseAsync("Entrega", ct => EntregarPendientesAsync(tenantId, limite, habilitado, pasada, ct));
         return pasada.Resultado();
@@ -180,7 +198,8 @@ internal sealed class EjecutorAvisosInternosInbound(
         }, ct);
     }
 
-    private async Task ProgramarAsync(Guid tenantId, int limite, Func<bool> habilitado, Pasada pasada, CancellationToken ct)
+    private async Task ProgramarAsync(Guid tenantId, int limite, Func<bool> habilitado, Pasada pasada,
+        EsperaCentrosAvisos? espera, CancellationToken ct)
     {
         await using var lectura = ambitos.CreateAsyncScope();
         var db = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -205,7 +224,7 @@ internal sealed class EjecutorAvisosInternosInbound(
         pasada.Excluir("PendienteDeSubirSinFecha", motor.Count(r => r.Pauta.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)));
         var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, ahora, null, ct);
         var resumenes = new Dictionary<ClaveAvisoInbound, Candidato>();
-        var lecturaCompleta = true;
+        var noLeidos = new List<CentroDeAvisosInbound>();
         var intentos = 0;
         foreach (var centro in await HechosAvisosInbound.CentrosAsync(db, hoy, ct))
         {
@@ -213,6 +232,11 @@ internal sealed class EjecutorAvisosInternosInbound(
                 return;
             if (!motor.Any(r => r.AplicaEl(centro.CentroId, hoy)))
                 continue;
+            if (espera?.EnEspera(tenantId, centro.CentroId, reloj.GetUtcNow()) == true)
+            {
+                noLeidos.Add(centro);
+                continue;
+            }
             try
             {
                 await using var ambito = ambitos.CreateAsyncScope();
@@ -241,26 +265,33 @@ internal sealed class EjecutorAvisosInternosInbound(
                         }
                     }
                 }
+                espera?.Exito(tenantId, centro.CentroId);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 pasada.Fallo("Centro de Trabajo", ex);
-                lecturaCompleta = false;
+                espera?.Fallo(tenantId, centro.CentroId, reloj.GetUtcNow());
+                noLeidos.Add(centro);
             }
         }
 
         // Se avisa por los Centros leídos y se registra el resumen incompleto. El fallo
         // deja abierta la pasada para recuperar avisos individuales.
-        if (!lecturaCompleta)
+        if (noLeidos.Count > 0)
             pasada.Excluir("ResumenIncompleto", resumenes.Count);
         foreach (var (clave, candidato) in resumenes)
         {
             if (!PuedeContinuar())
                 return;
+            // La clave del resumen se sella una sola vez. Una lectura fallida no demuestra
+            // que falte un hecho. Solo la revalidación previa al envío puede acreditarlo.
+            var aplicable = candidato.Regla.ParaMotor();
+            foreach (var centro in noLeidos.Where(c => aplicable.AplicaEl(c.CentroId, clave.DiaPrevisto)))
+                candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
             await GuardarAsync(clave, candidato);
         }
 
-        if (pasada.Fallidos == 0 && PuedeContinuar())
+        if (noLeidos.Count == 0 && pasada.Fallidos == 0 && PuedeContinuar())
         {
             await EnTransaccionAsync(async datos =>
             {

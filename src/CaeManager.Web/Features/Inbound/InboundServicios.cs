@@ -24,11 +24,8 @@ public static class InboundServicios
 {
     public static IServiceCollection Registrar(IServiceCollection servicios, IConfiguration? configuracion = null)
     {
-        var avisos = new OpcionesAvisosInternosInbound(
-            configuracion?.GetValue<bool>(OpcionesAvisosInternosInbound.Clave) ?? false);
-        servicios.AddSingleton(avisos);
-        if (avisos.Habilitados)
-            servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisosInternosAlInicio), Orden: 110));
+        servicios.AddSingleton(new OpcionesAvisosInternosInbound(() => configuracion?[OpcionesAvisosInternosInbound.Clave]));
+        servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisosInternosAlInicio), Orden: 110));
 
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
         servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();

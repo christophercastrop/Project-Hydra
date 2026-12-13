@@ -37,6 +37,9 @@
     <value>Pendent de validar</value>
   </data>
   <data name="FilaInicio" xml:space="preserve">
+    <value>{0} · {1} · Avís del {2:dd/MM/yyyy}</value>
+  </data>
+  <data name="FilaVencimiento" xml:space="preserve">
     <value>{0} · {1} · {2:dd/MM/yyyy}</value>
   </data>
   <data name="Nota" xml:space="preserve">
@@ -199,7 +202,7 @@
     <value>Avisa mentre el requeriment continuï en un dels estats triats.</value>
   </data>
   <data name="AyudaDocumentoNuevo" xml:space="preserve">
-    <value>Un avís per cada document nou pendent de validar.</value>
+    <value>A la passada diària s’avisa un cop per cada document nou pendent de validar.</value>
   </data>
   <data name="AyudaResumenPeriodico" xml:space="preserve">
     <value>Agrupa els avisos de la setmana en un sol missatge.</value>
@@ -229,7 +232,7 @@
     <value>Rebutjat</value>
   </data>
   <data name="PendienteDeSubir" xml:space="preserve">
-    <value>Pendent de pujar</value>
+    <value>Pendent de pujar · Encara no disponible</value>
   </data>
   <data name="Incompleto" xml:space="preserve">
     <value>Incomplet</value>
@@ -241,7 +244,7 @@
     <value>dies</value>
   </data>
   <data name="Inmediato" xml:space="preserve">
-    <value>Amb Rebutjat i Incomplet, indica 0 per avisar un sol cop per rebuig.</value>
+    <value>Amb Rebutjat i Incomplet, indica 0 per avisar un cop per rebuig a la passada diària.</value>
   </data>
   <data name="DiaResumen" xml:space="preserve">
     <value>Dia del resum setmanal</value>
@@ -304,7 +307,7 @@
     <value>Resum setmanal</value>
   </data>
   <data name="Rechazo inmediato" xml:space="preserve">
-    <value>Rebuig immediat</value>
+    <value>Rebuig a la passada diària</value>
   </data>
   <data name="Vencimiento a 30 días" xml:space="preserve">
     <value>Venciment a 30 dies</value>
@@ -394,13 +397,13 @@
     <value>{0} i {1} fins que venç</value>
   </data>
   <data name="UnaVez" xml:space="preserve">
-    <value>Un cop per rebuig ({0})</value>
+    <value>Un cop per rebuig a la passada diària ({0})</value>
   </data>
   <data name="Mientras" xml:space="preserve">
     <value>Es repeteix {0} mentre estigui en un d’aquests estats: {1}</value>
   </data>
   <data name="AlRecibir" xml:space="preserve">
-    <value>En rebre un document pendent de validar</value>
+    <value>A la passada diària després de rebre un document pendent de validar</value>
   </data>
   <data name="Semanal" xml:space="preserve">
     <value>Resum setmanal els {0}</value>
@@ -458,5 +461,17 @@
   </data>
   <data name="Eliminada" xml:space="preserve">
     <value>S’ha eliminat la regla «{0}».</value>
+  </data>
+  <data name="MasAvisos" xml:space="preserve">
+    <value>Es mostren {0} de {1} avisos.</value>
+  </data>
+  <data name="ErrorInicio" xml:space="preserve">
+    <value>No s’han pogut consultar els avisos interns.</value>
+  </data>
+  <data name="LecturaIncompleta" xml:space="preserve">
+    <value>Falten avisos d’alguns Centres de Treball que no s’han pogut consultar.</value>
+  </data>
+  <data name="CorreoFijo" xml:space="preserve">
+    <value>El correu fa servir un text fix. L’assumpte i el cos que escriguis es desen, però encara no s’envien.</value>
   </data>
 </root>

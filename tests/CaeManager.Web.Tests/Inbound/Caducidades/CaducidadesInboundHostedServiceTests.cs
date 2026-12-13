@@ -119,6 +119,7 @@ public class CaducidadesInboundHostedServiceTests
     [InlineData(null)]
     [InlineData("false")]
     [InlineData("invalido")]
+    [InlineData("")]
     public async Task Apagado_no_resuelve_el_contexto_de_linea_ni_el_ejecutor(string? valor)
     {
         var configuracion = new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = valor };

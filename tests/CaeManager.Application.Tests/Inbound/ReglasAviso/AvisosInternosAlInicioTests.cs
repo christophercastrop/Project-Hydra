@@ -30,7 +30,10 @@ public sealed class AvisosInternosAlInicioTests
         _datos.Cartera = new AlcanceDatosServiceFalso(centroIdsParaGestion: [_centro]);
     }
 
-    private Task<IReadOnlyList<AvisoInternoAlInicioDto>> LeerAsync(
+    private async Task<IReadOnlyList<AvisoInternoAlInicioDto>> LeerAsync(
+        ActorAuditoria? actor = null, Guid? origen = null) => (await ConsultarAsync(actor, origen)).Elementos;
+
+    private Task<AvisosAlInicioDto> ConsultarAsync(
         ActorAuditoria? actor = null, Guid? origen = null) =>
         new ObtenerAvisosInternosAlInicioQueryHandler(new TenantActualFijo(_tenant),
             new CurrentUserServiceFalso(_persona, "GestorCae", origen ?? _tenant),
@@ -41,16 +44,26 @@ public sealed class AvisosInternosAlInicioTests
         typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenant);
 
     private void Entregar(Guid? destinatario = null, Guid? tenant = null, bool resumen = false,
-        CanalAvisoInbound canal = CanalAvisoInbound.InicioSesion, bool confirmar = true, int dias = 0, bool correo = true)
+        CanalAvisoInbound canal = CanalAvisoInbound.InicioSesion, bool confirmar = true, int dias = 0, bool correo = true,
+        Guid? centro = null, int? venceEn = null, bool soloCentro = false)
     {
         var fecha = Dia.AddDays(dias);
-        var pauta = resumen ? PautaAvisoInbound.ResumenSemanal(fecha.DayOfWeek) : PautaAvisoInbound.DocumentoNuevo();
-        var regla = ReglaAvisoTenantInbound.Propia($"Regla {dias}", pauta, fecha, true);
+        var pauta = resumen ? PautaAvisoInbound.ResumenSemanal(fecha.DayOfWeek)
+            : venceEn is { } diasHastaVencer ? PautaAvisoInbound.Vencimiento(diasHastaVencer) : PautaAvisoInbound.DocumentoNuevo();
+        var regla = ReglaAvisoTenantInbound.Propia($"Regla {dias}", pauta, fecha, !soloCentro,
+            [_centro], new HashSet<Guid> { _centro });
         regla.EditarMensaje(correo, true, "Asunto reservado", "Texto reservado");
         Sellar(regla, tenant ?? _tenant);
         _datos.Filas.Add(regla);
         var id = Guid.NewGuid();
-        _datos.Hechos.Add(new(id, EstadoParaAvisoInbound.PendienteDeValidar, fecha, false, CentroId: _centro));
+        var estado = venceEn switch
+        {
+            null => EstadoParaAvisoInbound.PendienteDeValidar,
+            0 when fecha < _reloj.Hoy => EstadoParaAvisoInbound.Vencido,
+            _ => EstadoParaAvisoInbound.Vigente,
+        };
+        _datos.Hechos.Add(new(id, estado, fecha, false, venceEn is null ? null : fecha.AddDays(venceEn.Value),
+            CentroId: centro ?? _centro));
         var aviso = AvisoProgramadoInbound.Programar(Guid.NewGuid(), regla, resumen ? null : id, fecha);
         Sellar(aviso, tenant ?? _tenant);
         aviso.AgregarEntrega(regla, destinatario ?? _persona, canal);
@@ -111,7 +124,7 @@ public sealed class AvisosInternosAlInicioTests
     {
         var consulta = new ObtenerAvisosInternosAlInicioQueryHandler(null!,
             null!, null!, null!, null!, null!, null!, _reloj, new(false));
-        (await consulta.Handle(new(), default)).Should().BeEmpty();
+        (await consulta.Handle(new(), default)).Elementos.Should().BeEmpty();
     }
 
     [Fact]
@@ -164,6 +177,61 @@ public sealed class AvisosInternosAlInicioTests
         (await LeerAsync()).Should().ContainSingle();
         _reloj.Hoy = Dia.AddDays(7);
         (await LeerAsync()).Should().BeEmpty();
+        _datos.CentrosConsultados.Should().Equal(_centro);
+    }
+
+    [Fact]
+    public async Task El_vencimiento_es_el_del_hecho_aunque_se_avise_una_semana_antes()
+    {
+        Entregar(venceEn: 7);
+        (await LeerAsync()).Should().ContainSingle().Which.Vencimiento.Should().Be(Dia.AddDays(7));
+    }
+
+    [Fact]
+    public async Task Solo_valora_los_centros_de_las_ocurrencias_dentro_de_la_ventana_inclusiva()
+    {
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        var otro = Guid.NewGuid();
+        _datos.Catalogo.Add(new() { Id = otro, Nombre = "Almacén" });
+        Entregar(dias: -396, centro: otro);
+        Entregar(dias: -395, soloCentro: true);
+        (await LeerAsync()).Should().ContainSingle().Which.DiaPrevisto.Should().Be(Dia.AddDays(-395));
+        _datos.CentrosConsultados.Should().Equal(_centro);
+    }
+
+    [Fact]
+    public async Task La_operacion_acotada_solo_lee_el_cliente_empresarial_autorizado_aunque_ambos_tengan_entrega()
+    {
+        var otro = Guid.NewGuid();
+        _datos.Catalogo.Add(new() { Id = otro, Nombre = "Almacén" });
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        _datos.ClientesEmpresariales = [_centro];
+        Entregar();
+        Entregar(centro: otro);
+        (await LeerAsync()).Should().ContainSingle().Which.Centro.Should().Be("Nave");
+        _datos.CentrosConsultados.Should().Equal(_centro);
+    }
+
+    [Fact]
+    public async Task El_resumen_ocupa_una_fila_y_distingue_la_lectura_parcial_del_fallo_total()
+    {
+        Entregar(resumen: true);
+        var otro = Guid.NewGuid();
+        _datos.Catalogo.Add(new() { Id = otro, Nombre = "Almacén" });
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        _datos.Hechos.Add(_datos.Hechos[0] with { CentroId = otro, HechoId = Guid.NewGuid() });
+        var completo = await ConsultarAsync();
+        completo.Elementos.Should().ContainSingle().Which.Centro.Should().Be("Almacén, Nave");
+        completo.HayMas.Should().BeFalse();
+        _datos.CentrosFallidos.Add(otro);
+        var parcial = await ConsultarAsync();
+        parcial.Elementos.Should().ContainSingle().Which.Centro.Should().Be("Nave");
+        parcial.LecturaIncompleta.Should().BeTrue();
+        parcial.Error.Should().BeFalse();
+        _datos.CentrosFallidos.Add(_centro);
+        var fallo = await ConsultarAsync();
+        fallo.Error.Should().BeTrue();
+        fallo.Elementos.Should().BeEmpty();
     }
 
     [Fact]
@@ -186,20 +254,24 @@ public sealed class AvisosInternosAlInicioTests
             Entregar(dias: dia);
         _datos.Hechos.RemoveRange(1, 10);
 
-        (await LeerAsync()).Should().ContainSingle().Which.Fecha.Should().Be(Dia);
+        (await LeerAsync()).Should().ContainSingle().Which.DiaPrevisto.Should().Be(Dia);
         _datos.CentrosConsultados.Should().Equal(_centro);
     }
 
     [Fact]
-    public async Task Acota_las_entregas_y_ordena_por_fecha_descendente()
+    public async Task Prioriza_vencidos_y_ordena_por_dia_antes_de_aplicar_el_limite()
     {
         _reloj.Hoy = Dia.AddDays(10);
         for (var dia = 0; dia <= 10; dia++)
             Entregar(dias: dia);
 
-        var filas = await LeerAsync();
-        filas.Should().HaveCount(10);
-        filas.Select(f => f.Fecha).Should().Equal(Enumerable.Range(1, 10).Reverse().Select(Dia.AddDays));
+        Entregar(dias: 9, venceEn: 0);
+        var pagina = await ConsultarAsync();
+        pagina.HayMas.Should().BeTrue();
+        pagina.TotalElementos.Should().Be(12);
+        pagina.Elementos.Should().HaveCount(10);
+        pagina.Elementos[0].Situacion.Should().Be(EstadoParaAvisoInbound.Vencido);
+        pagina.Elementos.Skip(1).Select(f => f.DiaPrevisto).Should().Equal(Enumerable.Range(0, 9).Select(Dia.AddDays));
         _datos.CentrosConsultados.Should().Equal(_centro);
     }
 }

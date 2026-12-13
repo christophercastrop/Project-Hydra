@@ -37,6 +37,9 @@
     <value>Pendiente de validar</value>
   </data>
   <data name="FilaInicio" xml:space="preserve">
+    <value>{0} · {1} · Aviso del {2:dd/MM/yyyy}</value>
+  </data>
+  <data name="FilaVencimiento" xml:space="preserve">
     <value>{0} · {1} · {2:dd/MM/yyyy}</value>
   </data>
   <data name="Nota" xml:space="preserve">
@@ -199,7 +202,7 @@
     <value>Avisa mientras el requerimiento siga en uno de los estados elegidos.</value>
   </data>
   <data name="AyudaDocumentoNuevo" xml:space="preserve">
-    <value>Un aviso por cada documento nuevo pendiente de validar.</value>
+    <value>En la pasada diaria se avisa una vez por cada documento nuevo pendiente de validar.</value>
   </data>
   <data name="AyudaResumenPeriodico" xml:space="preserve">
     <value>Reúne los avisos de la semana en un solo mensaje.</value>
@@ -229,7 +232,7 @@
     <value>Rechazado</value>
   </data>
   <data name="PendienteDeSubir" xml:space="preserve">
-    <value>Pendiente de subir</value>
+    <value>Pendiente de subir · Todavía no disponible</value>
   </data>
   <data name="Incompleto" xml:space="preserve">
     <value>Incompleto</value>
@@ -241,7 +244,7 @@
     <value>días</value>
   </data>
   <data name="Inmediato" xml:space="preserve">
-    <value>Con Rechazado e Incompleto, indica 0 para avisar una sola vez por rechazo.</value>
+    <value>Con Rechazado e Incompleto, indica 0 para avisar una vez por rechazo en la pasada diaria.</value>
   </data>
   <data name="DiaResumen" xml:space="preserve">
     <value>Día del resumen semanal</value>
@@ -304,7 +307,7 @@
     <value>Resumen semanal</value>
   </data>
   <data name="Rechazo inmediato" xml:space="preserve">
-    <value>Rechazo inmediato</value>
+    <value>Rechazo en la pasada diaria</value>
   </data>
   <data name="Vencimiento a 30 días" xml:space="preserve">
     <value>Vencimiento a 30 días</value>
@@ -394,13 +397,13 @@
     <value>{0} y {1} hasta que vence</value>
   </data>
   <data name="UnaVez" xml:space="preserve">
-    <value>Una vez por rechazo ({0})</value>
+    <value>Una vez por rechazo en la pasada diaria ({0})</value>
   </data>
   <data name="Mientras" xml:space="preserve">
     <value>Se repite {0} mientras esté en uno de estos estados: {1}</value>
   </data>
   <data name="AlRecibir" xml:space="preserve">
-    <value>Al recibir un documento pendiente de validar</value>
+    <value>En la pasada diaria tras recibir un documento pendiente de validar</value>
   </data>
   <data name="Semanal" xml:space="preserve">
     <value>Resumen semanal los {0}</value>
@@ -458,5 +461,17 @@
   </data>
   <data name="Eliminada" xml:space="preserve">
     <value>Se ha eliminado la regla «{0}».</value>
+  </data>
+  <data name="MasAvisos" xml:space="preserve">
+    <value>Se muestran {0} de {1} avisos.</value>
+  </data>
+  <data name="ErrorInicio" xml:space="preserve">
+    <value>No se han podido consultar los avisos internos.</value>
+  </data>
+  <data name="LecturaIncompleta" xml:space="preserve">
+    <value>Faltan avisos de algunos Centros de Trabajo que no se han podido consultar.</value>
+  </data>
+  <data name="CorreoFijo" xml:space="preserve">
+    <value>El correo usa un texto fijo. El asunto y el cuerpo que escribas se guardan, pero todavía no se envían.</value>
   </data>
 </root>

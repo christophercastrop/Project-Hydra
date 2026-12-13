@@ -129,7 +129,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Todos_los_Tenants_emiten_caducidades_antes_de_los_avisos_y_estos_toman_el_dia_nuevo()
+    public async Task Si_cambia_el_dia_durante_las_caducidades_los_avisos_esperan_al_ciclo_nuevo()
     {
         var reloj = await PrepararCorreoAsync([await CrearGestorCaeAsync(_tceX.Id)]);
         var hoy = DiaDeNegocio.Hoy(reloj);
@@ -155,6 +155,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         var resultados = await servicio.ProcesarAsync(CancellationToken.None);
 
         resultados.Keys.Should().Contain([_tceX.Id, _tceY.Id]);
+        alIniciarAvisos.Should().BeEmpty();
+        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().Contain([_tceX.Id, _tceY.Id]);
         alIniciarAvisos.Should().NotBeEmpty().And.OnlyContain(n => n == emisiones.Count);
         await using var datos = Contexto(_tceX.Id);
         (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy.AddDays(1));
@@ -184,6 +186,39 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         intentos.Should().Be(antes);
         await using var datos = Contexto(_tceX.Id);
         (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy.AddDays(1));
+    }
+
+    [Theory]
+    [InlineData(60, 10)]
+    [InlineData(1, 1)]
+    public async Task El_plazo_global_cancela_el_correo_como_muy_tarde_a_medianoche_de_Madrid(
+        int minutosHastaMedianoche, int minutosDePlazo)
+    {
+        var inicio = await PrepararCorreoAsync([await CrearGestorCaeAsync(_tceX.Id)]);
+        var reloj = new RelojAvisos { Ahora = inicio.Ahora.AddMinutes(1 - minutosHastaMedianoche) };
+        var correo = new CorreoBloqueado(reloj);
+        await using var proveedor = ServiciosDeCorreo(reloj, correo);
+        using var servicio = ServicioDeAvisos(proveedor, reloj);
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        reloj.Plazos.First().Plazo.Should().Be(TimeSpan.FromMinutes(minutosDePlazo));
+        correo.Cancelado.Should().BeTrue();
+        await using var datos = Contexto(_tceX.Id);
+        (await datos.EntregasAvisoInbound.SingleAsync()).Estado.Should().Be(EstadoEntregaAvisoInbound.Pendiente);
+    }
+
+    private sealed class CorreoBloqueado(RelojAvisos reloj) : IEmailService
+    {
+        public bool Cancelado { get; private set; }
+
+        public Task<Result> EnviarAsync(string destinatarioEmail, string asunto, string cuerpoHtml, TipoAvisoCorreo tipo,
+            string? responderA = null, CancellationToken cancellationToken = default)
+        {
+            reloj.Plazos.First().Vencer();
+            Cancelado = cancellationToken.IsCancellationRequested;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Result.Exito());
+        }
     }
 
     private async Task<RelojDeCorreo> PrepararCorreoAsync(Guid[] cuentas, bool inicioSesion = false)

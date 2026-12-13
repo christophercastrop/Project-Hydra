@@ -5,17 +5,30 @@ using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ReglasAviso;
 
-public sealed record OpcionesAvisosInternosInbound(bool Habilitados = false)
+public sealed class OpcionesAvisosInternosInbound(Func<string?> leer)
 {
+    public OpcionesAvisosInternosInbound(bool habilitados = false) : this(() => habilitados.ToString()) { }
+
+    public bool Habilitados => EstaHabilitado(leer());
+    public static bool EstaHabilitado(string? valor) => bool.TryParse(valor, out var activo) && activo;
     public const string Clave = "Inbound:AvisosInternos:Habilitados";
 }
 
-public sealed record AvisoInternoAlInicioDto(EstadoParaAvisoInbound? Situacion, string Centro, DateOnly Fecha);
+public sealed record AvisoInternoAlInicioDto(EstadoParaAvisoInbound? Situacion, string Centro,
+    DateOnly DiaPrevisto, DateOnly? Vencimiento = null);
+
+public sealed record AvisosAlInicioDto(IReadOnlyList<AvisoInternoAlInicioDto> Elementos, int TotalElementos,
+    bool LecturaIncompleta = false, bool Error = false)
+{
+    public static AvisosAlInicioDto Vacio { get; } = new([], 0);
+    public bool HayMas => TotalElementos > Elementos.Count;
+}
 
 public sealed record CentroAvisoAlInicioDto
 {
@@ -25,7 +38,7 @@ public sealed record CentroAvisoAlInicioDto
 }
 
 [AreaDelEncargo("ContratosAcceso")]
-public sealed record ObtenerAvisosInternosAlInicioQuery : IRequest<IReadOnlyList<AvisoInternoAlInicioDto>>
+public sealed record ObtenerAvisosInternosAlInicioQuery : IRequest<AvisosAlInicioDto>
 {
     public const int Limite = 10;
 }
@@ -34,15 +47,15 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
     ITenantActual tenantActual, ICurrentUserService usuario, IActorAuditoria auditoria,
     IAutorizacionInbound autorizacionInbound, ISender mediador, IAlcanceDatosService alcanceDatos,
     IReglasAvisoInboundRepository repositorio, TimeProvider reloj, OpcionesAvisosInternosInbound? opciones = null)
-    : IRequestHandler<ObtenerAvisosInternosAlInicioQuery, IReadOnlyList<AvisoInternoAlInicioDto>>
+    : IRequestHandler<ObtenerAvisosInternosAlInicioQuery, AvisosAlInicioDto>
 {
-    public async Task<IReadOnlyList<AvisoInternoAlInicioDto>> Handle(
+    public async Task<AvisosAlInicioDto> Handle(
         ObtenerAvisosInternosAlInicioQuery request, CancellationToken cancellationToken)
     {
         if (opciones?.Habilitados != true
             || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
             || tenantActual.TenantId is not { } tenantId || tenantId == Guid.Empty)
-            return [];
+            return AvisosAlInicioDto.Vacio;
 
         var actor = await auditoria.ObtenerAsync();
         if (actor.Via != TipoViaAcceso.Normal || actor.UsuarioSimuladoId is not null
@@ -52,106 +65,157 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             || await usuario.ObtenerRolOrigenAsync() != "GestorCae"
             || await usuario.ObtenerRolEfectivoAsync() != "GestorCae"
             || !await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
-            return [];
+            return AvisosAlInicioDto.Vacio;
 
         var ahora = reloj.GetUtcNow();
         var hoy = DiaDeNegocio.De(ahora.UtcDateTime);
         const int limite = ObtenerAvisosInternosAlInicioQuery.Limite;
+        // Ventana de Inicio, también para los avisos sin repetición que podrían seguir abiertos
+        // indefinidamente. Cubre la tolerancia máxima más un intervalo completo de repetición
+        // (30 días en PautaAvisoInbound), superior también a los umbrales de 90 días y al resumen semanal.
+        var desde = hoy.AddDays(-(AtributosRequisito.ToleranciaMaximaDias + 30));
         // La entrega de sesión puede haberse confirmado aunque el correo siga pendiente.
-        var confirmados = repositorio.Avisos
-            .Where(a => a.TenantId == tenantId && a.DiaPrevisto <= hoy
+        var confirmados = await repositorio.Avisos
+            .Where(a => a.TenantId == tenantId && a.DiaPrevisto >= desde && a.DiaPrevisto <= hoy
                 && a.Entregas.Any(e => e.TenantId == tenantId && e.UsuarioId == usuarioId
                     && e.Canal == CanalAvisoInbound.InicioSesion && e.Estado == EstadoEntregaAvisoInbound.Entregado))
-            .Select(a => new { a.Id, a.ReglaId, a.RevisionProgramada, a.HechoId, a.DiaPrevisto, a.GrupoDestinoId, a.ToleranciaHasta });
-        var ids = await confirmados.Select(a => a.ReglaId).Distinct().ToArrayAsync(cancellationToken);
+            .Select(a => new { a.ReglaId, a.RevisionProgramada, a.HechoId, a.DiaPrevisto, a.GrupoDestinoId, a.ToleranciaHasta })
+            .ToListAsync(cancellationToken);
+        var ids = confirmados.Select(a => a.ReglaId).Distinct().ToArray();
         if (ids.Length == 0)
-            return [];
+            return AvisosAlInicioDto.Vacio;
 
         // Otra ola de serie puede cortar la repetición aunque no tenga entrega de sesión.
         var aplicables = await repositorio.Reglas.Where(r => r.TenantId == tenantId && r.Activa && !r.Retirada
                 && r.ActivaDesde <= hoy && ((r.DeSerie && r.Disparador == DisparadorAvisoInbound.Vencimiento)
                     || (ids.Contains(r.Id) && r.AlIniciarSesion)))
             .Include(r => r.Centros).ToListAsync(cancellationToken);
-        var reglas = aplicables.Where(r => ids.Contains(r.Id) && r.AlIniciarSesion).ToList();
+        var revisiones = confirmados.Select(a => (a.ReglaId, a.RevisionProgramada)).ToHashSet();
+        var reglas = aplicables.Where(r => r.AlIniciarSesion && revisiones.Contains((r.Id, r.Revision))).ToList();
         if (reglas.Count == 0)
-            return [];
+            return AvisosAlInicioDto.Vacio;
 
         var clientesEmpresariales = await repositorio.ClientesEmpresarialesDelDestinatarioAsync(
             tenantId, usuarioId, ahora, cancellationToken);
         if (clientesEmpresariales is { Length: 0 })
-            return [];
+            return AvisosAlInicioDto.Vacio;
 
         var vigentes = reglas.ToDictionary(r => (r.Id, r.Revision), r => r.ParaMotor());
         var motor = vigentes.Values.Concat(aplicables.Except(reglas).Select(r => r.ParaMotor())).ToArray();
         var activas = await repositorio.CaducidadesActivasAsync(tenantId, cancellationToken);
+        var candidatos = new HashSet<(ClaveAvisoInbound Clave, DateOnly? ToleranciaHasta, ReglaAvisoInbound Regla)>();
+        foreach (var aviso in confirmados)
+        {
+            if (aviso.RevisionProgramada is { } revision && vigentes.TryGetValue((aviso.ReglaId, revision), out var regla)
+                && PuedeSeguirVigente(regla.Pauta, hoy.DayNumber - aviso.DiaPrevisto.DayNumber, activas))
+                candidatos.Add((new(aviso.GrupoDestinoId, aviso.ReglaId, aviso.HechoId, aviso.DiaPrevisto),
+                    aviso.ToleranciaHasta, regla));
+        }
+        if (candidatos.Count == 0)
+            return AvisosAlInicioDto.Vacio;
+
         var cartera = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
         var consulta = repositorio.CentrosConContrato(tenantId, hoy);
         if (clientesEmpresariales is not null)
             consulta = consulta.Where(c => clientesEmpresariales.Contains(c.ClienteEmpresarialId));
         if (cartera is not null)
             consulta = consulta.Where(c => cartera.Contains(c.Id));
-        if (!reglas.Any(r => r.TodosLosCentros))
+        if (!candidatos.Any(c => c.Regla.TodosLosCentros))
         {
-            var seleccion = reglas.SelectMany(r => r.Centros).Select(c => c.CentroId).Distinct().ToArray();
+            var reglasCandidatas = candidatos.Select(c => c.Regla.Id).ToHashSet();
+            var seleccion = reglas.Where(r => reglasCandidatas.Contains(r.Id))
+                .SelectMany(r => r.Centros).Select(c => c.CentroId).Distinct().ToArray();
             consulta = consulta.Where(c => seleccion.Contains(c.Id));
         }
 
         var centros = await consulta.OrderBy(c => c.Nombre).ThenBy(c => c.Id).ToListAsync(cancellationToken);
-        var hechos = new Dictionary<Guid, List<HechoParaAvisoInbound>>();
-        var resultado = new List<(Guid ClienteEmpresarialId, AvisoInternoAlInicioDto Aviso)>();
-        // El límite es de filas vigentes. Las entregas ya resueltas no ocupan una plaza.
-        var idsVigentes = reglas.Select(r => r.Id).ToArray();
-        var ordenados = confirmados.Where(a => idsVigentes.Contains(a.ReglaId))
-            .OrderByDescending(a => a.DiaPrevisto).ThenByDescending(a => a.Id);
-        for (var salto = 0; resultado.Count < limite; salto += limite)
+        var resultado = new List<(Guid ClienteEmpresarialId, ClaveAvisoInbound Clave, AvisoInternoAlInicioDto Aviso)>();
+        var fallidos = 0;
+        var leidos = 0;
+        // La clave del hecho es opaca. Solo se buscan ocurrencias aún sin localizar en los
+        // Centros de Trabajo cubiertos por su regla el día previsto. Un resumen puede abarcar varios.
+        foreach (var centro in centros)
         {
-            var pagina = await ordenados.Skip(salto).Take(limite).ToListAsync(cancellationToken);
-            foreach (var aviso in pagina)
-            {
-                if (aviso.RevisionProgramada is { } revision && vigentes.TryGetValue((aviso.ReglaId, revision), out var regla))
-                    await AgregarAsync(new(aviso.GrupoDestinoId, aviso.ReglaId, aviso.HechoId, aviso.DiaPrevisto), aviso.ToleranciaHasta, regla);
-                if (resultado.Count == limite)
-                    break;
-            }
-            if (pagina.Count < limite)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (candidatos.Count == 0)
                 break;
-        }
+            var aplican = candidatos.Where(c => c.Regla.AplicaEl(centro.Id, c.Clave.DiaPrevisto)).ToList();
+            if (aplican.Count == 0)
+                continue;
 
-        async Task AgregarAsync(ClaveAvisoInbound clave, DateOnly? toleranciaHasta, ReglaAvisoInbound regla)
-        {
-            foreach (var centro in centros)
+            List<HechoParaAvisoInbound> hechos;
+            try
             {
-                if (!regla.AplicaEl(centro.Id, clave.DiaPrevisto))
+                if (!await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
                     continue;
+                hechos = await repositorio.HechosDelCentroAsync(tenantId, new(centro.Id, centro.ClienteEmpresarialId),
+                    ahora.UtcDateTime, cancellationToken);
+                leidos++;
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                fallidos++;
+                continue;
+            }
 
-                if (!hechos.TryGetValue(centro.Id, out var candidatos))
-                {
-                    if (!await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
-                        continue;
-                    candidatos = await repositorio.HechosDelCentroAsync(tenantId, new(centro.Id, centro.ClienteEmpresarialId),
-                        ahora.UtcDateTime, cancellationToken);
-                    hechos.Add(centro.Id, candidatos);
-                }
-
-                var hecho = AvisosInternosInbound.HechoVigente(hoy, clave, toleranciaHasta, motor,
-                    candidatos.Where(h => h.CentroId == centro.Id), activas);
+            var porId = hechos.Where(h => h.CentroId == centro.Id).ToLookup(h => h.HechoId);
+            foreach (var candidato in aplican)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var clave = candidato.Clave;
+                var hecho = AvisosInternosInbound.HechoVigente(hoy, clave, candidato.ToleranciaHasta, motor,
+                    clave.HechoId is { } id ? porId[id] : hechos.Where(h => h.CentroId == centro.Id), activas);
                 if (hecho is null)
                     continue;
 
-                resultado.Add((centro.ClienteEmpresarialId,
-                    new(clave.HechoId.HasValue ? hecho.Estado : null, centro.Nombre, clave.DiaPrevisto)));
-                if (resultado.Count == limite || clave.HechoId.HasValue)
-                    break;
+                var individual = clave.HechoId.HasValue;
+                resultado.Add((centro.ClienteEmpresarialId, clave, new(individual ? hecho.Estado : null,
+                    centro.Nombre, clave.DiaPrevisto, individual ? hecho.Vencimiento : null)));
+                if (individual)
+                    candidatos.Remove(candidato);
             }
         }
 
-        if (resultado.Count == 0 || tenantActual.TenantId != tenantId)
-            return [];
+        if (tenantActual.TenantId != tenantId)
+            return AvisosAlInicioDto.Vacio;
         var actuales = await repositorio.ClientesEmpresarialesDelDestinatarioAsync(
             tenantId, usuarioId, reloj.GetUtcNow(), cancellationToken);
-        if (tenantActual.TenantId != tenantId || DiaDeNegocio.Hoy(reloj) != hoy)
-            return [];
-        return resultado.Where(r => actuales is null || actuales.Contains(r.ClienteEmpresarialId))
-            .Select(r => r.Aviso).ToList();
+        if (tenantActual.TenantId != tenantId || DiaDeNegocio.Hoy(reloj) != hoy || actuales is { Length: 0 })
+            return AvisosAlInicioDto.Vacio;
+        var filas = resultado.Where(r => actuales is null || actuales.Contains(r.ClienteEmpresarialId))
+            .GroupBy(r => r.Clave)
+            .Select(g => g.First().Aviso with { Centro = string.Join(", ", g.Select(r => r.Aviso.Centro)) })
+            .OrderBy(f => Gravedad(f.Situacion)).ThenBy(f => f.Vencimiento ?? f.DiaPrevisto).ThenBy(f => f.Centro)
+            .ToList();
+        return new(filas.Take(limite).ToList(), filas.Count,
+            LecturaIncompleta: fallidos > 0 && leidos > 0, Error: fallidos > 0 && leidos == 0);
     }
+
+    // El motor solo conserva la última repetición. El umbral cero, en cambio, puede
+    // seguir acreditando el vencimiento durante la tolerancia y después de ella.
+    private static bool PuedeSeguirVigente(PautaAvisoInbound pauta, int dias, bool caducidadesActivas)
+    {
+        if (pauta.Disparador == DisparadorAvisoInbound.ResumenPeriodico)
+            return dias < 7;
+        if (pauta.Disparador == DisparadorAvisoInbound.Vencimiento)
+        {
+            if (!caducidadesActivas)
+                return false;
+            if (pauta.DiasUmbral == 0)
+                return true;
+            if (dias >= pauta.DiasUmbral)
+                return false;
+        }
+        return pauta.RepetirCadaDias == 0 || dias < pauta.RepetirCadaDias;
+    }
+
+    private static int Gravedad(EstadoParaAvisoInbound? estado) => estado switch
+    {
+        EstadoParaAvisoInbound.Vencido => 0,
+        EstadoParaAvisoInbound.EnTolerancia => 1,
+        EstadoParaAvisoInbound.Rechazado or EstadoParaAvisoInbound.Incompleto => 2,
+        EstadoParaAvisoInbound.Vigente => 3,
+        null => 5,
+        _ => 4,
+    };
 }

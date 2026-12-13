@@ -9,27 +9,40 @@
 @inject IStringLocalizer<TextosReglasAviso> T
 @inject ILogger<AvisosInternosAlInicio> Registro
 
-@if (_avisos.Count > 0 && _tenantId == Tenant.TenantId)
+@if (Opciones.Habilitados && _tenantId == Tenant.TenantId && (_avisos.TotalElementos > 0 || _avisos.LecturaIncompleta || _avisos.Error))
 {
     <Tarjeta Titulo="@T["AvisosInternos"]" Compacta="true">
         <AccionesHeader>
             <a class="enlace-nombre-fila" href="/inbound/centros">@T["VerCentros"]</a>
         </AccionesHeader>
         <ChildContent>
-            <ul>
-                @foreach (var aviso in _avisos)
+            @if (_avisos.Error || _avisos.LecturaIncompleta)
+            {
+                <p role="status">@T[_avisos.Error ? "ErrorInicio" : "LecturaIncompleta"]</p>
+            }
+            @if (_avisos.Elementos.Count > 0)
+            {
+                <ul>
+                    @foreach (var aviso in _avisos.Elementos)
+                    {
+                        var situacion = T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value;
+                        var formato = aviso.Vencimiento.HasValue ? "FilaVencimiento" : "FilaInicio";
+                        <li>@T[formato, situacion, aviso.Centro, aviso.Vencimiento ?? aviso.DiaPrevisto]</li>
+                    }
+                </ul>
+                @if (_avisos.HayMas)
                 {
-                    var situacion = T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value;
-                    <li>@T["FilaInicio", situacion, aviso.Centro, aviso.Fecha]</li>
+                    <p>@T["MasAvisos", _avisos.Elementos.Count, _avisos.TotalElementos]</p>
                 }
-            </ul>
+            }
         </ChildContent>
     </Tarjeta>
 }
 
 @code {
     private Guid? _tenantId;
-    private IReadOnlyList<AvisoInternoAlInicioDto> _avisos = [];
+    private readonly CancellationTokenSource _cancelacion = new();
+    private AvisosAlInicioDto _avisos = AvisosAlInicioDto.Vacio;
 
     protected override async Task OnInitializedAsync()
     {
@@ -42,12 +55,18 @@
 
         try
         {
-            var avisos = await Mediador.Send(new ObtenerAvisosInternosAlInicioQuery());
+            var avisos = await Mediador.Send(new ObtenerAvisosInternosAlInicioQuery(), _cancelacion.Token);
             if (_tenantId == tenantId && Tenant.TenantId == tenantId)
                 _avisos = avisos;
         }
+        catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)
+        {
+            return;
+        }
         catch (Exception excepcion)
         {
+            if (_tenantId == tenantId && Tenant.TenantId == tenantId)
+                _avisos = new([], 0, Error: true);
             Registro.LogWarning("No se pudieron leer los avisos internos de Inicio ({Tipo}).", excepcion.GetType().Name);
         }
     }
@@ -58,7 +77,8 @@
             return;
 
         _tenantId = null;
-        _avisos = [];
+        _avisos = AvisosAlInicioDto.Vacio;
+        _cancelacion.Cancel();
         _ = InvokeAsync(StateHasChanged);
     }
 
@@ -66,5 +86,8 @@
     {
         if (Tenant is IAvisoSeleccionRetirada seleccion)
             seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
+        _tenantId = null;
+        _cancelacion.Cancel();
+        _cancelacion.Dispose();
     }
 }

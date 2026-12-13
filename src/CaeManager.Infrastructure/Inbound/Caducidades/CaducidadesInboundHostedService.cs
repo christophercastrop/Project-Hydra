@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Coordinacion;
@@ -64,6 +65,10 @@ public sealed class CaducidadesInboundHostedService(
     /// <summary>Espera máxima tras fallos seguidos de un Tenant.</summary>
     public static readonly TimeSpan EsperaMaximaTrasFallo = TimeSpan.FromHours(1);
 
+    // Un único plazo para todos los Tenants propietarios, siempre después de las caducidades.
+    internal static readonly TimeSpan PlazoAvisos = TimeSpan.FromMinutes(10);
+    private readonly EsperaCentrosAvisos _esperaCentros = new();
+
     // Último día de negocio con pasada correcta, por Tenant (memoria de esta ranura: si cambia el líder, la otra repite una vez).
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaDeRecalculoPublicado = [];
@@ -94,6 +99,7 @@ public sealed class CaducidadesInboundHostedService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var diaDelCiclo = DiaDeNegocio.Hoy(reloj);
             try
             {
                 await eleccionLider.IntentarEjecutarComoLiderAsync(ClaveDeLider, ProcesarAsync, stoppingToken);
@@ -111,6 +117,8 @@ public sealed class CaducidadesInboundHostedService(
 
             try
             {
+                if (DiaDeNegocio.Hoy(reloj) != diaDelCiclo)
+                    continue;
                 await Task.Delay(EsperaHastaLaSiguienteComprobacion(reloj.GetUtcNow()), reloj, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -139,22 +147,37 @@ public sealed class CaducidadesInboundHostedService(
         }
 
         var resultados = new Dictionary<Guid, ResultadoEmisionCaducidades>();
-        await RecorrerAsync(EmitirCaducidadesAsync);
-        // El ejecutor toma el día de Madrid al comenzar cada pasada, aunque haya cambiado
-        // durante la emisión. Ningún correo se intercala entre las caducidades.
-        if (AvisosHabilitados())
-            await RecorrerAsync(id => ProcesarAvisosInternosAsync(id, stoppingToken));
-        return resultados;
-
-        async Task RecorrerAsync(Func<Guid, Task> procesar)
+        foreach (var tenantId in tenants)
         {
-            foreach (var tenantId in tenants)
+            stoppingToken.ThrowIfCancellationRequested();
+            using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+            await EmitirCaducidadesAsync(tenantId);
+        }
+
+        if (!AvisosHabilitados())
+            return resultados;
+        var restante = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(hoy.AddDays(1))) - reloj.GetUtcNow();
+        if (restante > TimeSpan.Zero)
+        {
+            using var plazo = new CancellationTokenSource(restante < PlazoAvisos ? restante : PlazoAvisos, reloj);
+            using var ciclo = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, plazo.Token);
+            try
             {
-                stoppingToken.ThrowIfCancellationRequested();
-                using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
-                await procesar(tenantId);
+                foreach (var tenantId in tenants)
+                {
+                    ciclo.Token.ThrowIfCancellationRequested();
+                    if (hoy != DiaDeNegocio.Hoy(reloj) || !AvisosHabilitados())
+                        break;
+                    using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+                    await ProcesarAvisosInternosAsync(tenantId, hoy, ciclo.Token);
+                }
+            }
+            catch (OperationCanceledException) when (plazo.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Se agotó el plazo del ciclo de avisos internos de Inbound.");
             }
         }
+        return resultados;
 
         async Task EmitirCaducidadesAsync(Guid tenantId)
         {
@@ -199,10 +222,10 @@ public sealed class CaducidadesInboundHostedService(
     }
 
     private bool AvisosHabilitados() =>
-        bool.TryParse(configuracion?["Inbound:AvisosInternos:Habilitados"], out var habilitados) && habilitados;
+        OpcionesAvisosInternosInbound.EstaHabilitado(configuracion?[OpcionesAvisosInternosInbound.Clave]);
 
     // Los reintentos de entrega tienen su propio calendario, independiente del éxito diario y de la espera de C-1.
-    private async Task ProcesarAvisosInternosAsync(Guid tenantId, CancellationToken stoppingToken)
+    private async Task ProcesarAvisosInternosAsync(Guid tenantId, DateOnly hoy, CancellationToken stoppingToken)
     {
         try
         {
@@ -216,7 +239,8 @@ public sealed class CaducidadesInboundHostedService(
                 return;
 
             var resultado = await servicios.GetRequiredService<EjecutorAvisosInternosInbound>()
-                .EjecutarAsync(AvisosHabilitados, stoppingToken);
+                .EjecutarAsync(() => AvisosHabilitados() && DiaDeNegocio.Hoy(reloj) == hoy, stoppingToken,
+                    espera: _esperaCentros);
             RegistrarResultado(tenantId, resultado);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
