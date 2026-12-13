@@ -73,7 +73,7 @@ public class InboundConfiguracionTests : BunitContext
     private static ReglasAvisoDto ReglasEjemplo() => new(
         [Regla("Vencimiento a 30 días", serie: true), Regla("Rechazado o pendiente", serie: true),
          Regla("Almacén Huesca: aviso a 15 días", dias: 15, centro: CentroNorte), Regla("Incompleto: recordatorio", activa: false)],
-        [new() { Id = CentroNorte, Nombre = "Almacén Huesca" }, new() { Id = CentroSur, Nombre = "Almacén Huesca" }], [], null);
+        [new() { Id = CentroNorte, Nombre = "Almacén Huesca" }, new() { Id = CentroSur, Nombre = "Almacén Huesca" }], [], null, true);
 
     [Fact]
     public void Sin_acceso_no_se_pintan_reglas_ni_se_pueden_anadir()
@@ -139,12 +139,23 @@ public class InboundConfiguracionTests : BunitContext
             Id = Guid.NewGuid(),
             ReglaId = datos.Reglas[0].Referencia.Id!.Value,
             FechaUtc = DateTime.UnixEpoch.AddDays(1),
+            Accion = AccionReglaAviso.Editar,
         };
         var cursor = new CursorAvisos(cambio.FechaUtc, cambio.Id);
         _reglas.Datos = datos with { Historial = [cambio], Siguiente = cursor };
         var cut = Render<ReglasAvisoInbound>();
-        _reglas.Datos = datos with { Historial = [cambio with { Id = Guid.NewGuid(), FechaUtc = DateTime.UnixEpoch, Alta = true }] };
-        cut.Find(".ra-historial button").Click();
+        _reglas.Datos = datos with { Historial = [cambio with { Id = Guid.NewGuid(), FechaUtc = DateTime.UnixEpoch, Accion = AccionReglaAviso.Crear }] };
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _reglas.EsperaPagina = espera;
+        // Dos eventos ya enviados al circuito antes de que el navegador deshabilite el botón.
+        var clic = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Ver cambios anteriores", StringComparison.Ordinal))
+            .Instance.OnClick;
+        var primero = cut.InvokeAsync(() => clic.InvokeAsync());
+        await cut.WaitForAssertionAsync(() => _reglas.Paginas.Should().Be(1));
+        await cut.InvokeAsync(() => clic.InvokeAsync());
+        espera.SetResult();
+        await primero;
+        _reglas.Paginas.Should().Be(1);
 
         await cut.WaitForAssertionAsync(() => cut.FindAll(".ra-historial p").Should().HaveCount(2));
         _reglas.Cursor.Should().Be(cursor);
@@ -173,6 +184,10 @@ public class InboundConfiguracionTests : BunitContext
         Escribir(cut, "input[aria-label='Días antes del vencimiento']", "12");
         Guardar(cut).Click();
         await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Otra persona"));
+        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[0].GetAttribute("aria-checked").Should().Be("true");
+        await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
+        _reglas.Comandos.Should().ContainSingle();
         _reglas.Datos = ReglasEjemplo() with { Reglas = [Regla("Versión actual")] };
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").Click();
         await cut.WaitForAssertionAsync(() => cut.Find("tbody").TextContent.Should().Contain("Versión actual"));
@@ -181,23 +196,102 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Los_vinculos_ocultos_bloquean_todos_sin_mostrar_nombres_ni_cantidades()
+    public void La_regla_parcial_es_de_solo_lectura_y_el_alta_solo_ofrece_centros_de_la_cartera()
     {
-        var propia = Regla("Parcial", centro: CentroNorte) with { HayCentrosOcultos = true };
-        _reglas.Datos = ReglasEjemplo() with { Reglas = [propia] };
+        var propia = Regla("Parcial", centro: CentroNorte) with { SoloLectura = true };
+        _reglas.Datos = ReglasEjemplo() with { Reglas = [propia], PuedeElegirTodos = false };
         var cut = Render<ReglasAvisoInbound>();
-        cut.Find("button[aria-label='Editar la regla Parcial']").Click();
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Se conservan los Centros de Trabajo que no puedes ver.");
-        cut.FindAll("[role=radio]").Single(b => b.TextContent.Trim() == "Todos los Centros de Trabajo").Click();
-        Guardar(cut).HasAttribute("disabled").Should().BeTrue();
-        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("necesitas ver todos los Centros de Trabajo");
+        var fila = cut.Find("tbody tr");
+        fila.TextContent.Should().Contain("Solo lectura. Tu cartera no incluye todos los Centros de Trabajo de esta regla.");
+        var acciones = fila.QuerySelectorAll("button");
+        acciones.Should().HaveCount(3);
+        acciones.Should().OnlyContain(b => b.HasAttribute("disabled"));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
+        var opciones = cut.FindAll("[aria-labelledby=ra-amb] [role=radio]");
+        opciones[0].HasAttribute("disabled").Should().BeTrue();
+        opciones[1].GetAttribute("aria-checked").Should().Be("true");
+        Guardar(cut).GetAttribute("title").Should().Contain("Centro de Trabajo");
+    }
+
+    [Fact]
+    public async Task Mientras_se_guarda_se_ignoran_el_segundo_envio_y_los_cambios_tardios_del_borrador()
+    {
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _reglas.EsperaGuardado = espera;
+        _reglas.Datos = ReglasEjemplo();
+        _reglas.RechazoAlEscribir = ErroresReglaAviso.Invalida;
+        var cut = Render<ReglasAvisoInbound>();
+        cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
+        var guardar = cut.FindComponent<DrawerFormulario>().Instance.OnGuardar;
+        var primero = cut.InvokeAsync(() => guardar.InvokeAsync());
+        await cut.WaitForAssertionAsync(() => _reglas.Comandos.Should().ContainSingle());
+        await cut.InvokeAsync(() => guardar.InvokeAsync());
+        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+        espera.SetResult();
+        await primero;
+
+        _reglas.Comandos.Should().ContainSingle();
+        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[0].GetAttribute("aria-checked").Should().Be("true");
+        cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().NotBeNullOrWhiteSpace();
+        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].GetAttribute("aria-checked").Should().Be("true");
+    }
+
+    [Fact]
+    public void La_retirada_no_reescribe_las_entradas_anteriores_del_historial()
+    {
+        var id = Guid.NewGuid();
+        var acciones = new[] { AccionReglaAviso.Retirar, AccionReglaAviso.Reanudar, AccionReglaAviso.Pausar, AccionReglaAviso.Crear };
+        _reglas.Datos = ReglasEjemplo() with
+        {
+            Historial = acciones.Select(a => new CambioReglaAvisoDto
+            {
+                Id = Guid.NewGuid(),
+                ReglaId = id,
+                FechaUtc = DateTime.UnixEpoch,
+                Accion = a,
+            }).ToList(),
+        };
+        var cut = Render<ReglasAvisoInbound>();
+        cut.FindAll(".ra-historial p").Select(p => p.TextContent.Split('·').Last().Trim())
+            .Should().Equal("Regla eliminada", "Regla reanudada", "Regla pausada", "Regla creada");
+    }
+
+    [Theory]
+    [InlineData("es", "Resumen semanal", "Vencimiento a 30 días", "Rechazo inmediato")]
+    [InlineData("ca-ES", "Resum setmanal", "Venciment a 30 dies", "Rebuig immediat")]
+    public async Task El_nombre_de_serie_se_traduce_sin_cambiar_la_clave_ni_el_nombre_guardado(
+        string idioma, string resumen, string vencimiento, string rechazo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var datos = new DatosReglasAviso();
+            Services.AddScoped<ISender>(_ => datos);
+            var cut = Render<ReglasAvisoInbound>();
+            cut.FindAll(".ra-nombre").Select(e => e.TextContent).Should().Equal(
+                resumen, vencimiento, vencimiento.Replace("30", "15"), vencimiento.Replace("30", "7"), rechazo);
+            cut.FindAll("tbody tr")[1].QuerySelector(".ra-acciones button")!.Click();
+            cut.Find("[role=dialog] input[type=text]").GetAttribute("value").Should().Be(vencimiento);
+            Escribir(cut, "[role=dialog] input[type=number]", "20");
+            await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
+            var guardada = datos.Filas.Single();
+            guardada.Nombre.Should().Be("Vencimiento a 30 días");
+            guardada.DiasUmbral.Should().Be(20);
+            cut.Find($"tr[data-regla='{guardada.Id}'] .ra-nombre").TextContent.Should().Be(vencimiento);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Theory]
     [InlineData("es", "Editar la regla General", "Guardar regla",
-        "Para activar o desactivar la opción «Todos», necesitas ver todos los Centros de Trabajo.")]
+        "Necesitas ver todos los Centros de Trabajo a los que se aplica la regla.")]
     [InlineData("ca-ES", "Edita la regla General", "Desa la regla",
-        "Per activar o desactivar l’opció «Tots», cal que puguis veure tots els Centres de Treball.")]
+        "Cal que puguis veure tots els Centres de Treball als quals s’aplica la regla.")]
     public async Task Al_limitar_una_regla_el_servidor_revisa_incluso_los_centros_sin_vinculo(
         string idioma, string editar, string guardar, string rechazo)
     {
@@ -671,21 +765,30 @@ public class InboundConfiguracionTests : BunitContext
         public CursorAvisos? Cursor { get; private set; }
         public bool ErrorCarga { get; set; }
         public Error? RechazoAlEscribir { get; set; }
+        public TaskCompletionSource? EsperaPagina { get; set; }
+        public TaskCompletionSource? EsperaGuardado { get; set; }
+        public int Paginas { get; private set; }
         public List<GuardarReglaAvisoInboundCommand> Comandos { get; } = [];
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerReglasAvisoInboundQuery consulta)
             {
                 if (ErrorCarga) throw new InvalidOperationException();
                 Cursor = consulta.AntesDe;
-                return Task.FromResult((TResponse)(object)Datos!);
+                if (Cursor is not null)
+                {
+                    Paginas++;
+                    if (Paginas == 1 && EsperaPagina is not null) await EsperaPagina.Task;
+                }
+                return (TResponse)(object)Datos!;
             }
 
             var comando = (GuardarReglaAvisoInboundCommand)(object)request;
             Comandos.Add(comando);
+            if (Comandos.Count == 1 && EsperaGuardado is not null) await EsperaGuardado.Task;
             if (RechazoAlEscribir is { } error)
-                return Task.FromResult((TResponse)(object)Result.Fallo(error));
+                return (TResponse)(object)Result.Fallo(error);
 
             var reglas = Datos!.Reglas.ToList();
             if (comando.Accion == AccionReglaAviso.Crear)
@@ -701,7 +804,7 @@ public class InboundConfiguracionTests : BunitContext
                         : regla with { Activa = comando.Accion == AccionReglaAviso.Reanudar };
             }
             Datos = Datos! with { Reglas = reglas };
-            return Task.FromResult((TResponse)(object)Result.Exito());
+            return (TResponse)(object)Result.Exito();
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

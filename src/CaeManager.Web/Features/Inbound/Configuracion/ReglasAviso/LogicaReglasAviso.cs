@@ -21,6 +21,9 @@ public sealed class LogicaReglasAviso(IStringLocalizer<TextosReglasAviso> textos
     public (string Asunto, string Cuerpo) Plantilla(DisparadorAvisoInbound disparador) =>
         (textos["Asunto" + disparador], textos["Cuerpo" + disparador]);
 
+    // La clave es el nombre original, incluso si se personaliza el umbral de vencimiento.
+    public string Nombre(string nombre, bool deSerie) => deSerie ? textos[nombre].Value : nombre;
+
     public string Cuando(AjustesReglaAviso r)
     {
         var cada = r.RepetirCadaDias == 1 ? textos["Diario"] : textos["CadaDias", r.RepetirCadaDias];
@@ -42,8 +45,7 @@ public sealed class LogicaReglasAviso(IStringLocalizer<TextosReglasAviso> textos
 
     public string? Motivo(BorradorRegla d)
     {
-        if (d.TodosLosCentros && d.HayCentrosOcultos) return textos["TodosConOcultos"];
-        if (!d.TodosLosCentros && d.Centros.Count == 0 && !d.HayCentrosOcultos) return textos["FaltaCentro"];
+        if (!d.TodosLosCentros && d.Centros.Count == 0) return textos["FaltaCentro"];
         if (string.IsNullOrWhiteSpace(d.Nombre)) return textos["FaltaNombre"];
         if (!ReglaAvisoInbound.EsNombreValido(d.Nombre)) return textos["NombreInvalido"];
         if (d.Disparador == DisparadorAvisoInbound.Vencimiento
@@ -81,7 +83,6 @@ public sealed class BorradorRegla
     public bool Nueva => Referencia is null;
     public bool DeSerie { get; init; }
     public bool ParaEmpresa { get; init; }
-    public bool HayCentrosOcultos { get; init; }
     public string Nombre { get; set; } = string.Empty;
     public DisparadorAvisoInbound Disparador { get; set; } = DisparadorAvisoInbound.Vencimiento;
     // CampoTexto necesita recibir el texto tal cual. Validar y guardar leen el entero sin reescribir «05» como «5».
@@ -108,7 +109,6 @@ public sealed class BorradorRegla
         return new()
         {
             Referencia = regla.Referencia,
-            HayCentrosOcultos = regla.HayCentrosOcultos,
             DeSerie = r.DeSerie,
             Nombre = r.Nombre,
             Disparador = r.Disparador,
