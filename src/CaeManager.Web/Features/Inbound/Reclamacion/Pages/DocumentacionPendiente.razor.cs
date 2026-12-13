@@ -59,7 +59,8 @@ public partial class DocumentacionPendiente
                 // Después de la consulta: si la carga cruza la medianoche, el día de la pantalla es el de la respuesta o el siguiente,
                 // nunca uno anterior (un aviso que ya no vence en el futuro se dice «Vence hoy»).
                 _hoy = DiaDeNegocio.Hoy();
-                _empresas = LogicaDocumentacionPendiente.Preparar(datos);
+                _error = datos is null;
+                _empresas = datos is null ? [] : LogicaDocumentacionPendiente.Preparar(datos);
             }
         }
         catch (Exception)
