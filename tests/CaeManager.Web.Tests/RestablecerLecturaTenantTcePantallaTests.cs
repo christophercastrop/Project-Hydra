@@ -134,8 +134,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             EstadoConfirmacionPar.Confirmado, 0, null, [],
             restablecer ? EstadoLecturaTenantTce.RevocadaPorTi : EstadoLecturaTenantTce.SinContratoEnVigor,
             restablecer ? Guid.NewGuid() : null, fecha.AddDays(1));
-        var otra = fila with { TenantTceId = primero, RevocacionId = restablecer ? Guid.NewGuid() : null,
-            ConfirmadaEnUtc = fecha.AddDays(1).AddHours(1) };
+        var otra = fila with { TenantTceId = primero, RevocacionId = restablecer ? Guid.NewGuid() : null };
         var distinta = fila with
         {
             TenantTceId = Guid.NewGuid(),
@@ -156,12 +155,12 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         string Rotulo(Guid id) => cut.Find($"tr[data-cliente='{id}'] .req-nombre").TextContent.Trim();
 
         var rotulo = Rotulo(segundo);
-        rotulo.Should().Contain("Autorización única del 02/11/2026").And.Contain("Confirmado el 03/11/2026")
+        rotulo.Should().Contain("Autorización única del 02/11/2026").And.Contain("Confirmado el 03/11/2026 · 00:30")
             .And.EndWith("n.º 2").And.NotContain(segundo.ToString());
         Rotulo(primero).Should().EndWith("n.º 1");
-        Rotulo(distinta.TenantTceId).Should().Contain(restablecer ? "07/11/2026" : "04/11/2026").And.NotContain("n.º");
+        Rotulo(distinta.TenantTceId).Should().EndWith(restablecer ? "07/11/2026" : "04/11/2026").And.NotContain("n.º");
         if (restablecer)
-            rotulo.Should().Contain("Revocado el 06/11/2026");
+            rotulo.Should().Contain("Revocado el 06/11/2026 · 00:30");
         else
             rotulo.Should().NotContain("Revocado");
 
@@ -179,6 +178,59 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         cut.Find("[role=alert]").TextContent.Should().Contain("La decisión de lectura ha cambiado");
         cut.Find(".ql-autorizacion button").Click();
         cut.FindAll("[role=alert]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Al_revocar_dos_de_tres_lecturas_sin_nombre_las_horas_siguen_identificando_a_cada_Tenant_TCE()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        var inicio = new DateTime(2026, 7, 1, 22, 30, 0, DateTimeKind.Utc);
+        var consentimiento = new ConsentimientoVigenteDto(Guid.NewGuid(), inicio.AddDays(-1), "v1", null);
+        var filas = Enumerable.Range(0, 3).Select(i => new TenantTceQuienLeeDto(
+            Guid.NewGuid(), null, null, EstadoConfirmacionPar.Confirmado, 0, null, [],
+            EstadoLecturaTenantTce.Lee, ConfirmadaEnUtc: inicio.AddHours(i))).ToArray();
+        var mediador = new MediadorPorFuncion(peticion =>
+        {
+            if (peticion is ObtenerQuienLeeQuery)
+                return new QuienLeeDto(consentimiento, filas, true);
+            if (peticion is RevocarLecturaTenantTceCommand revocar)
+            {
+                var i = Array.FindIndex(filas, f => f.TenantTceId == revocar.TenantTceId);
+                filas[i] = filas[i] with
+                {
+                    Estado = EstadoLecturaTenantTce.RevocadaPorTi,
+                    RevocadaEnUtc = inicio.AddHours(8).AddSeconds(i),
+                    RevocacionId = Guid.NewGuid(),
+                };
+            }
+            return Result.Exito();
+        });
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        var cut = Render<QuienLeeMisDocumentos>();
+        string Selector(int i) => $"tr[data-cliente='{filas[i].TenantTceId}']";
+        string Rotulo(int i) => cut.Find($"{Selector(i)} .req-nombre").TextContent.Trim();
+        var iniciales = Enumerable.Range(0, 3).Select(Rotulo).ToArray();
+        for (var i = 0; i < filas.Length; i++)
+            iniciales[i].Should().Be($"Cliente sin nombre disponible · Autorización única del 01/07/2026 · Confirmado el 02/07/2026 · 0{i}:30");
+
+        foreach (var i in new[] { 1, 2 })
+        {
+            cut.Find($"{Selector(i)} .req-accion button").Click();
+            cut.Find("[role=dialog]").TextContent.Should().Contain(iniciales[i]);
+            cut.Find("[role=dialog] .boton-destructivo").Click();
+        }
+
+        Rotulo(0).Should().Be(iniciales[0]);
+        Rotulo(1).Should().Be($"{iniciales[1]} · Revocado el 02/07/2026 · 08:30:01");
+        Rotulo(2).Should().Be($"{iniciales[2]} · Revocado el 02/07/2026 · 08:30:02");
+        cut.Find($"{Selector(1)} .req-accion button").Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain(Rotulo(1));
+        cut.Find("[role=dialog] .boton-primario").Click();
+        mediador.Enviadas.OfType<RestablecerLecturaTenantTceCommand>().Should()
+            .Equal(new RestablecerLecturaTenantTceCommand(filas[1].TenantTceId, filas[1].RevocacionId!.Value));
     }
 
     [Fact]

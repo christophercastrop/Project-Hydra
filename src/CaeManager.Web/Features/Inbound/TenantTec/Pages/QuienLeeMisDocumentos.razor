@@ -360,18 +360,27 @@
 
     private void AbrirRevocacionUnica(Guid id)
     {
+        if (_enviando)
+            return;
+
         _errorAccion = null;
         _consentimientoARevocar = id;
     }
 
     private void AbrirCambioLectura(LecturaClienteTec lectura)
     {
+        if (_enviando)
+            return;
+
         _errorAccion = null;
         _lecturaPendiente = lectura;
     }
 
     private void AbrirAutorizacion()
     {
+        if (_enviando)
+            return;
+
         _errorAccion = null;
         if (_panorama?.Autorizante is { } empresa)
             _dialogoAutorizacion = (TextoAutorizacionUnica.Vigente, empresa);

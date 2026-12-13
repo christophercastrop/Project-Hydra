@@ -62,9 +62,12 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             consentimiento?.ConsentimientoId,
             consentimiento?.OtorgadoEnUtc);
 
-        // Se desempata por las fechas que se ven (día peninsular), sin depender del orden de llegada ni mostrar ids.
-        var sinNombre = panorama.TenantsTce.Where(t => t.Nombre is null)
-            .GroupBy(t => RotuloSinNombre(t, autorizacion.Fecha))
+        // La confirmación sigue distinguiendo al Tenant TCE aunque su lectura pase al grupo de revocadas.
+        var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null).ToList();
+        var confirmaciones = FechasVisibles(anonimas.Select(t => t.ConfirmadaEnUtc));
+        var revocaciones = FechasVisibles(anonimas.Select(t => t.RevocadaEnUtc));
+        var sinNombre = anonimas
+            .GroupBy(t => RotuloSinNombre(t, autorizacion.Fecha, confirmaciones, revocaciones))
             .SelectMany(grupo => grupo.OrderBy(t => t.TenantTceId).Select((t, indice) => new
             {
                 t.TenantTceId,
@@ -95,15 +98,49 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
-    private string RotuloSinNombre(TenantTceQuienLeeDto t, DateOnly? autorizacion)
+    private static Dictionary<DateTime, string> FechasVisibles(IEnumerable<DateTime?> fechas)
+    {
+        var visibles = new Dictionary<DateTime, string>();
+        foreach (var dia in fechas.OfType<DateTime>().GroupBy(utc => DateOnly.FromDateTime(APeninsular(utc))))
+        {
+            if (dia.Count() == 1)
+            {
+                visibles[dia.Single()] = PresentacionTenantTec.Fecha(dia.Key);
+                continue;
+            }
+
+            // Solo un empate de instantes justifica el ordinal, incluso cuando se repite la hora en octubre.
+            foreach (var minuto in dia.Distinct().GroupBy(PresentacionTenantTec.FechaHoraPeninsular))
+            {
+                var mostrarSegundos = minuto.Count() > 1;
+                foreach (var utc in minuto)
+                {
+                    var local = APeninsular(utc);
+                    var hora = minuto.Key;
+                    if (mostrarSegundos)
+                        hora += local.ToString("':'ss.FFFFFFF", System.Globalization.CultureInfo.InvariantCulture);
+                    if (DiaDeNegocio.Zona.IsAmbiguousTime(local))
+                    {
+                        var desfase = DiaDeNegocio.Zona.GetUtcOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+                        hora += $" (UTC+{desfase:hh\\:mm})";
+                    }
+                    visibles[utc] = hora;
+                }
+            }
+        }
+        return visibles;
+    }
+
+    private string RotuloSinNombre(TenantTceQuienLeeDto t, DateOnly? autorizacion,
+        IReadOnlyDictionary<DateTime, string> confirmaciones, IReadOnlyDictionary<DateTime, string> revocaciones)
     {
         var partes = new List<string> { textos["QlClienteSinNombre"].Value };
         if (autorizacion is { } fecha)
             partes.Add(textos["QlAutorizacionEl", PresentacionTenantTec.Fecha(fecha)].Value);
         if (t.ConfirmadaEnUtc is { } confirmada)
-            partes.Add(textos["QlConfirmadoEl", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(APeninsular(confirmada)))].Value);
+            partes.Add(textos["QlConfirmadoEl", confirmaciones[confirmada]].Value);
         if (t.RevocadaEnUtc is { } revocada)
-            partes.Add(textos["QlRevocadoEl", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(APeninsular(revocada)))].Value);
+            partes.Add(textos["QlRevocadoEl", revocaciones[revocada]].Value);
         return string.Join(" · ", partes);
     }
 
