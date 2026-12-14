@@ -112,7 +112,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return NoEncontrado();
         // Las fechas vistas deben coincidir con la cola. El comando las vuelve a comparar con el original.
         if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]);
+            return ConflictoOriginal();
         if (solicitud.DestinosAdicionales.Count > 0)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
@@ -160,7 +160,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["ExplicacionLarga", LongitudMaximaExplicacion - prefijo.Length]);
         if (emision is null || emision != fila.FechaEmision || vencimiento != fila.FechaVencimiento)
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]);
+            return ConflictoOriginal();
 
         return await RegistrarAsync(
             fila, id, new FechasDocumentoVistas(emision.Value, vencimiento), conclusion: null,
@@ -230,7 +230,7 @@ public sealed class ServicioValidacionInboundConBackend(
             if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
             {
                 _filas.Remove(id);
-                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]);
+                return ConflictoOriginal();
             }
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(MensajeDeFallo(resultado.Error, fila.SoloConclusionAptitud));
         }
@@ -246,11 +246,15 @@ public sealed class ServicioValidacionInboundConBackend(
     // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
     private string MensajeDeFallo(Error error, bool soloConclusion)
     {
+        if (error == EvidenciaInboundErrores.EmisionFutura) return textos["EmisionFutura"];
         if (error == EvidenciaInboundErrores.ValidaLoQueSubio) return textos["SubidoPorTi"];
         if (error == EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible)
             return soloConclusion ? textos["TranscripcionBajoImpersonacion"] : textos["ValidarBajoImpersonacion"];
         return error.Mensaje;
     }
+
+    private RespuestaValidacion<VeredictoRegistrado> ConflictoOriginal() =>
+        RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]) with { EsConflicto = true };
 
     private RespuestaValidacion<VeredictoRegistrado> NoEncontrado() =>
         RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["NoEncontrado"]);

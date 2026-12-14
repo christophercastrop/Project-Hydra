@@ -96,7 +96,9 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
         When(c => c.Rechazo is not null, () =>
         {
             RuleFor(c => c.Rechazo!.Causa).IsInEnum()
-                .WithMessage("La causa del rechazo no es válida.");
+                .WithMessage("La causa del rechazo no es válida.")
+                .Must((comando, causa) => causa != CausaRechazoEvidenciaInbound.Incompleto || comando.Lote is null)
+                .WithMessage("No se puede marcar como incompleto en lote.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(VeredictoInbound.LongitudMaximaMotivoRechazo);
         });
@@ -181,6 +183,8 @@ public partial class RegistrarVeredictoInboundCommandHandler(
 
         if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento))
             return Result.Fallo<OriginalPreparado>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        if (request.Rechazo is null && original.FechaEmision > DiaDeNegocio.Hoy(reloj))
+            return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.EmisionFutura);
 
         // El veredicto no guarda la conclusión de aptitud: un certificado de solo conclusión sigue sin veredicto previo.
         if (tipo.SoloConclusionAptitud || original.SoloConclusionAptitud)
@@ -470,6 +474,7 @@ public class MaterializarVeredictosInboundCommandHandler(
     // otro Gestor CAE con el contrato en su cartera.
     private static bool EsDefinitivo(Error error, bool deQuienLlama) =>
         error == EvidenciaInboundErrores.YaRegistrada
+        || error == VeredictoInboundErrores.NoAplicable
         || error == VeredictoInboundErrores.OriginalCambiado
         || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
         || error == EvidenciaInboundErrores.TipoNoEncontrado

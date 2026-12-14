@@ -61,7 +61,7 @@ public partial class ValidacionDocumento
 
     private ModoVeredicto _modo;
     private string _motivo = MotivosRechazo[0].Valor;
-    private string _falta = Faltas[0].Valor;
+    private string _falta = string.Empty;
     private string _explicacion = string.Empty;
 
     private bool _confirmandoValidar;
@@ -230,10 +230,7 @@ public partial class ValidacionDocumento
             if (generacion != _generacion) return;
             _doc = respuesta.Valor;
             if (_doc is not null)
-            {
                 _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
-                _falta = Contiene(Faltas, _doc.FaltaSugerida) ?? Faltas[0].Valor;
-            }
         }
         catch (Exception)
         {
@@ -366,7 +363,14 @@ public partial class ValidacionDocumento
         if (_modo != ModoVeredicto.Incompleto)
         {
             _modo = ModoVeredicto.Incompleto;
+            _falta = string.Empty;
             _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            return;
+        }
+
+        if (SolicitudMarcarIncompleto.EtiquetaDe(_falta) is not { } etiqueta)
+        {
+            Toast.Mostrar(TextosValidacion["EligeFalta"]);
             return;
         }
 
@@ -377,9 +381,8 @@ public partial class ValidacionDocumento
         }
 
         var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento);
-        var etiqueta = SolicitudMarcarIncompleto.EtiquetaDe(_falta);
         await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
-            etiqueta is null ? null : $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
+            etiqueta == "Otro" ? null : $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
 
     private void CancelarModo()
@@ -406,6 +409,8 @@ public partial class ValidacionDocumento
 
             if (respuesta.Valor is not { } registrado)
             {
+                if (respuesta.EsConflicto && documentoId == Id)
+                    await CargarAsync();
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
