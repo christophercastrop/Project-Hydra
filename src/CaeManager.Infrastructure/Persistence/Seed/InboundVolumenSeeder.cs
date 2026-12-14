@@ -575,14 +575,14 @@ public static class InboundVolumenSeeder
 
             // Las exigencias del Cliente empresarial y la plantilla de cada Centro comparten dos tipos (la formación y el seguro de
             // responsabilidad civil): «Cubre 2 niveles» en cada contrato. La plantilla del Centro suma la EPI, que bloquea ahí y no
-            // en las exigencias del Cliente empresarial.
+            // en las exigencias del Cliente empresarial. Los dos seguros nacen generales solo en bases nuevas.
             var exigencias = PlantillaRequisitos.ParaExigenciasDe(cliente.Id);
             Requisito(exigencias, PerfilVolumenInbound.TipoFormacion, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 24, true,
                 null, AmbitoDocumentoRequisito.GeneralTec);
             Requisito(exigencias, PerfilVolumenInbound.TipoEpi, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.SinVencimiento, null, false,
                 null, AmbitoDocumentoRequisito.GeneralTec);
             Requisito(exigencias, PerfilVolumenInbound.TipoSeguroRc, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, true,
-                "Cobertura mínima de 600.000 € por siniestro.", AmbitoDocumentoRequisito.EspecificoTce);
+                "Cobertura mínima de 600.000 € por siniestro.", AmbitoDocumentoRequisito.GeneralTec);
             Requisito(exigencias, PerfilVolumenInbound.TipoSeguridadSocial, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, true,
                 null, AmbitoDocumentoRequisito.GeneralTec);
             Requisito(exigencias, PerfilVolumenInbound.TipoHacienda, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, false,
@@ -599,7 +599,7 @@ public static class InboundVolumenSeeder
                 Requisito(delCentro, PerfilVolumenInbound.TipoEpi, OrigenRequisito.PropioTenant, ModoVigenciaRequisito.SinVencimiento, null, true,
                     "Calzado de seguridad y chaleco de alta visibilidad.", AmbitoDocumentoRequisito.EspecificoCentro);
                 Requisito(delCentro, PerfilVolumenInbound.TipoSeguroRc, OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, true,
-                    null, AmbitoDocumentoRequisito.EspecificoTce);
+                    null, AmbitoDocumentoRequisito.GeneralTec);
                 db.PlantillasRequisitos.Add(delCentro);
             }
 

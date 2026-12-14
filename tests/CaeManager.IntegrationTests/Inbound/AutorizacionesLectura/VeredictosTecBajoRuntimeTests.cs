@@ -141,7 +141,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             var incompleta = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
             incompleta.Rechazar(CausaRechazoEvidenciaInbound.Otro, "Falta la segunda página.", _gestorTce, Rechazada);
             contexto.EvidenciasInbound.AddRange(aceptada, rechazada, revalidada, deEmpresa, incompleta);
-            // Simula datos de B-22b mediante EF, sin habilitar la causa en las rutas de escritura de B-22a.
+            // Siembra la causa mediante EF para aislar la lectura del Tenant TEC del flujo de materialización.
             contexto.Entry(incompleta).Property(e => e.CausaRechazo).CurrentValue = CausaRechazoEvidenciaInbound.Incompleto;
             _docIncompleto = incompleta.DocumentoOrigenId;
             _docAceptado = aceptada.DocumentoOrigenId;

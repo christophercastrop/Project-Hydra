@@ -449,6 +449,73 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Incompleto_se_materializa_bajo_runtime_con_la_misma_causa_y_el_mismo_motivo()
+    {
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.");
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), rechazo);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance()).Handle(comando, CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+
+        // El disparador contrasta también el alta real de la evidencia con el fin de la ventana.
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        await using var cola = AbrirContexto();
+        var materializar = CrearMaterializacion(cola, cola, TimeProvider.System);
+        var resultado = await materializar.Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        resultado.Valor.Should().Be(1);
+
+        await using var lectura = AbrirContexto();
+        var veredicto = await lectura.VeredictosInbound.SingleAsync(v => v.Id == alta.Valor);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        (veredicto.CausaRechazo, veredicto.MotivoRechazo).Should().Be((rechazo.Causa, rechazo.Motivo));
+        var evidencia = await lectura.EvidenciasInbound.SingleAsync(e => e.Id == veredicto.EvidenciaId);
+        (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(
+            (EstadoEvidenciaInbound.Rechazada, rechazo.Causa, rechazo.Motivo));
+    }
+
+    [Fact]
+    public async Task Si_otro_contexto_descarta_primero_la_cola_materializa_el_siguiente_sin_reintentar_el_descarte()
+    {
+        // Situamos las altas en el pasado para que la evidencia nazca después de la ventana con el reloj real.
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        var plazo = VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1);
+        await reloj.AvanzarAsync(-plazo);
+        await using var otro = AbrirContexto();
+        var objeto = new VeredictoInbound.Objeto(_contrato.Id, _contratista.Id, Guid.NewGuid(), null,
+            _tipoFormacionX, _hoy.AddDays(2), null);
+        var primero = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _usuarioLector, reloj.AhoraUtc.AddSeconds(-1));
+        otro.VeredictosInbound.Add(primero);
+        await otro.SaveChangesAsync();
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion));
+        var siguiente = await RegistroPrevio(otro, Alcance(), reloj: reloj).Handle(comando, CancellationToken.None);
+        siguiente.EsExitoso.Should().BeTrue();
+        await reloj.AvanzarAsync(plazo);
+
+        await using var cola = AbrirContexto();
+        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            // La cola ya leyó la fila en ventana. El otro contexto confirma justo antes de su UPDATE.
+            var actual = await otro.VeredictosInbound.SingleAsync(v => v.Id == primero.Id, ct);
+            actual.Descartar(reloj.AhoraUtc);
+            await otro.SaveChangesAsync(ct);
+            return await cola.SaveChangesAsync(ct);
+        });
+        var resultado = await CrearMaterializacion(cola, unidad, reloj).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(1);
+        cola.ChangeTracker.HasChanges().Should().BeFalse();
+        var estados = await cola.VeredictosInbound.AsNoTracking().ToDictionaryAsync(v => v.Id, v => v.Estado);
+        estados[primero.Id].Should().Be(EstadoVeredictoInbound.Descartado);
+        estados[siguiente.Valor].Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    private MaterializarVeredictosInboundCommandHandler CrearMaterializacion(CaeManagerDbContext cola, IUnitOfWork unidad, TimeProvider reloj) =>
+        new(new AutorizacionInboundQuePermite(), cola, Alcance(), Usuario(),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), cola, new VeredictoInboundRepository(cola),
+            CrearRegistro(cola, cola), unidad, cola, reloj, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+
+    [Fact]
     public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
     {
         var falloDeCierre = new InvalidOperationException("Fallo de prueba después del COMMIT.");

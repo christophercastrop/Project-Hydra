@@ -642,6 +642,60 @@ public class ValidacionInboundTests : BunitContext
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse("B sigue pendiente: el veredicto era de A");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Navegar_durante_la_recarga_por_conflicto_no_arrastra_el_borrador_ni_libera_otro_envio(
+        bool volverAlOriginal, bool nuevoEnvio)
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        _servicio.Veredicto = new(true, null, "Conflicto") { EsConflicto = true };
+        var cut = RenderDetalle(IdA);
+        Pulsar(cut, "Rechazar");
+        cut.Find("textarea").Input("Corrección de A");
+
+        var recarga = new TaskCompletionSource<RespuestaValidacion<DocumentoAValidar>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servicio.LecturaPendiente = recarga.Task;
+        var rechazo = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => cut.FindComponents<EstadoCargando>().Should().ContainSingle());
+        _servicio.LecturaPendiente = null;
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdB) with { Requerimiento = "Ficha B" });
+        cut.Render(p => p.Add(x => x.Id, IdB));
+        if (volverAlOriginal)
+        {
+            _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA) with { Requerimiento = "Ficha A nueva" });
+            cut.Render(p => p.Add(x => x.Id, IdA));
+        }
+
+        var envio = Task.CompletedTask;
+        try
+        {
+            if (nuevoEnvio)
+            {
+                _servicio.Pendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                envio = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").ClickAsync(new());
+                await cut.WaitForAssertionAsync(() => _servicio.Llamadas.Should().Contain("validar False"));
+            }
+
+            // La primera lectura devuelve A pese a la cancelación, incluso si ya hemos vuelto a A.
+            recarga.SetResult(RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA)));
+            await rechazo;
+            cut.Markup.Should().Contain(volverAlOriginal ? "Ficha A nueva" : "Ficha B");
+            cut.FindAll("textarea").Should().BeEmpty();
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().Be(nuevoEnvio);
+        }
+        finally
+        {
+            recarga.TrySetResult(RespuestaValidacion<DocumentoAValidar>.NoDisponible);
+            _servicio.Pendiente?.TrySetResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
+            await envio;
+        }
+    }
+
     private sealed class ServicioFalso : IServicioValidacionInbound
     {
         public RespuestaValidacion<ColaValidacion> Cola { get; set; } = RespuestaValidacion<ColaValidacion>.NoDisponible;
@@ -656,7 +710,10 @@ public class ValidacionInboundTests : BunitContext
                 ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), DateTimeOffset.UtcNow))
                 : Cola);
 
-        public Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(Documento);
+        public Task<RespuestaValidacion<DocumentoAValidar>>? LecturaPendiente { get; set; }
+
+        public Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default) =>
+            LecturaPendiente ?? Task.FromResult(Documento);
 
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default)
         {

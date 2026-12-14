@@ -63,8 +63,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
         RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
-            // B-22b podrá admitirlo solo al materializar el veredicto previo comprobado, nunca en el registro directo.
-            RuleFor(c => c.Rechazo!.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
+            // El handler comprueba el veredicto previo y exige que coincidan la causa y el motivo.
+            RuleFor(c => c.Rechazo!.Causa).IsInEnum()
+                .Must((comando, causa) => causa != CausaRechazoEvidenciaInbound.Incompleto || comando.VeredictoId is not null)
                 .WithMessage("La causa del rechazo no es válida.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(EvidenciaInbound.LongitudMaximaMotivoRechazo);
@@ -155,7 +156,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         // B-22, antes de leer el otro Tenant: el registro firme no se cruza con un veredicto en ventana del mismo par, y la
         // materialización solo vale para un veredicto vencido y que diga lo mismo que este Command.
-        if (await ErrorDelVeredictoAsync(request, cancellationToken) is { } errorPrevio)
+        if (await ErrorDelVeredictoAsync(request, tenantContratista, cancellationToken) is { } errorPrevio)
             return Result.Fallo<Guid>(errorPrevio);
 
         var tipo = await tiposContext.TiposDocumento
@@ -183,6 +184,8 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // La evidencia copia las fechas del original: solo se registran si son las que vio quien da el veredicto.
         if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento))
             return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        if (request.Rechazo is null && original.FechaEmision > DiaDeNegocio.Hoy(reloj))
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.EmisionFutura);
 
         var soloConclusion = tipo.SoloConclusionAptitud || original.SoloConclusionAptitud;
         if (soloConclusion != (request.Conclusion is not null))
@@ -297,7 +300,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     // Con el Documento original bloqueado (FOR UPDATE), el mismo bloqueo que toma RegistrarVeredictoInboundCommand:
                     // ningún veredicto del par puede nacer entre esta comprobación y el COMMIT.
                     if (request.VeredictoId is null
-                        && await ErrorDelVeredictoAsync(request, ct) is { } enVentana)
+                        && await ErrorDelVeredictoAsync(request, tenantContratista, ct) is { } enVentana)
                         return Result.Fallo<Guid>(enVentana);
                     if (!bloqueado.CoincidenCon(listado)
                         || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
@@ -310,7 +313,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     if (request.VeredictoId is { } veredictoId)
                     {
                         veredicto = await veredictos.ObtenerBloqueadoAsync(veredictoId, ct);
-                        if (veredicto is null || VeredictoNoAplicable(veredicto, request) is not null)
+                        if (veredicto is null || VeredictoNoAplicable(veredicto, request, tenantContratista) is not null)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.NoAplicable);
                         if (veredicto.HuellaOriginalSha256 != archivoCopiado?.HuellaSha256)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
@@ -324,9 +327,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora);
-                    AplicarRechazo(evidencia, request.Rechazo, autor, ahora);
-                    veredicto?.Materializar(evidencia.Id, ahora);
+                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, veredicto);
+                    if (veredicto is null && request.Rechazo is { } rechazo)
+                        evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, autor, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito(evidencia.Id);
@@ -335,7 +338,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
     // Sin veredicto: el registro firme no entra en un par con un veredicto en ventana. Con veredicto: tiene que poder
     // materializarse con este Command.
-    private async Task<Error?> ErrorDelVeredictoAsync(RegistrarEvidenciaInboundCommand request, CancellationToken ct)
+    private async Task<Error?> ErrorDelVeredictoAsync(RegistrarEvidenciaInboundCommand request, Guid tenantContratista, CancellationToken ct)
     {
         if (request.VeredictoId is not { } veredictoId)
             return await veredictosContext.VeredictosInbound.AnyAsync(
@@ -345,25 +348,26 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 : null;
 
         var veredicto = await veredictosContext.VeredictosInbound.FirstOrDefaultAsync(v => v.Id == veredictoId, ct);
-        return veredicto is null ? VeredictoInboundErrores.NoAplicable : VeredictoNoAplicable(veredicto, request);
+        return veredicto is null ? VeredictoInboundErrores.NoAplicable : VeredictoNoAplicable(veredicto, request, tenantContratista);
     }
 
     // El veredicto está en ventana, su plazo de Deshacer pasó y dice lo mismo que el Command. Puede ser de otro Gestor CAE
     // (DECISION_LOG 2026-12-12, opción A): la cartera y la capacidad de quien materializa las comprueba este mismo Command,
     // y dentro de la ventana nadie lo materializa, tampoco quien lo dio.
-    private Error? VeredictoNoAplicable(VeredictoInbound veredicto, RegistrarEvidenciaInboundCommand request)
+    private Error? VeredictoNoAplicable(VeredictoInbound veredicto, RegistrarEvidenciaInboundCommand request, Guid tenantContratista)
     {
         var rechazo = veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
             ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty)
             : null;
         var coincide = veredicto.Estado == EstadoVeredictoInbound.EnVentana
             && veredicto.ContratoAccesoId == request.ContratoAccesoId
+            && veredicto.TenantOrigenId == tenantContratista
             && veredicto.DocumentoOrigenId == request.DocumentoOrigenId
             && veredicto.TipoDocumentoId == request.TipoDocumentoId
             && request.Conclusion is null
             && request.FechasVistas.CoincidenCon(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista)
             && request.Rechazo == rechazo;
-        if (!coincide)
+        if (!coincide || (rechazo is null && veredicto.FechaEmisionVista > DiaDeNegocio.Hoy(reloj)))
             return VeredictoInboundErrores.NoAplicable;
         return veredicto.PasadaLaVentana(reloj.GetUtcNow().UtcDateTime) ? null : VeredictoInboundErrores.EnPlazo;
     }
@@ -382,17 +386,13 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 copia);
         }
     }
-
-    // Antes de Agregar y del único guardado: la evidencia rechazada nunca llega a la base como Aceptada.
-    private static void AplicarRechazo(EvidenciaInbound evidencia, RechazoInicialEvidenciaInbound? rechazo, Guid usuarioId, DateTime ahora)
-    {
-        if (rechazo is not null)
-            evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, usuarioId, ahora);
-    }
 }
 
 public static class EvidenciaInboundErrores
 {
+    public static readonly Error EmisionFutura = Error.Crear(
+        "EvidenciaInbound.EmisionFutura", "La fecha de emisión no puede ser futura.");
+
     public static readonly Error NoEncontrada = Error.Crear(
         "EvidenciaInbound.NoEncontrada", "No encontramos el contrato de acceso, la autorización o el Documento seleccionados.");
 

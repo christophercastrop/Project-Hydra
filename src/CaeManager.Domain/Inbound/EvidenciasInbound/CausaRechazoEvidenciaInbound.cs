@@ -2,8 +2,8 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 
 /// <summary>
 /// Causa del rechazo en el veredicto previo y en la evidencia firme. Se persiste por nombre.
-/// B-22a solo lee Incompleto. B-22b podrá admitirlo en el veredicto previo y su materialización cuando todas las
-/// instancias sepan leerlo. Desde la primera escritura, cualquier reversión debe conservar lectores compatibles.
+/// Incompleto se reserva al veredicto previo individual y su materialización. Desde la primera escritura,
+/// cualquier reversión debe conservar lectores compatibles (B-22a).
 /// </summary>
 public enum CausaRechazoEvidenciaInbound
 {
