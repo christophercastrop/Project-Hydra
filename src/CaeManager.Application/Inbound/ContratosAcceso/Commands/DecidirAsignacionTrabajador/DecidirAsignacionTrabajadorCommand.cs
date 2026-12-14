@@ -109,12 +109,12 @@ public static class DecisionAsignacionTrabajadorErrores
 /// </para>
 /// <para>
 /// Para las cuentas bloqueadas, el compartido serializa la decisión con los cambios de equipo y de rol de
-/// <c>EditarUsuarioCommand</c>. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
+/// <c>EditarUsuarioCommand</c> y <c>app_conceder_administrador_por_plataforma</c>. Ambas vías toman el exclusivo
+/// de cartera antes de escribir la cuenta. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
 /// de sesión. En ambas relecturas solo aportan Asignaciones de Cartera los miembros actuales del equipo
 /// que quedaron bloqueados. Si la relectura deniega la visibilidad y excluye a algún miembro sin bloquear,
 /// se deshace el intento con <c>CambioDeEquipo</c> aunque ese miembro no aporte ninguna Asignación de Cartera.
 /// Sin miembros excluidos, la misma denegación devuelve <c>NoEncontrada</c>.
-/// <c>app_conceder_administrador_por_plataforma</c> cambia equipo y rol sin el exclusivo, así que no se serializa.
 /// Hasta el COMMIT aún puede expirar la Asignación de Cartera interna o cerrarse la Asignación de Operación.
 /// Hoy ninguna vía de producción toma el exclusivo para cerrar la Asignación de Cartera interna del Tenant TCE.
 /// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).

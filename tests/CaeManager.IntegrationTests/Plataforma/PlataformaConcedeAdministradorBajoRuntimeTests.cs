@@ -10,6 +10,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 using PlataformaWriter = CaeManager.Infrastructure.Plataforma.PlataformaWriter;
@@ -397,6 +400,58 @@ WHERE ""Id"" = (SELECT ""ConcesionPrivilegioId"" FROM ""SesionesPrivilegiadas"" 
         (await concesion).Should().Be("sesion_no_autorizada");
         (await RolesAsync(_gestoraDeA)).Should().Be("GestorCae");
         (await LeerAuditoriaDeSesionAsync(sesion)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_serializacion_de_cartera_conserva_la_funcion_y_el_Down_restaura_su_definicion_anterior()
+    {
+        // El Down parte de la creación. Una redefinición intermedia no puede pasar inadvertida.
+        const string funcion = "public.app_conceder_administrador_por_plataforma(";
+        await using var contexto = CrearContexto(_tenantPlataforma, cadena: _cadenaConexion);
+        var ensamblado = contexto.GetService<IMigrationsAssembly>();
+        var versiones = ensamblado.Migrations
+            .Select(m => (Id: m.Key, Migracion: ensamblado.CreateMigration(m.Value, contexto.Database.ProviderName!)))
+            .Where(m => m.Migracion.UpOperations.OfType<SqlOperation>().Any(o =>
+                o.Sql.Contains("CREATE FUNCTION " + funcion, StringComparison.OrdinalIgnoreCase) ||
+                o.Sql.Contains("CREATE OR REPLACE FUNCTION " + funcion, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+        versiones.Select(m => m.Id).Should().Equal(
+            "20261030220000_PlataformaConcedeAdministrador", "20261214040000_SerializaConcesionAdministradorConCartera");
+        var original = versiones[0].Migracion.UpOperations.Cast<SqlOperation>().Single().Sql;
+        var cambio = versiones[1].Migracion;
+        var down = cambio.DownOperations.Cast<SqlOperation>().Single().Sql;
+        original.Should().Contain(down.Replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION", StringComparison.Ordinal));
+
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        async Task<(string Definicion, uint Propietario, string Permisos)> CatalogoAsync()
+        {
+            await using var consulta = new NpgsqlCommand("""
+                SELECT pg_get_functiondef(oid), proowner, proacl::text FROM pg_proc
+                WHERE oid = 'public.app_conceder_administrador_por_plataforma(uuid,uuid,text)'::regprocedure
+                """, conexion, transaccion);
+            await using var lector = await consulta.ExecuteReaderAsync();
+            (await lector.ReadAsync()).Should().BeTrue();
+            return (lector.GetString(0).ReplaceLineEndings("\n"), lector.GetFieldValue<uint>(1), lector.GetString(2));
+        }
+
+        var vigente = await CatalogoAsync();
+        var administradores = vigente.Definicion.IndexOf("PERFORM public.app_bloquear_administradores_de_tenant(", StringComparison.Ordinal);
+        var cartera = vigente.Definicion.IndexOf("PERFORM pg_advisory_xact_lock(hashtextextended('app.cartera_de_usuario:'", StringComparison.Ordinal);
+        administradores.Should().BePositive();
+        cartera.Should().BeGreaterThan(administradores);
+        vigente.Definicion.IndexOf("u.\"Id\" = p_usuario", StringComparison.Ordinal).Should().BeGreaterThan(cartera);
+        await using var revertir = new NpgsqlCommand(down, conexion, transaccion);
+        await revertir.ExecuteNonQueryAsync();
+        var anterior = await CatalogoAsync();
+        anterior.Propietario.Should().Be(vigente.Propietario);
+        anterior.Permisos.Should().Be(vigente.Permisos);
+        anterior.Definicion.Should().NotContain("app.cartera_de_usuario:");
+        await using var aplicar = new NpgsqlCommand(cambio.UpOperations.Cast<SqlOperation>().Single().Sql, conexion, transaccion);
+        await aplicar.ExecuteNonQueryAsync();
+        (await CatalogoAsync()).Should().Be(vigente);
+        await transaccion.RollbackAsync();
     }
 
     // ── Preparación y lectura ────────────────────────────────────────────────
