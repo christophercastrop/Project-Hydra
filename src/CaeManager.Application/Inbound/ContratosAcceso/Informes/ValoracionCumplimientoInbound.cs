@@ -37,7 +37,7 @@ internal sealed record RequisitoDeSujetoInbound(
 internal sealed record ContratoValoradoInbound(ContratoAcceso Contrato, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
 
 internal sealed record ParticipacionValoradaInbound(
-    Guid ContratoAccesoId, Guid EmpresaContratistaId, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
+    Guid ContratoAccesoId, ParticipacionContratoAcceso Participacion, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
 
 /// <summary>
 /// Recorrido por Centro que comparten el informe de cumplimiento (IN-53a), el selector de reclamación (IN-52a) y las
@@ -101,7 +101,7 @@ internal static class ValoracionCumplimientoInbound
 
     public static List<ContratoValoradoInbound> ValorarContratos(DatosCentro datos, DateOnly hoy) =>
         datos.Contratos.Select(contrato => new ContratoValoradoInbound(
-            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id], hoy))).ToList();
+            contrato, ValorarSujetos(datos, contrato, datos.Evidencias[contrato.Id], hoy, null))).ToList();
 
     /// <summary>
     /// El informe y la reclamación cuentan una vez por participación vigente, incluso sin evidencias de Empresa.
@@ -120,7 +120,7 @@ internal static class ValoracionCumplimientoInbound
                     continue;
 
                 resultado.Add(new ParticipacionValoradaInbound(
-                    contrato.Id, participacion.EmpresaContratistaId, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy)));
+                    contrato.Id, participacion, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy, participacion)));
             }
         }
 
@@ -215,11 +215,12 @@ internal static class ValoracionCumplimientoInbound
     }
 
     private static List<RequisitoDeSujetoInbound> ValorarSujetos(
-        DatosCentro datos, ContratoAcceso contrato, IEnumerable<EvidenciaInbound> evidencias, DateOnly hoy)
+        DatosCentro datos, ContratoAcceso contrato, IEnumerable<EvidenciaInbound> evidencias, DateOnly hoy,
+        ParticipacionContratoAcceso? participacion)
     {
         var requisitos = Valorar(
             datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
-            SujetoDelRequisitoInbound.EmpresaContratista, null, null);
+            SujetoDelRequisitoInbound.EmpresaContratista, null, null, contrato, participacion);
         foreach (var porTrabajador in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
         {
             // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
@@ -228,7 +229,7 @@ internal static class ValoracionCumplimientoInbound
             var nombre = propias.OrderBy(e => e.Id).First().SujetoNombre;
             requisitos.AddRange(Valorar(
                 datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, ajenas.Select(e => e.Id).ToHashSet()));
+                SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
         }
 
         return requisitos;
@@ -247,9 +248,10 @@ internal static class ValoracionCumplimientoInbound
     /// </summary>
     private static List<RequisitoDeSujetoInbound> Valorar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy,
-        SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre, IReadOnlySet<Guid>? ajenas = null)
+        SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre,
+        ContratoAcceso contrato, ParticipacionContratoAcceso? participacion, IReadOnlySet<Guid>? ajenas = null)
     {
-        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas);
+        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas, participacion, contrato);
         if (valorados.Count != exigidos.Count)
         {
             throw new InvalidOperationException(
