@@ -35,7 +35,7 @@ public partial class LecturaInboundBajoRuntimeTests
         (await ComprobarEntradaAsync(credencial)).Should().Be(ResultadoComprobacionCredencial.Autorizado);
     }
 
-    public enum CorteDeVigencia { Retirada, Cierre, Rechazo, BajaCentro }
+    public enum CorteDeVigencia { Retirada, Cierre, Rechazo, BajaCentro, CambioDocumento, RechazoEvidencia, BajaEvidencia }
 
     /// <summary>
     /// A-4 (DECISION_LOG 2026-12-12): con el Centro del contrato ya dado de baja, la emisión no llega al guardado. Lo frenan la
@@ -71,6 +71,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [InlineData(CorteDeVigencia.Retirada)]
     [InlineData(CorteDeVigencia.Cierre)]
     [InlineData(CorteDeVigencia.Rechazo)]
+    [InlineData(CorteDeVigencia.CambioDocumento)]
     public async Task EmisionCredencialConcurrente_si_la_emision_gana_el_corte_espera_y_despues_impide_entrar(CorteDeVigencia corte)
     {
         var (resultado, credencial) = await EmitirParaAnaConCorteAsync(corte, emisionPrimero: true);
@@ -79,6 +80,17 @@ public partial class LecturaInboundBajoRuntimeTests
         credencial.Should().NotBeNull();
         credencial!.Id.Should().Be(resultado.Valor);
         (await ComprobarEntradaAsync(credencial)).Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+    }
+
+    [Theory]
+    [InlineData(CorteDeVigencia.RechazoEvidencia)]
+    [InlineData(CorteDeVigencia.BajaEvidencia)]
+    public async Task La_evidencia_aceptada_en_la_foto_ya_no_acredita_si_se_rechaza_o_elimina_antes_del_bloqueo(CorteDeVigencia corte)
+    {
+        var (resultado, credencial) = await EmitirParaAnaConCorteAsync(corte);
+
+        credencial.Should().BeNull();
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
     }
 
     [Theory]
@@ -114,9 +126,13 @@ public partial class LecturaInboundBajoRuntimeTests
             await CortarVigenciaAsync(baja, CorteDeVigencia.BajaCentro);
         }
 
-        await using var escritor = corte == CorteDeVigencia.Retirada
-            ? Contexto(_contratista.Id, _usuarioContratista)
-            : Contexto(_lector.Id, usuarioActual: usuario);
+        await using var escritor = corte switch
+        {
+            CorteDeVigencia.Retirada or CorteDeVigencia.CambioDocumento => Contexto(_contratista.Id, _usuarioContratista),
+            // Solo la preparación de la baja lógica usa el propietario: runtime no puede escribir EstaEliminado.
+            CorteDeVigencia.BajaEvidencia => Contexto(_lector.Id),
+            _ => Contexto(_lector.Id, usuarioActual: usuario),
+        };
         // Las dos conexiones se abren antes: EF ya no las suelta, y el PID de cada participante queda fijo para comprobar
         // la espera por la pareja exacta.
         await db.Database.OpenConnectionAsync();
@@ -196,7 +212,22 @@ public partial class LecturaInboundBajoRuntimeTests
         }
 
         await using var transaccion = await escritor.Database.BeginTransactionAsync();
-        if (corte == CorteDeVigencia.Cierre)
+        if (corte == CorteDeVigencia.CambioDocumento)
+        {
+            var ana = await escritor.Trabajadores.SingleAsync(t => t.Id == _ana);
+            ana.CorregirDocumentoIdentidad("87654321X");
+            await escritor.SaveChangesAsync();
+        }
+        else if (corte is CorteDeVigencia.RechazoEvidencia or CorteDeVigencia.BajaEvidencia)
+        {
+            var evidencia = await escritor.EvidenciasInbound.SingleAsync(e => e.ContratoAccesoId == _vigente.Id && e.TrabajadorOrigenId == _ana);
+            if (corte == CorteDeVigencia.RechazoEvidencia)
+                evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuarioLector, DateTime.UtcNow);
+            else
+                evidencia.MarcarComoEliminado(_usuarioLector);
+            await escritor.SaveChangesAsync();
+        }
+        else if (corte == CorteDeVigencia.Cierre)
         {
             var contrato = await escritor.ContratosAcceso.SingleAsync(c => c.Id == _vigente.Id);
             contrato.Finalizar(_hoy);

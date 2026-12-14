@@ -116,7 +116,7 @@ public class PanelCredencialesContratoTests : BunitContext
         FilaDe(cut, Elena).TextContent.Should().Contain("Autorizado en tolerancia").And.Contain("Emitida · serie 2");
 
         var marina = FilaDe(cut, Marina);
-        marina.TextContent.Should().Contain("Sin documentos validados todavía").And.Contain("—");
+        marina.TextContent.Should().Contain("se necesita una evidencia aceptada del Trabajador en este contrato").And.Contain("—");
         marina.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue("sin ningún documento validado no se le puede emitir");
 
         cut.Find(".lista-pie").TextContent.Should().Contain("5 de 5 Trabajadores").And.Contain("Datos de las 08:05");
@@ -361,6 +361,7 @@ public class PanelCredencialesContratoTests : BunitContext
         dialogo.TextContent.Should().Contain("Acción secundaria").And.Contain("Regenerar la credencial de Sara Lahoz Pérez")
             .And.Contain("Credencial vigente · serie 1").And.Contain("La serie 1 deja de valer al instante.")
             .And.Contain("Montajes Moncayo S.L. tendrá que descargar el nuevo.").And.Contain("Pasa a la serie 2")
+            .And.Contain("evidencia aceptada más reciente").And.Contain("documento corregido")
             .And.NotContain("perdido", "decisión n.º 13: un carné perdido se revoca, no se regenera");
 
         await PulsarAsync(cut, "Regenerar credencial");
@@ -511,6 +512,17 @@ public class PanelCredencialesContratoTests : BunitContext
     }
 
     [Fact]
+    public void La_revocacion_no_oculta_que_falta_una_evidencia_aceptada_para_volver_a_emitir()
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+            [Fila(Jorge, "Jorge Ibáñez Royo", null, Revocada(2), validado: false)]);
+
+        var fila = FilaDe(Panel(), Jorge);
+        fila.TextContent.Should().Contain("pérdida o extravío").And.Contain("una evidencia aceptada del Trabajador");
+        fila.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
     public void Emitir_depende_de_la_consulta_y_no_del_documento_validado_en_este_contrato()
     {
         _mediador.Lectura = new CredencialesContratoDto(true, Leido,
@@ -521,9 +533,31 @@ public class PanelCredencialesContratoTests : BunitContext
 
         var cut = Panel();
 
+        FilaDe(cut, Ivan).TextContent.Should().Contain("la asignación del Trabajador esté confirmada");
         FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
         FilaDe(cut, Marina).QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse(
             "la fila sigue la decisión de la consulta, no el documento validado");
+    }
+
+    [Fact]
+    public async Task El_documento_anterior_impide_emitir_y_regenerar_pero_no_revocar()
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+        [
+            Fila(Ivan, "Iván Sanz", null, null, emitir: false) with { FaltaValidarDocumento = true },
+            Fila(Sara, "Sara Lahoz", EstadoAptitudInbound.NoApto, Emitida(CredencialSara, 1), regenerar: false)
+                with { RequiereReemision = true, FaltaValidarDocumento = true },
+        ]);
+
+        var cut = Panel();
+        FilaDe(cut, Ivan).TextContent.Should().Contain("validar una evidencia").And.NotContain("asignación");
+        FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        var sara = FilaDe(cut, Sara);
+        sara.TextContent.Should().Contain("Requiere reemisión").And.Contain("documento de identidad actual del Trabajador");
+        await sara.QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
+        var acciones = cut.FindAll("[role=menuitem]");
+        acciones.Single(i => i.TextContent.Contains("Regenerar")).HasAttribute("disabled").Should().BeTrue();
+        acciones.Single(i => i.TextContent.Contains("Revocar")).HasAttribute("disabled").Should().BeFalse();
     }
 
     [Theory]
@@ -722,23 +756,24 @@ public class PanelCredencialesContratoTests : BunitContext
         }
     }
 
-    [Fact]
-    public async Task Bajo_ca_ES_un_conflicto_al_regenerar_sale_en_catalan()
+    [Theory]
+    [InlineData(true, "Primer cal validar una evidència amb el document d’identitat actual del Treballador.")]
+    [InlineData(false, "La credencial ha canviat mentre la modificaves. Torna-la a obrir i torna-ho a provar.")]
+    public async Task Bajo_ca_ES_el_error_al_regenerar_sale_en_catalan(bool faltaValidar, string mensaje)
     {
         var cultura = System.Globalization.CultureInfo.CurrentUICulture;
         try
         {
             System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
             _mediador.Lectura = Ficha();
-            _mediador.RespuestaRegenerar = Result.Fallo<int>(CredencialAccesoErrores.Conflicto);
+            var error = faltaValidar ? CredencialAccesoErrores.FaltaValidarDocumento : CredencialAccesoErrores.Conflicto;
+            _mediador.RespuestaRegenerar = Result.Fallo<int>(error);
             var cut = Panel();
             await AbrirMenuYElegirAsync(cut, Sara, "Regenera la credencial");
 
             await PulsarAsync(cut, "Regenera la credencial");
 
-            cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent
-                .Should().Contain("La credencial ha canviat mentre la modificaves. Torna-la a obrir i torna-ho a provar.")
-                .And.NotContain(CredencialAccesoErrores.Conflicto.Mensaje));
+            cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain(mensaje).And.NotContain(error.Mensaje));
         }
         finally
         {

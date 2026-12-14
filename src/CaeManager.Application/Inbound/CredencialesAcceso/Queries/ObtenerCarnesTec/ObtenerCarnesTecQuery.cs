@@ -39,7 +39,8 @@ public sealed record CentroCarneTecDto(string Nombre, DateOnly? FinAcceso, DateO
 /// Los carnés de los Trabajadores del Tenant TEC activo, uno por Tenant TCE (AF-04). Las credenciales salen de la lectura entre
 /// Tenants <see cref="ILectorCredencialesTec"/> (gate D10, solo origen el Tenant TEC, P-4); el nombre, el puesto y la Empresa
 /// salen del propio Trabajador del Tenant TEC, no de la instantánea del Tenant TCE. Un Trabajador eliminado o anonimizado no da
-/// carné. Firmar es aquí: la clave privada vive en la aplicación (AF-03).
+/// carné. El lector solo da serie si el documento de la ficha coincide con el de la credencial emitida.
+/// Firmar es aquí: la clave privada vive en la aplicación (AF-03).
 ///
 /// <para>
 /// Fecha máxima que se firma: el día de hoy más la ventana de descarga anticipada, sin pasar del último día del contrato en

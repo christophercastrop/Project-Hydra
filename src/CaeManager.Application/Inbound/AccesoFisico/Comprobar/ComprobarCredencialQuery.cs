@@ -79,6 +79,7 @@ public record RequisitoPendienteDto(
 /// solo con el nombre y el DNI parcial de la credencial (el mismo de la proyección de portería, también para el Gestor CAE),
 /// para que la portería compruebe que quien sale es el titular de la entrada que se va a cerrar (decisión del 2026-12-05);
 /// ningún otro dato.</param>
+/// <param name="RequiereReemision">El documento de la credencial ya no coincide. Nunca se muestra el nuevo.</param>
 public record ComprobacionCredencialDto(
     ResultadoComprobacionCredencial Resultado,
     bool ProyeccionCompleta,
@@ -90,7 +91,8 @@ public record ComprobacionCredencialDto(
     IReadOnlyList<RequisitoPendienteDto> RequisitosPendientes,
     Guid? TrabajadorId = null,
     Guid? ContratoAccesoId = null,
-    bool SoloSalida = false)
+    bool SoloSalida = false,
+    bool RequiereReemision = false)
 {
     public static ComprobacionCredencialDto NoValida { get; } =
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
@@ -136,10 +138,10 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// </para>
 /// <para>
 /// <b>Veredicto.</b> El de <see cref="EvaluadorAptitudInbound"/>, el mismo cálculo que «Aptos hoy», recalculado en cada lectura
-/// (P-3) y leído sin seguimiento. Sin evidencia, participación vigente o asignación individual confirmada y vigente del mismo
+/// (P-3) y leído sin seguimiento. Sin evidencia Aceptada, participación vigente o asignación individual confirmada y vigente del mismo
 /// Trabajador y Tenant TEC de la credencial en un contrato que cuente hoy en el Centro, el veredicto es No autorizado,
-/// sin requisitos. La identidad (nombre y documento) es la instantánea de la credencial,
-/// la del carné que la portería compara con el documento del Trabajador.
+/// sin requisitos. Portería conserva el nombre y documento emitidos. Si el documento ya no coincide con la ficha,
+/// se exige reemitir sin mostrar el nuevo identificador. Se permite cerrar la entrada abierta.
 /// </para>
 /// <para>
 /// <b>Alcance.</b> La proyección completa evalúa con la cartera del Gestor CAE, como «Aptos hoy». La portería no tiene cartera (su
@@ -260,7 +262,7 @@ public class ComprobarCredencialQueryHandler(
         {
             return Result.Exito(new ComprobacionCredencialDto(
                 ResultadoComprobacionCredencial.NoAutorizado, completa, credencial.SujetoNombre, documento, null, null, fechaMaxima, [],
-                completa ? credencial.TrabajadorOrigenId : null));
+                completa ? credencial.TrabajadorOrigenId : null, RequiereReemision: comprobada.RequiereReemision));
         }
 
         // La Empresa contratista es la de la participación vigente que da el estado y los pendientes, en las dos proyecciones.
