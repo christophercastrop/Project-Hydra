@@ -47,7 +47,7 @@ public partial class EvidenciasInboundTests
         new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
             new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
             registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(ahora)), _unidad,
-            new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+            _descarte, new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
         new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, rechazo);
@@ -628,6 +628,47 @@ public partial class EvidenciasInboundTests
         antiguo.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
         siguiente.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         _repositorio.Agregadas.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(_documento);
+    }
+
+    [Fact]
+    public async Task Si_otra_lectura_cerro_el_veredicto_se_limpia_el_descarte_y_se_materializa_el_siguiente()
+    {
+        var objeto = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, Guid.NewGuid(), null,
+            _tipoFormacion.Id, DiaDeNegocio.De(Ahora).AddDays(1), null);
+        _veredictos.Lista.Add(VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-20).UtcDateTime));
+        var siguiente = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _unidad.AlGuardar = () =>
+        {
+            _unidad.AlGuardar = null;
+            throw new DbUpdateException("ya cerrado", new ErrorDeLaBase("23514", "TR_VeredictosInbound_Terminal"));
+        };
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        _descarte.Veces.Should().Be(1);
+        resultado.Valor.Should().Be(1);
+        siguiente.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        siguiente.EvidenciaId.Should().Be(_repositorio.Agregadas.Should().ContainSingle().Which.Id);
+    }
+
+    [Theory]
+    [InlineData("23514", "TR_VeredictosInbound_PlazoDeshacer")]
+    [InlineData("23514", "TR_VeredictosInbound_DescartarEnVentana")]
+    [InlineData("23514", "TR_VeredictosInbound_HoraDescartar")]
+    [InlineData("23514", null)]
+    [InlineData("42501", "TR_VeredictosInbound_Terminal")]
+    [InlineData(null, null)]
+    public async Task El_descarte_propaga_los_demas_errores_de_la_base(string? sqlState, string? restriccion)
+    {
+        VeredictoEnVentana(Ahora.AddSeconds(-11), huella: new string('a', 64));
+        _unidad.ExcepcionAlGuardar = sqlState is null
+            ? new DbUpdateConcurrencyException("conflicto ajeno al veredicto")
+            : new DbUpdateException("otro error", new ErrorDeLaBase(sqlState, restriccion));
+
+        var materializar = () => Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        (await materializar.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(_unidad.ExcepcionAlGuardar);
+        _descarte.Veces.Should().Be(0);
     }
 
     [Fact]

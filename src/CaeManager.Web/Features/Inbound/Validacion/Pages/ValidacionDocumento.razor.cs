@@ -249,6 +249,7 @@ public partial class ValidacionDocumento
     {
         _conclusion = null;
         _modo = ModoVeredicto.Ninguno;
+        _falta = string.Empty;
         _explicacion = string.Empty;
         _destinos.Clear();
         _pagina = 0;
@@ -410,7 +411,15 @@ public partial class ValidacionDocumento
             if (respuesta.Valor is not { } registrado)
             {
                 if (respuesta.EsConflicto && documentoId == Id)
+                {
+                    var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
+                    var generacion = _generacion;
                     await CargarAsync();
+                    _enviando = false;
+                    if (_generacion == generacion + 1 && _doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
+                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
+                        (_modo, _motivo, _falta, _explicacion) = borrador;
+                }
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }

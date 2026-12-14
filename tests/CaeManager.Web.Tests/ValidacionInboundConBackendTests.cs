@@ -843,6 +843,46 @@ public class ValidacionInboundConBackendTests : BunitContext
         });
     }
 
+    [Theory]
+    [InlineData("Rechazar", "Datos erróneos")]
+    [InlineData("Marcar incompleto", "Falta un anexo")]
+    public void Si_el_documento_ya_no_admite_la_accion_el_conflicto_cierra_el_formulario(string accion, string opcion)
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, accion);
+        cut.Find("select").Change(opcion);
+        cut.Find("textarea").Input("Revisa la fecha.");
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        Pulsar(cut, accion);
+
+        cut.FindAll("#vd-conclusion").Should().ContainSingle();
+        cut.FindAll("textarea").Should().BeEmpty();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Rechazar", "Datos erróneos")]
+    [InlineData("Marcar incompleto", "Falta un anexo")]
+    public void Tras_un_conflicto_se_conserva_el_borrador_y_se_reintenta_con_las_fechas_nuevas(string accion, string opcion)
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, accion);
+        cut.Find("select").Change(opcion);
+        cut.Find("textarea").Input("Revisa la segunda página.");
+        var corregido = new DateOnly(2027, 6, 1);
+        _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = corregido };
+        _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        Pulsar(cut, accion);
+
+        cut.Find("select option[selected]").GetAttribute("value").Should().Be(opcion);
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+        _mediador.Respuesta = Result.Exito(Guid.NewGuid());
+        Pulsar(cut, accion);
+        _mediador.Comandos.Select(c => c.FechasVistas.Vencimiento).Should().Equal(new DateOnly(2027, 3, 1), corregido);
+        _mediador.Comandos.Last().Rechazo.Should().Be(_mediador.Comandos.First().Rechazo);
+    }
+
     [Fact]
     public async Task Un_conflicto_al_guardar_no_atribuye_el_cambio_al_original()
     {
