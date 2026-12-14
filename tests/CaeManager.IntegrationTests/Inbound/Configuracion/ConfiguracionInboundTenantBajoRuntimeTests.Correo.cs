@@ -166,7 +166,9 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
         resultados.Keys.Should().Contain([_tceX.Id, _tceY.Id]);
         alIniciarAvisos.Should().BeEmpty();
-        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().Contain([_tceX.Id, _tceY.Id]);
+        (await servicio.ProcesarAsync(CancellationToken.None)).Should()
+            .NotContainKey(_tceY.Id, "la ausencia de línea se recuerda una hora aunque cambie el día de Madrid")
+            .And.ContainKey(_tceX.Id);
         alIniciarAvisos.Should().NotBeEmpty().And.OnlyContain(n => n == emisiones.Count);
         await using var datos = Contexto(_tceX.Id);
         (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy.AddDays(1));

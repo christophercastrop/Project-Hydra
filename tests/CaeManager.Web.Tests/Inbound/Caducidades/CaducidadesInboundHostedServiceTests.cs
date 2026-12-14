@@ -98,12 +98,9 @@ public class CaducidadesInboundHostedServiceTests
         ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenant];
         var configuracion = ConfiguracionInboundTenant.PorOmision();
         var contratos = DispatchProxy.Create<IContratosAccesoQueryContext, ContratosVacios>();
-        var linea = ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorPrueba",
-            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, reloj.GetUtcNow().UtcDateTime.AddDays(-1), reloj.GetUtcNow().UtcDateTime);
-        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(linea, tenant.Id);
         var datos = new DatosDeCaducidades(configuracion);
         using var servicios = new ServiceCollection().AddSingleton(contexto)
-            .AddSingleton<ILineaInboundQueryContext>(new LineasInbound(linea))
+            .AddSingleton<ILineaInboundQueryContext>(LineaVigente(tenant.Id, reloj))
             .AddSingleton(new EmisorCaducidadesInbound(datos, contratos, datos, null!, null!, null!, null!, null!))
             .BuildServiceProvider();
         var servicio = new CaducidadesInboundHostedService(servicios.GetRequiredService<IServiceScopeFactory>(),
@@ -210,7 +207,7 @@ public class CaducidadesInboundHostedServiceTests
                     reloj.VencerPlazo();
                     throw new OperationCanceledException();
                 }
-                return new LineasInbound();
+                return LineaVigente(id, reloj);
             }).BuildServiceProvider();
         using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
             eleccionLider: null!, reloj, new RegistroDeErrores(),
@@ -335,6 +332,15 @@ public class CaducidadesInboundHostedServiceTests
             throw new NotSupportedException();
         public ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia) =>
             (_, _) => Task.FromResult(Array.Empty<Guid>());
+    }
+
+    private static LineasInbound LineaVigente(Guid tenantId, TimeProvider reloj)
+    {
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var linea = ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorPrueba",
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-1), ahora);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(linea, tenantId);
+        return new(linea);
     }
 
     private sealed class LineasInbound(params ProductoContratado[] lineas) : ILineaInboundQueryContext

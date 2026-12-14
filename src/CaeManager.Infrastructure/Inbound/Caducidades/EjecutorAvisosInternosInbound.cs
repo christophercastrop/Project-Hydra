@@ -250,6 +250,7 @@ internal sealed class EjecutorAvisosInternosInbound(
             : null;
         var activas = activa is not null;
         // Sin historial se conserva la ventana de recuperación completa.
+        // Si C-1 se activa después de la última pasada del día, la activación cuenta desde ese mismo día.
         DateOnly? inicioActivacion = activa?.DesdeUtc is { } instante ? DiaDeNegocio.De(instante) : null;
         var versiones = string.Join(",", reglas.Values.OrderBy(r => r.Id)
             .Select(r => FormattableString.Invariant($"{r.Id:N}/{r.RevisionProgramacion}")));
