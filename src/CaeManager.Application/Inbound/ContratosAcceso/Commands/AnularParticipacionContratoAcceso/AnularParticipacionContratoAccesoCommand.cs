@@ -31,7 +31,7 @@ public class AnularParticipacionContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ObtenerConParticipacionesPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        var contrato = await repositorio.ReleerConParticipacionesPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || tenantActual.TenantId is not { } tenantId || contrato.TenantId != tenantId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);

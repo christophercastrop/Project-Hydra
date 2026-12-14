@@ -89,7 +89,7 @@ public class VincularTenantContratistaCommandHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        var contrato = await repositorio.ReleerPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
 

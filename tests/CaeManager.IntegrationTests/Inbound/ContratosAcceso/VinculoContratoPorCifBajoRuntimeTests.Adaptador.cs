@@ -59,6 +59,39 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         editado.Notas.Should().Be("Revisión");
     }
 
+    [Fact]
+    public async Task Tras_editar_notas_y_cambiar_otra_persona_el_fin_el_comando_vincula_con_la_version_de_la_ficha()
+    {
+        await using var contexto = ContextoRuntime(_tce.Id);
+        await EditarNotasAsync(contexto, await VersionAsync(_contrato));
+        var seguido = contexto.ContratosAcceso.Local.Single(c => c.Id == _contrato);
+        var fin = seguido.FechaInicio.AddDays(40);
+        await using (var otro = ContextoRuntime(_tce.Id))
+        {
+            var contrato = (await new ContratoAccesoRepository(otro).ObtenerConParticipacionesPorIdAsync(_contrato))!;
+            contrato.Actualizar(fin, CambioNotasContrato.Conservar, _gestora, DateTime.UtcNow);
+            await otro.SaveChangesAsync();
+        }
+
+        var ficha = new ObtenerContratoAccesoPorIdQueryHandler(contexto, new AlcanceDatosServiceFalso(),
+            PoliticaNotaInternaPruebas.Con(Roles.Administrador), new PuertaQuePermite());
+        var actual = (await ficha.Handle(new(_contrato), default))!;
+        actual.FechaFin.Should().Be(fin);
+        actual.Version.Should().NotBe(seguido.Version);
+        actual.Vinculado.Should().BeFalse();
+        contexto.Entry(seguido).State.Should().Be(EntityState.Unchanged);
+
+        var cartera = new CarteraMemoizada(actual.ClienteEmpresarialId);
+        var vincular = new VincularTenantContratistaCommandHandler(new ContratoAccesoRepository(contexto),
+            cartera, new PuertaQuePermite(), new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)), cartera);
+        (await vincular.Handle(new(_contrato, actual.Version), default)).EsExitoso.Should().BeTrue();
+
+        var vinculado = (await ficha.Handle(new(_contrato), default))!;
+        vinculado.Vinculado.Should().BeTrue();
+        vinculado.FechaFin.Should().Be(fin);
+        vinculado.Notas.Should().Be("Revisión");
+    }
+
     [Theory]
     [InlineData(true, ResultadoVinculoPorCif.YaVinculado)]
     [InlineData(false, ResultadoVinculoPorCif.ConflictoVersion)]
@@ -146,6 +179,47 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
 
         public void Revocar() => _revocada = true;
         public void Invalidar() => _memo = null;
+    }
+
+    [Fact]
+    public async Task La_relectura_y_el_adaptador_rechazan_el_contrato_modificado_sin_perder_las_notas_ni_dejar_traza()
+    {
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+        var version = contrato.Version;
+        contrato.Actualizar(null, CambioNotasContrato.Fijar("Pendiente"), _gestora, DateTime.UtcNow);
+
+        await ComprobarRechazoSinTrazaAsync(contexto, version);
+        contexto.Entry(contrato).State.Should().Be(EntityState.Modified);
+        contrato.Notas.Should().Be("Pendiente");
+    }
+
+    [Fact]
+    public async Task La_relectura_y_el_adaptador_rechazan_la_participacion_nueva_sin_perder_el_alta_ni_dejar_traza()
+    {
+        await using var contexto = ContextoRuntime(_tce.Id);
+        // Añadir renueva la versión del contrato. Solo se sigue la participación para aislar su guarda.
+        var contrato = await contexto.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _contrato);
+        var version = contrato.Version;
+        var participacion = contrato.AnadirParticipacion(Guid.NewGuid(), contrato.FechaInicio);
+        contexto.ParticipacionesContratoAcceso.Add(participacion);
+
+        await ComprobarRechazoSinTrazaAsync(contexto, version);
+        contexto.Entry(participacion).State.Should().Be(EntityState.Added);
+    }
+
+    private async Task ComprobarRechazoSinTrazaAsync(CaeManagerDbContext contexto, Guid version)
+    {
+        var repositorio = new ContratoAccesoRepository(contexto);
+        var releer = () => repositorio.ReleerPorIdAsync(_contrato);
+        var releerConParticipaciones = () => repositorio.ReleerConParticipacionesPorIdAsync(_contrato);
+        await releer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cambios sin guardar*");
+        await releerConParticipaciones.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cambios sin guardar*");
+
+        var adaptador = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+        var vincular = () => adaptador.VincularAsync(_contrato, version, CarteraVigente);
+        await vincular.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cambios sin guardar*");
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(0);
     }
 
     [Fact]
