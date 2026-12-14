@@ -10,6 +10,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 using PlataformaWriter = CaeManager.Infrastructure.Plataforma.PlataformaWriter;
@@ -293,6 +296,21 @@ WHERE ""Id"" = (SELECT ""ConcesionPrivilegioId"" FROM ""SesionesPrivilegiadas"" 
     }
 
     [Fact]
+    public async Task Una_cuenta_de_otro_Tenant_se_descarta_sin_esperar_el_candado_de_su_cartera()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contextoB = CrearContexto(_tenantB, actor: _gestoraDeB, tenantOrigen: _tenantB);
+        await using var retenedor = await contextoB.Database.BeginTransactionAsync();
+        await new BloqueoCarteraUsuario(contextoB).BloquearCompartidoAsync([_gestoraDeB]);
+
+        await using var contextoA = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        await using var transaccion = await contextoA.Database.BeginTransactionAsync();
+        await contextoA.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'");
+
+        (await LlamarFuncionAsync(contextoA, sesion, _gestoraDeB, Motivo)).Should().Be("cuenta_no_encontrada");
+    }
+
+    [Fact]
     public async Task Una_sesion_sobre_otro_Tenant_no_ampara_el_contexto_de_A()
     {
         var sesionSobreB = await AbrirSesionConCapacidadAsync(tenantObjetivo: _tenantB);
@@ -397,6 +415,69 @@ WHERE ""Id"" = (SELECT ""ConcesionPrivilegioId"" FROM ""SesionesPrivilegiadas"" 
         (await concesion).Should().Be("sesion_no_autorizada");
         (await RolesAsync(_gestoraDeA)).Should().Be("GestorCae");
         (await LeerAuditoriaDeSesionAsync(sesion)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_serializacion_de_cartera_conserva_la_funcion_y_el_Down_restaura_su_definicion_anterior()
+    {
+        // El Down parte de la creación. Una redefinición intermedia no puede pasar inadvertida.
+        const string funcion = "public.app_conceder_administrador_por_plataforma(";
+        await using var contexto = CrearContexto(_tenantPlataforma, cadena: _cadenaConexion);
+        var ensamblado = contexto.GetService<IMigrationsAssembly>();
+        var versiones = ensamblado.Migrations
+            .Select(m => (Id: m.Key, Migracion: ensamblado.CreateMigration(m.Value, contexto.Database.ProviderName!)))
+            .Where(m => m.Migracion.UpOperations.OfType<SqlOperation>().Any(o =>
+                o.Sql.Contains("CREATE FUNCTION " + funcion, StringComparison.OrdinalIgnoreCase) ||
+                o.Sql.Contains("CREATE OR REPLACE FUNCTION " + funcion, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+        versiones.Select(m => m.Id).Should().Equal(
+            "20261030220000_PlataformaConcedeAdministrador", "20261214040000_SerializaConcesionAdministradorConCartera");
+        var original = versiones[0].Migracion.UpOperations.Cast<SqlOperation>().Single().Sql;
+        var cambio = versiones[1].Migracion;
+        var down = cambio.DownOperations.Cast<SqlOperation>().Single().Sql;
+        original.Should().Contain(down.Replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION", StringComparison.Ordinal));
+
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        async Task<(string Definicion, uint Propietario, string Permisos)> CatalogoAsync()
+        {
+            await using var consulta = new NpgsqlCommand("""
+                SELECT pg_get_functiondef(oid), proowner, proacl::text FROM pg_proc
+                WHERE oid = 'public.app_conceder_administrador_por_plataforma(uuid,uuid,text)'::regprocedure
+                """, conexion, transaccion);
+            await using var lector = await consulta.ExecuteReaderAsync();
+            (await lector.ReadAsync()).Should().BeTrue();
+            return (lector.GetString(0).ReplaceLineEndings("\n"), lector.GetFieldValue<uint>(1), lector.GetString(2));
+        }
+
+        var vigente = await CatalogoAsync();
+        var sesionPrivilegiada = vigente.Definicion.IndexOf("s.\"TenantObjetivoId\" = v_tenant", StringComparison.Ordinal);
+        var autorizacionActor = vigente.Definicion.IndexOf("tp.\"EsPlataforma\"", StringComparison.Ordinal);
+        var pertenencia = vigente.Definicion.IndexOf("destino.\"Id\" = p_usuario AND destino.\"TenantId\" = v_tenant", StringComparison.Ordinal);
+        var rechazo = vigente.Definicion.IndexOf("RETURN 'cuenta_no_encontrada'", StringComparison.Ordinal);
+        var administradores = vigente.Definicion.IndexOf("PERFORM public.app_bloquear_administradores_de_tenant(", StringComparison.Ordinal);
+        var cartera = vigente.Definicion.IndexOf("PERFORM pg_advisory_xact_lock(hashtextextended('app.cartera_de_usuario:'", StringComparison.Ordinal);
+        var relectura = vigente.Definicion.IndexOf("u.\"Id\" = p_usuario", StringComparison.Ordinal);
+        sesionPrivilegiada.Should().BePositive();
+        autorizacionActor.Should().BePositive();
+        pertenencia.Should().BeGreaterThan(sesionPrivilegiada);
+        pertenencia.Should().BeGreaterThan(autorizacionActor);
+        rechazo.Should().BeGreaterThan(pertenencia);
+        administradores.Should().BeGreaterThan(rechazo);
+        cartera.Should().BeGreaterThan(administradores);
+        relectura.Should().BeGreaterThan(cartera);
+        vigente.Definicion.IndexOf("FOR UPDATE", StringComparison.Ordinal).Should().BeGreaterThan(relectura);
+        await using var revertir = new NpgsqlCommand(down, conexion, transaccion);
+        await revertir.ExecuteNonQueryAsync();
+        var anterior = await CatalogoAsync();
+        anterior.Propietario.Should().Be(vigente.Propietario);
+        anterior.Permisos.Should().Be(vigente.Permisos);
+        anterior.Definicion.Should().NotContain("app.cartera_de_usuario:");
+        await using var aplicar = new NpgsqlCommand(cambio.UpOperations.Cast<SqlOperation>().Single().Sql, conexion, transaccion);
+        await aplicar.ExecuteNonQueryAsync();
+        (await CatalogoAsync()).Should().Be(vigente);
+        await transaccion.RollbackAsync();
     }
 
     // ── Preparación y lectura ────────────────────────────────────────────────

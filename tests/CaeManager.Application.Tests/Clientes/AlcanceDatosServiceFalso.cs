@@ -29,6 +29,10 @@ public class AlcanceDatosServiceFalso(
     public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(tieneAccesoTotal ? null : clienteIdsVisibles ?? []);
 
+    public virtual Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+        EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+        ObtenerClienteIdsVisiblesAsync(cancellationToken);
+
     /// <summary>Por defecto true; <c>ladoDeGestion: false</c> simula a un usuario de portal (rol Cliente).</summary>
     public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => Task.FromResult(ladoDeGestion);
 

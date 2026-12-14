@@ -466,13 +466,20 @@ public class AlcanceDatosService(
         return accesoTotal;
     }
 
-    public async Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+        ObtenerClientesEmpresarialesAsync(null, cancellationToken);
+
+    public Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+        EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+        ObtenerClientesEmpresarialesAsync(equipo, cancellationToken);
+
+    private async Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesAsync(EquipoBloqueado? equipo, CancellationToken cancellationToken)
     {
         var tenant = ClaveTenantVigente();
         var generacion = _generacion;
-        if (_clienteIds.TryGetValue(tenant, out var cacheado)) return cacheado;
+        if (equipo is null && _clienteIds.TryGetValue(tenant, out var cacheado)) return cacheado;
 
-        var alcance = await ObtenerAlcanceDeCarteraAsync(cancellationToken);
+        var alcance = await ObtenerAlcanceDeCarteraAsync(cancellationToken, equipo);
         var resultado = alcance switch
         {
             { SinRestriccion: true } => null,
@@ -482,7 +489,7 @@ public class AlcanceDatosService(
             _ => alcance.ClienteIds
         };
 
-        Memoizar(_clienteIds, tenant, generacion, resultado);
+        if (equipo is null) Memoizar(_clienteIds, tenant, generacion, resultado);
         return resultado;
     }
 
@@ -517,13 +524,13 @@ public class AlcanceDatosService(
     /// Alcance de Clientes efectivo: el real, estrechado por la lente de demo Gestor si la hay.
     /// Memoizado por Tenant junto a los demás alcances.
     /// </summary>
-    private async Task<AlcanceCartera> ObtenerAlcanceDeCarteraAsync(CancellationToken cancellationToken)
+    private async Task<AlcanceCartera> ObtenerAlcanceDeCarteraAsync(CancellationToken cancellationToken, EquipoBloqueado? equipo = null)
     {
         var tenant = ClaveTenantVigente();
         var generacion = _generacion;
-        if (_alcanceCartera.TryGetValue(tenant, out var cacheado)) return cacheado;
+        if (equipo is null && _alcanceCartera.TryGetValue(tenant, out var cacheado)) return cacheado;
 
-        var real = await ObtenerAlcanceRealAsync(cancellationToken);
+        var real = await ObtenerAlcanceRealAsync(equipo, cancellationToken);
 
         // Lente de demo Gestor: la Asignación de Cartera de ESE Gestor CAE, calculada con el mismo
         // camino que su propia sesión (ObtenerCarteraAsync), e INTERSECADA con lo que la cuenta ya
@@ -538,11 +545,11 @@ public class AlcanceDatosService(
                 ? AlcanceCartera.Universal
                 : await ObtenerCarteraAsync([gestorLente], cancellationToken));
 
-        Memoizar(_alcanceCartera, tenant, generacion, resultado);
+        if (equipo is null) Memoizar(_alcanceCartera, tenant, generacion, resultado);
         return resultado;
     }
 
-    private async Task<AlcanceCartera> ObtenerAlcanceRealAsync(CancellationToken cancellationToken)
+    private async Task<AlcanceCartera> ObtenerAlcanceRealAsync(EquipoBloqueado? equipo, CancellationToken cancellationToken)
     {
         if (await TieneAccesoTotalRealAsync(cancellationToken)) return AlcanceCartera.Total;
 
@@ -583,7 +590,7 @@ public class AlcanceDatosService(
         {
             (Roles.Cliente, { } id) => AlcanceCartera.DeLista(await ObtenerClienteIdsParaRolClienteAsync(id, cancellationToken)),
             (Roles.GestorCae, { } id) => await ObtenerCarteraAsync([id], cancellationToken),
-            (Roles.CoordinadorCae, { } id) => await ObtenerCarteraParaCoordinadorAsync(id, cancellationToken),
+            (Roles.CoordinadorCae, { } id) => await ObtenerCarteraParaCoordinadorAsync(id, equipo, cancellationToken),
             _ => AlcanceCartera.Ninguno
         };
     }
@@ -629,7 +636,8 @@ public class AlcanceDatosService(
         return clienteId is { } id ? [id] : [];
     }
 
-    private async Task<AlcanceCartera> ObtenerCarteraParaCoordinadorAsync(Guid coordinadorUsuarioId, CancellationToken cancellationToken)
+    private async Task<AlcanceCartera> ObtenerCarteraParaCoordinadorAsync(
+        Guid coordinadorUsuarioId, EquipoBloqueado? equipo, CancellationToken cancellationToken)
     {
         // Sin filtro de cuenta activa, a propósito. Desde la decisión de Chris del 2026-11-14, desactivar a
         // un Gestor CAE retira sus Asignaciones de Cartera externas de Tenants beneficiarios enteros
@@ -646,7 +654,8 @@ public class AlcanceDatosService(
         // puede gestionar directamente un Tenant con una Asignación de Cartera suya —por decisión
         // o por relevo automático del principal—, sin que nadie de su equipo la tenga. Sigue
         // haciendo falta una cartera vigente: sin la suya ni la de su equipo, alcance cero.
-        return await ObtenerCarteraAsync([coordinadorUsuarioId, .. gestorIds], cancellationToken);
+        var miembros = equipo?.Acotar(gestorIds) ?? gestorIds;
+        return await ObtenerCarteraAsync([coordinadorUsuarioId, .. miembros], cancellationToken);
     }
 
     /// <summary>

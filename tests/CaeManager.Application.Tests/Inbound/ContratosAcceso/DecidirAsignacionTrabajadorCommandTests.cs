@@ -395,16 +395,101 @@ public class DecidirAsignacionTrabajadorCommandTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_solo_autoriza_una_incorporacion_no_bloqueada_deshace_sin_auditar(bool duranteLaFuncion)
+    {
+        var anterior = Guid.NewGuid();
+        var nueva = Guid.NewGuid();
+        var alcance = new CarteraDeEquipo([_clienteEmpresarial], anterior);
+        _decisor.Equipo.Add(anterior);
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+        if (duranteLaFuncion)
+            _decisor.AlDecidir = () => alcance.Miembros = [nueva];
+        else
+            _decisor.AlBloquear = () => alcance.Miembros = [nueva];
+
+        var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.CambioDeEquipo);
+        _decisor.Bloqueos.Should().Equal(_usuario);
+        _decisor.Llamadas.Should().HaveCount(duranteLaFuncion ? 1 : 0);
+        _transaccion.Deshechas.Should().Be(1);
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_se_retira_la_unica_cartera_y_se_incorpora_un_miembro_sin_cartera_devuelve_no_encontrada(bool duranteLaFuncion)
+    {
+        var anterior = Guid.NewGuid();
+        var visibles = new List<Guid> { _clienteEmpresarial };
+        var alcance = new CarteraDeEquipo(visibles, anterior);
+        _decisor.Equipo.Add(anterior);
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+
+        void CambiarEquipo()
+        {
+            visibles.Clear();
+            alcance.Miembros = [anterior, Guid.NewGuid()];
+        }
+
+        if (duranteLaFuncion)
+            _decisor.AlDecidir = CambiarEquipo;
+        else
+            _decisor.AlBloquear = CambiarEquipo;
+
+        var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+        _decisor.Llamadas.Should().HaveCount(duranteLaFuncion ? 1 : 0);
+        _transaccion.Deshechas.Should().Be(1);
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_incorporacion_no_impide_decidir_si_basta_la_cartera_de_un_miembro_bloqueado()
+    {
+        var anterior = Guid.NewGuid();
+        var alcance = new CarteraDeEquipo([_clienteEmpresarial], anterior);
+        _decisor.Equipo.Add(anterior);
+        _decisor.AlBloquear = () => alcance.Miembros = [Guid.NewGuid(), anterior];
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Rechazada;
+
+        var resultado = await Handler(alcance).Handle(Rechazar(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
+        _decisor.Bloqueos.Should().Equal(_usuario);
+        _transaccion.Confirmadas.Should().Be(1);
+        _auditoria.Registros.Should().ContainSingle();
+    }
+
+    private sealed class CarteraDeEquipo(IReadOnlyList<Guid> clientesEmpresarialesVisibles, Guid inicial)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientesEmpresarialesVisibles)
+    {
+        public IReadOnlyList<Guid> Miembros { get; set; } = [inicial];
+
+        public override Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+            EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+            equipo.Acotar(Miembros).Count > 0
+                ? ObtenerClienteIdsVisiblesAsync(cancellationToken)
+                : Task.FromResult<IReadOnlyList<Guid>?>([]);
+    }
+
     private sealed class DecisorFalso : IDecisorAsignacionTrabajadorTce
     {
         public List<Guid> Bloqueos { get; } = [];
+        public List<Guid> Equipo { get; } = [];
         public Action? AlBloquear { get; set; }
 
-        public Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+        public Task<IReadOnlySet<Guid>> BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
         {
             Bloqueos.Add(usuarioId);
+            var bloqueados = Equipo.Append(usuarioId).ToHashSet();
             AlBloquear?.Invoke();
-            return Task.CompletedTask;
+            return Task.FromResult<IReadOnlySet<Guid>>(bloqueados);
         }
 
         public RespuestaDecisionAsignacion Respuesta { get; set; } = RespuestaDecisionAsignacion.NoEncontrada;

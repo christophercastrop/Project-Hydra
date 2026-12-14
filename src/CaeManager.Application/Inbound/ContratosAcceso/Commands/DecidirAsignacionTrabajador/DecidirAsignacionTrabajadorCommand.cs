@@ -67,6 +67,9 @@ public static class DecisionAsignacionTrabajadorErrores
     public static readonly Error NoEncontrada = Error.Crear(
         "AsignacionTrabajador.NoEncontrada", "No encontramos esta asignación entre las de tus contratos de acceso.");
 
+    public static readonly Error CambioDeEquipo = Error.Crear(
+        ConcurrenciaOptimista.CodigoConflicto, "El equipo ha cambiado. Vuelve a intentar la decisión.");
+
     public static readonly Error SuperaCupo = Error.Crear(
         "AsignacionTrabajador.SuperaCupo",
         "Confirmar a este trabajador supera el cupo de trabajadores del contrato de acceso. Si quieres superarlo, confírmalo de forma expresa.");
@@ -106,9 +109,12 @@ public static class DecisionAsignacionTrabajadorErrores
 /// </para>
 /// <para>
 /// Para las cuentas bloqueadas, el compartido serializa la decisión con los cambios de equipo y de rol de
-/// <c>EditarUsuarioCommand</c>. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
-/// de sesión. Una cuenta incorporada después de enumerar el equipo puede aportar cartera sin quedar bloqueada.
-/// <c>app_conceder_administrador_por_plataforma</c> cambia equipo y rol sin el exclusivo, así que no se serializa.
+/// <c>EditarUsuarioCommand</c> y <c>app_conceder_administrador_por_plataforma</c>. Ambas vías toman el exclusivo
+/// de cartera antes de escribir la cuenta. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
+/// de sesión. En ambas relecturas solo aportan Asignaciones de Cartera los miembros actuales del equipo
+/// que quedaron bloqueados. Si se pierde la visibilidad, el intento se deshace. Solo se indica
+/// <c>CambioDeEquipo</c> si una incorporación permitiría decidir al repetir el intento con el equipo actual.
+/// En otro caso se devuelve <c>NoEncontrada</c>.
 /// Hasta el COMMIT aún puede expirar la Asignación de Cartera interna o cerrarse la Asignación de Operación.
 /// Hoy ninguna vía de producción toma el exclusivo para cerrar la Asignación de Cartera interna del Tenant TCE.
 /// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).
@@ -157,13 +163,35 @@ public class DecidirAsignacionTrabajadorCommandHandler(
         var decidido = ResultadoDecisionAsignacionTrabajador.SinCambios;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            if (actor.ActorRealUsuarioId is { } usuarioId)
-                await decisor.BloquearCarteraAsync(usuarioId, ct);
+            var bloqueados = actor.ActorRealUsuarioId is { } usuarioId
+                ? await decisor.BloquearCarteraAsync(usuarioId, ct)
+                : new HashSet<Guid>();
+
+            async Task<Error?> ComprobarCarteraAsync()
+            {
+                invalidadorAlcance.Invalidar();
+                var equipo = new EquipoBloqueado(bloqueados);
+                if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct, equipo))
+                    return null;
+                if (!equipo.HayIncorporaciones)
+                    return DecisionAsignacionTrabajadorErrores.NoEncontrada;
+
+                // Esta lectura solo distingue el error. Nunca autoriza el intento ni amplía los bloqueos.
+                try
+                {
+                    return await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct)
+                        ? DecisionAsignacionTrabajadorErrores.CambioDeEquipo
+                        : DecisionAsignacionTrabajadorErrores.NoEncontrada;
+                }
+                finally
+                {
+                    invalidadorAlcance.Invalidar();
+                }
+            }
 
             // Una retirada de cartera o un cambio de equipo pudo confirmarse durante la espera.
-            invalidadorAlcance.Invalidar();
-            if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
-                return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+            if (await ComprobarCarteraAsync() is { } errorInicial)
+                return Result.Fallo(errorInicial);
 
             var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, request.SuperarCupo, ct);
 
@@ -172,9 +200,8 @@ public class DecidirAsignacionTrabajadorCommandHandler(
                 return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
             // La función también puede esperar. Volver a comprobar, por ejemplo, una vigencia que haya vencido.
-            invalidadorAlcance.Invalidar();
-            if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
-                return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+            if (await ComprobarCarteraAsync() is { } errorFinal)
+                return Result.Fallo(errorFinal);
 
             switch (respuesta)
             {

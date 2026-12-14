@@ -16,19 +16,20 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// </remarks>
 public class DecisorAsignacionTrabajadorTceEnBase(CaeManagerDbContext dbContext) : IDecisorAsignacionTrabajadorTce
 {
-    public async Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlySet<Guid>> BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
     {
         // En el Tenant de origen el Coordinador CAE puede decidir por la cartera de su equipo
         // (AlcanceDatosService.ObtenerCarteraParaCoordinadorAsync). Se ordenan juntas las claves conocidas.
-        // EditarUsuarioCommand bloquea solo la cuenta editada. Si se incorpora después de esta
-        // consulta, su clave falta aquí y puede aportar cartera en la relectura del ámbito efectivo.
-        // Repetir la consulta no estabiliza el equipo y añadir claves menores con las mayores ya
-        // tomadas puede provocar un interbloqueo.
+        // No se añaden incorporaciones tardías: pedir claves menores con las mayores ya tomadas
+        // puede provocar un interbloqueo.
         var equipo = await dbContext.Users
             .Where(u => u.CoordinadorUsuarioId == usuarioId)
             .Select(u => u.Id)
             .ToListAsync(cancellationToken);
-        await new BloqueoCarteraUsuario(dbContext).BloquearCompartidoAsync([usuarioId, .. equipo], cancellationToken);
+        var bloqueados = equipo.ToHashSet();
+        bloqueados.Add(usuarioId);
+        await new BloqueoCarteraUsuario(dbContext).BloquearCompartidoAsync(bloqueados, cancellationToken);
+        return bloqueados;
     }
 
     public async Task<RespuestaDecisionAsignacion> DecidirAsync(

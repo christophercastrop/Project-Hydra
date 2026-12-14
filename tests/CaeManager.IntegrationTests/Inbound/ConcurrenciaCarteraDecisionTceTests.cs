@@ -8,6 +8,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -17,6 +18,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
+using CaeManager.Infrastructure.Plataforma;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
@@ -55,7 +57,22 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task La_decision_y_el_cambio_de_equipo_se_esperan_hasta_el_commit_de_quien_gana(bool ganaEdicion)
+    public Task La_decision_y_el_cambio_de_equipo_se_esperan_hasta_el_commit_de_quien_gana(bool ganaEdicion) =>
+        ComprobarCambioDeEquipoAsync(ganaEdicion, incorporacionTardia: false);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Una_incorporacion_tardia_da_conflicto_y_al_repetir_la_decision_se_serializa_con_la_salida(bool ganaEdicion) =>
+        ComprobarCambioDeEquipoAsync(ganaEdicion, incorporacionTardia: true);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task La_decision_y_la_concesion_de_administrador_por_plataforma_se_esperan_hasta_el_commit(bool ganaConcesion) =>
+        ComprobarCambioDeEquipoAsync(ganaConcesion, incorporacionTardia: false, porPlataforma: true);
+
+    private async Task ComprobarCambioDeEquipoAsync(bool ganaEdicion, bool incorporacionTardia, bool porPlataforma = false)
     {
         var escenario = new EscenarioInbound(_datos);
         await using var control = escenario.Propietario();
@@ -93,24 +110,73 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
 
         await EditarAsync(actorId);
         var usuario = new CurrentUserServiceFalso(actorId, Roles.CoordinadorCae, contrato.TenantId, papel: PapelActivo.TenantDeOrigen);
-        async Task<Result<ResultadoDecisionAsignacionTrabajador>> DecidirAsync(AntesDelCommit? interceptor = null)
+        async Task<Result<ResultadoDecisionAsignacionTrabajador>> DecidirAsync(IInterceptor? interceptor = null)
         {
             await using var db = escenario.Runtime(tenant, usuario, interceptor);
             return await CrearDecisor(db, usuario, tenant, actorId).Handle(new DecidirAsignacionTrabajadorCommand(
                 contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar), ct);
         }
 
+        if (incorporacionTardia)
+        {
+            // La Gestora CAE da visibilidad al leer el contrato, sale antes de enumerar el equipo
+            // y regresa cuando la decisión ya espera por el Coordinador CAE, la única clave enumerada.
+            await using var bloqueo = await control.Database.BeginTransactionAsync(ct);
+            await new BloqueoCarteraUsuario(control).BloquearExclusivoAsync(actorId, ct);
+            var pid = ((NpgsqlConnection)control.Database.GetDbConnection()).ProcessID;
+            var intento = DecidirAsync(new CambioDeEquipoDuranteLaDecision(() => EditarAsync(null)));
+            try
+            {
+                await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pid, intento,
+                    "el equipo ya debe estar enumerado antes de reincorporar a la Gestora CAE");
+                await EditarAsync(actorId);
+                await bloqueo.CommitAsync(ct);
+            }
+            catch
+            {
+                await limite.CancelAsync();
+                await bloqueo.RollbackAsync();
+                await intento;
+                throw;
+            }
+
+            var conflicto = await intento.WaitAsync(ct);
+            await using var comprobacion = escenario.Propietario();
+            await ComprobarDecisionAsync(comprobacion, asignacion, actorId, conflicto, DecisionAsignacionTrabajadorErrores.CambioDeEquipo);
+            (await comprobacion.Users.IgnoreQueryFilters().SingleAsync(u => u.Id == gestora.Id, ct))
+                .CoordinadorUsuarioId.Should().Be(actorId);
+        }
+
+        var plataforma = porPlataforma ? await PrepararConcesionAsync(escenario, contrato.TenantId, ct) : null;
+        async Task SalirDelEquipoAsync(AntesDelCommit? interceptor = null)
+        {
+            if (plataforma is null)
+            {
+                await EditarAsync(null, interceptor);
+                return;
+            }
+
+            var actor = new CurrentUserServiceFalso(plataforma.ActorId, tenantOrigenId: TenantSeedData.IdPorDefecto);
+            await using var db = escenario.Runtime(tenant, actor, interceptor, plataforma);
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+            var concesion = await new ConcesionAdministradorPorPlataforma(db, new PuertaAccesoDatos())
+                .ConcederAsync(plataforma.SesionId, gestora.Id, "Reposición del Administrador del Tenant TCE", ct);
+            concesion.EsExitoso.Should().BeTrue(concesion.Error.Mensaje);
+            await transaccion.CommitAsync(ct);
+        }
+
+        // La Gestora CAE ya figura en el equipo que se bloquea.
         Result<ResultadoDecisionAsignacionTrabajador> resultado;
         if (ganaEdicion)
         {
             Task<Result<ResultadoDecisionAsignacionTrabajador>>? decision = null;
-            await EditarAsync(null, new AntesDelCommit(pid =>
+            await SalirDelEquipoAsync(new AntesDelCommit(pid =>
             {
                 decision = DecidirAsync();
                 return EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pid, decision,
                     "la decisión debe esperar al exclusivo de la Gestora CAE antes de volver a comprobar el equipo");
             }));
-            decision.Should().NotBeNull("la edición llegó al COMMIT");
+            decision.Should().NotBeNull("el cambio de equipo llegó al COMMIT");
             resultado = await decision!.WaitAsync(ct);
         }
         else
@@ -118,9 +184,9 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
             Task? cambio = null;
             resultado = await DecidirAsync(new AntesDelCommit(pid =>
             {
-                cambio = EditarAsync(null);
+                cambio = SalirDelEquipoAsync();
                 return EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(escenario.Cadena, pid, cambio,
-                    "la edición debe esperar al compartido incluso después de la última relectura y de la auditoría");
+                    "el cambio de equipo debe esperar al compartido incluso después de la última relectura y de la auditoría");
             }));
             cambio.Should().NotBeNull("la decisión llegó al COMMIT");
             await cambio!.WaitAsync(ct);
@@ -128,9 +194,51 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
 
         await using var lectura = escenario.Propietario();
         (await lectura.Users.IgnoreQueryFilters().SingleAsync(u => u.Id == gestora.Id)).CoordinadorUsuarioId.Should().BeNull();
+        if (porPlataforma)
+        {
+            var roles = await (from ur in lectura.UserRoles.IgnoreQueryFilters()
+                               join rol in lectura.Roles on ur.RoleId equals rol.Id
+                               where ur.UserId == gestora.Id
+                               select rol.Name).ToListAsync(ct);
+            roles.Should().Equal(Roles.Administrador);
+        }
         (await lectura.AsignacionesCartera.IgnoreQueryFilters().AnyAsync(c => c.UsuarioId == gestora.Id && c.Estado == EstadoAsignacion.Vigente))
             .Should().BeTrue("la Gestora CAE conserva su cartera al salir del equipo");
-        await ComprobarDecisionAsync(lectura, asignacion, actorId, resultado, ganaEdicion);
+        await ComprobarDecisionAsync(lectura, asignacion, actorId, resultado,
+            ganaEdicion ? DecisionAsignacionTrabajadorErrores.NoEncontrada : null);
+    }
+
+    private sealed record SesionDePlataforma(Guid ActorId, Guid TenantId, Guid SesionId) : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => TenantId;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => SesionId;
+    }
+
+    private static async Task<SesionDePlataforma> PrepararConcesionAsync(EscenarioInbound escenario, Guid tce, CancellationToken ct)
+    {
+        await using var db = escenario.Propietario(TenantSeedData.IdPorDefecto);
+        var actorId = Guid.NewGuid();
+        var correo = "soporte@concesion-tce.test";
+        db.Users.Add(new ApplicationUser
+        {
+            Id = actorId,
+            TenantId = TenantSeedData.IdPorDefecto,
+            NombreCompleto = "Soporte TALVEG",
+            Email = correo,
+            UserName = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            NormalizedUserName = correo.ToUpperInvariant(),
+            TwoFactorEnabled = true,
+        });
+        var ahora = DateTime.UtcNow;
+        var concesion = ConcesionPrivilegio.SobreTenants(actorId, CapacidadPrivilegio.ConcesionAdministrador,
+            [tce], ahora.AddMinutes(-10), ahora.AddDays(1), concedidaPorUsuarioId: Guid.NewGuid());
+        var sesion = SesionPrivilegiada.Abrir(concesion, tce, "Reposición del Administrador del Tenant TCE", ahora, TimeSpan.FromHours(1));
+        db.ConcesionesPrivilegio.Add(concesion);
+        db.SesionesPrivilegiadas.Add(sesion);
+        await db.SaveChangesAsync(ct);
+        return new SesionDePlataforma(actorId, tce, sesion.Id);
     }
 
     private static DecidirAsignacionTrabajadorCommandHandler CrearDecisor(
@@ -237,29 +345,50 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         await using var lectura = escenario.Propietario();
         (await lectura.AsignacionesCartera.IgnoreQueryFilters().SingleAsync(c => c.Id == cartera.Id))
             .Estado.Should().Be(EstadoAsignacion.Cerrada);
-        await ComprobarDecisionAsync(lectura, asignacion, actorId, resultado, ganaRetirada);
+        await ComprobarDecisionAsync(lectura, asignacion, actorId, resultado,
+            ganaRetirada ? DecisionAsignacionTrabajadorErrores.NoEncontrada : null);
     }
 
     private static async Task ComprobarDecisionAsync(CaeManagerDbContext lectura, AsignacionTrabajadorContratoAcceso asignacion,
-        Guid actorId, Result<ResultadoDecisionAsignacionTrabajador> resultado, bool pierdeVisibilidad)
+        Guid actorId, Result<ResultadoDecisionAsignacionTrabajador> resultado, Error? errorEsperado)
     {
         var actual = await lectura.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().SingleAsync(a => a.Id == asignacion.Id);
         var auditorias = await lectura.RegistrosAuditoria.IgnoreQueryFilters().Where(r =>
             r.TenantId == asignacion.TenantTceId && r.EntidadId == asignacion.Id &&
             r.Accion == RegistroAuditoria.AccionAsignacionRechazada).Select(r => r.ActorRealUsuarioId).ToListAsync();
 
-        if (pierdeVisibilidad)
+        if (errorEsperado is not null)
         {
-            resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Should().Be(errorEsperado);
             actual.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Confirmada);
             actual.DecididaEnUtc.Should().Be(asignacion.DecididaEnUtc);
             auditorias.Should().BeEmpty();
         }
         else
         {
+            resultado.EsExitoso.Should().BeTrue();
             resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
             actual.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Rechazada);
             auditorias.Should().ContainSingle().Which.Should().Be(actorId);
+        }
+    }
+
+    private sealed class CambioDeEquipoDuranteLaDecision(Func<Task> salir) : DbTransactionInterceptor
+    {
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+            TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            await salir();
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            // Si el intento indebido llega al COMMIT, reproduce la salida tras la última relectura.
+            await salir();
+            return result;
         }
     }
 
@@ -294,12 +423,13 @@ internal sealed class EscenarioInbound(InboundDemoSeederFixture datos)
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    internal CaeManagerDbContext Runtime(TenantActualAmbiental tenant, ICurrentUserService usuario, IInterceptor? adicional = null)
+    internal CaeManagerDbContext Runtime(TenantActualAmbiental tenant, ICurrentUserService usuario, IInterceptor? adicional = null,
+        IClienteActivoSeleccionado? seleccion = null)
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(Cadena))
             .AddInterceptors(new TenantSelladoInterceptor(tenant), new TenantRlsConnectionInterceptor(
-                tenant, new SinSeleccion(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls), new ConcurrenciaOptimistaInterceptor());
+                tenant, seleccion ?? new SinSeleccion(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls), new ConcurrenciaOptimistaInterceptor());
         if (adicional is not null) opciones.AddInterceptors(adicional);
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
