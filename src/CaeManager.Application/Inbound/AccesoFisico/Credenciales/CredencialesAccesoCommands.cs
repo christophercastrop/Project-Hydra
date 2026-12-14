@@ -531,7 +531,7 @@ internal static class SujetoAcreditable
 /// Un contrato de la cartera la sostiene o, si ya no la sostiene ninguno del Tenant TCE, uno de la cartera tiene una evidencia
 /// Aceptada del Trabajador.
 /// </param>
-/// <param name="RequiereReemision">La credencial Emitida no coincide con la ficha actual del Trabajador.</param>
+/// <param name="RequiereReemision">La credencial Emitida ya no permite entrar. Sin ficha vigente del Trabajador solo cabe revocarla.</param>
 /// <param name="FaltaValidarDocumento">Ninguna evidencia Aceptada de los contratos visibles y operativos coincide.</param>
 internal sealed record AccionesCredencial(
     IReadOnlyList<Guid> SostenedoresEnLaCartera, bool Regenerar, bool Revocar,

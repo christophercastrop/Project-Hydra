@@ -70,7 +70,7 @@
     <value>Credencial no válida</value>
   </data>
   <data name="ReemitirCarne" xml:space="preserve">
-    <value>El documento de identidad del Trabajador ha cambiado. No puede entrar hasta que coordinación regenere su credencial.</value>
+    <value>La credencial de acceso ya no permite entrar.</value>
   </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Vuelve a leerla. Si se repite, consulta a coordinación.</value>

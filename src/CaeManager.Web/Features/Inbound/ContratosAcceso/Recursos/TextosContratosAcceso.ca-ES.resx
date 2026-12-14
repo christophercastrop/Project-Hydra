@@ -568,7 +568,7 @@
     <value>Mostra el requisit que bloqueja o venç, mai el seu motiu.</value>
   </data>
   <data name="AptosRequiereReemision" xml:space="preserve">
-    <value>Cal tornar a emetre la credencial d’accés.</value>
+    <value>La credencial d’accés ja no permet entrar. Emet-ne una altra o revoca-la.</value>
   </data>
   <data name="AptosSinDocumento" xml:space="preserve">
     <value>Sense document validat</value>
@@ -1135,7 +1135,7 @@
     <value>Comprova que l’assignació del Treballador estigui confirmada i que el contracte i el Centre de Treball continuïn vigents.</value>
   </data>
   <data name="CredRequiereReemision" xml:space="preserve">
-    <value>Cal tornar a emetre la credencial.</value>
+    <value>La credencial d’accés ja no permet entrar. Emet-ne una altra o revoca-la.</value>
   </data>
   <data name="CredFaltaValidarDocumento" xml:space="preserve">
     <value>Primer cal validar una evidència amb el document d’identitat actual del Treballador.</value>

@@ -227,8 +227,8 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "hasta que coordinación regenere su credencial")]
-    [InlineData("ca-ES", "fins que coordinació regeneri la seva credencial")]
+    [InlineData("es-ES", "La credencial de acceso ya no permite entrar.")]
+    [InlineData("ca-ES", "La credencial d’accés ja no permet entrar.")]
     public async Task Al_cambiar_el_documento_pide_reemitir_el_carne_y_solo_ofrece_la_salida(string cultura, string aviso)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -239,7 +239,7 @@ public class PorteriaCentroTests : BunitContext
             var cut = await AbrirAsync();
             await LeerAsync(cut);
 
-            cut.Find("[data-pieza=porteria-resultado]").TextContent.Should().Contain(aviso);
+            cut.Find("[data-pieza=porteria-resultado] p").TextContent.Should().Be(aviso);
             cut.FindAll("[data-pieza=porteria-resultado] [role=alert]").Should().BeEmpty();
             cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
             cut.FindAll("[data-accion=registrar-salida]").Should().ContainSingle();
