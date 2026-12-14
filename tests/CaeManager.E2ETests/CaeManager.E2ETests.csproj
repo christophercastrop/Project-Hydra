@@ -29,6 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\CaeManager.Infrastructure\Persistence\Seed\InboundDemoPdf.cs" Link="InboundDemoPdf.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 

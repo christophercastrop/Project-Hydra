@@ -48,7 +48,7 @@ public class AltaAutonomaTecE2ETests(WebAppFixtureAccesoFisico fixture)
         await contacto.GetByLabel("Correo").FillAsync("alta@instalaciones-teruel.example");
         await alta.GetByRole(AriaRole.Button, new() { Name = "Dar de alta Empresa contratista", Exact = true }).ClickAsync();
         await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{Centro} · Logística Delta Sur S.A." });
+            new SelectOptionValue { Label = $"{Centro} · Centros Delta Sur S.A." });
         var hoy = Ayudas.HoyDeNegocio();
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddMonths(6));

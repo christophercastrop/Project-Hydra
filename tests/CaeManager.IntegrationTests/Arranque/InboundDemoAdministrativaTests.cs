@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -507,40 +508,89 @@ public class InboundDemoAdministrativaNegativasTests
         }
     }
 
+    public enum CasoSeguro
+    {
+        SinMarcador, OtroClienteEmpresarial, Conflicto, FaltaAlta, AltaDuplicada,
+        ConUsuario, ConActorReal, VersionCambiada, AmbitoCambiado
+    }
+
     [Theory]
-    [InlineData(false, true, "marcador")]
-    [InlineData(true, false, "original")]
-    [InlineData(true, true, "cambió durante la pasada")]
-    public async Task No_se_repara_el_seguro_sin_marcador_de_otro_Cliente_empresarial_o_con_conflicto(
-        bool conMarcador, bool mismoClienteEmpresarial, string motivo)
+    [InlineData(CasoSeguro.SinMarcador, "marcador")]
+    [InlineData(CasoSeguro.OtroClienteEmpresarial, "falta el requisito original o no es único")]
+    [InlineData(CasoSeguro.Conflicto, "cambió durante la pasada")]
+    [InlineData(CasoSeguro.FaltaAlta, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.AltaDuplicada, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.ConUsuario, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.ConActorReal, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.VersionCambiada, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.AmbitoCambiado, "la auditoría no acredita")]
+    public async Task No_se_repara_el_seguro_sin_garantias_de_que_siga_intacto_o_con_conflicto(
+        CasoSeguro caso, string motivo)
     {
         await using var arnes = await ArnesPilotoOutbound.CrearAsync();
-        var tce = await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantTce, conMarcador);
+        var tce = await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantTce, caso != CasoSeguro.SinMarcador);
         var registro = new Inbound.LoggerQueCaptura();
-        await arnes.EnTenantAsync(tce, async (db, _) =>
+        await arnes.EnTenantAsync(tce, async (db, servicios) =>
         {
-            var cif = DatosPruebaSeeder.GenerarCifValido(mismoClienteEmpresarial ? 8_300_000 : 8_300_001);
+            var cif = DatosPruebaSeeder.GenerarCifValido(caso == CasoSeguro.OtroClienteEmpresarial ? 8_300_001 : 8_300_000);
             var empresa = Empresa.CrearComoCliente("Cliente empresarial de prueba", cif, true, null, null);
             var tipo = new TipoDocumento("Seguro de Responsabilidad Civil", null, false, 24, AmbitoAplicacion.Empresa,
                 sensibilidad: SensibilidadDocumental.SinDatosPersonales);
             var plantilla = PlantillaRequisitos.ParaExigenciasDe(empresa.Id);
-            plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+            var seguro = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
                 OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
                 "Cobertura mínima de 600.000 € por siniestro.", DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
-                AmbitoDocumentoRequisito.EspecificoTce));
+                caso == CasoSeguro.AmbitoCambiado ? AmbitoDocumentoRequisito.GeneralTec : AmbitoDocumentoRequisito.EspecificoTce));
             db.AddRange(empresa, tipo, plantilla);
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
 
-            if (conMarcador && mismoClienteEmpresarial)
+            var versionEsperada = plantilla.Version;
+            // Solo la preparación puede alterar la auditoría. La reparación sigue bajo la identidad de tráfico.
+            await using var preparacion = servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+            var altas = preparacion.RegistrosAuditoria.Where(r => r.EntidadTipo == nameof(RequisitoPlantilla)
+                && r.EntidadId == seguro.Id && r.Accion == "Creado");
+            switch (caso)
+            {
+                case CasoSeguro.FaltaAlta:
+                    (await altas.ExecuteDeleteAsync()).Should().Be(1);
+                    break;
+                case CasoSeguro.AltaDuplicada:
+                    // Si solo falta un alta, también falta su JSON. Con tres altas solo falla el recuento.
+                    var alta = await altas.SingleAsync();
+                    preparacion.RegistrosAuditoria.Add(new RegistroAuditoria(
+                        alta.EntidadTipo, alta.EntidadId, alta.Accion, null, alta.DatosDespues, null, alta.TipoActor));
+                    await preparacion.SaveChangesAsync();
+                    break;
+                case CasoSeguro.ConUsuario:
+                    (await altas.ExecuteUpdateAsync(s => s.SetProperty(r => r.UsuarioId, Guid.NewGuid()))).Should().Be(1);
+                    break;
+                case CasoSeguro.ConActorReal:
+                    (await altas.ExecuteUpdateAsync(s => s.SetProperty(r => r.ActorRealUsuarioId, Guid.NewGuid()))).Should().Be(1);
+                    break;
+                case CasoSeguro.VersionCambiada:
+                    versionEsperada = Guid.NewGuid();
+                    (await db.PlantillasRequisitos.Where(p => p.Id == plantilla.Id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Version, versionEsperada))).Should().Be(1);
+                    break;
+                case CasoSeguro.AmbitoCambiado:
+                    // Dejar el ámbito reparable para que solo el JSON del alta delate el cambio.
+                    (await db.RequisitosPlantilla.Where(r => r.Id == seguro.Id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.AmbitoDocumento, AmbitoDocumentoRequisito.EspecificoTce))).Should().Be(1);
+                    break;
+            }
+
+            if (caso == CasoSeguro.Conflicto)
                 // El UPDATE de la raíz usa una versión obsoleta y PostgreSQL no actualiza ninguna fila.
                 db.SavingChanges += (_, _) => db.ChangeTracker.Entries<PlantillaRequisitos>().Single()
                     .Property(p => p.Version).OriginalValue = Guid.NewGuid();
+            else
+                db.SavingChanges += (_, _) => throw new InvalidOperationException("La reparación no debe intentar guardar cambios.");
 
             (await InboundDemoSeeder.RepararSeguroAsync(db, tce, registro, CancellationToken.None)).Should().BeFalse();
             registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains(motivo));
             db.ChangeTracker.Clear();
-            (await db.PlantillasRequisitos.SingleAsync()).Version.Should().Be(plantilla.Version);
+            (await db.PlantillasRequisitos.SingleAsync()).Version.Should().Be(versionEsperada);
             (await db.RequisitosPlantilla.SingleAsync()).AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
             return true;
         });
