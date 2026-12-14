@@ -55,11 +55,14 @@ public static class VeredictoInboundErrores
     /// </summary>
     public const string ClaveRestriccion = "ConstraintName";
 
-    // Las dos guardas del disparador que dicen «ya no está en su ventana»: el plazo de Deshacer pasó según el reloj de la base,
-    // o la fila ya es terminal (la materialización o el descarte ganaron). Ni la hora del Deshacer (HoraDeshacer), ni la fila
-    // congelada (Congelado), ni un CHECK de la tabla son un plazo pasado.
-    private static readonly HashSet<string> RestriccionesFueraDeVentana =
-        new(["TR_VeredictosInbound_PlazoDeshacer", "TR_VeredictosInbound_Terminal"], StringComparer.Ordinal);
+    // Al descartar solo cabe la carrera por la fila terminal. PlazoDeshacer es exclusivo de Deshacer.
+    private const string Terminal = "TR_VeredictosInbound_Terminal";
+
+    private static string? RestriccionIncumplida(DbUpdateException excepcion) =>
+        excepcion.InnerException is DbException { SqlState: ViolacionDeCheck } error
+            ? error.Data[ClaveRestriccion] as string : null;
+
+    internal static bool EsTerminal(DbUpdateException excepcion) => RestriccionIncumplida(excepcion) == Terminal;
 
     /// <summary>
     /// ¿La base rechazó deshacer porque el veredicto ya no estaba en su ventana? Solo un 23514 de las guardas de plazo y de
@@ -68,9 +71,7 @@ public static class VeredictoInboundErrores
     /// </summary>
     public static bool EsFueraDeVentana(DbUpdateException excepcion) =>
         excepcion is DbUpdateConcurrencyException
-        || (excepcion.InnerException is DbException { SqlState: ViolacionDeCheck } error
-            && error.Data[ClaveRestriccion] is string restriccion
-            && RestriccionesFueraDeVentana.Contains(restriccion));
+        || RestriccionIncumplida(excepcion) is "TR_VeredictosInbound_PlazoDeshacer" or Terminal;
 }
 
 /// <summary>
@@ -400,6 +401,7 @@ public class MaterializarVeredictosInboundCommandHandler(
     IVeredictoInboundRepository veredictos,
     IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>> registrar,
     IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj,
     ILogger<MaterializarVeredictosInboundCommandHandler> logger)
     : IRequestHandler<MaterializarVeredictosInboundCommand, Result<int>>
@@ -492,7 +494,16 @@ public class MaterializarVeredictosInboundCommandHandler(
             return;
 
         veredicto.Descartar(ahora);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.EsTerminal(excepcion))
+        {
+            // Sin token de versión, el disparador detecta que otra lectura ya cerró este veredicto.
+            descarteCambios.DescartarCambiosPendientes();
+            return;
+        }
         logger.LogWarning("Veredicto Inbound {VeredictoId} descartado sin efectos: {Motivo}.", veredictoId, motivo.Codigo);
     }
 }
