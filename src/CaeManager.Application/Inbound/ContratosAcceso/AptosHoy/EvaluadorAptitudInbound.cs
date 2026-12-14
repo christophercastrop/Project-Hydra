@@ -265,7 +265,14 @@ internal sealed class EvaluadorAptitudInbound(
             var dto = par.Value.Dto with { EmpresasContratistaIds = empresasPorTrabajador[par.Key] };
             var reemitir = reemisiones.Contains((reciente.Identidad.TenantOrigenId, par.Key, dto.ContratoAccesoId));
             if (reemitir && dto.Estado != EstadoAptitudInbound.NoApto)
-                dto = dto with { Estado = EstadoAptitudInbound.NoApto, Requisito = null, SujetoDelRequisito = null, FechaVencimiento = null };
+                dto = dto with
+                {
+                    Estado = EstadoAptitudInbound.NoApto,
+                    Causa = CausaNoAptitudInbound.RequiereReemision,
+                    Requisito = null,
+                    SujetoDelRequisito = null,
+                    FechaVencimiento = null,
+                };
             return new AptitudTrabajadorEvaluada(dto, par.Value.ContratoOrigenAjenoId, reciente.Contrato, reciente.Identidad,
                 par.Value.Pendientes, reemitir);
         }).ToList();

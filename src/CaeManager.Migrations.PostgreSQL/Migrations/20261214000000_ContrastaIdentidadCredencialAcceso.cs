@@ -37,8 +37,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             )
             """;
 
-        // Se genera una consulta por rama para que PostgreSQL nunca planifique un FOR SHARE en la lectura.
-        // Ambas parten del conjunto autorizado completo, incluso si se solicitan todos los Trabajadores del Centro.
+        // El conjunto que autoriza acciones exige una ficha vigente en app_inbound_trabajadores_del_contrato.
+        // Al guardar se exigen y bloquean la ficha y la evidencia indicada. La lectura nunca toma FOR SHARE.
         private static string AsignacionesConCotejo(bool paraEmitir) =>
             $$"""
             SELECT a."TrabajadorId", a."ContratoAccesoId", a."CentroId",
@@ -56,8 +56,47 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                    WHERE e."TenantId" = v_tce AND e."TenantOrigenId" = p_tec
                      AND e."ContratoAccesoId" = a."ContratoAccesoId" AND e."TrabajadorOrigenId" = a."TrabajadorId"
                      AND e."Estado" = 'Aceptada' AND NOT e."EstaEliminado"
-                   {{(paraEmitir ? "AND e.\"Id\" = p_evidencia FOR SHARE" : "ORDER BY e.\"ValidadaEnUtc\" DESC, e.\"Id\" LIMIT 1")}}
+                   {{(paraEmitir ? "AND e.\"Id\" = p_evidencia FOR SHARE" : UltimaCoincidente)}}
               ) ev ON true{{(paraEmitir ? " FOR SHARE OF t" : "")}};
+            """;
+
+        private static string UltimaCoincidente =>
+            $$"""
+            AND {{Normalizado("t.\"Dni\"")}} = {{Normalizado("e.\"SujetoDocumentoIdentidad\"")}}
+            ORDER BY e."ValidadaEnUtc" DESC, e."Id" LIMIT 1
+            """;
+
+        // Solo para mostrar la denegación. Los tres identificadores ya constan en el Tenant TCE.
+        // Se exige la misma asignación Confirmada sin retirar, contrato, producto y participación vigentes.
+        // Sin ficha vigente nunca se devuelve el motivo ni se incorpora la fila al conjunto que autoriza acciones.
+        private static string DenegadasSinFicha =>
+            $$"""
+            SELECT cr."TrabajadorOrigenId", c."Id", c."CentroId", true, true
+              FROM public."CredencialesAcceso" cr
+              JOIN public."AsignacionesTrabajadorContratoAcceso" a
+                ON a."TenantId" = cr."TenantOrigenId" AND a."TenantTceId" = cr."TenantId"
+               AND a."TrabajadorId" = cr."TrabajadorOrigenId" AND a."RetiradaEnUtc" IS NULL AND a."Estado" = 'Confirmada'
+              JOIN public."ContratosAcceso" c
+                ON c."TenantId" = cr."TenantId" AND c."Id" = a."ContratoAccesoId" AND c."CentroId" = a."CentroId"
+             WHERE cr."TenantId" = v_tce AND cr."TenantOrigenId" = v_tec
+               AND cr."Estado" = 'Emitida' AND NOT cr."EstaEliminado"
+               AND (p_trabajador IS NULL OR cr."TrabajadorOrigenId" = p_trabajador)
+               AND (p_centro IS NULL OR c."CentroId" = p_centro)
+               AND NOT c."EstaEliminado" AND c."Estado" = 'Activo'
+               AND c."FechaInicio" <= v_hoy AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")
+               AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")
+               AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                            WHERE pc."TenantId" = v_tce AND pc."Linea" = 'Inbound'
+                              AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                              AND pc."VigenteDesdeUtc" <= pg_catalog.now())
+               AND {{LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec}}
+               AND EXISTS (SELECT 1 FROM public."EvidenciasInbound" e
+                            WHERE e."TenantId" = v_tce AND e."TenantOrigenId" = v_tec
+                              AND e."ContratoAccesoId" = c."Id" AND e."TrabajadorOrigenId" = cr."TrabajadorOrigenId"
+                              AND e."Estado" = 'Aceptada' AND NOT e."EstaEliminado")
+               AND NOT EXISTS (SELECT 1 FROM public."Trabajadores" t
+                                WHERE t."TenantId" = v_tec AND t."Id" = cr."TrabajadorOrigenId"
+                                  AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL);
             """;
 
         private static string Cotejo =>
@@ -70,6 +109,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 AS $$
             DECLARE
                 v_tce uuid;
+                v_tec uuid := p_tec;
+                v_hoy date := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -81,6 +122,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 v_tce := public.app_ctx_tenant_id();
                 IF p_evidencia IS NULL THEN
                     RETURN QUERY {{AsignacionesConCotejo(paraEmitir: false)}}
+                    RETURN QUERY {{DenegadasSinFicha}}
                 ELSIF NOT pg_catalog.current_setting('transaction_read_only')::boolean THEN
                     RETURN QUERY {{AsignacionesConCotejo(paraEmitir: true)}}
                 END IF;
@@ -100,6 +142,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             $propiedad$;
             """.ReplaceLineEndings("\n");
 
+        // Despliegue obligatorio: aplicar esta migración ANTES de desplegar la versión nueva, que necesita
+        // la función de cotejo incluso para la salida. Mientras quede una instancia anterior, la protección
+        // de la entrada es parcial: esa instancia todavía admite la credencial sin cotejar la identidad.
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             var conDocumento = Sustituir(Anterior, "(cr.\"Estado\" = 'Emitida') AS disponible",

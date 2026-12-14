@@ -22,7 +22,7 @@ public enum EstadoAptitudInbound
     NoApto = 2,
 }
 
-/// <summary>Por qué un requisito que bloquea no se da por acreditado. Nunca lleva contenido clínico.</summary>
+/// <summary>Por qué se impide la entrada. Nunca lleva contenido clínico.</summary>
 public enum CausaNoAptitudInbound
 {
     /// <summary>No hay ninguna evidencia Aceptada de ese tipo de documento para ese sujeto.</summary>
@@ -44,6 +44,7 @@ public enum CausaNoAptitudInbound
     // Solo en las vistas de hoy. El historial conserva SinDocumentoValidado, también durante el relevo de versiones.
     Rechazado = 5,
     PendienteDeSubir = 6,
+    RequiereReemision = 7,
 }
 
 /// <summary>A quién se le pide el requisito que bloquea o vence.</summary>

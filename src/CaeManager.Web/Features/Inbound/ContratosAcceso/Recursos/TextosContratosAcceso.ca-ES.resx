@@ -567,6 +567,9 @@
   <data name="AptosNotaRequisito" xml:space="preserve">
     <value>Mostra el requisit que bloqueja o venç, mai el seu motiu.</value>
   </data>
+  <data name="AptosRequiereReemision" xml:space="preserve">
+    <value>Cal tornar a emetre la credencial d’accés.</value>
+  </data>
   <data name="AptosSinDocumento" xml:space="preserve">
     <value>Sense document validat</value>
   </data>

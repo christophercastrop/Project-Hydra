@@ -333,6 +333,20 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Aptos_hoy_explica_la_reemision_sin_decir_que_todo_esta_validado()
+    {
+        Preparar(aptosDelBackend:
+        [
+            new AptoHoyDto(Guid.NewGuid(), "Ana Pérez", "12345678Z", ContratoId, EmpresaId, TipoContratoAcceso.Recurrente,
+                EstadoAptitudInbound.NoApto, null, null, CausaNoAptitudInbound.RequiereReemision, null),
+        ], contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        cut.Find("[data-pieza=aptos-hoy] tbody tr").TextContent.Should().Contain("No apto")
+            .And.Contain("Hay que volver a emitir la credencial de acceso.").And.NotContain("Todo validado").And.NotContain("12345678Z");
+    }
+
+    [Fact]
     public async Task Aptos_hoy_con_datos_enseña_sus_cuatro_columnas_la_nota_los_filtros_y_el_detalle_de_fechas()
     {
         // Las fechas llegan como DateOnly y las formatea el adaptador real, no el fixture.

@@ -567,6 +567,9 @@
   <data name="AptosNotaRequisito" xml:space="preserve">
     <value>Enseña el requisito que bloquea o vence, nunca su motivo.</value>
   </data>
+  <data name="AptosRequiereReemision" xml:space="preserve">
+    <value>Hay que volver a emitir la credencial de acceso.</value>
+  </data>
   <data name="AptosSinDocumento" xml:space="preserve">
     <value>Sin documento validado</value>
   </data>

@@ -47,6 +47,8 @@ public class CredencialesAccesoTests
         _contratos.ListaContratos.Add(_contrato);
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, _trabajador);
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "12345678Z";
     }
 
     private EvidenciaInbound Evidencia(Guid contratoId, Guid trabajador, string nombre, string? documento) =>
@@ -110,7 +112,6 @@ public class CredencialesAccesoTests
     public async Task Con_la_evidencia_anterior_no_se_regenera_ni_se_emite_tras_revocar()
     {
         var anterior = await EmitidaAsync();
-        _contratos.Evidencias = _evidencias;
         _contratos.Credenciales = _repositorio.Credenciales;
         _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
 
@@ -124,6 +125,47 @@ public class CredencialesAccesoTests
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez", "87654321\u00a0X"));
         (await EmitidaAsync()).Serie.Should().Be(2);
         _contratos.EvidenciasCotejadasAlGuardar.Last().Should().Be(_evidencias.Single().Id);
+    }
+
+    [Fact]
+    public async Task Emitir_y_regenerar_eligen_la_ultima_aceptada_coincidente_aunque_se_revalide_despues_otro_documento()
+    {
+        var otro = ContratoDe(_cliente);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        var ultima = Evidencia(otro.Id, _trabajador, "Ana María Pérez", "12.345.678-Z");
+        var distinta = Evidencia(_contrato.Id, _trabajador, "Ana Pérez", "87654321X");
+        foreach (var evidencia in new[] { ultima, distinta })
+        {
+            evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuario, Ahora.UtcDateTime);
+            evidencia.Validar(_usuario, Ahora.UtcDateTime.AddMinutes(evidencia == ultima ? 1 : 2));
+            _evidencias.Add(evidencia);
+        }
+
+        var emitida = await EmitidaAsync();
+        emitida.SujetoNombre.Should().Be(ultima.SujetoNombre);
+        _contratos.EvidenciasCotejadasAlGuardar.Last().Should().Be(ultima.Id);
+        (await Regenerar().Handle(new(emitida.Id, emitida.Version), default)).EsExitoso.Should().BeTrue();
+        _contratos.EvidenciasCotejadasAlGuardar.Last().Should().Be(ultima.Id);
+        (emitida.Serie, emitida.SujetoNombre).Should().Be((2, ultima.SujetoNombre));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_la_evidencia_aceptada_de_la_foto_no_se_guarda(bool rechazar)
+    {
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) =>
+        {
+            if (rechazar)
+                _evidencias.Single().Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuario, Ahora.UtcDateTime);
+            else
+                _evidencias.Clear();
+            return _cliente;
+        };
+
+        (await Emitir().Handle(ComandoEmitir(), default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _unidad.Guardados.Should().Be(0);
+        _repositorio.Credenciales.Should().BeEmpty();
     }
 
     [Fact]
@@ -222,6 +264,7 @@ public class CredencialesAccesoTests
 
         var sinOtra = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez Correcta", "99999999R"));
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "99999999R";
         var conOtra = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
 
         sinOtra.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
@@ -356,6 +399,7 @@ public class CredencialesAccesoTests
         var credencial = await EmitidaAsync();
         _evidencias.Clear();
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana María Pérez", "87654321X"));
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
 
         var resultado = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
 
