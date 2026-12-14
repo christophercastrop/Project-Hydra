@@ -144,7 +144,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         pantalla.Entry(seguido).State.Should().Be(EntityState.Unchanged);
 
         var resultado = vincular
-            ? await Atajo(pantalla).Handle(new(_contrato, actual.Version), default)
+            ? await Atajo(pantalla).Handle(new(_contrato, actual.Version, "B10380194"), default)
             : await editar.Handle(new(_contrato, actual.FechaFin, CambioNotasContrato.Fijar("Revisado"), actual.Version), default);
 
         resultado.EsExitoso.Should().BeTrue();
