@@ -17,7 +17,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private const string CriterioSeguro = "Cobertura mínima de 600.000 € por siniestro.";
 
     [Fact]
-    public async Task Tras_subsanar_el_rechazo_se_registran_entrada_y_salida_y_al_finalizar_el_contrato_el_carne_deja_de_dar_acceso()
+    public async Task Tras_subsanar_el_documento_incompleto_se_registran_entrada_y_salida_y_al_finalizar_el_contrato_el_carne_deja_de_dar_acceso()
     {
         await using var contextoGestora = await fixture.Browser.NewContextAsync();
         await using var contextoMoncayo = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
@@ -39,14 +39,16 @@ public partial class AccesoFisicoRecorridoE2ETests
         await MarcarIncompletoAsync(gestora);
         await AvisoVeredicto(gestora).GetByRole(AriaRole.Button, new() { Name = "Deshacer" }).ClickAsync();
         await Expect(AvisoVeredicto(gestora)).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await Expect(BotonMarcarIncompleto(gestora), "Tras pulsar «Deshacer», «Marcar incompleto» debe volver a estar habilitado.")
+            .ToBeEnabledAsync(new() { Timeout = EsperaMs });
 
         // Volver a abrir desde la cola comprueba que se recuperó el mismo documento del contrato.
         await AbrirDocumentoAsync(gestora, CentroTeruel, Altura, TrabajadoraTeruel);
         await Expect(gestora).ToHaveURLAsync(urlAltura, new() { Timeout = EsperaMs });
-        var sinRechazo = await ConsultarAlturaAsync(moncayo, "Pendiente de validar");
-        await Expect(sinRechazo).Not.ToContainTextAsync("Motivo:");
-        await Expect(sinRechazo).Not.ToContainTextAsync("Rechazado");
-        await Expect(sinRechazo).Not.ToContainTextAsync("Incompleto");
+        var sinVeredicto = await ConsultarAlturaAsync(moncayo, "Pendiente de validar");
+        await Expect(sinVeredicto).Not.ToContainTextAsync("Motivo:");
+        await Expect(sinVeredicto).Not.ToContainTextAsync("Rechazado");
+        await Expect(sinVeredicto).Not.ToContainTextAsync("Incompleto");
 
         await MarcarIncompletoAsync(gestora);
         await EsperarVeredictoFirmeAsync(gestora);
@@ -334,9 +336,12 @@ public partial class AccesoFisicoRecorridoE2ETests
         await EsperarVeredictoFirmeAsync(gestora);
     }
 
+    private static ILocator BotonMarcarIncompleto(IPage gestora) =>
+        gestora.GetByRole(AriaRole.Button, new() { Name = "Marcar incompleto", Exact = true });
+
     private static async Task MarcarIncompletoAsync(IPage gestora)
     {
-        var marcar = gestora.GetByRole(AriaRole.Button, new() { Name = "Marcar incompleto", Exact = true });
+        var marcar = BotonMarcarIncompleto(gestora);
         await marcar.ClickAsync();
         await gestora.GetByRole(AriaRole.Combobox, new() { Name = "Qué falta", Exact = true })
             .SelectOptionAsync(new SelectOptionValue { Label = FaltaFirma });
