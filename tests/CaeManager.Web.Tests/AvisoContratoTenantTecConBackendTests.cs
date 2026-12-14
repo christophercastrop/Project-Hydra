@@ -204,8 +204,8 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     // ---- Componente ---------------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("es-ES", "Activo", "Pendiente de confirmar", "Centro sin nombre disponible")]
-    [InlineData("ca-ES", "Actiu", "Pendent de confirmar", "Centre sense nom disponible")]
+    [InlineData("es-ES", "Activo", "Pendiente de aceptar", "Centro sin nombre disponible")]
+    [InlineData("ca-ES", "Actiu", "Pendent d'acceptar", "Centre sense nom disponible")]
     public void El_aviso_mixto_distingue_cada_contrato_aunque_compartan_Centro_o_falte_su_nombre(
         string idioma, string activo, string pendiente, string sinNombre)
     {

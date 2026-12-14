@@ -176,7 +176,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     // ---------- Página (2.1) ----------
 
     private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
-        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar contratos", StringComparison.Ordinal));
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar el contrato", StringComparison.Ordinal));
 
     [Fact]
     public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
@@ -271,14 +271,32 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var doble = new AsignacionesDoble(Detalle()) { FallaAlCargar = true };
         var cut = Pintar(doble);
 
-        cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
         cut.FindAll("table").Should().BeEmpty();
 
         doble.FallaAlCargar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar contratos").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar el contrato").Click();
 
         doble.VecesObtenido.Should().Be(2);
         cut.Find("table").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void En_catalan_el_error_de_la_ficha_es_singular_y_la_recarga_va_en_infinitivo()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var cut = Pintar(new AsignacionesDoble(Detalle()) { FallaAlCargar = true });
+
+            cut.Find(".ct-error").TextContent.Should().Contain("No s'ha pogut carregar el contracte d'accés");
+            cut.Find(".ct-error button").TextContent.Trim().Should().Be("Tornar a carregar el contracte");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -292,7 +310,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         carga.SetCanceled();
 
-        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se han podido cargar los contratos de acceso"));
+        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se ha podido cargar el contrato de acceso"));
         _registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Information);
         cut.FindAll("[aria-busy=true]").Should().BeEmpty();
         cut.Find(".ct-error button").Click();
@@ -631,7 +649,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
 
-        cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
             && m.Mensaje.StartsWith("Has retirado a Lucía Pérez Gil de este contrato."));
@@ -645,7 +663,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
 
-        cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
             && m.Mensaje == "No encontramos esta asignación. No se ha cambiado nada. Actualiza la página.");
     }
@@ -662,7 +680,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         posterior.SetCanceled();
 
-        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se han podido cargar los contratos de acceso"));
+        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se ha podido cargar el contrato de acceso"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
             && m.Mensaje.StartsWith("Has retirado a Lucía Pérez Gil de este contrato."));
@@ -876,7 +894,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         _registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Error);
         cut.FindAll(".ct-error").Should().BeEmpty("el detalle se leyó bien");
-        cut.Markup.Should().NotContain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().NotContain("No se ha podido cargar el contrato de acceso");
         cut.Find("h1").TextContent.Should().Contain("Fábrica Vigo Bouzas");
         cut.FindAll("[data-asignacion]").Should().HaveCount(2);
         var motivo = cut.Find("[data-sin-autoridad-retirar]");

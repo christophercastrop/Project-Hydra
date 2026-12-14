@@ -134,7 +134,8 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
         {
             await using var contexto = CrearContexto(usuario);
             var handler = new ObtenerConcesionesAprovisionamientoQueryHandler(
-                contexto, new ActorFijo(ActorAuditoria.Normal(usuario)), Usuario(usuario), new SesionPrivilegiadaAusente());
+                contexto, new ActorFijo(ActorAuditoria.Normal(usuario)), Usuario(usuario),
+                new TenantActualAmbiental { TenantId = _tenantPlataforma }, new SesionPrivilegiadaAusente());
             return await handler.Handle(new ObtenerConcesionesAprovisionamientoQuery(), CancellationToken.None);
         }
 

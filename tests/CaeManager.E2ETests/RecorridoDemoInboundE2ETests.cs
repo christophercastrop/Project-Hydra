@@ -159,7 +159,19 @@ public partial class AccesoFisicoRecorridoE2ETests
         var propio = moncayo.Locator($"[data-contrato='{contrato}'][data-estado=Activo]");
         await Expect(propio).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
         await propio.Locator("[data-enlace-contrato]").ClickAsync();
-        await moncayo.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" }).ClickAsync();
+        var asignar = moncayo.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" });
+        await Expect(asignar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var ventana = moncayo.ViewportSize!;
+        await moncayo.SetViewportSizeAsync(375, 812);
+        Assert.True(await moncayo.Locator(".ct-ficha header[data-pieza=cabecera-identidad]").EvaluateAsync<bool>("""
+            cabecera => {
+                const [recargar, asignar] = cabecera.querySelectorAll('button');
+                return cabecera.scrollWidth <= cabecera.clientWidth && cabecera.getBoundingClientRect().right <= innerWidth
+                    && asignar.getBoundingClientRect().top >= recargar.getBoundingClientRect().bottom;
+            }
+            """), "A 375 px la cabecera debe caber y las acciones deben quedar en líneas distintas.");
+        await moncayo.SetViewportSizeAsync(ventana.Width, ventana.Height);
+        await asignar.ClickAsync();
         await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {TrabajadoraTeruel}" }).CheckAsync();
         await BotonDelDialogo(moncayo, "Asignar 1 Trabajador").ClickAsync();
         await Expect(moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
@@ -309,7 +321,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task AbrirCertificadoVigenteAsync(IPage gestora, ILocator enlaces)
     {
         // El certificado vencido sigue en la cola junto a la renovación, también si Huesca se ejecuta después.
-        // La fecha solo aparece al abrir la ficha. No se puede deducir de la posición en la cola.
+        // La cola ya muestra el vencimiento. Comprobamos la fecha del original en la ficha sin depender del orden de la cola.
         await Expect(enlaces).Not.ToHaveCountAsync(0, new() { Timeout = EsperaMs });
         var rutas = new List<string>();
         foreach (var enlace in await enlaces.AllAsync())

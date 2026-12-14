@@ -1005,11 +1005,17 @@
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No s&apos;han pogut carregar els contractes d&apos;accés</value>
   </data>
+  <data name="McErrorCargaContratoTitulo" xml:space="preserve">
+    <value>No s&apos;ha pogut carregar el contracte d&apos;accés</value>
+  </data>
   <data name="McErrorCargaTexto" xml:space="preserve">
     <value>No hem perdut res. Torna-ho a provar d&apos;aquí a uns segons.</value>
   </data>
   <data name="McRecargar" xml:space="preserve">
     <value>Tornar a carregar contractes</value>
+  </data>
+  <data name="McRecargarContrato" xml:space="preserve">
+    <value>Tornar a carregar el contracte</value>
   </data>
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tens permís per veure els contractes d&apos;accés</value>

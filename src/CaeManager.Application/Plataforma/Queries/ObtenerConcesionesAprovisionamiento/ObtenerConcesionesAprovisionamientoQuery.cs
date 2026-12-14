@@ -18,6 +18,7 @@ public class ObtenerConcesionesAprovisionamientoQueryHandler(
     IConcesionesAprovisionamientoQueryContext contexto,
     IActorAuditoria actorAuditoria,
     ICurrentUserService usuario,
+    ITenantActual tenantActual,
     ISesionPrivilegiadaActual sesionPrivilegiada)
     : IRequestHandler<ObtenerConcesionesAprovisionamientoQuery, IReadOnlyList<ConcesionAprovisionamientoDto>?>
 {
@@ -27,9 +28,10 @@ public class ObtenerConcesionesAprovisionamientoQueryHandler(
         var actor = await actorAuditoria.ObtenerAsync();
         if (actor.ActorRealUsuarioId is not { } actorId || actorId == Guid.Empty
             || actor.UsuarioSimuladoId is not null || actor.Via != TipoViaAcceso.Normal
-            || await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null
+            || await sesionPrivilegiada.RevalidarAsync(cancellationToken) is not null
             || await usuario.ObtenerUsuarioActualIdAsync() != actorId
-            || await usuario.ObtenerTenantOrigenIdAsync() is not { } origenId || origenId == Guid.Empty)
+            || await usuario.ObtenerTenantOrigenIdAsync() is not { } origenId || origenId == Guid.Empty
+            || tenantActual.TenantId != origenId)
             return null;
 
         // CubreEn en SQL. Aprovisionamiento solo admite objetivos explícitos.

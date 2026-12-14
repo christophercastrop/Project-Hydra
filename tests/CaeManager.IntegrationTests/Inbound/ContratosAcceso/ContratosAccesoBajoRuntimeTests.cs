@@ -382,6 +382,57 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         ajena.NombresPorParticipacion!.Values.Should().Equal("Empresa contratista ajena");
     }
 
+    [Fact]
+    public async Task El_indice_lee_en_un_lote_la_segunda_Empresa_anulada_solo_para_quien_puede_verla()
+    {
+        var otraPersona = Guid.NewGuid();
+        await using (var altas = Contexto(_propietario.Id))
+        {
+            var rol = await altas.Roles.SingleAsync(r => r.Name == Roles.Administrador);
+            Cuenta(altas, otraPersona, _propietario.Id, rol.Id);
+            await altas.SaveChangesAsync();
+        }
+        await using (var escritura = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await escritura.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnadirParticipacion(_segundaContratista, _diaDeSiembra.AddDays(3));
+            await escritura.SaveChangesAsync();
+            contrato.AnularParticipacion(_segundaContratista, _administrador, DateTime.UtcNow);
+            await escritura.SaveChangesAsync();
+        }
+
+        async Task<DatosFilaContratoAccesoDto> LeerAsync(Guid usuarioId, params Guid[] empresasVisibles)
+        {
+            var contador = new ContadorLecturas();
+            await using var contexto = Contexto(_propietario.Id, usuarioId, contador);
+            var usuario = new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: _propietario.Id,
+                papel: PapelActivo.TenantDeOrigen);
+            var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(contexto, contexto, contexto,
+                new AlcanceDatosServiceFalso(empresaIds: empresasVisibles), new AutorizacionInboundQuePermite(),
+                new TenantActualAmbiental { TenantId = _propietario.Id }, usuario);
+            var consulta = new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoCaducado, _contratoAjeno])
+            {
+                IncluirEmpresasParaBusqueda = true
+            };
+
+            var filas = await handler.Handle(consulta, CancellationToken.None);
+
+            contador.Lecturas.Should().Be(1);
+            filas.Select(f => f.ContratoAccesoId).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado]);
+            filas.Single(f => f.ContratoAccesoId == _contratoCaducado).EmpresasParaBusqueda.Should()
+                .Equal(new EmpresaParaBusquedaDto("Empresa contratista", "B10380194"));
+            return filas.Single(f => f.ContratoAccesoId == _contratoVigente);
+        }
+
+        var completa = await LeerAsync(_administrador, _contratista, _segundaContratista);
+        completa.EmpresasParaBusqueda.Should().BeEquivalentTo([
+            new EmpresaParaBusquedaDto("Empresa contratista", "B10380194"),
+            new EmpresaParaBusquedaDto("Segunda Empresa contratista", null)
+        ]);
+        var acotada = await LeerAsync(otraPersona, _contratista);
+        acotada.EmpresasParaBusqueda.Should().Equal(new EmpresaParaBusquedaDto("Empresa contratista", "B10380194"));
+    }
+
     private sealed class ContadorLecturas : DbCommandInterceptor
     {
         public int Lecturas { get; private set; }
