@@ -4,6 +4,7 @@ using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
@@ -155,6 +156,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerActividadContratosAccesoQuery => Confirmadas,
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
+                ObtenerCatalogoBaseQuery => new CatalogoBaseDto([new(Guid.NewGuid(), "montaje", "Montaje", [])], []),
                 ObtenerEstadoInvitacionAltaTecQuery q => (await LeerInvitacionAsync(q.ContratoAccesoId))!,
                 InvitarAlAltaTecCommand c => await InvitarAsync(c),
                 ObtenerAsignacionesContratoAccesoQuery when LeerAsignacionesAsync is { } cargar => (await cargar())!,
@@ -444,6 +446,68 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain(esperada);
         if (esperada == "Solicitudes")
             cut.Markup.Should().Contain("Aún no se muestran las solicitudes");
+    }
+
+    private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirDialogoDeActividadesAsync()
+    {
+        const string actividades = "[data-pieza=actividades-contrato]";
+        const string alta = "Añadir Actividad";
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Actividades")).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find(actividades).TextContent.Should().Contain(alta));
+        await cut.FindAll($"{actividades} button").Single(b => b.TextContent.Trim() == alta).ClickAsync(new MouseEventArgs());
+        cut.Find("[role=dialog]").TextContent.Should().Contain(alta);
+        return cut;
+    }
+
+    [Theory]
+    [InlineData("", "Trabajadores")]
+    [InlineData("?pestana=Solicitudes", "Solicitudes")]
+    public async Task Cambiar_el_Id_con_un_dialogo_de_Actividades_abre_la_pestaña_del_nuevo_contrato(string consulta, string esperada)
+    {
+        var otro = Guid.NewGuid();
+        var mediador = Preparar(Contrato() with { Actividades = [] }, Contrato(id: otro));
+        var cut = await AbrirDialogoDeActividadesAsync();
+
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{otro}{consulta}"));
+        cut.Render(p => p.Add(c => c.Id, otro));
+
+        Cargada(cut).Find("[role=tab][aria-selected=true]").TextContent.Should().Contain(esperada);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, otro);
+    }
+
+    [Fact]
+    public async Task La_pestaña_pedida_durante_el_dialogo_sigue_pendiente_al_recibir_los_parametros()
+    {
+        var mediador = Preparar(Contrato() with { Actividades = [] });
+        var cut = await AbrirDialogoDeActividadesAsync();
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Solicitudes"));
+        cut.Instance.Pestana.Should().Be("Solicitudes");
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Actividades");
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Descartar cambios").ClickAsync(new MouseEventArgs());
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+
+        cut.Render(p => p.Add(c => c.Id, ContratoId));
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Solicitudes");
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Cambiar_la_pestaña_en_la_direccion_no_relee_el_contrato_y_repetir_parametros_respeta_la_eleccion_manual()
+    {
+        var mediador = Preparar(Contrato());
+        var cut = DetalleEnSolicitudes();
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Empresas"));
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Empresas");
+
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Trabajadores")).ClickAsync(new MouseEventArgs());
+        cut.Render(p => p.Add(c => c.Id, ContratoId));
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
     }
 
     [Fact]

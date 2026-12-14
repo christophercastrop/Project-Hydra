@@ -76,7 +76,6 @@ public partial class ContratoAccesoDetalle
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private string _pestanaActiva = PestanaTrabajadores;
-    private string _pestanaElegida = PestanaTrabajadores;
     private string? _pestanaSolicitada;
     private bool _cargando = true;
     private bool _noEncontrado;
@@ -255,12 +254,8 @@ public partial class ContratoAccesoDetalle
 
         if (cambiaContrato || _pestanaSolicitada != Pestana)
         {
-            // Sin pestaña en la dirección se conserva la elección, incluso si una acción abrió Requerimientos.
-            var inicial = Pestana is null && _pestanaSolicitada is null
-                ? _pestanaElegida
-                : _pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
-                    ?? PestanaTrabajadores;
-            _pestanaSolicitada = Pestana;
+            var inicial = _pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
+                ?? PestanaTrabajadores;
             CambiarPestana(inicial);
         }
 
@@ -460,8 +455,9 @@ public partial class ContratoAccesoDetalle
     private void CambiarPestana(string id)
     {
         if (_actividades?.DialogoAbierto == true) return;
-        _pestanaElegida = id;
         _pestanaActiva = id;
+        // Solo damos por atendida la dirección cuando se ha podido cambiar de pestaña.
+        _pestanaSolicitada = Pestana;
     }
 
     private void IrABreadcrumb(int indice)

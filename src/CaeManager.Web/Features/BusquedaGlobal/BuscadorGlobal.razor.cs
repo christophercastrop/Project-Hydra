@@ -140,6 +140,7 @@ public partial class BuscadorGlobal
     /// </summary>
     private bool _puedeEscribir;
     private bool _admiteGestion;
+    private bool _admiteReclamar;
 
     /// <summary>Recuento «vencen esta semana» de cada Empresa sujeto de «Reclamar a…», pedido una vez por apertura; null = no calculado (fuera de cartera o fallo).</summary>
     private readonly Dictionary<Guid, int?> _vencenEstaSemana = [];
@@ -185,13 +186,13 @@ public partial class BuscadorGlobal
     {
         get
         {
-            if (_admiteGestion)
+            if (_admiteGestion && _puedeEscribir)
             {
                 yield return ("Crear Cliente", "/clientes?accion=crear");
                 yield return ("Alta guiada de Cliente", "/clientes/alta-guiada");
             }
             if (_puedeEscribir) yield return ("Crear documento", "/documentos?accion=crear");
-            if (_admiteGestion) yield return ("Reclamar…", "/comunicaciones");
+            if (_admiteReclamar) yield return ("Reclamar…", "/comunicaciones");
             if (_puedeEscribir) yield return ("Subir…", "/documentos?accion=crear");
         }
     }
@@ -241,7 +242,7 @@ public partial class BuscadorGlobal
         {
             var contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: true, token);
             admite = AdmisionDeDestinos.Predicado(contexto);
-            admiteGestion = contexto?.TieneAlgunRol(RolesComunicaciones.Gestion) == true;
+            admiteGestion = contexto?.TieneAlgunRol(RolesComunicaciones.Gestion) == true && admite("/clientes");
             puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         }
         catch (OperationCanceledException)
@@ -257,6 +258,7 @@ public partial class BuscadorGlobal
 
         _admiteDestino = admite;
         _admiteGestion = admiteGestion;
+        _admiteReclamar = EstadoAutenticacion is not null && admite("/comunicaciones");
         _puedeEscribir = puedeEscribir;
         StateHasChanged();
     }
@@ -300,15 +302,15 @@ public partial class BuscadorGlobal
 
             acciones.InsertRange(0, conSujeto);
 
-            if (_resultado is not null && verbo is null && !acciones.Any(a => a.Item.Titulo is "Reclamar…" or "Subir…"))
+            if (_puedeEscribir && _resultado is not null && verbo is null && !acciones.Any(a => a.Item.Titulo is "Reclamar…" or "Subir…"))
             {
                 var terminoCodificado = Uri.EscapeDataString(termino);
 
-                if (_resultado.Empresas.Count == 0)
+                if (_resultado.Empresas.Count == 0 && _admiteDestino?.Invoke("/empresas") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear empresa «{termino}»", null, $"/empresas?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Centros.Count == 0)
+                if (_resultado.Centros.Count == 0 && _admiteDestino?.Invoke("/centros") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear centro «{termino}»", null, $"/centros?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Trabajadores.Count == 0)
+                if (_resultado.Trabajadores.Count == 0 && _admiteDestino?.Invoke("/trabajadores") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear trabajador «{termino}»", null, $"/trabajadores?accion=crear&nombre={terminoCodificado}")));
             }
 
@@ -386,7 +388,7 @@ public partial class BuscadorGlobal
 
     /// <summary>La Empresa reciente que casa con lo escrito tras el verbo: el sujeto de «Reclamar a…».</summary>
     private ItemRecienteDto? EmpresaSujeto(string filtro) =>
-        !_admiteGestion ? null : _recientes.FirstOrDefault(r => r.Tipo == "Empresa" &&
+        !_admiteReclamar ? null : _recientes.FirstOrDefault(r => r.Tipo == "Empresa" &&
             (filtro.Length == 0 || r.Titulo.Contains(filtro, StringComparison.OrdinalIgnoreCase)));
 
     private string TextoVencenEstaSemana(Guid? empresaId) =>
@@ -690,7 +692,7 @@ public partial class BuscadorGlobal
             acciones.Add(new(new ItemBusquedaDto(Guid.Empty, Texto("SubirDocumentoPara", primero.Titulo), null, RutaSubirDocumentoDeTrabajador(primero.Id)),
                 null, "importar", Texto("SubirDocumentoParaSub"), "Subir"));
         // La organización empleadora es el subtítulo del Trabajador; sin ella no hay a quién reclamar.
-        if (_admiteGestion && !string.IsNullOrWhiteSpace(primero.Subtitulo))
+        if (_admiteReclamar && !string.IsNullOrWhiteSpace(primero.Subtitulo))
             acciones.Add(new(new ItemBusquedaDto(Guid.Empty, Texto("ReclamarA", primero.Subtitulo), null, "/comunicaciones"),
                 null, "enviar", Texto("ReclamarASub", primero.Titulo), "Reclamar"));
         if (acciones.Count > 0)
@@ -968,6 +970,7 @@ public partial class BuscadorGlobal
         _recientes = [];
         _admiteDestino = null;
         _admiteGestion = false;
+        _admiteReclamar = false;
         _puedeEscribir = false;
         _vencenEstaSemana.Clear();
 

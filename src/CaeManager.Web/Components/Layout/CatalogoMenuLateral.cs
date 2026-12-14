@@ -36,7 +36,8 @@ public sealed record ContextoMenuLateral(
     bool HerramientasPdfDisponibles = true,
     bool MiTrabajoOculto = false,
     bool LineaInboundVigente = false,
-    bool EsTenantTecInbound = false)
+    bool EsTenantTecInbound = false,
+    bool ConPapelInbound = false)
 {
     /// <summary>
     /// Mismo criterio que <c>&lt;AuthorizeView Roles="…"&gt;</c>, que era como el marcado lo

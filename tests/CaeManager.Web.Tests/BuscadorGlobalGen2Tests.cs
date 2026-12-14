@@ -6,7 +6,9 @@ using CaeManager.Application.BusquedaGlobal.Queries.BuscarGlobal;
 using CaeManager.Application.BusquedaGlobal.Queries.ContarVencenEstaSemana;
 using CaeManager.Domain.Documentos;
 using CaeManager.Application.BusquedaGlobal.Queries.ObtenerRecientes;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
+using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.BusquedaGlobal;
 using FluentAssertions;
@@ -179,20 +181,59 @@ public class BuscadorGlobalGen2Tests : BunitContext
     [InlineData(Roles.ControlAcceso, false, false)]
     [InlineData(Roles.Consulta, true, false)]
     [InlineData(Roles.GestorCae, true, true)]
-    public async Task Las_acciones_fijas_respetan_la_entrada_a_gestion_y_la_escritura_documental(
+    public async Task Las_altas_exigen_escritura_y_reclamar_admite_a_Consulta(
         string rol, bool gestion, bool escritura)
     {
         var cut = await RenderizarYAbrir(new MediadorControlado(), rol);
 
         await Input(cut).EscribirAsync("crear");
-        Filas(cut).Any(f => f.Titulo == "Crear Cliente").Should().Be(gestion);
+        Filas(cut).Any(f => f.Titulo == "Crear Cliente").Should().Be(escritura);
         Filas(cut).Any(f => f.Titulo == "Crear documento").Should().Be(escritura);
         await Input(cut).EscribirAsync("alta guiada");
-        Filas(cut).Any(f => f.Titulo == "Alta guiada de Cliente").Should().Be(gestion);
+        Filas(cut).Any(f => f.Titulo == "Alta guiada de Cliente").Should().Be(escritura);
         await Input(cut).EscribirAsync("reclamar");
         Filas(cut).Any(f => f.Titulo == "Reclamar…").Should().Be(gestion);
         await Input(cut).EscribirAsync("subir");
         Filas(cut).Any(f => f.Titulo == "Subir…").Should().Be(escritura);
+        await Input(cut).EscribirAsync("zzzqqq");
+        foreach (var tipo in new[] { "empresa", "centro", "trabajador" })
+            Filas(cut).Any(f => f.Titulo == $"Crear {tipo} «zzzqqq»").Should().Be(escritura, $"alta de {tipo}");
+    }
+
+    [Theory]
+    [InlineData(false, PapelActivo.Outbound, false)]
+    [InlineData(true, PapelActivo.Outbound, true)]
+    [InlineData(true, PapelActivo.Inbound, false)]
+    public async Task Las_tres_reclamaciones_siguen_la_admision_de_Comunicaciones(bool activo, PapelActivo papel, bool admite)
+    {
+        Services.Configure<ComunicacionesOptions>(opciones => opciones.Activo = activo);
+        Services.AddSingleton<ICurrentUserService>(new UsuarioConPapel(papel));
+        var mediador = new MediadorControlado { Resultado = UnTrabajador, Recientes = RecientesConSujeto };
+        var cut = await RenderizarYAbrir(mediador);
+
+        await Input(cut).EscribirAsync("reclam");
+        Filas(cut).Any(f => f.Titulo == "Reclamar…").Should().Be(admite);
+        await Input(cut).EscribirAsync("reclamar a obras");
+        Filas(cut).Any(f => f.Titulo == "Reclamar a Obras y Estructuras del Ebro S.L.").Should().Be(admite);
+        mediador.Enviados.OfType<ContarVencenEstaSemanaDeEmpresaQuery>().Any().Should().Be(admite);
+        await Input(cut).EscribirAsync("12345678Z");
+        Filas(cut).Should().Contain(f => f.Titulo == "Juan Pérez");
+        Filas(cut).Any(f => f.Titulo == "Reclamar a Montajes Ebro S.L.").Should().Be(admite);
+
+        await Input(cut).EscribirAsync("crear");
+        Filas(cut).Any(f => f.Titulo == "Crear Cliente").Should().Be(papel == PapelActivo.Outbound);
+        await Input(cut).EscribirAsync("alta guiada");
+        Filas(cut).Any(f => f.Titulo == "Alta guiada de Cliente").Should().Be(papel == PapelActivo.Outbound);
+    }
+
+    private sealed class UsuarioConPapel(PapelActivo papel) : ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(Roles.GestorCae);
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
     [Fact]

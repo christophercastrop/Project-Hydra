@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Application.VistaDemo;
 using CaeManager.Domain.Tenants;
@@ -142,6 +143,9 @@ public static class AdmisionDeDestinos
             if (!Reglas.TryGetValue(ruta, out var regla))
                 return false;
 
+            if (contexto.ConPapelInbound && !RutaTrasCambioDeTenant.SeAbreConPapelInbound("/" + ruta))
+                return false;
+
             // Con encargo no pleno la página se niega aunque el rol efectivo la admita.
             if (rigenExclusiones && RutasExcluidasDelEncargo.Contains(ruta))
                 return false;
@@ -175,6 +179,9 @@ public static class AdmisionDeDestinos
             return null;
 
         var usuario = (await estado).User;
+        var conPapelInbound = usuario.Identity?.IsAuthenticated == true
+            && servicios.GetService<ICurrentUserService>() is { } usuarioActual
+            && await usuarioActual.ObtenerPapelActivoAsync() == PapelActivo.Inbound;
 
         VistaDemo? vista = null;
         try
@@ -237,6 +244,7 @@ public static class AdmisionDeDestinos
             default(PerfilVocabularioTenant), VariosTenants: false,
             MiTrabajoOculto: MiTrabajoVisibilidad.EstaOculto(servicios),
             LineaInboundVigente: lineaInboundVigente,
-            EsTenantTecInbound: esTenantTecInbound);
+            EsTenantTecInbound: esTenantTecInbound,
+            ConPapelInbound: conPapelInbound);
     }
 }
