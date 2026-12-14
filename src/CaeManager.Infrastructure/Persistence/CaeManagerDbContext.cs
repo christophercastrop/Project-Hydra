@@ -1108,6 +1108,8 @@ public partial class CaeManagerDbContext(
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
         FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
+        builder.HasDbFunction(() => ContadorAsignacionesPendientesTceEnBase.Pendientes(default!))
+            .HasSchema("public").HasName("app_inbound_tce_asignaciones_pendientes");
         builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
             .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
 
