@@ -5,6 +5,16 @@ public interface IContratoAccesoRepository
     Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Relee con seguimiento antes de validar la versión vista, incluso dentro de la transacción del comando.
+    /// El contexto puede seguir una versión anterior tras confirmar otro comando.
+    /// Rechaza los cambios pendientes del contrato o sus participaciones para no perderlos.
+    /// </summary>
+    Task<ContratoAcceso?> ReleerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Como <see cref="ReleerPorIdAsync"/>, con las participaciones actuales para comprobar sus invariantes.</summary>
+    Task<ContratoAcceso?> ReleerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// El contrato, leído después de bloquear su fila con FOR SHARE dentro de la transacción del Command. Es para los
     /// escritores que exigen el contrato abierto y escriben en otra entidad («No aplica», ajustes de requisito y
     /// Actividades): cualquier UPDATE de la fila del contrato (finalizar, cancelar, eliminar, rechazar o cambiar su fin)

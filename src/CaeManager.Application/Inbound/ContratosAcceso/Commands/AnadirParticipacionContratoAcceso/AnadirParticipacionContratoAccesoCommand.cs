@@ -37,7 +37,7 @@ public class AnadirParticipacionContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ObtenerConParticipacionesPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        var contrato = await repositorio.ReleerConParticipacionesPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || tenantActual.TenantId is not { } tenantId || contrato.TenantId != tenantId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);

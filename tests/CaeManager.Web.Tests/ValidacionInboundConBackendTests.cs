@@ -881,6 +881,75 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public void Las_fechas_distinguen_el_original_de_su_renovacion_con_y_sin_agrupacion_por_requerimiento()
+    {
+        var original = _mediador.Cola[0] with { FechaVencimiento = new DateOnly(2026, 12, 13) };
+        _mediador.Cola[0] = original;
+        _mediador.Cola[1] = original with
+        {
+            DocumentoOrigenId = DocB,
+            FechaEmision = new DateOnly(2026, 12, 13),
+            FechaVencimiento = new DateOnly(2027, 1, 13),
+            SubidoUtc = new DateTime(2026, 12, 13, 9, 30, 0, DateTimeKind.Utc)
+        };
+        var cut = Render<DocumentosPorValidar>();
+
+        cut.FindAll(".dpv-grupo").Should().ContainSingle().Which.TextContent.Should().Contain(original.TipoDocumentoNombre);
+        cut.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should()
+            .Contain("Emisión 01/03/2026").And.Contain("Vencimiento 13/12/2026").And.NotContain("13/01/2027");
+        cut.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should()
+            .Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027").And.NotContain("01/03/2026");
+
+        cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
+        var fechas = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-titular").PreviousElementSibling!;
+        fechas.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);
+        fechas.TextContent.Should().Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Emisión", "Vencimiento", "Sin fecha indicada")]
+    [InlineData("ca-ES", "Emissió", "Venciment", "Sense data indicada")]
+    public void La_fila_sin_vencimiento_lo_indica_en_el_idioma_de_la_cola(string cultura, string emision, string vencimiento, string sinFecha)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = null, EstadoVigencia = EstadoVigenciaDocumento.SinConfirmar };
+        EnIdioma(cultura, () =>
+        {
+            var cut = Render<DocumentosPorValidar>();
+            cut.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should()
+                .Contain($"{emision} 01/03/2026").And.Contain($"{vencimiento} {sinFecha}");
+        });
+    }
+
+    [Fact]
+    public async Task Al_filtrar_y_paginar_cada_fila_conserva_sus_fechas_en_orden_de_subida()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var primero = _mediador.Cola[0];
+        var segundo = primero with
+        {
+            DocumentoOrigenId = DocB,
+            SubidoUtc = primero.SubidoUtc.AddHours(1),
+            FechaEmision = primero.FechaEmision.AddDays(-1),
+            FechaVencimiento = null,
+            EstadoVigencia = EstadoVigenciaDocumento.SinConfirmar
+        };
+        _mediador.Cola[1] = segundo;
+        _mediador.Cola.Add(primero with { DocumentoOrigenId = Guid.NewGuid(), Centro = "Otro Centro" });
+        var consulta = new ConsultaCola(Tamano: 1, Filtros: new FiltrosCola(Centro: primero.Centro), Agrupacion: AgrupacionCola.Requerimiento);
+
+        foreach (var original in new[] { primero, segundo })
+        {
+            var pagina = (await servicio.ObtenerColaAsync(consulta)).Valor!;
+            pagina.TotalPaginas.Should().Be(2);
+            var fila = pagina.Documentos.Should().ContainSingle().Which;
+            fila.Id.Should().Be(Fila(original.DocumentoOrigenId));
+            fila.Emision.Should().Be(original.FechaEmision);
+            fila.Vencimiento.Should().Be(original.FechaVencimiento);
+            consulta = consulta with { Numero = consulta.Numero + 1 };
+        }
+    }
+
+    [Fact]
     public void La_cola_pinta_los_pendientes_del_backend_sin_inventar_una_lectura_con_IA()
     {
         var cut = Render<DocumentosPorValidar>();
@@ -1271,6 +1340,12 @@ public class ValidacionInboundConBackendTests : BunitContext
         comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
         comando.Lote.Should().BeNull();
         cut.Markup.Should().Contain("Marcado como incompleto").And.Contain("Falta un anexo").And.Contain("Deshacer (");
+
+        var operaciones = _mediador.Orden.ToArray();
+        var aviso = cut.FindComponent<AvisoDeshacer>().Instance;
+        await cut.InvokeAsync(() => aviso.OnVencido.InvokeAsync());
+        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("Decisión registrada");
+        _mediador.Orden.Should().Equal(operaciones, "el vencimiento no materializa ni vuelve a consultar la cola");
     }
 
     [Theory]

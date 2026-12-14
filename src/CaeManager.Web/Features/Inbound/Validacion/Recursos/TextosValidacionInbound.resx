@@ -156,8 +156,11 @@
   <data name="ConErrores" xml:space="preserve">
     <value>{0} con errores</value>
   </data>
-  <data name="HechosHoy" xml:space="preserve">
-    <value>Hoy llevas {0}</value>
+  <data name="DecisionRegistrada" xml:space="preserve">
+    <value>Decisión registrada</value>
+  </data>
+  <data name="AplicacionDecision" xml:space="preserve">
+    <value>La decisión se aplicará la próxima vez que se consulte la cola de Documentos por validar.</value>
   </data>
   <data name="Pendientes" xml:space="preserve">
     <value>Pendientes</value>

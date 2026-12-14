@@ -18,6 +18,7 @@ using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -128,16 +129,19 @@ public partial class ContratosAccesoBajoRuntimeTests
         (await control.InvitacionesAltaTecInbound.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
 
-    private async Task<InvitarAlAltaTecCommand> PrepararInvitacionAsync(DateTime ahora, bool reintento)
-    {
-        await using var siembra = Contexto(_propietario.Id);
-        siembra.ProductosContratados.Add(ProductoContratado.Contratar(
+    private static ProductoContratado ProductoInbound(DateTime ahora) =>
+        ProductoContratado.Contratar(
             LineaProductoContratado.Inbound,
             "cus_PagadorInvitaciones",
             TramoTrabajadoresActivos.De1A10,
             ModalidadSuscripcionAlta.Anual,
             ahora.AddDays(-1),
-            ahora));
+            ahora);
+
+    private async Task<InvitarAlAltaTecCommand> PrepararInvitacionAsync(DateTime ahora, bool reintento)
+    {
+        await using var siembra = Contexto(_propietario.Id);
+        siembra.ProductosContratados.Add(ProductoInbound(ahora));
         var contrato = await siembra.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
         contrato.EstablecerContacto("Persona de contacto", CorreoContacto);
         InvitacionAltaTecInbound? fallida = null;
@@ -153,7 +157,8 @@ public partial class ContratosAccesoBajoRuntimeTests
     }
 
     private ServiceProvider AplicacionInvitaciones(
-        TimeProvider reloj, IEmailService transporte, bool invitacion = true, bool alta = true, bool sincronizarCotejos = false)
+        TimeProvider reloj, IEmailService transporte, bool invitacion = true, bool alta = true, bool sincronizarCotejos = false,
+        IInterceptor? interceptorDeGuardado = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -169,6 +174,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        if (interceptorDeGuardado is not null)
+            builder.Services.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(interceptorDeGuardado));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton(BaseDatosPostgresDePruebas.FirmanteContextoRls);
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());

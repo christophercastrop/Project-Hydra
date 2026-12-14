@@ -175,6 +175,86 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
     // ---------- Página (2.1) ----------
 
+    private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar contratos", StringComparison.Ordinal));
+
+    [Fact]
+    public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
+    {
+        var detalle = Detalle();
+        var doble = new AsignacionesDoble(detalle);
+        var cut = Pintar(doble);
+        cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("1");
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Pendiente de confirmar");
+
+        doble.Servidor = Detalle(asignaciones: detalle.Asignaciones.Select(a => a with { Confirmada = true }).ToList(),
+            puedeAsignar: false);
+        doble.PuedeRetirar = false;
+        Recargar(cut).Find("button").Click();
+
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Asignado").And.NotContain("Pendiente de confirmar");
+        cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("0");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Asignar Trabajadores"));
+        BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Si_falla_la_recarga_manual_se_puede_reintentar()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        doble.FallaAlCargar = true;
+        Recargar(cut).Find("button").Click();
+        cut.FindAll("table").Should().BeEmpty();
+
+        doble.FallaAlCargar = false;
+        cut.Find(".ct-error button").Click();
+
+        doble.VecesObtenido.Should().Be(3);
+        cut.FindAll("[data-asignacion]").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Una_doble_recarga_solo_relee_una_vez_y_bloquea_asignar_y_retirar_mientras_espera()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        var retenida = new TaskCompletionSource<DetalleContratoTec?>();
+        doble.CargaRetenida = retenida.Task;
+        var recargar = Recargar(cut).Instance.OnClick;
+
+        var primera = cut.InvokeAsync(() => recargar.InvokeAsync());
+        var segunda = cut.InvokeAsync(() => recargar.InvokeAsync());
+        cut.WaitForAssertion(() => Recargar(cut).Find("button").HasAttribute("disabled").Should().BeTrue());
+        BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").HasAttribute("disabled").Should().BeTrue();
+
+        retenida.SetResult(Detalle());
+        await Task.WhenAll(primera, segunda);
+        doble.VecesObtenido.Should().Be(2);
+        Recargar(cut).Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_recarga_manual_no_interrumpe_el_dialogo_de_retirar_ni_el_de_asignar(bool retirar)
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        var recargar = Recargar(cut).Instance.OnClick;
+        if (retirar)
+            BotonRetirar(cut, AsignacionPendienteId).Click();
+        else
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").Click();
+
+        Recargar(cut).Find("button").HasAttribute("disabled").Should().BeTrue();
+        await cut.InvokeAsync(() => recargar.InvokeAsync());
+
+        doble.VecesObtenido.Should().Be(1);
+        cut.Find("[role=dialog]").TextContent.Should().Contain(retirar ? "Ana Ruiz Sanz" : "Asignar Trabajadores");
+    }
+
     [Fact]
     public void Mientras_carga_ensena_el_esqueleto_y_ninguna_tabla()
     {

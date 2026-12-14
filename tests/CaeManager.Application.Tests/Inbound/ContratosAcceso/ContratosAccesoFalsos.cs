@@ -16,6 +16,12 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Contratos.FirstOrDefault(c => c.Id == id && !c.EstaEliminado));
 
+    public Task<ContratoAcceso?> ReleerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerPorIdAsync(id, cancellationToken);
+
+    public Task<ContratoAcceso?> ReleerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerConParticipacionesPorIdAsync(id, cancellationToken);
+
     /// <summary>Contratos leídos con <see cref="ObtenerBloqueandoCierreAsync"/>, en orden.</summary>
     public List<Guid> Bloqueados { get; } = [];
 
