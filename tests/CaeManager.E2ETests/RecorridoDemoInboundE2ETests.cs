@@ -164,7 +164,6 @@ public partial class AccesoFisicoRecorridoE2ETests
                     await Expect(gestora.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
             });
 
-            paso = "Identificar los contratos sembrados de Zaragoza y Teruel";
             var buscador = gestora.GetByLabel("Buscar por Empresa contratista, CIF o Centro", new() { Exact = true });
             var otras = gestora.Locator("tr[data-contrato]").Filter(new()
             {
@@ -173,6 +172,20 @@ public partial class AccesoFisicoRecorridoE2ETests
             var nuevo = FilaDeMoncayo(gestora, CentroTeruel, vigencia);
             var indefinido = FilaDeMoncayo(gestora, CentroTeruel, "Desde");
             var zaragoza = FilaDeMoncayo(gestora, CentroZaragoza);
+
+            async Task BuscarAsync(string texto)
+            {
+                // Cada búsqueda parte de la lista sin filtrar para detectar si se ignora el criterio.
+                await Expect(buscador).ToHaveValueAsync(string.Empty, new() { Timeout = EsperaMs });
+                await Expect(otras).Not.ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+                await buscador.FillAsync(texto);
+                await Expect(otras).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+            }
+
+            paso = "Filtrar por el CIF de la Empresa contratista principal";
+            var cif = Ayudas.GenerarCifValido(8_300_001);
+            await BuscarAsync(cif);
+            paso = "Identificar los contratos sembrados de Zaragoza y Teruel";
             var idIndefinido = await IdContratoAsync(indefinido);
             var idZaragoza = await IdContratoAsync(zaragoza);
 
@@ -183,21 +196,11 @@ public partial class AccesoFisicoRecorridoE2ETests
                 await ComprobarFilaAsync(zaragoza, idZaragoza, "Activo");
             }
 
-            async Task BuscarAsync(string texto)
-            {
-                // Cada búsqueda parte de la lista sin filtrar para detectar si se ignora el segundo criterio.
-                await Expect(otras).Not.ToHaveCountAsync(0, new() { Timeout = EsperaMs });
-                await buscador.FillAsync(texto);
-                await Expect(otras).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
-                await ComprobarListaAsync("Activo");
-            }
-
-            paso = "Filtrar por el CIF de la Empresa contratista principal";
-            var cif = Ayudas.GenerarCifValido(8_300_001);
-            await BuscarAsync(cif);
+            await ComprobarListaAsync("Activo");
             paso = "Filtrar por la razón social de la Empresa contratista";
             await buscador.FillAsync(string.Empty);
             await BuscarAsync(EmpresaContratista);
+            await ComprobarListaAsync("Activo");
 
             paso = "Abrir y cotejar el contrato de Teruel con las fechas del alta";
             await nuevo.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }).ClickAsync();
@@ -213,6 +216,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             limpiezas.Clear();
             paso = "Comprobar el cierre y los contratos activos al reabrir la lista del Tenant TCE";
             await AbrirAsync(gestora, "contratos");
+            await BuscarAsync(cif);
             await ComprobarListaAsync("Finalizado");
         }, () => paso, limpiezas);
     }

@@ -118,7 +118,7 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             Assert.True(serie.Success);
             var siguiente = $"Emitida · serie {int.Parse(serie.Groups[1].Value, CultureInfo.InvariantCulture) + 1}";
 
-            // El usuario del Tenant TEC descarga el carné de la serie vigente al empezar cada recorrido.
+            // El Usuario del Tenant TEC descarga el carné de la serie vigente al empezar cada recorrido.
             _paso = "Regenerar la credencial desde otra sesión del Tenant TCE";
             var otra = await AbrirTrabajadoresAsync(contextoCambio, contrato);
             var original = CredencialDeLaura(otra);
