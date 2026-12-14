@@ -819,14 +819,15 @@ public class InboundDemoAdministrativaNegativasTests
             resultado.Discrepancias.Should().BeEmpty("control positivo: recién sembrado, el lote cuadra");
 
             var tce = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
-            var cifDelTce = DatosPruebaSeeder.GenerarCifValido(9_912_346);
-            await arnes.ComoBootstrapAsync(async b =>
+            var cifDelTce = await arnes.ComoBootstrapAsync(async b =>
             {
                 using (AmbitoTenantExplicito.Establecer(tce))
                 {
-                    b.Empresas.Add(new CaeManager.Domain.Empresas.Empresa("Empresa propia de prueba", cifDelTce));
-                    b.CifsPropietarioTenant.Add(CaeManager.Domain.Tenants.CifPropietarioTenant.Declarar(tce, cifDelTce));
-                    return await b.SaveChangesAsync();
+                    var propia = await b.Empresas.SingleAsync(e => e.EsPropia);
+                    var cif = propia.Cif ?? throw new InvalidOperationException("La Empresa propia del Tenant TCE carece de CIF.");
+                    b.CifsPropietarioTenant.Add(CaeManager.Domain.Tenants.CifPropietarioTenant.Declarar(tce, cif));
+                    await b.SaveChangesAsync();
+                    return cif;
                 }
             });
             (await CifsDeclaradosAsync(arnes)).Should().Contain(InboundDemoSeeder.NombreTenantTce,
