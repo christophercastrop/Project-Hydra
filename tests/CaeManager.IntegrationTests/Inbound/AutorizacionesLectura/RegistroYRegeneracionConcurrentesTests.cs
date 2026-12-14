@@ -220,7 +220,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("app_inbound_tce_asignaciones_confirmadas", StringComparison.Ordinal))
+            if (command.CommandText.Contains("app_inbound_tce_coteja_identidad", StringComparison.Ordinal))
             {
                 Alcanzada.TrySetResult(((NpgsqlConnection)command.Connection!).ProcessID);
                 await Soltar.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
