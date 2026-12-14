@@ -756,6 +756,31 @@ public class CaducidadSesionTests
         respuesta.Headers.Contains("Set-Cookie").Should().Be(renueva);
     }
 
+    [Fact]
+    public async Task Al_recargar_tras_veinte_minutos_la_marca_del_circuito_aporta_el_plazo_ampliado_del_Tenant()
+    {
+        const string tipo = TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad;
+        Task Revalidar(CookieValidatePrincipalContext contexto)
+        {
+            var claims = contexto.Principal!.Claims.Where(c => c.Type != tipo).Append(new Claim(tipo, "60"));
+            contexto.ReplacePrincipal(new ClaimsPrincipal(new ClaimsIdentity(claims, "aplicacion")));
+            contexto.ShouldRenew = true;
+            return Task.CompletedTask;
+        }
+
+        var (app, cliente, reloj) = await ArrancarAsync(Revalidar, [new Claim(tipo, "10")]);
+        await using var _ = app;
+        var ticket = CookieDe(await cliente.GetAsync("/entrar"))!;
+        reloj.Ahora = Ahora.AddMinutes(1);
+        using var senal = await Pedir(cliente, CaducidadSesion.RutaSenalInteraccion, ticket, HttpMethod.Post);
+        CookieDe(senal).Should().BeNull("la señal solo emite la marca, el ticket sigue con diez minutos");
+        var conMarca = ConActividad(ticket, senal);
+
+        reloj.Ahora = reloj.Ahora.AddMinutes(20);
+        (await Pedir(cliente, "/yo", ticket)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await Pedir(cliente, "/yo", conMarca)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     /// <summary>La cookie aplica el plazo del Tenant igual que el circuito, en las dos direcciones.</summary>
     [Theory]
     [InlineData("10", 9, HttpStatusCode.OK)]

@@ -143,8 +143,9 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 }
 
-/// <summary>Un Centro del aviso. Lo que es null no lo da la lectura vinculada y el aviso no lo enseña.</summary>
-public sealed record CentroAvisoTec(string Nombre, string? Direccion, int? Cupo, int? Requisitos, IReadOnlyList<string> Propios);
+/// <summary>Un Centro del aviso. Si hay activos y pendientes, se muestra una fila por contrato con su estado y vigencia.</summary>
+public sealed record CentroAvisoTec(string Nombre, string? Direccion, int? Cupo, int? Requisitos, IReadOnlyList<string> Propios,
+    bool? PendienteDeConfirmar = null, string? Vigencia = null);
 
 /// <summary>Contratos de acceso activos o pendientes de confirmar de un Tenant TCE con el que el par está sin decidir.</summary>
 /// <remarks>Los campos que admiten null no los da todavía la lectura vinculada (<see cref="AvisoContratoTenantTecConBackend"/>): el aviso omite su fila en vez de inventarla.</remarks>

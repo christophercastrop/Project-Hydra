@@ -12,7 +12,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAv
 
 /// <summary>Un contrato de acceso activo o pendiente de confirmar del Tenant TCE del aviso, según la lectura vinculada.</summary>
 public sealed record ContratoAvisoDto(
-    Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, DateOnly FechaInicio, DateOnly? FechaFin);
+    Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, DateOnly FechaInicio, DateOnly? FechaFin, bool PendienteDeConfirmar);
 
 /// <summary>
 /// Un Tenant TCE que ha dado de alta contratos de acceso con el Tenant TEC y espera que el Administrador del Tenant TEC lo
@@ -107,7 +107,8 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
                 g.Key,
                 g.Select(c => c.NombreTce).FirstOrDefault(n => n is not null),
                 g.OrderBy(c => c.FechaInicio).ThenBy(c => c.ContratoAccesoId)
-                    .Select(c => new ContratoAvisoDto(c.ContratoAccesoId, c.CentroId, c.CentroNombre, c.FechaInicio, c.FechaFin))
+                    .Select(c => new ContratoAvisoDto(c.ContratoAccesoId, c.CentroId, c.CentroNombre, c.FechaInicio, c.FechaFin,
+                        PendienteDeConfirmar: c.Estado == Pendiente))
                     .ToList(),
                 TienePendientes: g.Any(c => c.Estado == Pendiente)))
             .OrderBy(a => a.Contratos[0].FechaInicio).ThenBy(a => a.TenantTceId)

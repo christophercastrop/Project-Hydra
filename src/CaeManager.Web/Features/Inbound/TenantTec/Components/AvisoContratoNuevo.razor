@@ -60,11 +60,19 @@
                                     <span class="det-sub">@Textos["AvRequisitos", requisitos]</span>
                                 }
                             </div>
+                            @if (centro.Vigencia is { } vigenciaContrato)
+                            {
+                                <span class="det-sub">@vigenciaContrato</span>
+                            }
                             @if (centro is { Direccion: { } direccion, Cupo: { } cupo })
                             {
                                 <span class="det-sub">@Textos["AvCentroLinea", direccion, cupo]</span>
                             }
                             <div class="av-propios">
+                                @if (centro.PendienteDeConfirmar is { } pendiente)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro">@(pendiente ? Textos["AvPendiente"] : Textos["McEstadoActivo"])</Badge>
+                                }
                                 @foreach (var propio in centro.Propios)
                                 {
                                     <Badge Tamano="TamanoBadge.Pequeno">@propio</Badge>
