@@ -7,7 +7,31 @@
     <value>2.0</value>
   </resheader>
   <data name="AptitudConConclusion" xml:space="preserve">
-    <value>Un certificado de aptitud se registra con su conclusión, que esta pantalla todavía no recoge.</value>
+    <value>Selecciona la conclusión del certificado</value>
+  </data>
+  <data name="ConclusionCertificado" xml:space="preserve">
+    <value>Conclusión de aptitud</value>
+  </data>
+  <data name="Apto" xml:space="preserve">
+    <value>Apto</value>
+  </data>
+  <data name="AptoConRestricciones" xml:space="preserve">
+    <value>Apto con restricciones</value>
+  </data>
+  <data name="NoApto" xml:space="preserve">
+    <value>No apto</value>
+  </data>
+  <data name="AyudaTranscripcion" xml:space="preserve">
+    <value>Al validar, la conclusión se registra al instante y la validación no se puede deshacer.</value>
+  </data>
+  <data name="ValidarConConclusion" xml:space="preserve">
+    <value>Validar con la conclusión «{0}»</value>
+  </data>
+  <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
+    <value>No se puede rechazar este certificado porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+  </data>
+  <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
+    <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
     <value>Descargar</value>

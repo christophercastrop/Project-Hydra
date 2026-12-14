@@ -358,7 +358,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = gestora.Locator("[data-pieza=aptos-hoy]").GetByRole(AriaRole.Row, new() { Name = Marina });
         await Expect(fila).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
         await Expect(fila).ToContainTextAsync(apta ? "Puede entrar hoy" : "No puede entrar hoy", new() { Timeout = EsperaMs });
-        await Expect(fila).ToContainTextAsync(apta ? "Todo validado" : Altura, new() { Timeout = EsperaMs });
+        await Expect(fila).ToContainTextAsync(apta ? "Sin requisitos que impidan la entrada" : Altura, new() { Timeout = EsperaMs });
     }
 
     private async Task<string> EmitirYDescargarAsync(IPage gestora, IPage moncayo, string contrato)

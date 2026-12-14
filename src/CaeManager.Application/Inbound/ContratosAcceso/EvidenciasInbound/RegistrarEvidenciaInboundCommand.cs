@@ -27,9 +27,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// </param>
 /// <param name="Rechazo">
 /// El veredicto del Gestor CAE es Rechazar: la evidencia se registra y se rechaza en el mismo guardado, con su causa
-/// tipificada y su motivo literal, y nunca queda Aceptada entre medias. Fue la vía de la demo mínima (DECISION_LOG
-/// 2026-11-17, opción b); desde B-22 la pantalla de validación da el veredicto previo (<see cref="RegistrarVeredictoInboundCommand"/>)
-/// y este Command lo materializa. El rechazado también deja su copia en el Tenant del Cliente empresarial, como el validado.
+/// tipificada y su motivo literal, y nunca queda Aceptada entre medias. En los certificados de solo conclusión la pantalla
+/// registra directamente la transcripción, sin copia. Para los demás documentos materializa el veredicto previo
+/// (<see cref="RegistrarVeredictoInboundCommand"/>) y deja copia también en caso de rechazo.
 /// </param>
 /// <param name="VeredictoId">
 /// B-22: la materialización del veredicto previo (<see cref="MaterializarVeredictosInboundCommand"/>). El veredicto tiene que
