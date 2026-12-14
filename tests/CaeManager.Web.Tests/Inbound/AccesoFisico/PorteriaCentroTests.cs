@@ -226,6 +226,30 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData("es-ES", "La credencial de acceso ya no permite entrar.")]
+    [InlineData("ca-ES", "La credencial d’accés ja no permet entrar.")]
+    public async Task Al_cambiar_el_documento_pide_reemitir_el_carne_y_solo_ofrece_la_salida(string cultura, string aviso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado) with { RequiereReemision = true });
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            cut.Find("[data-pieza=porteria-resultado] p").TextContent.Should().Be(aviso);
+            cut.FindAll("[data-pieza=porteria-resultado] [role=alert]").Should().BeEmpty();
+            cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+            cut.FindAll("[data-accion=registrar-salida]").Should().ContainSingle();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public async Task Rojo_no_ofrece_la_entrada_y_del_requisito_de_salud_solo_dice_que_consulte_a_coordinacion()
     {
@@ -284,6 +308,7 @@ public class PorteriaCentroTests : BunitContext
         _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
             [Pendiente("Seguro de responsabilidad civil", EstadoRequisitoPendiente.SinDocumentoValidado),
              Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.Rechazado),
+             Pendiente("Seguro de accidentes", EstadoRequisitoPendiente.PendienteDeSubir),
              Pendiente("Carné de carretillero", EstadoRequisitoPendiente.SinFechaDeVencimiento),
              Pendiente(Salud, EstadoRequisitoPendiente.NoAcreditado) with { Requisito = null, Estado = null, ConsulteACoordinacion = true }],
             trabajadorId: TrabajadorId, contratoId: ContratoId));
@@ -291,7 +316,8 @@ public class PorteriaCentroTests : BunitContext
         await LeerAsync(cut);
 
         var markup = cut.Markup;
-        markup.Should().Contain("Sin documento validado").And.Contain("Rechazado").And.Contain("Sin fecha de vencimiento");
+        markup.Should().Contain("Sin documento validado").And.Contain("Rechazado · sin nueva validación").And.Contain("Sin fecha de vencimiento")
+            .And.Contain("Sin nueva documentación validada").And.NotContain("Pendiente de subir");
         // Los nombres de una sola palabra (Rechazado, Vencido, Trabajador…) coinciden con su rótulo: se miran los compuestos.
         var crudos = Enum.GetNames<EstadoRequisitoPendiente>().Concat(Enum.GetNames<ResultadoComprobacionCredencial>())
             .Concat(Enum.GetNames<SujetoDelRequisitoInbound>())

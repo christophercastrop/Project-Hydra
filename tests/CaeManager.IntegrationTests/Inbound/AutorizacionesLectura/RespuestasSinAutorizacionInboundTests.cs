@@ -341,7 +341,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
+        await ComprobarAsync(_contrato.CentroId, "SELECT 1 FROM public.app_inbound_tce_coteja_identidad(@tec, @id, @trabajador, NULL)");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_trabajador_asignado(@id, @trabajador)", false);
+        await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_asignaciones_pendientes(ARRAY[@id])", 0);
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(@id)", false);
         // app_operacion_inbound_amparada no va aquí: con una Asignación de Operación interna devuelve false para cualquier
         // llamante, así que el caso no podría fallar. Su frontera de Tenant la prueba FuncionAmparoInboundBajoRuntimeTests.

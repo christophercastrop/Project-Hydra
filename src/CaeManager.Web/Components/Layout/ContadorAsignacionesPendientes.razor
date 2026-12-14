@@ -1,0 +1,12 @@
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inherits CaeManager.Web.Components.IsloteInteractivo
+@inject IStringLocalizer<TextosComunes> Textos
+
+<LimiteDeErrores Islote="this">
+    @if (_pendientes is int total && total != 0)
+    {
+        var nombre = Textos[total == 1 ? "MenuAsignacionPendiente" : "MenuAsignacionesPendientes", total];
+        <span class="nav-asignaciones-pendientes" role="img" aria-label="@nombre">@total</span>
+    }
+</LimiteDeErrores>

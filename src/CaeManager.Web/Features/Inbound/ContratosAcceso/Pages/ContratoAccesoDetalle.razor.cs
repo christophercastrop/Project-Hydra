@@ -41,6 +41,7 @@ public partial class ContratoAccesoDetalle
 
     [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
 
+    [Inject] private IServiceProvider ServiciosDelCircuito { get; set; } = default!;
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
@@ -302,7 +303,11 @@ public partial class ContratoAccesoDetalle
         return ActualizarTrabajadoresAsync(resultado.ContratoId);
     }
 
-    private Task ActualizarTrabajadoresAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
+    private async Task ActualizarTrabajadoresAsync(Guid contratoId)
+    {
+        await CargarFichaAsync(contratoId, mostrarEsqueleto: false);
+        ServiciosDelCircuito.GetService<CaeManager.Web.Components.Layout.RefrescoContadoresMenu>()?.Solicitar();
+    }
 
     private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? codigoFalloEnvio = null)
     {

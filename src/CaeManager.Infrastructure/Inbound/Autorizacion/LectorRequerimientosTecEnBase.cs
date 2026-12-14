@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -51,7 +52,9 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
                 f.ContratoAccesoId, f.TenantTceNombre, f.CentroId, f.CentroNombre, f.ClienteEmpresarialNombre, f.RequisitoId,
                 f.TipoDocumentoId, f.TipoDocumentoNombre, f.Entidad, f.Criterio, f.ModoVigencia, f.VigenciaMeses, f.ToleranciaDias,
                 f.BloqueaAcceso, f.AmbitoDocumento, f.CapaPlantilla, f.SePideA, f.TiposContratacion, f.ModoVigenciaAdicional,
-                f.VigenciaMesesAdicional, f.NoAplicaSujetoIds ?? [], f.TiposEquivalentesNombres ?? []))
+                f.VigenciaMesesAdicional, f.NoAplicaSujetoIds ?? [], f.TiposEquivalentesNombres ?? [],
+                f.TratamientoReingreso is null ? null : Enum.Parse<TratamientoRequisitosReingreso>(f.TratamientoReingreso),
+                f.ReingresoEnUtc))
             .ToList();
     }
 
@@ -80,5 +83,7 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
         public int? VigenciaMesesAdicional { get; init; }
         public Guid[]? NoAplicaSujetoIds { get; init; }
         public string[]? TiposEquivalentesNombres { get; init; }
+        public string? TratamientoReingreso { get; init; }
+        public DateTime? ReingresoEnUtc { get; init; }
     }
 }

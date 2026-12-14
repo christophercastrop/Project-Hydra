@@ -129,6 +129,10 @@
                         }
                     </dl>
 
+                    @if (c.RequiereReemision)
+                    {
+                        <p>@Textos["ReemitirCarne"]</p>
+                    }
                     @if (c.RequisitosPendientes.Count > 0)
                     {
                         <h3 class="porteria-pendientes-titulo">@Textos["PendientesTitulo"]</h3>
@@ -613,6 +617,7 @@
     private string Estado(EstadoRequisitoPendiente estado) => estado switch
     {
         EstadoRequisitoPendiente.SinDocumentoValidado => Textos["EstadoSinDocumentoValidado"].Value,
+        EstadoRequisitoPendiente.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
         EstadoRequisitoPendiente.Rechazado => Textos["EstadoRechazado"].Value,
         EstadoRequisitoPendiente.Vencido => Textos["EstadoVencido"].Value,
         EstadoRequisitoPendiente.SinFechaDeVencimiento => Textos["EstadoSinFechaDeVencimiento"].Value,

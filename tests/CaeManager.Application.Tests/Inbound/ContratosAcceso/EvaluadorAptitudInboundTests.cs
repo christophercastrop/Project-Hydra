@@ -872,7 +872,8 @@ public class EvaluadorAptitudInboundTests
         _contrato.RetirarParticipacion(suEmpresa, caso == "retirada hoy" ? hoy : hoy.AddDays(-7), _usuario, Ahora.UtcDateTime);
         if (caso is "sin empezar" or "anulada")
         {
-            var vuelve = _contrato.AnadirParticipacion(suEmpresa, hoy.AddDays(14));
+            var vuelve = _contrato.AnadirParticipacion(suEmpresa, hoy.AddDays(14), TratamientoRequisitosReingreso.Conservar,
+                _usuario, Ahora.UtcDateTime);
             vuelve.TenantContratistaId.Should().Be(_tenantContratista, "la que vuelve es de su mismo Tenant TEC: lo que falta es que empiece");
             if (caso == "anulada")
                 _contrato.AnularParticipacion(suEmpresa, _usuario, Ahora.UtcDateTime);
@@ -963,6 +964,49 @@ public class EvaluadorAptitudInboundTests
         fila.Dto.ContratoAccesoId.Should().Be(_contrato.Id, "del contrato que ya no cuenta no sale ninguna fila");
         fila.Dto.EmpresasContratistaIds.Should().Equal(_contrato.EmpresaContratistaId);
         evaluacion.ContratosPorId.Should().NotContainKey(otro.Id);
+    }
+
+    [Fact]
+    public async Task La_ultima_rechazada_no_da_identidad_ni_levanta_el_bloqueo_de_otro_contrato_del_mismo_Centro()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(pilar, "Nombre incorrecto", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Nombre incorrecto", _usuario, Ahora.UtcDateTime);
+
+        var evaluacion = await Evaluar(pilar);
+        evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
+        evaluacion.EmpresasContratistas[(pilar, otro.Id)].Should().Be(otro.EmpresaContratistaId);
+        evaluacion.Trabajadores.Single().Pendientes.Should().Contain(p => p.HayRechazada);
+        var fila = evaluacion.Trabajadores.Single().Dto;
+        fila.Nombre.Should().Be("Pilar Sanjuán");
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
+    [Fact]
+    public async Task La_tolerancia_de_la_Empresa_se_conserva_aunque_el_contrato_solo_tenga_rechazadas_del_Trabajador()
+    {
+        _plantillas.Plantillas.Clear();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var tipo = Tipo("Certificado A1", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, tipo, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(null, "Empresa A", tipo, new DateOnly(2026, 6, 1));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(null, "Empresa B", tipo, new DateOnly(2025, 11, 10), contrato: otro);
+        Dar(pilar, "Nombre incorrecto", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Nombre incorrecto", _usuario, Ahora.UtcDateTime);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((EstadoAptitudInbound.EnTolerancia, otro.Id, "Pilar Sanjuán"));
     }
 
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)

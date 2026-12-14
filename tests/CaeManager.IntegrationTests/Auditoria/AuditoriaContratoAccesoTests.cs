@@ -188,7 +188,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
             contexto.Empresas.AddRange(contratistaIniciada, contratistaFutura);
             await contexto.SaveChangesAsync();
             var handler = new AnadirParticipacionContratoAccesoCommandHandler(
-                new ContratoAccesoRepository(contexto), contexto, contexto, alcance, usuario, tenantActual, contexto, autorizacion);
+                new ContratoAccesoRepository(contexto), contexto, contexto, alcance, usuario, tenantActual, contexto, autorizacion, TimeProvider.System);
 
             var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
             var iniciada = await handler.Handle(new(contratoId, contratistaIniciada.Id, hoy.AddDays(-1), contrato.Version), CancellationToken.None);

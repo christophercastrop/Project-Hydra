@@ -175,9 +175,9 @@ public class LecturaInboundPorParticipacionTests
         // comprueba la prueba de abajo. EndureceFuncionesDefinerInbound también es posterior: reescribe los ingresos y las
         // credenciales desde PorParticipacion y solo retira EXECUTE de los veredictos; lo fija EndureceFuncionesDefinerInboundTests.
         definidoras.Should().BeEquivalentTo(
-            nameof(AnadeAsignacionYCorteLecturaInbound), nameof(ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec),
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
-            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
+            nameof(AnadeLecturaIngresosTec), nameof(AnadeAsignacionYCorteLecturaInbound),
+            nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
             nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato),
             // IN-43b, PR 1: parte de la definición de RetirarConFechaAjustesYActividadesContrato (por participación) y solo
             // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
@@ -194,7 +194,48 @@ public class LecturaInboundPorParticipacionTests
             nameof(AcotaLecturasYReferenciaInbound),
             // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
             // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
-            nameof(ExcluyeCentrosDeBajaDelCarneTec));
+            nameof(ExcluyeCentrosDeBajaDelCarneTec),
+            nameof(ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec),
+            // Posterior (IN-48): parte de las últimas definiciones por participación y solo añade el corte a los
+            // veredictos y sus dos columnas a los requerimientos; lo fija la prueba de abajo.
+            nameof(AnadeTratamientoRequisitosReingresoInbound),
+            nameof(RestringeNoAplicaALasAsignacionesDelContratoTec),
+            // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
+            nameof(ContrastaIdentidadCredencialAcceso));
+    }
+
+    [Fact]
+    public void El_No_aplica_individual_solo_anade_el_filtro_de_asignacion_y_su_Down_restaura_el_reingreso()
+    {
+        var migracion = new RestringeNoAplicaALasAsignacionesDelContratoTec();
+        const string inicio = "CREATE FUNCTION public.app_inbound_tec_requerimientos()";
+        var bloque = new AnadeTratamientoRequisitosReingresoInbound().UpOperations.OfType<SqlOperation>()
+            .Single(o => o.Sql.Contains(inicio, StringComparison.Ordinal)).Sql.ReplaceLineEndings("\n");
+        const string reemplazo = "CREATE OR REPLACE FUNCTION public.app_inbound_tec_requerimientos()";
+        const string cierre = "\nEND;\n$$;";
+        var cuerpo = bloque.IndexOf(inicio, StringComparison.Ordinal) + inicio.Length;
+        var fin = bloque.IndexOf(cierre, cuerpo, StringComparison.Ordinal) + cierre.Length;
+        var anterior = reemplazo + bloque[cuerpo..fin];
+        const string trabajador = """AND t."AnonimizadoEnUtc" IS NULL""";
+        var filtro = """
+
+                                AND EXISTS (
+                                    SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso" a
+                                     WHERE a."TenantId" = v_tec AND a."TrabajadorId" = t."Id"
+                                       AND a."TenantTceId" = c."TenantId" AND a."ContratoAccesoId" = c."Id"
+                                       AND a."CentroId" = c."CentroId" AND a."RetiradaEnUtc" IS NULL
+                                       AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada'))
+            """.ReplaceLineEndings("\n");
+        var up = SqlDe(migracion.UpOperations).Single();
+        var down = SqlDe(migracion.DownOperations).Single();
+        foreach (var sql in new[] { up, down })
+        {
+            sql.Should().StartWith(reemplazo).And.EndWith(cierre)
+                .And.NotMatchRegex(@"(?i)\b(DROP|GRANT|REVOKE|ALTER|DO)\b|\$migracion\$");
+        }
+        Regex.Matches(up, Regex.Escape(trabajador + filtro)).Should().ContainSingle();
+        up.Replace(trabajador + filtro, trabajador, StringComparison.Ordinal).Should().Be(anterior);
+        down.Should().Be(anterior);
     }
 
     [Fact]
@@ -245,6 +286,73 @@ public class LecturaInboundPorParticipacionTests
     }
 
     [Fact]
+    public void El_reingreso_solo_anade_el_corte_a_veredictos_y_requerimientos_y_su_Down_restaura_ambas_funciones()
+    {
+        var migracion = new AnadeTratamientoRequisitosReingresoInbound();
+        var filtro = LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec.ReplaceLineEndings("\n");
+
+        static string Funcion(IReadOnlyList<MigrationOperation> operaciones, string nombre) =>
+            operaciones.OfType<SqlOperation>().Select(o => o.Sql.ReplaceLineEndings("\n"))
+                .Where(sql => sql.Contains(nombre, StringComparison.Ordinal)).Should().ContainSingle().Subject;
+
+        static string SinAnadido(string sql, string ancla, string anadido)
+        {
+            Regex.Matches(sql, Regex.Escape(ancla + anadido)).Should().ContainSingle();
+            return sql.Replace(ancla + anadido, ancla, StringComparison.Ordinal);
+        }
+
+        // La firma de los veredictos no cambia: CREATE OR REPLACE conserva los privilegios.
+        const string veredictos = "public.app_inbound_tec_veredictos()";
+        var veredictosAnteriores = LecturaInboundPorParticipacion.PorContrato(LecturaVeredictosTecPorAsignacion.CreaFuncionVeredictosTec
+            .ReplaceLineEndings("\n").Replace($"DROP FUNCTION {veredictos};\n", "", StringComparison.Ordinal));
+        var corte = """
+
+                                      AND (pa."CorteRequisitosEnUtc" IS NULL OR e."SubidoEnUtc" > pa."CorteRequisitosEnUtc")
+                                      AND (e."SubidoEnUtc" IS NOT NULL OR NOT EXISTS (
+                                          SELECT 1 FROM public."EvidenciasInbound" r
+                                           WHERE r."TenantId" = e."TenantId" AND r."ContratoAccesoId" = e."ContratoAccesoId"
+                                             AND r."TenantOrigenId" = e."TenantOrigenId" AND r."DocumentoOrigenId" = e."DocumentoOrigenId"
+                                             AND r."EsRevalidacionPorCorte"))
+            """.ReplaceLineEndings("\n");
+        var sinCorte = SinAnadido(Funcion(migracion.UpOperations, veredictos), """pa."TenantContratistaId" = v_tec""", corte);
+        Regex.Matches(sinCorte, Regex.Escape(filtro)).Should().ContainSingle();
+        sinCorte.Should().Be(veredictosAnteriores);
+        Funcion(migracion.DownOperations, veredictos).Should().Be(veredictosAnteriores);
+
+        // Al cambiar el retorno de los requerimientos, ambos sentidos recrean la función y restituyen los permisos.
+        const string requerimientos = "public.app_inbound_tec_requerimientos()";
+        var requerimientosAnteriores = Funcion(new ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec().UpOperations, requerimientos)
+            .Replace("CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ", StringComparison.Ordinal);
+        var restaurada = $$"""
+            DO $migracion$
+            DECLARE
+                v_propietario name;
+            BEGIN
+                SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_propietario
+                  FROM pg_catalog.pg_proc p WHERE p.oid = '{{requerimientos}}'::regprocedure;
+                DROP FUNCTION {{requerimientos}};
+                {{requerimientosAnteriores}}
+                REVOKE ALL ON FUNCTION {{requerimientos}} FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+                GRANT EXECUTE ON FUNCTION {{requerimientos}} TO cae_app_runtime;
+                EXECUTE pg_catalog.format('ALTER FUNCTION {{requerimientos}} OWNER TO %I', v_propietario);
+            END;
+            $migracion$;
+            """.ReplaceLineEndings("\n");
+        var up = Funcion(migracion.UpOperations, requerimientos);
+        Regex.Matches(up, Regex.Escape(filtro)).Should().ContainSingle();
+        var participacion = filtro.Replace("EXISTS (SELECT 1", "(SELECT pa", StringComparison.Ordinal);
+        var sinReingreso = SinAnadido(up, "SELECT c.*", $", {participacion} AS participacion");
+        sinReingreso = SinAnadido(sinReingreso, "\"TiposEquivalentesNombres\" text[]",
+            ", \"TratamientoReingreso\" text, \"ReingresoEnUtc\" timestamptz");
+        const string columnas = ", COALESCE((c.participacion).\"TratamientoCorte\", (c.participacion).\"TratamientoReingreso\")::text"
+            + ", COALESCE((c.participacion).\"CorteRequisitosEnUtc\", (c.participacion).\"ReingresoEnUtc\")";
+        sinReingreso = SinAnadido(sinReingreso, "'{}'::text[])", columnas);
+        sinReingreso = SinAnadido(sinReingreso, "'{}'::uuid[], '{}'::text[]", columnas);
+        sinReingreso.Should().Be(restaurada);
+        Funcion(migracion.DownOperations, requerimientos).Should().Be(restaurada);
+    }
+
+    [Fact]
     public void El_carne_sin_Centros_de_baja_parte_del_texto_por_participacion_y_solo_anade_ese_filtro()
     {
         var migracion = new ExcluyeCentrosDeBajaDelCarneTec();
@@ -264,6 +372,43 @@ public class LecturaInboundPorParticipacionTests
         up.Should().Contain(
             "JOIN public.\"Centros\" ce ON ce.\"TenantId\" = c.\"TenantId\" AND ce.\"Id\" = c.\"CentroId\"" + filtro,
             "en la unión excluye el Centro siempre; dentro de otra condición, un contrato con fecha de fin podría saltárselo");
+    }
+
+    [Fact]
+    public void El_carne_parte_de_la_ultima_lectura_por_participacion_y_solo_anade_el_cotejo_de_identidad()
+    {
+        var anterior = SqlDe(new ExcluyeCentrosDeBajaDelCarneTec().UpOperations).Single();
+        var migracion = new ContrastaIdentidadCredencialAcceso();
+        var up = SqlDe(migracion.UpOperations);
+        var down = SqlDe(migracion.DownOperations);
+        down.Should().Equal("DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid);", anterior);
+        up.Should().HaveCount(2);
+        var funcion = Plano(up[1]);
+        funcion.Should().StartWith("CREATE FUNCTION public.app_inbound_tce_coteja_identidad(p_tec uuid, p_centro uuid, p_trabajador uuid, p_evidencia uuid)");
+        var ramas = funcion.Split("ELSIF NOT pg_catalog.current_setting('transaction_read_only')::boolean THEN", StringSplitOptions.None);
+        ramas.Should().HaveCount(2);
+        ramas[0].Should().Contain("IF p_evidencia IS NULL THEN RETURN QUERY").And.NotContain("FOR SHARE");
+        ramas[1].Should().Contain("AND e.\"Id\" = p_evidencia FOR SHARE").And.Contain("FOR SHARE OF t");
+        foreach (var rama in ramas)
+        {
+            Regex.Matches(rama, @"FROM public\.app_inbound_tce_asignaciones_confirmadas\(").Should().ContainSingle();
+            rama.Should().Contain("FROM public.app_inbound_tce_asignaciones_confirmadas(p_tec, p_centro, p_trabajador) a");
+        }
+        var carne = up[0];
+        Regex.Matches(Plano(carne), Regex.Escape(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)))
+            .Should().ContainSingle();
+        const string inicio = "(cr.\"Estado\" = 'Emitida' AND ";
+        const string fin = ") AS disponible";
+        var desde = carne.IndexOf(inicio, StringComparison.Ordinal) + inicio.Length;
+        var hasta = carne.IndexOf(fin, desde, StringComparison.Ordinal);
+        var cotejo = carne[desde..hasta];
+        Plano(cotejo).Should().StartWith(
+            "EXISTS ( SELECT 1 FROM public.\"Trabajadores\" t WHERE t.\"TenantId\" = v_tec AND t.\"Id\" = cr.\"TrabajadorOrigenId\"" +
+            " AND NOT t.\"EstaEliminado\" AND t.\"AnonimizadoEnUtc\" IS NULL AND ")
+            .And.Contain("t.\"Dni\"").And.Contain("cr.\"SujetoDocumentoIdentidad\"");
+        carne.Should().Be(anterior
+            .Replace("(cr.\"Estado\" = 'Emitida') AS disponible", inicio + cotejo + fin, StringComparison.Ordinal)
+            .Replace("AND NOT e.\"EstaEliminado\")", "AND e.\"Estado\" = 'Aceptada' AND NOT e.\"EstaEliminado\")", StringComparison.Ordinal));
     }
 
     [Fact]

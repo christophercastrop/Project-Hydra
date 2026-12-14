@@ -42,6 +42,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,
             EstadoVeredictoTec.Rechazada when veredicto is { EsIncompleto: true } => EstadoRequerimientoTec.Incompleto,
             EstadoVeredictoTec.Rechazada => EstadoRequerimientoTec.Rechazado,
+            _ when f.Estado == EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso => EstadoRequerimientoTec.Rechazado,
             _ when !conDocumento => EstadoRequerimientoTec.PendienteDeSubir,
             _ when entrega == EstadoEntregaTec.LecturaVigente => EstadoRequerimientoTec.PendienteDeValidar,
             _ => EstadoRequerimientoTec.Guardado,

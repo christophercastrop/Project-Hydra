@@ -229,13 +229,17 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         foreach (var centro in centros)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var (contratoId, empresaId, requisitos) in ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy))
+            foreach (var (contratoId, participacion, requisitos) in ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy))
             {
+                var empresaId = participacion.EmpresaContratistaId;
                 foreach (var r in requisitos)
                 {
                     // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
                     // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
-                    if (r.LoCubreLoSubidoSinValidar(tipo => subidosSinValidar.Contains((contratoId, r.TrabajadorOrigenId, tipo))))
+                    // shortcut: el corte usa IndexadoEnUtc, sustituirlo por la subida original antes de alimentar el índice B-21.
+                    if (r.LoCubreLoSubidoSinValidar(tipo =>
+                            subidosSinValidar.TryGetValue((contratoId, r.TrabajadorOrigenId, tipo), out var entrada)
+                            && participacion.AdmiteSubida(entrada)))
                         continue;
 
                     var resultado = r.Valorado.Resultado;
@@ -259,7 +263,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                         pendientes.Add((empresaId, new RequisitoPendienteDto(
                             contratoId, centro.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
                             r.TrabajadorOrigenId, r.TrabajadorNombre, resultado.Estado == EstadoAptitudInbound.EnTolerancia,
-                            r.Valorado.RevelaSalud ? null : resultado.Causa, r.Valorado.RevelaSalud ? null : resultado.Vencimiento)));
+                            r.Valorado.RevelaSalud ? null : r.Valorado.CausaParaMostrar, r.Valorado.RevelaSalud ? null : resultado.Vencimiento)));
                     }
                 }
             }
@@ -292,7 +296,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     /// Contrato, sujeto y tipo de lo que la Empresa contratista subió y espera veredicto en esos contratos (índice B-21). Solo las
     /// entradas pendientes y con tipo del catálogo de este Tenant TCE; los contratos son los visibles que ya recorrió el valorador.
     /// </summary>
-    private async Task<HashSet<(Guid ContratoAccesoId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId)>> SubidosSinValidarAsync(
+    private async Task<Dictionary<(Guid ContratoAccesoId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId), DateTime>> SubidosSinValidarAsync(
         List<Guid> contratoIds, CancellationToken cancellationToken)
     {
         if (contratoIds.Count == 0)
@@ -302,8 +306,9 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
             .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
             .Where(p => contratoIds.Contains(p.ContratoAccesoId))
-            .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value })
+            .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value, p.IndexadoEnUtc })
             .ToListAsync(cancellationToken);
-        return filas.Select(f => (f.ContratoAccesoId, f.TrabajadorOrigenId, f.TipoDocumentoId)).ToHashSet();
+        return filas.GroupBy(f => (f.ContratoAccesoId, f.TrabajadorOrigenId, f.TipoDocumentoId))
+            .ToDictionary(g => g.Key, g => g.Max(f => f.IndexadoEnUtc));
     }
 }

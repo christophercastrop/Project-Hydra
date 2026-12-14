@@ -19,15 +19,16 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// </summary>
 /// <param name="ContratoOrigenAjenoId">El contrato cuyo «No apto» ajeno provoca el estado de la fila; nulo si procede de lo propio.</param>
 /// <param name="ContratoMasReciente">El contrato más reciente que cuenta y donde sale el Trabajador (cita de la proyección restringida).</param>
-/// <param name="IdentidadMasReciente">La evidencia más reciente de ese contrato, de donde salen nombre y documento.</param>
+/// <param name="IdentidadMasReciente">La evidencia Aceptada más reciente de ese contrato, de donde salen nombre y documento.</param>
 /// <param name="Pendientes">
 /// Todos los requisitos que bloquean y no están en Apto en la evaluación que da el estado de la fila (la del contrato escogido), en
 /// el orden de la evaluación: primero los de la Empresa contratista. Los que revelan salud ya van con la causa
 /// <see cref="CausaNoAptitudInbound.NoAcreditado"/> y sin fecha, como el requisito citado en <paramref name="Dto"/>.
 /// </param>
+/// <param name="RequiereReemision">El documento de la credencial Emitida no coincide o falta una ficha vigente del Trabajador.</param>
 internal sealed record AptitudTrabajadorEvaluada(
     AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente,
-    IReadOnlyList<RequisitoPendienteEvaluado> Pendientes);
+    IReadOnlyList<RequisitoPendienteEvaluado> Pendientes, bool RequiereReemision = false);
 
 /// <summary>
 /// Un requisito que bloquea y no está en Apto (AF-05b, decisión D-1). Sin contenido clínico: en uno que revela salud la causa es
@@ -103,7 +104,7 @@ internal sealed class EvaluadorAptitudInbound(
     /// <param name="centroId">El Centro.</param>
     /// <param name="trabajadorId">
     /// Si se indica, solo se evalúa a ese Trabajador (el de <c>TrabajadorOrigenId</c> de sus evidencias); su resultado es el mismo
-    /// que con toda la lista. Si no tiene evidencia en un contrato que cuenta del Centro, no sale (hueco 1 del handler).
+    /// que con toda la lista. Si no tiene evidencia Aceptada en un contrato que cuenta del Centro, no sale (hueco 1 del handler).
     /// </param>
     /// <param name="alcance">Qué acota los contratos; por defecto, la cartera del actor.</param>
     /// <param name="dia">
@@ -168,8 +169,9 @@ internal sealed class EvaluadorAptitudInbound(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, ignorarInicioDelContrato: false,
             cancellationToken);
 
+        var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         var evidencias = await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
-            contratosContext, evidenciasDelCentro, centroId, trabajadorId, cancellationToken);
+            contratosContext, evidenciasDelCentro, centroId, trabajadorId, cancellationToken, reemisiones);
 
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);
@@ -177,8 +179,9 @@ internal sealed class EvaluadorAptitudInbound(
         var empresasCitadas = new Dictionary<(Guid Trabajador, Guid Contrato), Guid>();
         var empresasPorTrabajador = new Dictionary<Guid, List<Guid>>();
         // Los contratos van del más reciente al más antiguo: el primero en el que sale un Trabajador es el más reciente que cuenta.
-        // Junto con la identidad (nombre y documento) que trae su evidencia más reciente: la proyección restringida cita ese contrato.
+        // La proyección restringida cita ese contrato y su evidencia Aceptada más reciente.
         var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, EvidenciaInbound Identidad)>();
+        var bloqueosSinIdentidad = new List<(Guid Trabajador, Guid Origen, ContratoAcceso Contrato, Guid Empresa, List<RequisitoValorado> Requisitos)>();
         foreach (var contrato in contratos)
         {
             // Solo las capas que alcanzan a este contrato (CA-1, en el valorador): las exigencias de otro Cliente empresarial con
@@ -195,19 +198,30 @@ internal sealed class EvaluadorAptitudInbound(
 
                 var evaluadasEmpresa = ValoradorRequisitoInbound.Evaluar(
                     exigidosEmpresa, delTenantTec.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
-                    SujetoDelRequisitoInbound.EmpresaContratista);
+                    SujetoDelRequisitoInbound.EmpresaContratista, participacion: participacion);
 
                 foreach (var porTrabajador in delTenantTec.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
                 {
                     var propias = porTrabajador.ToList();
+                    // Solo una Aceptada identifica al Trabajador en este contrato. Las rechazadas siguen en la valoración
+                    // de los requisitos para distinguir el rechazo de la falta de documento.
+                    var identidad = propias.Where(EvidenciasInboundProyeccion.EstaAceptada)
+                        .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault();
                     // Los «No apto» Aceptados de los demás contratos visibles del Centro (cuenten o no) se suman a lo propio; nunca una
                     // acreditación positiva. Los del propio contrato ya están en `propias`.
                     var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
                     var evaluadas = evaluadasEmpresa.Concat(
                         ValoradorRequisitoInbound.Evaluar(
                             exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                            SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet())).ToList();
-                    var identidad = propias.OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).First();
+                            SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet(), participacion)).ToList();
+                    if (identidad is null)
+                    {
+                        // Una rechazada nunca da fila. Si el mismo Trabajador sí está acreditado en otro contrato
+                        // del Centro, perder la última Aceptada aquí tampoco puede levantar un bloqueo.
+                        if (evaluadas.Any(e => e.Resultado.Estado > EstadoAptitudInbound.Apto))
+                            bloqueosSinIdentidad.Add((porTrabajador.Key, delTenantTec.Key, contrato, participacion.EmpresaContratistaId, evaluadas));
+                        continue;
+                    }
                     identidades[(porTrabajador.Key, contrato.Id)] = identidad;
                     empresasCitadas[(porTrabajador.Key, contrato.Id)] = participacion.EmpresaContratistaId;
                     var fila = Resumir(porTrabajador.Key, identidad, contrato, participacion.EmpresaContratistaId, evaluadas, hoy);
@@ -228,14 +242,40 @@ internal sealed class EvaluadorAptitudInbound(
             }
         }
 
-        var trabajadores = filas
-            .Select(par => new AptitudTrabajadorEvaluada(
-                par.Value.Dto with { EmpresasContratistaIds = empresasPorTrabajador[par.Key] },
-                par.Value.ContratoOrigenAjenoId,
-                masRecientePorTrabajador[par.Key].Contrato,
-                masRecientePorTrabajador[par.Key].Identidad,
-                par.Value.Pendientes))
-            .ToList();
+        foreach (var bloqueo in bloqueosSinIdentidad)
+        {
+            if (!masRecientePorTrabajador.TryGetValue(bloqueo.Trabajador, out var acreditada)
+                || acreditada.Identidad.TenantOrigenId != bloqueo.Origen)
+                continue;
+
+            var fila = Resumir(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa, bloqueo.Requisitos, hoy);
+            if (fila.Dto.Estado <= filas[bloqueo.Trabajador].Dto.Estado)
+                continue;
+
+            filas[bloqueo.Trabajador] = fila;
+            identidades[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = acreditada.Identidad;
+            empresasCitadas[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = bloqueo.Empresa;
+            if (!empresasPorTrabajador[bloqueo.Trabajador].Contains(bloqueo.Empresa))
+                empresasPorTrabajador[bloqueo.Trabajador].Add(bloqueo.Empresa);
+        }
+
+        var trabajadores = filas.Select(par =>
+        {
+            var reciente = masRecientePorTrabajador[par.Key];
+            var dto = par.Value.Dto with { EmpresasContratistaIds = empresasPorTrabajador[par.Key] };
+            var reemitir = reemisiones.Contains((reciente.Identidad.TenantOrigenId, par.Key, dto.ContratoAccesoId));
+            if (reemitir && dto.Estado != EstadoAptitudInbound.NoApto)
+                dto = dto with
+                {
+                    Estado = EstadoAptitudInbound.NoApto,
+                    Causa = CausaNoAptitudInbound.RequiereReemision,
+                    Requisito = null,
+                    SujetoDelRequisito = null,
+                    FechaVencimiento = null,
+                };
+            return new AptitudTrabajadorEvaluada(dto, par.Value.ContratoOrigenAjenoId, reciente.Contrato, reciente.Identidad,
+                par.Value.Pendientes, reemitir);
+        }).ToList();
         return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades, empresasCitadas);
     }
 
@@ -258,7 +298,7 @@ internal sealed class EvaluadorAptitudInbound(
         // causa y sin fecha), para que la causa no delate la conclusión médica.
         var ocultaCausa = estado == EstadoAptitudInbound.NoApto && peor!.RevelaSalud;
         var causa = estado != EstadoAptitudInbound.NoApto ? null
-            : ocultaCausa ? CausaNoAptitudInbound.NoAcreditado : peor!.Resultado.Causa;
+            : ocultaCausa ? CausaNoAptitudInbound.NoAcreditado : peor!.CausaParaMostrar;
         var fecha = peor is null ? proximo : ocultaCausa ? null : peor.Resultado.Vencimiento;
 
         // El estado de la fila depende de un «No apto» ajeno solo si todo lo que lo fija lo cumple (si otro requisito, o la
@@ -273,7 +313,7 @@ internal sealed class EvaluadorAptitudInbound(
             .Where(e => e.Resultado.Estado != EstadoAptitudInbound.Apto)
             .Select(e => new RequisitoPendienteEvaluado(
                 e.Nombre, e.Sujeto, e.Resultado.Estado,
-                e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.Resultado.Causa,
+                e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.CausaParaMostrar,
                 e.RevelaSalud ? null : e.Resultado.Vencimiento,
                 e.RevelaSalud, e.HayRechazada))
             .ToList();

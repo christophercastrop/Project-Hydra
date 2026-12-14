@@ -105,7 +105,7 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
 
 /// <summary>
 /// Las mismas comprobaciones que <see cref="RegistrarEvidenciaInboundCommandHandler"/>, en el mismo orden y con los mismos
-/// errores (capacidad, cartera, D-12.2, una evidencia por par, autorización vigente, D-12, fechas vistas, ámbito del tipo),
+/// errores (capacidad, cartera, D-12.2, registro del original, autorización vigente, D-12, fechas vistas, ámbito del tipo),
 /// más una: un solo veredicto en ventana por par. Lee el binario del original para guardar su huella (la que comprobará la
 /// materialización) y no copia nada. La comprobación final y el alta van con el Documento original bloqueado
 /// (<see cref="ISerializacionFechasDocumentoOriginal"/>, FOR UPDATE), el mismo bloqueo que toma el registro firme: un
@@ -156,8 +156,12 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         if (tenantContratista is not { } tenantOrigen)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.NoEncontrada);
 
-        if (await ErrorDelParAsync(request, cancellationToken) is { } errorDelPar)
-            return Result.Fallo<OriginalPreparado>(errorDelPar);
+        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+            request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
+        if (previo.Cerrado)
+            return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.YaRegistrada);
+        if (await EnVentanaAsync(request, cancellationToken))
+            return Result.Fallo<OriginalPreparado>(VeredictoInboundErrores.EnVentana);
 
         var tipo = await tiposContext.TiposDocumento
             .Where(t => t.Id == request.TipoDocumentoId && !t.Archivado)
@@ -174,6 +178,9 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             .FirstOrDefault(d => d.DocumentoId == request.DocumentoOrigenId);
         if (original is null)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.NoEncontrada);
+
+        if (previo.ImpideRegistro(original.SubidoUtc))
+            return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.YaRegistrada);
 
         // D-12: nadie valida la versión que subió él mismo. Rechazar no se bloquea.
         if (request.Rechazo is null && original.SubidoPorQuienLee)
@@ -227,7 +234,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             {
                 if (listado is null || bloqueado is null)
                     return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
-                if (await ErrorDelParAsync(request, ct) is { } error)
+                if (await ErrorDelParAsync(request, listado.SubidoUtc, ct) is { } error)
                     return Result.Fallo<Guid>(error);
                 if (!bloqueado.CoincidenCon(listado)
                     || !request.FechasVistas.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
@@ -247,18 +254,20 @@ public partial class RegistrarVeredictoInboundCommandHandler(
             }, cancellationToken);
     }
 
-    // Una evidencia por par y un veredicto en ventana por par (el índice único de la base lo repite).
-    private async Task<Error?> ErrorDelParAsync(RegistrarVeredictoInboundCommand request, CancellationToken ct)
+    // La revalidación tampoco puede solaparse con un veredicto en ventana.
+    private async Task<Error?> ErrorDelParAsync(RegistrarVeredictoInboundCommand request, DateTime subida, CancellationToken ct)
     {
-        if (await evidenciasContext.EvidenciasInbound.AnyAsync(
-                e => e.ContratoAccesoId == request.ContratoAccesoId && e.DocumentoOrigenId == request.DocumentoOrigenId, ct))
+        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+            request.ContratoAccesoId, request.DocumentoOrigenId, ct);
+        if (previo.ImpideRegistro(subida))
             return EvidenciaInboundErrores.YaRegistrada;
-        return await veredictosContext.VeredictosInbound.AnyAsync(
-                v => v.ContratoAccesoId == request.ContratoAccesoId && v.DocumentoOrigenId == request.DocumentoOrigenId
-                    && v.Estado == EstadoVeredictoInbound.EnVentana, ct)
-            ? VeredictoInboundErrores.EnVentana
-            : null;
+        return await EnVentanaAsync(request, ct) ? VeredictoInboundErrores.EnVentana : null;
     }
+
+    private Task<bool> EnVentanaAsync(RegistrarVeredictoInboundCommand request, CancellationToken ct) =>
+        veredictosContext.VeredictosInbound.AnyAsync(
+            v => v.ContratoAccesoId == request.ContratoAccesoId && v.DocumentoOrigenId == request.DocumentoOrigenId
+                && v.Estado == EstadoVeredictoInbound.EnVentana, ct);
 }
 
 /// <summary>

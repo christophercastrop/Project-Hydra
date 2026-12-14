@@ -287,6 +287,20 @@ public class DocumentacionPendientePantallaTests : BunitContext
         celda.Should().Contain("1 documento obligatorio").And.NotContain("tolerancia");
     }
 
+    [Theory]
+    [InlineData(CausaNoAptitudInbound.Rechazado, "Rechazado hasta validar una nueva aportación")]
+    [InlineData(CausaNoAptitudInbound.PendienteDeSubir, "Sin nueva documentación validada")]
+    public async Task El_detalle_del_reingreso_no_presupone_que_falte_la_subida(CausaNoAptitudInbound causa, string estado)
+    {
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
+            [Pendiente("Póliza de responsabilidad civil", PolizaId, causa: causa)]));
+        var cut = Cargada();
+
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
+
+        cut.Find("tr[data-detalle]").TextContent.Should().Contain(estado).And.NotContain("Pendiente de subir");
+    }
+
     [Fact]
     public async Task Los_pendientes_en_tolerancia_y_sin_causa_se_dicen_sin_inventar_un_motivo()
     {

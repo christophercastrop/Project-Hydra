@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -88,6 +89,86 @@ public partial class ComprobarCredencialTests
     }
 
     // ---------------------------------------------------------------- Proyección de portería
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, null, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoRequisitoPendiente.PendienteDeSubir, 1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoRequisitoPendiente.PendienteDeSubir, 2)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoRequisitoPendiente.Rechazado, 3)]
+    public async Task Porteria_aplica_la_eleccion_sin_revelar_la_conclusion_medica(
+        TratamientoRequisitosReingreso tratamiento, EstadoRequisitoPendiente? pendiente, int reincorporaciones)
+    {
+        var hoy = new DateOnly(2026, 11, 17);
+        var ultima = Ahora.UtcDateTime.AddHours(-1);
+        var corte = reincorporaciones == 1 ? ultima : ultima.AddDays(-2);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-6));
+        void Volver(TratamientoRequisitosReingreso eleccion, DateTime instante)
+        {
+            var alta = DateOnly.FromDateTime(instante);
+            _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, alta.AddDays(-1), _portero, instante.AddDays(-1));
+            _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, alta, eleccion, _portero, instante);
+        }
+
+        if (reincorporaciones == 3)
+            Volver(TratamientoRequisitosReingreso.Conservar, corte.AddDays(-2));
+        Volver(tratamiento, corte);
+        if (reincorporaciones > 1)
+            Volver(TratamientoRequisitosReingreso.Conservar, ultima);
+
+        Dar(_formacion, hoy.AddMonths(-1), subida: corte.AddDays(-2));
+        Dar(_aptitud, hoy, ConclusionAptitud.Apto, subida: corte.AddMinutes(1));
+
+        var dto = await ComprobarOk(Token());
+        dto.Resultado.Should().Be(pendiente is null
+            ? ResultadoComprobacionCredencial.Autorizado : ResultadoComprobacionCredencial.NoAutorizado);
+        if (pendiente is not null)
+            dto.RequisitosPendientes.Should().ContainSingle().Which.Estado.Should().Be(pendiente);
+
+        Dar(_formacion, hoy, subida: corte.AddMinutes(2));
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        Dar(_aptitud, hoy.AddMonths(-1), ConclusionAptitud.NoApto, subida: corte.AddDays(-2));
+        var bloqueada = await ComprobarOk(Token());
+        bloqueada.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        bloqueada.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_documento_corregido_impide_otra_entrada_y_permite_cerrar_la_anterior()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        _contratos.Credenciales = _credenciales.Filas;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+
+        var dto = await ComprobarOk(token);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequiereReemision.Should().BeTrue();
+        dto.DocumentoIdentidad.Should().Be("****678Z");
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task La_unica_evidencia_rechazada_no_da_identidad_aunque_no_haya_requisitos_bloqueantes()
+    {
+        _plantillas.Plantillas.Clear();
+        var evidencia = Dar(_formacion, new DateOnly(2026, 6, 1));
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(token);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequiereReemision.Should().BeFalse();
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+    }
 
     [Fact]
     public async Task La_porteria_con_todo_en_regla_ve_Autorizado_con_nombre_DNI_parcial_Empresa_y_fecha_maxima()
@@ -240,6 +321,23 @@ public partial class ComprobarCredencialTests
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         dto.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Porteria_muestra_el_rechazo_del_segundo_contrato_con_la_identidad_acreditada_en_el_primero()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(Token());
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.EmpresaContratistaId.Should().Be(otro.EmpresaContratistaId);
+        dto.RequisitosPendientes.Should().Contain(p => p.Estado == EstadoRequisitoPendiente.Rechazado);
     }
 
     [Fact]
@@ -761,7 +859,8 @@ public partial class ComprobarCredencialTests
     }
 
     private EvidenciaInbound Dar(
-        TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateOnly? venc = null, ContratoAcceso? contrato = null)
+        TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateOnly? venc = null, ContratoAcceso? contrato = null,
+        DateTime? subida = null)
     {
         var deEmpresa = tipo.AmbitoAplicacion == AmbitoAplicacion.Empresa;
         var evidencia = EvidenciaInbound.Registrar(
@@ -771,7 +870,7 @@ public partial class ComprobarCredencialTests
                 deEmpresa ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
-            Guid.NewGuid(), Ahora.UtcDateTime);
+            Guid.NewGuid(), Ahora.UtcDateTime, subida);
         _evidencias.Add(evidencia);
         if (!deEmpresa)
             _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, _trabajador);

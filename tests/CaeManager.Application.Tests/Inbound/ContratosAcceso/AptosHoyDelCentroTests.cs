@@ -364,7 +364,7 @@ public class AptosHoyDelCentroTests
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
         rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
 
-        var fila = (await Consultar()).Should().ContainSingle("quien solo tiene evidencia rechazada sigue saliendo, como NoApto").Subject;
+        var fila = (await Consultar()).Should().ContainSingle("la aptitud aceptada identifica a la persona y la formación sigue pendiente").Subject;
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Requisito.Should().Be(_formacion.Nombre);
         fila.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);

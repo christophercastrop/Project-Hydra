@@ -223,6 +223,75 @@ public class CaducidadesInboundTests
     }
 
     [Fact]
+    public async Task Una_conclusion_anterior_al_corte_protege_el_requisito_sin_acreditarlo_ni_permitir_tolerancia()
+    {
+        Encender(ModoCadena.Activa);
+        var corte = AhoraUtc.AddHours(-1);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-2));
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, Hoy.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, Hoy, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        var tipo = Tipo("Certificado", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(tipo, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 5);
+        var trabajador = Guid.NewGuid();
+        Dar(tipo, venc: Hoy.AddDays(10), conclusion: ConclusionAptitud.Apto, trabajador: trabajador, subida: corte.AddDays(-2));
+        Dar(tipo, venc: Hoy.AddDays(-1), trabajador: trabajador, subida: corte.AddMinutes(1));
+
+        var evidencias = new EvidenciasQueryContextFalso(_evidencias, _confirmadas);
+        var contrato = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, evidencias,
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
+            evidencias.EvidenciasDeTrabajadoresParaCaducidades(Hoy), CancellationToken.None)).Single();
+        var valorado = contrato.Requisitos.Single(r => r.TipoDocumentoId == tipo.Id).Valorado;
+        valorado.RevelaSalud.Should().BeTrue();
+        valorado.Resultado.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        await Emitir();
+        _bandeja.Registrados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    public async Task Solo_avisa_del_vencimiento_que_acredita_tras_la_reincorporacion(TratamientoRequisitosReingreso tratamiento)
+    {
+        Encender(ModoCadena.Activa);
+        var corte = AhoraUtc.AddHours(-1);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-2));
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, Hoy.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, Hoy, tratamiento, _usuario, corte);
+        Dar(_seguro, venc: Hoy.AddDays(7), subida: corte.AddDays(-2));
+        await Emitir();
+        _bandeja.Registrados.Should().HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
+
+        Dar(_seguro, venc: Hoy.AddDays(15), subida: corte.AddMinutes(1));
+        await Emitir();
+        _bandeja.Registrados.Select(r => r.Evento).OfType<DocumentoPorVencer>()
+            .Should().Contain(r => r.Vencimiento == Hoy.AddDays(15));
+    }
+
+    [Fact]
+    public async Task Tras_el_reingreso_solo_avisa_de_la_subida_posterior_con_asignacion_confirmada()
+    {
+        Encender(ModoCadena.Activa);
+        var corte = AhoraUtc.AddHours(-1);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-2));
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, Hoy.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, Hoy, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        var curso = Tipo("Curso", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(curso, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var confirmado = Guid.NewGuid();
+        Dar(curso, venc: Hoy.AddDays(7), trabajador: Guid.NewGuid(), subida: corte.AddDays(-2));
+        Dar(curso, venc: Hoy.AddDays(10), trabajador: Guid.NewGuid(), subida: corte.AddMinutes(1), confirmada: false);
+        Dar(curso, venc: Hoy.AddDays(15), trabajador: confirmado, subida: corte.AddMinutes(1));
+
+        await Emitir();
+
+        var aviso = _bandeja.Registrados.Should().ContainSingle().Subject.Evento.Should().BeOfType<DocumentoPorVencer>().Subject;
+        aviso.TrabajadorOrigenId.Should().Be(confirmado);
+        aviso.Vencimiento.Should().Be(Hoy.AddDays(15));
+    }
+
+    [Fact]
     public async Task Solo_emiten_la_Empresa_y_la_evidencia_confirmada_del_contrato_aun_exigible()
     {
         Encender(ModoCadena.SoloProponer);
@@ -813,7 +882,7 @@ public class CaducidadesInboundTests
 
     private void Dar(
         TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
-        Guid? trabajador = null, ContratoAcceso? contrato = null, bool confirmada = true)
+        Guid? trabajador = null, ContratoAcceso? contrato = null, DateTime? subida = null, bool confirmada = true)
     {
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
@@ -821,7 +890,7 @@ public class CaducidadesInboundTests
                 trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
-            _usuario, AhoraUtc));
+            _usuario, AhoraUtc, subida));
         if (trabajador is not null && confirmada)
             _confirmadas.Add(_evidencias[^1].Id);
     }
