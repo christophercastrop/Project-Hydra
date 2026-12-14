@@ -19,6 +19,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -820,11 +821,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         await using var propietario = Contexto(_tceY.Id);
         var comandos = propietario.GetService<IMigrationsSqlGenerator>().Generate(operaciones);
-        comandos.Should().OnlyContain(c => !c.TransactionSuppressed);
-        await using var transaccion = await propietario.Database.BeginTransactionAsync();
-        foreach (var comando in comandos)
-            await propietario.Database.ExecuteSqlRawAsync(comando.CommandText);
-        await transaccion.CommitAsync();
+        await propietario.GetService<IMigrationCommandExecutor>()
+            .ExecuteNonQueryAsync(comandos, propietario.GetService<IRelationalConnection>());
     }
 
     private sealed class ActorAvisos(ActorAuditoria actor) : IActorAuditoria
