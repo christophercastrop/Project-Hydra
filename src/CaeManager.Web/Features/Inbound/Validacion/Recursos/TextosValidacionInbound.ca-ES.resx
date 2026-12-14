@@ -60,6 +60,9 @@
   <data name="ExplicaCorreccion" xml:space="preserve">
     <value>Explica què ha de corregir l'Empresa contractista.</value>
   </data>
+  <data name="ContadorExplicacion" xml:space="preserve">
+    <value>{0} de {1} caràcters.</value>
+  </data>
   <data name="ExplicacionLarga" xml:space="preserve">
     <value>L'explicació no pot superar {0} caràcters.</value>
   </data>
@@ -259,7 +262,7 @@
     <value>Què ha de corregir (ho veurà l'Empresa contractista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>Marcar com a incomplet requereix un veredicte previ. En aquests certificats només es registra la conclusió d'aptitud.</value>
+    <value>En aquests certificats només es registra la conclusió d'aptitud. Per això no es poden marcar com a incomplets.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Tria què falta a la llista.</value>

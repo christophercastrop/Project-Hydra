@@ -52,26 +52,48 @@ public class CausaRechazoEvidenciaInboundTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Incompleto_no_se_materializa_con_un_veredicto_deshecho_o_de_otro_documento(bool deshecho)
+    [InlineData("Contrato")]
+    [InlineData("TenantOrigen")]
+    [InlineData("Tipo")]
+    [InlineData("Autor")]
+    [InlineData("Huella")]
+    [InlineData("Emision")]
+    [InlineData("Vencimiento")]
+    [InlineData("SoloConclusion")]
+    [InlineData("Documento")]
+    [InlineData("Estado")]
+    public void Incompleto_no_se_materializa_si_el_veredicto_no_corresponde_o_esta_deshecho(string diferencia)
     {
         var ahora = DateTime.UtcNow;
         var emision = new DateOnly(2026, 3, 1);
+        var vencimiento = emision.AddYears(1);
         var autor = Guid.NewGuid();
+        var tipo = Guid.NewGuid();
         var origen = new EvidenciaInbound.Procedencia(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var objeto = new VeredictoInbound.Objeto(origen.ContratoAccesoId, origen.TenantOrigenId,
-            deshecho ? origen.DocumentoOrigenId : Guid.NewGuid(), new string('a', 64), Guid.NewGuid(), emision, null);
+        // En solo conclusión ambas huellas son nulas para que la comparación de huellas no oculte la de aptitud.
+        var soloConclusion = diferencia == "SoloConclusion";
+        var archivo = soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado("copia.pdf", new string('a', 64));
+        var objeto = new VeredictoInbound.Objeto(
+            diferencia == "Contrato" ? Guid.NewGuid() : origen.ContratoAccesoId,
+            diferencia == "TenantOrigen" ? Guid.NewGuid() : origen.TenantOrigenId,
+            diferencia == "Documento" ? Guid.NewGuid() : origen.DocumentoOrigenId,
+            diferencia == "Huella" ? new string('b', 64) : archivo?.HuellaSha256,
+            diferencia == "Tipo" ? Guid.NewGuid() : tipo,
+            diferencia == "Emision" ? emision.AddDays(1) : emision,
+            diferencia == "Vencimiento" ? vencimiento.AddDays(1) : vencimiento);
         var veredicto = VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual,
-            CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.", autor, ahora);
-        if (deshecho)
+            CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.",
+            diferencia == "Autor" ? Guid.NewGuid() : autor, ahora);
+        if (diferencia == "Estado")
             veredicto.Deshacer(autor, ahora);
 
-        var registrar = () => EvidenciaInbound.Registrar(origen, objeto.TipoDocumentoId,
-            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), emision, null, false, null,
-            new EvidenciaInbound.ArchivoCopiado("copia.pdf", objeto.HuellaOriginalSha256!), autor, ahora.AddSeconds(11), veredicto);
+        var registrar = () => EvidenciaInbound.Registrar(origen, tipo,
+            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), emision, vencimiento,
+            soloConclusion, soloConclusion ? ConclusionAptitud.Apto : null, archivo, autor, ahora.AddSeconds(11), veredicto);
 
-        registrar.Should().Throw<InvalidOperationException>();
+        registrar.Should().Throw<InvalidOperationException>().WithMessage(diferencia == "Estado"
+            ? "Solo un veredicto en su ventana se materializa."
+            : "La evidencia no corresponde al veredicto previo.");
         veredicto.EvidenciaId.Should().BeNull();
     }
 

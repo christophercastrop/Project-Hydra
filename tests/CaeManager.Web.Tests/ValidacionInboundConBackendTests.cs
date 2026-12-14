@@ -312,7 +312,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("aria-describedby").Should().Be("vd-incompleto-no-disponible");
         var motivo = cut.Find("#vd-incompleto-no-disponible").TextContent;
-        motivo.Should().StartWith("Marcar incompleto requiere un veredicto previo.");
+        motivo.Should().Be("En estos certificados solo se registra la conclusión de aptitud. Por eso no se pueden marcar como incompletos.");
 
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(
@@ -339,20 +339,39 @@ public class ValidacionInboundConBackendTests : BunitContext
         teclas.Contains("I").Should().Be(!soloConclusion);
     }
 
-    [Fact]
-    public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida()
+    [Theory]
+    [InlineData(true, "Lo subiste tú: lo valida otra persona.")]
+    [InlineData(false, "Selecciona la conclusión del certificado")]
+    public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida(bool propio, string ayuda)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
-        _mediador.Cola[1] = _mediador.Cola[1] with { SoloConclusionAptitud = true, SubidoPorQuienValida = true };
+        _mediador.Cola[1] = _mediador.Cola[1] with { SoloConclusionAptitud = true, SubidoPorQuienValida = propio };
         var cut = Detalle(DocA);
         cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.NoApto));
 
         cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
 
         cut.Find("#vd-conclusion").GetAttribute("value").Should().BeNullOrEmpty();
-        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
+        cut.Find("#vd-conclusion").HasAttribute("disabled").Should().Be(propio);
+        cut.Find(".vd-ayuda").TextContent.Should().Be(ayuda);
+        cut.Find("#vd-conclusion option").TextContent.Should().Be(propio ? "—" : ayuda);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Una_fecha_invalida_impide_elegir_la_conclusion_hasta_corregirla()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        void CambiarVencimiento(string fecha) => cut.FindAll("section.vd-bloque input.campo-fecha-input").Last().Input(fecha);
+
+        CambiarVencimiento("01/02/2026");
+        cut.Find(".vd-ayuda").TextContent.Should().Be("Corrige la fecha para poder validar.");
+        cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeTrue();
+
+        CambiarVencimiento("01/03/2027");
+        cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
@@ -464,6 +483,29 @@ public class ValidacionInboundConBackendTests : BunitContext
         comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.CaducadoAlPresentar, "La fecha de emisión es de 2019."));
         comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
         cut.Markup.Should().Contain("Deshacer (");
+    }
+
+    [Fact]
+    public void Cambiar_la_falta_recalcula_el_limite_sin_recortar_la_explicacion_y_Otro_la_guarda_sin_prefijo()
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Marcar incompleto");
+        cut.Find("select").Change("Otro");
+        var maximo = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion;
+        var explicacion = new string('a', maximo);
+        cut.Find("#vd-explicacion-incompleto").Input(explicacion);
+        cut.Find("#vd-limite-incompleto").TextContent.Trim().Should().Be($"{maximo} de {maximo} caracteres.");
+
+        cut.Find("select").Change("Falta un anexo");
+        var limite = maximo - "Falta un anexo. ".Length;
+        cut.Find("#vd-limite-incompleto").TextContent.Should().Contain($"{maximo} de {limite} caracteres.")
+            .And.Contain($"La explicación no puede superar {limite} caracteres.");
+        Pulsar(cut, "Marcar incompleto");
+        _mediador.Comandos.Should().BeEmpty();
+
+        cut.Find("select").Change("Otro");
+        Pulsar(cut, "Marcar incompleto");
+        _mediador.Comandos.Should().ContainSingle().Which.Rechazo!.Motivo.Should().Be(explicacion);
     }
 
     [Theory]
@@ -578,6 +620,22 @@ public class ValidacionInboundConBackendTests : BunitContext
         {
             System.Globalization.CultureInfo.CurrentUICulture = culturaPrevia;
         }
+    }
+
+    [Fact]
+    public void Bajo_impersonacion_el_certificado_no_ofrece_rechazar_en_el_mensaje_de_bloqueo()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
+        var cut = Detalle(DocA);
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
+
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Transcripciones.Should().ContainSingle();
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
+            .Should().Contain("Mientras actúas en nombre de otro usuario no se puede validar.");
     }
 
     [Fact]
