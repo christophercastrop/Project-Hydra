@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+
 namespace CaeManager.Application.Plataforma;
 
 public sealed record ObjetivoDeConcesion
@@ -11,6 +13,8 @@ public sealed record CuentaDePlataforma
 {
     public required Guid Id { get; init; }
     public required Guid TenantId { get; init; }
+    public required bool Activada { get; init; }
+    public required string? Rol { get; init; }
     public required string Nombre { get; init; }
 }
 
@@ -24,5 +28,20 @@ public interface IConcesionesAprovisionamientoQueryContext : IPlataformaQueryCon
 {
     IQueryable<ObjetivoDeConcesion> ObjetivosDeConcesion { get; }
     IQueryable<CuentaDePlataforma> CuentasActivas { get; }
+    Task<Dictionary<Guid, string>> NombresDeBeneficiariosAsync(
+        Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken);
     IQueryable<OrganizacionObjetivo> OrganizacionesObjetivo { get; }
+}
+
+internal static class CuentasDeAprovisionamiento
+{
+    // El selector y el comando comprueban la misma cuenta en origen. El rol efectivo
+    // se vuelve a comprobar al abrir la Sesión Privilegiada.
+    internal static IQueryable<CuentaDePlataforma> BeneficiariasDeAprovisionamiento(
+        this IConcesionesAprovisionamientoQueryContext contexto, Guid origen)
+    {
+        var roles = AutorizacionEscrituraBehavior<object, object>.RolesConEscritura;
+        return contexto.CuentasActivas.Where(c => c.TenantId == origen && c.Activada
+            && c.Rol != null && roles.Contains(c.Rol));
+    }
 }

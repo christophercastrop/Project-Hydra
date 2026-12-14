@@ -43,6 +43,7 @@ public partial class AbrirAprovisionamiento
     private string? MensajeApertura => ErrorSoporte switch
     {
         null or "" => null,
+        "Autorizacion.SoloLectura" => Textos["AperturaRol"].Value,
         "SesionPrivilegiada.SinDobleFactor" => Textos["AperturaDobleFactor"].Value,
         "SesionPrivilegiada.TotpNoVerificado" => Textos["AperturaTotp"].Value,
         _ => Textos["AperturaError"].Value

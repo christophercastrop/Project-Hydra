@@ -604,15 +604,29 @@ public partial class CaeManagerDbContext(
         get
         {
             var limite = DateTimeOffset.UtcNow.Add(ApplicationUser.UmbralDeCuentaDesactivada);
-            return Users.Where(u => u.FechaBajaUtc == null && (u.LockoutEnd == null || u.LockoutEnd <= limite))
-                .Select(u => new CaeManager.Application.Plataforma.CuentaDePlataforma
-                {
-                    Id = u.Id,
-                    TenantId = u.TenantId,
-                    Nombre = u.UserName ?? u.NombreCompleto
-                });
+            // Como en el directorio, el rol de origen debe ser inequívoco. La activación
+            // admite también el acceso externo sin contraseña local.
+            return from u in Users
+                   join ur in UserRoles on u.Id equals ur.UserId
+                   join r in Roles on ur.RoleId equals r.Id
+                   where u.FechaBajaUtc == null && (u.LockoutEnd == null || u.LockoutEnd <= limite)
+                       && !UserRoles.Any(otro => otro.UserId == u.Id && otro.RoleId != ur.RoleId)
+                   select new CaeManager.Application.Plataforma.CuentaDePlataforma
+                   {
+                       Id = u.Id,
+                       TenantId = u.TenantId,
+                       Nombre = u.UserName ?? u.NombreCompleto,
+                       Activada = !string.IsNullOrEmpty(u.PasswordHash) || UserLogins.Any(l => l.UserId == u.Id),
+                       Rol = r.Name
+                   };
         }
     }
+
+    Task<Dictionary<Guid, string>> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.NombresDeBeneficiariosAsync(
+        Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken) =>
+        Users.Where(u => u.TenantId == tenantOrigenId && beneficiarios.Contains(u.Id))
+            .Select(u => new { u.Id, Nombre = u.UserName ?? u.NombreCompleto })
+            .ToDictionaryAsync(u => u.Id, u => u.Nombre, cancellationToken);
 
     IQueryable<CaeManager.Application.Plataforma.OrganizacionObjetivo> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.OrganizacionesObjetivo =>
         Tenants.Select(t => new CaeManager.Application.Plataforma.OrganizacionObjetivo { Id = t.Id, Nombre = t.Nombre });

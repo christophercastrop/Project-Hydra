@@ -20,7 +20,8 @@ namespace CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 ///
 /// <para>
 /// <b>CIF del Tenant propietario</b> (DN-1, decisión de Chris del 2026-12-05, opción 1): al marcarlo, el Actor de Plataforma
-/// TALVEG declara el CIF o NIF del Tenant propietario, que teclea y verifica él, y el comando lo escribe en
+/// TALVEG verifica y declara el CIF o NIF del Tenant propietario. El comando exige que coincida, tras normalizarlo,
+/// con el de la única Empresa propia viva del Tenant objetivo antes de marcarlo y escribirlo en
 /// <c>CifsPropietarioTenant</c>, la fila por la que un contrato de acceso se vincula después al Tenant TEC por su CIF. Marca y
 /// CIF van en una sola transacción (<see cref="ITransaccionDeComando"/>): si el CIF ya consta como el de otro Tenant
 /// propietario (índice único de <c>Cif</c>, DM-5) o este Tenant ya tiene uno declarado, el comando falla y no guarda nada, ni
@@ -69,6 +70,10 @@ public static class ErroresMarcarParticipanteTec
 
     public static readonly Error CifNoValido = Error.Crear(
         "ParticipanteTec.CifNoValido", "Indica un CIF o NIF válido de la organización.");
+
+    public static readonly Error CifNoCoincideConEmpresaPropia = Error.Crear(
+        "ParticipanteTec.CifNoCoincideConEmpresaPropia",
+        "Comprueba que la organización tenga una sola empresa propia activa y que el CIF o NIF coincida con el de su ficha.");
 
     public static readonly Error CifYaDeclarado = Error.Crear(
         "ParticipanteTec.CifYaDeclarado",
@@ -119,13 +124,16 @@ public class MarcarTenantComoParticipanteTecCommandHandler(
             if (tenant is null || tenant.Id != sesion.TenantObjetivoId)
                 return Result.Fallo(ErroresMarcarParticipanteTec.NoAutorizado);
 
+            var declaracion = CifPropietarioTenant.Declarar(tenant.Id, request.CifPropietario);
+            if (!await cifsPropietario.CoincideConEmpresaPropiaAsync(declaracion, ct))
+                return Result.Fallo(ErroresMarcarParticipanteTec.CifNoCoincideConEmpresaPropia);
+
             if (!tenant.EsParticipanteTec)
                 tenant.MarcarComoParticipanteTec();
 
             // Un solo guardado para la marca, el CIF y sus registros de auditoría. Si una clave única lo rechaza, el
             // fallo hace que ITransaccionDeComando deshaga y vacíe el contexto: la marca tampoco queda.
-            return await cifsPropietario.GuardarDeclarandoAsync(
-                    CifPropietarioTenant.Declarar(tenant.Id, request.CifPropietario), ct) switch
+            return await cifsPropietario.GuardarDeclarandoAsync(declaracion, ct) switch
             {
                 ResultadoDeclaracionCifPropietario.Declarado => Result.Exito(),
                 ResultadoDeclaracionCifPropietario.CifYaDeclarado => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclarado),

@@ -2,16 +2,19 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
 using CaeManager.Application.Plataforma.Queries.ObtenerGestionAprovisionamiento;
+using CaeManager.Application.Plataforma.Commands.AbrirSesionPrivilegiada;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
 using CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 using CaeManager.Application.Plataforma.Commands.RevocarConcesionPrivilegio;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -145,22 +148,81 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Gestion_de_aprovisionamiento_bajo_runtime_muestra_la_organizacion_solo_al_beneficiario_incluso_sin_autoridad_global()
+    public async Task Si_el_rol_pasa_a_Consulta_la_apertura_falla_por_rol_aunque_la_concesion_siga_vigente()
     {
-        static ApplicationUser Cuenta(Guid id, Guid tenant, string nombre) => new()
+        var ahora = DateTime.UtcNow;
+        var concesion = ConcesionPrivilegio.SobreTenants(
+            _beneficiario, CapacidadPrivilegio.Aprovisionamiento, [_tenantObjetivo],
+            ahora.AddMinutes(-1), ahora.AddDays(1), concedidaPorUsuarioId: _admin, motivoConcesion: "Alta solicitada");
+        await using (var alta = CrearContexto(_admin))
         {
-            Id = id,
-            TenantId = tenant,
-            NombreCompleto = nombre,
-            UserName = nombre,
-            NormalizedUserName = nombre.ToUpperInvariant()
-        };
+            new PlataformaWriter(alta).AnadirConcesion(concesion);
+            await alta.SaveChangesAsync();
+        }
+
+        await using var contexto = CrearContexto(_beneficiario);
+        var usuario = new CurrentUserServiceFalso(_beneficiario, Roles.Consulta, _tenantPlataforma);
+        var apertura = new AbrirSesionPrivilegiadaCommand(concesion.Id, _tenantObjetivo, "Alta solicitada", 1);
+        var handler = new AbrirSesionPrivilegiadaCommandHandler(
+            contexto, contexto, new PlataformaWriter(contexto), usuario, contexto);
+        var autorizacion = new AutorizacionEscrituraBehavior<AbrirSesionPrivilegiadaCommand, Result<Guid>>(
+            usuario, new SesionPrivilegiadaAusente(), new TenantActualAmbiental { TenantId = _tenantPlataforma });
+
+        var resultado = await autorizacion.Handle(apertura, ct => handler.Handle(apertura, ct), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
+        (await contexto.SesionesPrivilegiadas.AnyAsync()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Gestion_de_aprovisionamiento_bajo_runtime_filtra_las_cuentas_y_muestra_el_objetivo_solo_al_beneficiario(
+        bool soloAccesoExterno)
+    {
+        var pendiente = Guid.NewGuid();
+        var sinContrasena = Guid.NewGuid();
+        var consulta = Guid.NewGuid();
+        var ambigua = Guid.NewGuid();
         await using (var siembra = CrearContexto(_admin, cadena: _cadenaConexion))
         {
-            var desactivada = Cuenta(Guid.NewGuid(), _tenantPlataforma, "Baja");
-            desactivada.Desactivar();
-            siembra.Users.AddRange(Cuenta(_admin, _tenantPlataforma, "Raquel"), desactivada,
-                Cuenta(_beneficiario, _tenantPlataforma, "Eva"), Cuenta(Guid.NewGuid(), _tenantObjetivo, "Otra"));
+            var roles = await siembra.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
+            void Asignar(Guid id, string rol) =>
+                siembra.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = roles[rol] });
+
+            ApplicationUser Cuenta(Guid id, Guid tenant, string nombre, string rol = Roles.Administrador, bool local = true)
+            {
+                var cuenta = new ApplicationUser
+                {
+                    Id = id,
+                    TenantId = tenant,
+                    NombreCompleto = nombre,
+                    UserName = nombre,
+                    NormalizedUserName = nombre.ToUpperInvariant(),
+                    EmailConfirmed = true,
+                    PasswordHash = local ? "hash-de-prueba" : null
+                };
+                siembra.Users.Add(cuenta);
+                Asignar(id, rol);
+                return cuenta;
+            }
+
+            Cuenta(_admin, _tenantPlataforma, "Raquel");
+            Cuenta(Guid.NewGuid(), _tenantPlataforma, "Baja").Desactivar();
+            Cuenta(Guid.NewGuid(), _tenantObjetivo, "Otra");
+            Cuenta(pendiente, _tenantPlataforma, "Pendiente", local: false);
+            Cuenta(sinContrasena, _tenantPlataforma, "SinClave").PasswordHash = string.Empty;
+            Cuenta(consulta, _tenantPlataforma, "Consulta", Roles.Consulta);
+            Cuenta(ambigua, _tenantPlataforma, "Varios");
+            Asignar(ambigua, Roles.Consulta);
+            Cuenta(_beneficiario, _tenantPlataforma, "Eva", local: !soloAccesoExterno);
+            if (soloAccesoExterno)
+                siembra.UserLogins.Add(new IdentityUserLogin<Guid>
+                {
+                    UserId = _beneficiario,
+                    LoginProvider = "Microsoft",
+                    ProviderKey = "eva"
+                });
             await siembra.SaveChangesAsync();
         }
 
@@ -178,7 +240,9 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
 
         var opciones = (await ConsultarAsync(_admin)).Opciones!;
         opciones.Cuentas.Should().Equal(new CuentaBeneficiariaDto(_beneficiario, "Eva"));
-        opciones.Organizaciones.Should().ContainSingle().Which.Id.Should().Be(_tenantObjetivo);
+        opciones.Organizaciones.Select(o => o.Id).Should().BeEquivalentTo(
+            new[] { _tenantObjetivo, TenantSeedData.IdPorDefecto },
+            "solo se excluye el Tenant de origen de quien concede");
 
         Guid concesionId;
         await using (var alta = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))
@@ -194,7 +258,13 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
                 ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), alta, tenant,
                 new PuertaAccesoDatos(), alta, CuentaActual(_admin));
             var handler = new ConcederPrivilegioCommandHandler(new PlataformaWriter(alta),
-                new AutorizacionAdminPlataformaPorConcesion(alta), CuentaActual(_admin), directorio, alta);
+                new AutorizacionAdminPlataformaPorConcesion(alta), CuentaActual(_admin), directorio, alta, alta);
+            foreach (var cuenta in new[] { pendiente, sinContrasena, consulta, ambigua })
+            {
+                var rechazo = await handler.Handle(new(cuenta, _tenantObjetivo, 2, "Alta solicitada",
+                    CapacidadPrivilegio.Aprovisionamiento), CancellationToken.None);
+                rechazo.Error.Codigo.Should().Be("ConcesionPrivilegio.CuentaNoApta");
+            }
             var resultado = await handler.Handle(new(_beneficiario, _tenantObjetivo, 2, "Alta solicitada",
                 CapacidadPrivilegio.Aprovisionamiento), CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue();
@@ -203,14 +273,27 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
 
         var concedida = (await ConsultarAsync(_admin)).Revocables.Should().ContainSingle().Which;
         concedida.ConcesionId.Should().Be(concesionId);
+        concedida.EsPropia.Should().BeFalse();
         concedida.Organizaciones.Should().BeNull();
         await using (var lecturaConcedente = CrearContexto(_admin))
             (await lecturaConcedente.TenantsAlcanzadosPorConcesion
                 .AnyAsync(t => t.ConcesionPrivilegioId == concesionId)).Should().BeFalse();
         var propia = await ConsultarAsync(_beneficiario);
         propia.Opciones.Should().BeNull();
-        propia.Revocables.Should().ContainSingle().Which.Organizaciones.Should().Be("Tenant objetivo S.L.");
+        var recibida = propia.Revocables.Should().ContainSingle().Which;
+        recibida.EsPropia.Should().BeTrue();
+        recibida.NombreBeneficiario.Should().BeNull();
+        recibida.Organizaciones.Should().Be("Tenant objetivo S.L.");
         (await ConsultarAsync(_sinAutoridad)).Revocables.Should().BeEmpty();
+
+        await using (var cambio = CrearContexto(_admin, cadena: _cadenaConexion))
+        {
+            (await cambio.Users.SingleAsync(u => u.Id == _beneficiario)).Desactivar();
+            await cambio.SaveChangesAsync();
+        }
+        var trasLaBaja = await ConsultarAsync(_admin);
+        trasLaBaja.Opciones!.Cuentas.Should().BeEmpty();
+        trasLaBaja.Revocables.Should().ContainSingle().Which.NombreBeneficiario.Should().Be("Eva");
 
         await using (var baja = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))
         {

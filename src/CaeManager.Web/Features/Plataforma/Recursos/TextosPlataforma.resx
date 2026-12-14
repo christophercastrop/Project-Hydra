@@ -142,6 +142,9 @@
   <data name="AperturaError" xml:space="preserve">
     <value>No se pudo abrir la sesión. Comprueba que la concesión siga vigente y vuelve a intentarlo.</value>
   </data>
+  <data name="AperturaRol" xml:space="preserve">
+    <value>Tu rol no permite abrir una sesión de Aprovisionamiento. Necesitas permisos de escritura en tu organización.</value>
+  </data>
   <data name="AperturaDobleFactor" xml:space="preserve">
     <value>Activa la verificación en dos pasos en tu cuenta antes de abrir la sesión.</value>
   </data>
@@ -155,7 +158,7 @@
     <value>Gestionar concesiones de Aprovisionamiento</value>
   </data>
   <data name="GestionDescripcion" xml:space="preserve">
-    <value>Solo puedes conceder Aprovisionamiento a otra cuenta de plataforma. Cada concesión cubre una organización.</value>
+    <value>Solo puedes conceder Aprovisionamiento a otra cuenta de plataforma ya activada y con permisos de escritura. Cada concesión cubre una organización.</value>
   </data>
   <data name="GestionContexto" xml:space="preserve">
     <value>Para gestionar concesiones, vuelve a tu organización con permisos de escritura, sal de cualquier Sesión Privilegiada y activa la verificación en dos pasos.</value>
@@ -196,11 +199,17 @@
   <data name="GestionVigentes" xml:space="preserve">
     <value>Concesiones vigentes que puedes revocar</value>
   </data>
+  <data name="GestionQuienAbre" xml:space="preserve">
+    <value>La sesión debe abrirla quien recibió la concesión, con la cuenta beneficiaria.</value>
+  </data>
   <data name="GestionVacia" xml:space="preserve">
     <value>No hay concesiones que puedas revocar.</value>
   </data>
   <data name="GestionPropia" xml:space="preserve">
     <value>Tu cuenta</value>
+  </data>
+  <data name="GestionCuentaNoDisponible" xml:space="preserve">
+    <value>Cuenta no disponible</value>
   </data>
   <data name="GestionOculto" xml:space="preserve">
     <value>Organización oculta</value>
@@ -222,6 +231,9 @@
   </data>
   <data name="GestionRevocada" xml:space="preserve">
     <value>Se ha revocado la concesión.</value>
+  </data>
+  <data name="GestionCuentaNoApta" xml:space="preserve">
+    <value>Elige una cuenta activa que haya completado la activación y tenga permisos de escritura.</value>
   </data>
   <data name="GestionDenegada" xml:space="preserve">
     <value>No se ha podido realizar la operación. Revisa los permisos y la vigencia de la concesión.</value>

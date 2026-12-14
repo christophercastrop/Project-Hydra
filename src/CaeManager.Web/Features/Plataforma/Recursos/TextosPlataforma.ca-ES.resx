@@ -142,6 +142,9 @@
   <data name="AperturaError" xml:space="preserve">
     <value>No s’ha pogut obrir la sessió. Comprova que la concessió continuï vigent i torna-ho a provar.</value>
   </data>
+  <data name="AperturaRol" xml:space="preserve">
+    <value>El teu rol no permet obrir una sessió d’Aprovisionament. Necessites permisos d’escriptura a la teva organització.</value>
+  </data>
   <data name="AperturaDobleFactor" xml:space="preserve">
     <value>Activa la verificació en dos passos al teu compte abans d’obrir la sessió.</value>
   </data>
@@ -155,7 +158,7 @@
     <value>Gestionar concessions d’Aprovisionament</value>
   </data>
   <data name="GestionDescripcion" xml:space="preserve">
-    <value>Només pots concedir Aprovisionament a un altre compte de plataforma. Cada concessió cobreix una organització.</value>
+    <value>Només pots concedir Aprovisionament a un altre compte de plataforma ja activat i amb permisos d’escriptura. Cada concessió cobreix una organització.</value>
   </data>
   <data name="GestionContexto" xml:space="preserve">
     <value>Per gestionar concessions, torna a la teva organització amb permisos d’escriptura, surt de qualsevol Sessió Privilegiada i activa la verificació en dos passos.</value>
@@ -196,11 +199,17 @@
   <data name="GestionVigentes" xml:space="preserve">
     <value>Concessions vigents que pots revocar</value>
   </data>
+  <data name="GestionQuienAbre" xml:space="preserve">
+    <value>La sessió l’ha d’obrir qui ha rebut la concessió, amb el compte beneficiari.</value>
+  </data>
   <data name="GestionVacia" xml:space="preserve">
     <value>No hi ha concessions que puguis revocar.</value>
   </data>
   <data name="GestionPropia" xml:space="preserve">
     <value>El teu compte</value>
+  </data>
+  <data name="GestionCuentaNoDisponible" xml:space="preserve">
+    <value>Compte no disponible</value>
   </data>
   <data name="GestionOculto" xml:space="preserve">
     <value>Organització oculta</value>
@@ -222,6 +231,9 @@
   </data>
   <data name="GestionRevocada" xml:space="preserve">
     <value>S’ha revocat la concessió.</value>
+  </data>
+  <data name="GestionCuentaNoApta" xml:space="preserve">
+    <value>Tria un compte actiu que hagi completat l’activació i tingui permisos d’escriptura.</value>
   </data>
   <data name="GestionDenegada" xml:space="preserve">
     <value>No s’ha pogut fer l’operació. Revisa els permisos i la vigència de la concessió.</value>

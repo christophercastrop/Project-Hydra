@@ -97,13 +97,29 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     public async Task Solo_el_admin_global_lista_otras_cuentas_del_origen_y_organizaciones_ajenas()
     {
         var otra = Guid.NewGuid();
-        var contexto = new Contexto([])
+        var apta = new CuentaDePlataforma
+        {
+            Id = otra,
+            TenantId = _origen,
+            Nombre = "Otra",
+            Activada = true,
+            Rol = "GestorCae"
+        };
+        var pendiente = apta with { Id = Guid.NewGuid(), Nombre = "Pendiente", Activada = false };
+        var ahora = DateTime.UtcNow;
+        var concedida = ConcesionPrivilegio.SobreTenants(pendiente.Id, CapacidadPrivilegio.Aprovisionamiento,
+            [_objetivo], ahora.AddDays(-1), ahora.AddDays(1), concedidaPorUsuarioId: _usuario);
+        var contexto = new Contexto([concedida])
         {
             CuentasActivas = new TestAsyncQueryable<CuentaDePlataforma>(new[]
             {
-                new CuentaDePlataforma { Id = _usuario, TenantId = _origen, Nombre = "Propia" },
-                new CuentaDePlataforma { Id = otra, TenantId = _origen, Nombre = "Otra" },
-                new CuentaDePlataforma { Id = Guid.NewGuid(), TenantId = _objetivo, Nombre = "Ajena" }
+                apta,
+                apta with { Id = _usuario, Nombre = "Propia" },
+                apta with { Id = Guid.NewGuid(), TenantId = _objetivo, Nombre = "Ajena" },
+                pendiente,
+                apta with { Id = Guid.NewGuid(), Rol = "Consulta" },
+                apta with { Id = Guid.NewGuid(), Rol = "ControlAcceso" },
+                apta with { Id = Guid.NewGuid(), Rol = null }
             }.AsQueryable()),
             OrganizacionesObjetivo = new TestAsyncQueryable<OrganizacionObjetivo>(new[]
             {
@@ -116,6 +132,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
 
         resultado!.Opciones!.Cuentas.Should().Equal(new CuentaBeneficiariaDto(otra, "Otra"));
         resultado.Opciones.Organizaciones.Should().ContainSingle().Which.Id.Should().Be(_objetivo);
+        resultado.Revocables.Should().ContainSingle().Which.NombreBeneficiario.Should().Be("Pendiente");
     }
 
     [Fact]
@@ -141,8 +158,10 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         autoridad.SeConsultoLoGlobal.Should().BeTrue();
         resultado!.Opciones.Should().BeNull();
         resultado.Revocables.Should().HaveCount(2);
+        resultado.Revocables.Single(c => c.EsPropia).ConcesionId.Should().Be(propia.Id);
         resultado.Revocables.Single(c => c.ConcesionId == propia.Id).Organizaciones.Should().Be("Delta");
         resultado.Revocables.Single(c => c.ConcesionId == concedida.Id).Organizaciones.Should().BeNull();
+        resultado.Revocables.Should().OnlyContain(c => c.NombreBeneficiario == null);
     }
 
     [Fact]
@@ -161,6 +180,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         resultado.Revocables.Should().HaveCount(2);
         resultado.Revocables.Single(c => c.ConcesionId == delta.Id).Organizaciones.Should().Be("Delta");
         resultado.Revocables.Single(c => c.ConcesionId == norte.Id).Organizaciones.Should().Be("Norte");
+        resultado.Revocables.Should().OnlyContain(c => c.NombreBeneficiario == null);
     }
 
     [Fact]
@@ -205,7 +225,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
             Task.FromResult<SesionPrivilegiadaActiva?>(_sesion);
     }
 
-    private sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default)
+    internal sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default)
         : IConcesionesAprovisionamientoQueryContext
     {
         private ConcesionPrivilegio[] Filas => datos ?? throw new InvalidOperationException("No se debe consultar.");
@@ -214,6 +234,11 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
             new TestAsyncQueryable<ConcesionPrivilegio>(Filas.AsQueryable());
 
         public IQueryable<CuentaDePlataforma> CuentasActivas { get; init; } = null!;
+        public Task<Dictionary<Guid, string>> NombresDeBeneficiariosAsync(
+            Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken) =>
+            Task.FromResult(CuentasActivas.Where(c => c.TenantId == tenantOrigenId && beneficiarios.Contains(c.Id))
+                .ToDictionary(c => c.Id, c => c.Nombre));
+
         public IQueryable<OrganizacionObjetivo> OrganizacionesObjetivo { get; init; } = null!;
         public IQueryable<ObjetivoDeConcesion> ObjetivosDeConcesion =>
             new TestAsyncQueryable<ObjetivoDeConcesion>(Filas.SelectMany(c => c.TenantsAlcanzados.Select(t => new ObjetivoDeConcesion
