@@ -215,9 +215,6 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         _informacion = DocumentoInformacionCentro.Publicar(_contrato.CentroId, "Normas del centro", TipoInformacionCentro.InformacionRiesgos,
             ModalidadAcuseInformacion.Leido, new($"{_contrato.TenantId:N}/normas.pdf", "Normas.pdf", new string('a', 64)), autor, ahora, _hoy);
         db.DocumentosInformacionCentro.Add(_informacion);
-        _reglaAjena = ReglaAvisoTenantInbound.Propia("Aviso de documento nuevo", PautaAvisoInbound.DocumentoNuevo(),
-            _hoy, false, [_contrato.CentroId], new HashSet<Guid> { _contrato.CentroId });
-        db.ReglasAvisoInbound.Add(_reglaAjena);
         _credencial = CredencialAcceso.Emitir(new(_asignacion.TenantId, _asignacion.TrabajadorId, "Ana Pérez", "12345678Z"), autor, ahora, null);
         db.CredencialesAcceso.Add(_credencial);
         await db.SaveChangesAsync();
@@ -247,6 +244,15 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         _revocacionAjena = RevocacionLecturaTenantTce.Revocar(_contrato.TenantId, _usuarioRibera, ahora);
         ribera.RevocacionesLecturaTenantTce.Add(_revocacionAjena);
         await ribera.SaveChangesAsync();
+
+        // El vínculo exige la misma transacción que la revisión de la regla y el contexto firmado del Tenant TCE.
+        await using var tce = RuntimeComoAdministradorTce();
+        var centroId = await tce.Centros.Where(c => c.Id == _contrato.CentroId && !c.EstaEliminado)
+            .Select(c => c.Id).SingleAsync();
+        _reglaAjena = ReglaAvisoTenantInbound.Propia("Aviso de documento nuevo", PautaAvisoInbound.DocumentoNuevo(),
+            _hoy, todosLosCentros: false, [centroId], new HashSet<Guid> { centroId });
+        tce.ReglasAvisoInbound.Add(_reglaAjena);
+        await tce.SaveChangesAsync();
 
         _presupuesto.TryReservar(Pdf.Length, out _reservaGuardado).Should().BeTrue();
     }
