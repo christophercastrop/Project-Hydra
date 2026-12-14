@@ -715,6 +715,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Operaciones.IOperacionesQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Tenants.IEncargosAdministracionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Plataforma.IPlataformaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         // Revalida contra la base la sesión privilegiada que el token nombre —
         // sesión abierta y en ventana, concesión vigente, tenant en alcance —
         // y la memoiza por petición. Scoped y no singleton porque su respuesta

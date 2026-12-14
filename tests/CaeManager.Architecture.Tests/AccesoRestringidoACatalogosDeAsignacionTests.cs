@@ -62,6 +62,7 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
     private static readonly Regex PatronAcceso = new(
         @"\bAsignacionesOperacion\b|\bAsignacionesCartera\b"
         + @"|\bConcesionesPrivilegio\b|\bSesionesPrivilegiadas\b|\bTenantsAlcanzadosPorConcesion\b"
+        + @"|\bObjetivosDeConcesion\b|\bObjetivoDeConcesion\b"
         + @"|\bSet<\s*(?:[\w.]*\.)?" + NombresDeEntidad + @"\s*>"
         + @"|^\s*using\s+\w+\s*=\s*[\w.]*" + NombresDeEntidad + @"\s*;",
         RegexOptions.Compiled);
@@ -99,6 +100,16 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // exactamente lo que este ratchet exige, y además coincide con el
         // predicado de la política RLS del plano de privilegio.
         "src/CaeManager.Infrastructure/Plataforma/AutorizacionAutoConcesionPorMatriz.cs",
+
+        // El contrato de lectura proyecta los objetivos explícitos y sus nombres para la consulta
+        // de aprovisionamiento, que limita las concesiones a las del Actor real.
+        "src/CaeManager.Application/Plataforma/IConcesionesAprovisionamientoQueryContext.cs",
+        // Concesiones de Aprovisionamiento PROPIAS para ofrecer la apertura de la sesión: filtra por
+        // UsuarioPlataformaId == el Actor real del servidor. Solo informa; la apertura lo comprueba todo.
+        "src/CaeManager.Application/Plataforma/Queries/ObtenerConcesionesAprovisionamiento/ObtenerConcesionesAprovisionamientoQuery.cs",
+        // Alimenta la revocación de concesiones vigentes de Aprovisionamiento en las que el Actor real
+        // es beneficiario (UsuarioPlataformaId) o concedente (ConcedidaPorUsuarioId). Solo lee objetivos propios.
+        "src/CaeManager.Application/Plataforma/Queries/ObtenerGestionAprovisionamiento/ObtenerGestionAprovisionamientoQuery.cs",
 
         // El contrato de consulta (expone el DbSet) y el unico escritor. El
         // contrato de ESCRITURA no esta aqui: declara firmas sobre los tipos de

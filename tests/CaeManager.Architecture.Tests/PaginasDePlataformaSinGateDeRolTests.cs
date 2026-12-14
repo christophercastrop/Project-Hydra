@@ -50,12 +50,16 @@ public class PaginasDePlataformaSinGateDeRolTests
         // raíz designada por el despliegue, que no es el rol Administrador ni la
         // capacidad AdminPlataforma —esa es lo que se obtiene al cruzarla—.
         "src/CaeManager.Web/Features/Plataforma/Pages/Plataforma.razor",
+        "src/CaeManager.Web/Features/Plataforma/Pages/AbrirAprovisionamiento.razor",
+        "src/CaeManager.Web/Features/Plataforma/Pages/ConcederAprovisionamiento.razor",
         // Orden global del menú lateral (2026-09-23): lo escribe el Actor de Plataforma TALVEG con
         // concesión AdminPlataforma global (GuardarOrdenMenuLateralCommand), no el rol Administrador.
         "src/CaeManager.Web/Features/Configuracion/Pages/OrdenMenuLateral.razor",
         // Tarjeta 31 (2026-11-16): alta del Tenant TCE. Su autoridad es la Sesión Privilegiada de Aprovisionamiento que
         // exigen ContratarLineaInbound, CorregirLineaInbound y DarDeBajaLineaInbound (AutoridadSobreLaLineaInbound), no un rol.
         "src/CaeManager.Web/Features/Inbound/Plataforma/Pages/AltaTenantTce.razor",
+        // Acreditación del CIF del Tenant TEC (2026-12-13): misma Sesión Privilegiada, exigida por MarcarTenantComoParticipanteTecCommand.
+        "src/CaeManager.Web/Features/Inbound/Plataforma/Pages/AcreditarTenantTec.razor",
     ];
 
     /// <summary>

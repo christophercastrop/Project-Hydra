@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
@@ -123,6 +124,27 @@ public class PlataformaGen2Tests : BunitContext
         TipoViaAcceso.Normal, null, null);
 
     [Theory]
+    [InlineData(CapacidadPrivilegio.Aprovisionamiento, false, 1)]
+    [InlineData(CapacidadPrivilegio.Aprovisionamiento, true, 0)]
+    [InlineData(CapacidadPrivilegio.SoporteLectura, false, 0)]
+    public void La_acreditacion_solo_se_ofrece_junto_al_alta_de_Valida_en_aprovisionamiento_sin_impersonacion(
+        CapacidadPrivilegio capacidad, bool impersonacion, int enlaces)
+    {
+        ComponentFactories.AddStub<CaeManager.Web.Features.EncargoDeAdministracion.EncargoAdministracionPanel>();
+        var (cut, _) = Renderizar(peticion => peticion switch
+        {
+            PuedeInicializarPlataformaQuery => false,
+            ObtenerIdentidadPlataformaQuery => new IdentidadPlataformaDto(Guid.NewGuid(),
+                impersonacion ? Guid.NewGuid() : null, TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid(), capacidad),
+            _ => throw new NotSupportedException()
+        });
+
+        cut.FindAll("a[href='/plataforma/inbound/alta-tenant-tce']").Should().HaveCount(enlaces);
+        cut.FindAll("a[href='/plataforma/inbound/acreditar-tenant-tec']").Should().HaveCount(enlaces);
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento']").Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task El_boton_de_cierre_solo_aparece_para_el_actor_de_la_concesion(bool esSuya)
@@ -140,7 +162,7 @@ public class PlataformaGen2Tests : BunitContext
             _ => throw new NotSupportedException()
         });
         Services.AddScoped<IMediator>(_ => mediator);
-        Services.GetRequiredService<NavigationManager>().NavigateTo($"/plataforma?sesionParaCerrar={sesion}");
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/configuracion/plataforma?sesionParaCerrar={sesion}");
         var cut = Render<Plataforma>();
         await cut.InvokeAsync(() => CargarDirectamente(cut.Instance));
 
@@ -188,6 +210,7 @@ public class PlataformaGen2Tests : BunitContext
         });
 
         cut.Find("#acto-fundacional").TextContent.Should().Be("Acto fundacional");
+        cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento']").Should().ContainSingle();
         cut.Find(".administracion-global-tarjeta").TextContent.Should().Contain("no permite concederla a otra persona");
         var rutas = cut.FindAll(".administracion-global-enlaces a").ToList();
         rutas.Should().HaveCount(2, "control positivo: hay enlaces globales que observar");

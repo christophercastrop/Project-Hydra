@@ -87,7 +87,7 @@ public partial class CaeManagerDbContext(
         ITelemetriaQueryContext, CaeManager.Application.Contactos.IContactosAgendaQueryContext,
         CaeManager.Application.Plantillas.IPlantillasQueryContext, IImportacionQueryContext, IReportesQueryContext,
         IOperacionesQueryContext, CaeManager.Application.Tenants.IEncargosAdministracionQueryContext,
-        CaeManager.Application.Plataforma.IPlataformaQueryContext,
+        CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext,
         CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext,
@@ -608,6 +608,49 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma> RegistrosAuditoriaPlataforma => Set<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma>();
     public DbSet<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> TenantsAlcanzadosPorConcesion => Set<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion>();
     IQueryable<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> CaeManager.Application.Plataforma.IPlataformaQueryContext.TenantsAlcanzadosPorConcesion => TenantsAlcanzadosPorConcesion;
+
+    IQueryable<CaeManager.Application.Plataforma.ObjetivoDeConcesion> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.ObjetivosDeConcesion =>
+        from objetivo in TenantsAlcanzadosPorConcesion
+        join tenant in Tenants on objetivo.TenantId equals tenant.Id
+        select new CaeManager.Application.Plataforma.ObjetivoDeConcesion
+        {
+            ConcesionId = objetivo.ConcesionPrivilegioId,
+            TenantObjetivoId = tenant.Id,
+            Nombre = tenant.Nombre
+        };
+
+    IQueryable<CaeManager.Application.Plataforma.CuentaDePlataforma> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.CuentasActivas
+    {
+        get
+        {
+            var limite = DateTimeOffset.UtcNow.Add(ApplicationUser.UmbralDeCuentaDesactivada);
+            // Como en el directorio, el rol de origen debe ser inequívoco. La activación
+            // admite también el acceso externo sin contraseña local.
+            return from u in Users
+                   join ur in UserRoles on u.Id equals ur.UserId
+                   join r in Roles on ur.RoleId equals r.Id
+                   where u.FechaBajaUtc == null && (u.LockoutEnd == null || u.LockoutEnd <= limite)
+                       && !UserRoles.Any(otro => otro.UserId == u.Id && otro.RoleId != ur.RoleId)
+                   select new CaeManager.Application.Plataforma.CuentaDePlataforma
+                   {
+                       Id = u.Id,
+                       TenantId = u.TenantId,
+                       Nombre = u.UserName ?? u.NombreCompleto,
+                       Activada = !string.IsNullOrEmpty(u.PasswordHash) || UserLogins.Any(l => l.UserId == u.Id),
+                       Rol = r.Name
+                   };
+        }
+    }
+
+    Task<Dictionary<Guid, string>> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.NombresDeBeneficiariosAsync(
+        Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken) =>
+        Users.Where(u => u.TenantId == tenantOrigenId && beneficiarios.Contains(u.Id))
+            .Select(u => new { u.Id, Nombre = u.UserName ?? u.NombreCompleto })
+            .ToDictionaryAsync(u => u.Id, u => u.Nombre, cancellationToken);
+
+    IQueryable<CaeManager.Application.Plataforma.OrganizacionObjetivo> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.OrganizacionesObjetivo =>
+        Tenants.Select(t => new CaeManager.Application.Plataforma.OrganizacionObjetivo { Id = t.Id, Nombre = t.Nombre });
+
     public DbSet<Incidencia> Incidencias => Set<Incidencia>();
     IQueryable<Incidencia> IIncidenciasQueryContext.Incidencias => Incidencias;
     public DbSet<Conversacion> Conversaciones => Set<Conversacion>();
