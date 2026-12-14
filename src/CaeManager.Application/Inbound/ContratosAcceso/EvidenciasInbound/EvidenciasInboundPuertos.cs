@@ -4,9 +4,16 @@ using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
+/// <summary>Devuelve solo los identificadores confirmados del lote para el día de la pasada.</summary>
+public delegate Task<Guid[]> ConfirmarLoteCaducidades(Guid[] evidencias, CancellationToken cancellationToken);
+
 public interface IEvidenciasInboundQueryContext
 {
     IQueryable<EvidenciaInbound> EvidenciasInbound { get; }
+
+    /// <summary>Solo para el Actor Sistema en un ámbito explícito del Tenant TCE. Una lectura fallida aborta la pasada.</summary>
+    ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia) =>
+        throw new NotSupportedException("Este contexto no admite la lectura de caducidades de Inbound.");
 }
 
 /// <summary>Lectura sin seguimiento de los veredictos previos (B-22) del Tenant del contexto; la RLS repite el filtro.</summary>

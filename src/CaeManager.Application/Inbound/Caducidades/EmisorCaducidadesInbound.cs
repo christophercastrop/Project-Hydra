@@ -21,10 +21,10 @@ public readonly record struct ResultadoEmisionCaducidades(bool CadenaApagada, in
 
 /// <summary>
 /// Servicio diario de caducidades de Inbound (IN-42) para <b>un</b> Tenant propietario: con el día de negocio que le pasa quien
-/// lo orquesta, recorre lo que el Tenant TCE exige con <see cref="ValoracionCumplimientoInbound"/> sin filtrar las
-/// asignaciones de Trabajadores y registra en la bandeja de
-/// salida transaccional un <see cref="DocumentoCaducado"/> o un <see cref="DocumentoPorVencer"/> por cada requisito al que le
-/// toca (<see cref="ReglaCaducidadInbound"/>). No tiene actor que lo dispare: lo llama el servicio de fondo con un
+/// lo orquesta, recorre lo que el Tenant TCE exige con <see cref="ValoracionCumplimientoInbound"/>. Solo cuentan los
+/// Trabajadores con asignación confirmada y vigente. Registra en la bandeja de salida transaccional un
+/// <see cref="DocumentoCaducado"/> o un <see cref="DocumentoPorVencer"/> por cada requisito al que le
+/// toca (<see cref="ReglaCaducidadInbound"/>). Lo llama el servicio de fondo con el Actor Sistema, un
 /// <c>AmbitoTenantExplicito</c> y un scope por Tenant.
 ///
 /// <para>
@@ -62,7 +62,7 @@ public readonly record struct ResultadoEmisionCaducidades(bool CadenaApagada, in
 /// devuelve el vencimiento del documento que fija el resultado, no su identificador. Un documento nuevo con otro vencimiento da
 /// otra clave. (2) No aplica el filtro IN-D7 del selector (lo subido sin validar no se reclama): el hecho es que vence, y qué
 /// hacer si ya hay una renovación subida es de la reacción. (3) Al activar C-1 en un Tenant con documentos vencidos de antes,
-/// la primera pasada emite un <see cref="DocumentoCaducado"/> por cada uno (no hay ventana hacia atrás decidida). (4) El
+/// la primera pasada emite solo la fase actual de cada vencido aún exigible, sin reconstruir días cerrados. (4) El
 /// «No aplica» persistido (<c>ExcepcionRequisito</c>, B-16) ya lo aplica el valorador: un requisito marcado no caduca ni avisa
 /// desde que se marca (Q11), y los hechos que ya se emitieron antes de marcarlo no se retiran.
 /// </para>
@@ -117,13 +117,13 @@ public sealed class EmisorCaducidadesInbound(
     private async Task<List<IEventoDominio>> CalcularAsync(DateOnly hoy, CancellationToken cancellationToken)
     {
         var alcance = new AlcanceTenantEnteroDeProceso();
+        var confirmadas = evidenciasContext.EvidenciasDeTrabajadoresParaCaducidades(hoy);
         var eventos = new List<IEventoDominio>();
         foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcance, hoy, cancellationToken))
         {
-            // shortcut: caducidades valora sin filtrar asignaciones, hasta disponer de una lectura autorizada sin usuario.
             var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
                 contratosContext, evidenciasContext, plantillasContext, tiposContext, alcance, centroId, hoy,
-                soloTrabajadoresConfirmados: false, cancellationToken);
+                confirmadas, cancellationToken);
             foreach (var (contrato, requisitos) in contratos)
             {
                 foreach (var r in requisitos)
