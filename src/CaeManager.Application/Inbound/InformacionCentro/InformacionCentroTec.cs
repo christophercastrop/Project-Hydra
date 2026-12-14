@@ -52,13 +52,20 @@ public class ObtenerInformacionCentroTecQueryHandler(
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record AcusarInformacionCentroCommand(Guid VersionId, string? FirmanteNombre, string? FirmanteCargo) : ICommand<Guid>;
+public record AcusarInformacionCentroCommand(Guid VersionId, string? FirmanteNombre, string? FirmanteCargo) : ICommand<Guid>
+{
+    // Leído no lleva firmante. La función comprueba la modalidad de la versión.
+    internal bool FirmanteValido() =>
+        (FirmanteNombre is null && FirmanteCargo is null)
+        || (FirmanteNombre?.Any(char.IsLetterOrDigit) == true && FirmanteCargo?.Any(char.IsLetterOrDigit) == true);
+}
 
 public class AcusarInformacionCentroCommandValidator : AbstractValidator<AcusarInformacionCentroCommand>
 {
     public AcusarInformacionCentroCommandValidator()
     {
         RuleFor(c => c.VersionId).NotEmpty();
+        RuleFor(c => c).Must(c => c.FirmanteValido()).WithMessage(InformacionCentroErrores.FaltaFirmante.Mensaje);
         RuleFor(c => c.FirmanteNombre).MaximumLength(AcuseInformacionCentro.LongitudMaximaFirmante);
         RuleFor(c => c.FirmanteCargo).MaximumLength(AcuseInformacionCentro.LongitudMaximaFirmante);
     }
@@ -77,6 +84,9 @@ public class AcusarInformacionCentroCommandHandler(
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUser))
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        if (!request.FirmanteValido())
+            return Result.Fallo<Guid>(InformacionCentroErrores.FaltaFirmante);
 
         return await lector.AcusarAsync(request.VersionId, request.FirmanteNombre, request.FirmanteCargo, cancellationToken);
     }

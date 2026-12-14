@@ -942,13 +942,39 @@ public class InformacionCentroHandlersTests : IDisposable
         almacen.Abiertos.Single().Cerrado.Should().BeTrue("una cancelación a mitad de la huella cierra el flujo");
     }
 
+    [Theory]
+    [InlineData("\t", "Gerente")]
+    [InlineData("Ana", "\r\n")]
+    [InlineData(" \u00a0\u2003", "Gerente")]
+    [InlineData("Ana", "\u202f")]
+    [InlineData("\u200B", "Gerente")]
+    [InlineData("Ana", "\u2060")]
+    [InlineData("\uFEFF", "Gerente")]
+    [InlineData("Ana", "...")]
+    [InlineData(null, "Gerente")]
+    [InlineData("Ana", "")]
+    public async Task El_acuse_rechaza_el_firmante_incompleto_o_en_blanco_antes_de_escribir(string? nombre, string? cargo)
+    {
+        var comando = new AcusarInformacionCentroCommand(Guid.NewGuid(), nombre, cargo);
+        new AcusarInformacionCentroCommandValidator().Validate(comando).IsValid.Should().BeFalse();
+
+        var usuario = new UsuarioConPapel(PapelActivo.TenantDeOrigen, Administrador);
+        var lector = new LectorFalso();
+        var resultado = await new AcusarInformacionCentroCommandHandler(new AutorizacionInbound(usuario), usuario, lector)
+            .Handle(comando, CancellationToken.None);
+
+        resultado.Error.Should().Be(InformacionCentroErrores.FaltaFirmante);
+        lector.Llamadas.Should().Be(0);
+    }
+
     [Fact]
-    public void El_acuse_admite_firmante_vacio_y_rechaza_uno_demasiado_largo()
+    public void El_acuse_admite_Leido_sin_firmante_y_rechaza_un_firmante_demasiado_largo()
     {
         var validador = new AcusarInformacionCentroCommandValidator();
 
         validador.Validate(new AcusarInformacionCentroCommand(Guid.NewGuid(), null, null)).IsValid.Should().BeTrue(
             "en la modalidad Leído no firma nadie; la función decide según la modalidad");
+        validador.Validate(new AcusarInformacionCentroCommand(Guid.NewGuid(), "Ana", "Gerente")).IsValid.Should().BeTrue();
         validador.Validate(new AcusarInformacionCentroCommand(Guid.NewGuid(), new string('a', AcuseInformacionCentro.LongitudMaximaFirmante + 1), "Cargo"))
             .IsValid.Should().BeFalse();
         validador.Validate(new AcusarInformacionCentroCommand(Guid.Empty, "Ana", "Gerente")).IsValid.Should().BeFalse();

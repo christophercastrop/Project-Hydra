@@ -252,7 +252,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var subida = moncayo.GetByRole(AriaRole.Dialog);
         if (criterio is not null)
             await Expect(subida).ToContainTextAsync(criterio, new() { Timeout = EsperaMs });
-        await subida.GetByLabel("Arrastra aquí el archivo o selecciónalo").SetInputFilesAsync(pdf);
+        await subida.GetByLabel("Añadir archivos").SetInputFilesAsync(pdf);
         await Expect(subida).ToContainTextAsync(pdf.Name, new() { Timeout = EsperaMs });
         await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
@@ -352,7 +352,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(gestora, $"centros/{centro}");
         var aptitud = gestora.Locator("[data-pieza=aptos-hoy]").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
         await Expect(aptitud).ToContainTextAsync("Puede entrar hoy", new() { Timeout = EsperaMs });
-        await Expect(aptitud).ToContainTextAsync("Todo validado", new() { Timeout = EsperaMs });
+        await Expect(aptitud).ToContainTextAsync("Sin requisitos que impidan la entrada", new() { Timeout = EsperaMs });
 
         await AbrirTrabajadoresAsync(gestora, contrato);
         var fila = gestora.Locator("[data-pieza=credenciales-contrato]").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
