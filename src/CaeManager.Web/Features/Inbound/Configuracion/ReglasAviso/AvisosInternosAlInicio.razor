@@ -1,0 +1,96 @@
+@using CaeManager.Application.Inbound.ReglasAviso
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+@inject ITenantActual Tenant
+@inject OpcionesAvisosInternosInbound Opciones
+@inject MediatR.ISender Mediador
+@inject IStringLocalizer<TextosReglasAviso> T
+@inject ILogger<AvisosInternosAlInicio> Registro
+
+@if (Opciones.Habilitados && _tenantId == Tenant.TenantId && (_avisos.TotalElementos > 0 || _avisos.LecturaIncompleta || _avisos.Error))
+{
+    <Tarjeta Titulo="@T["AvisosInternos"]" Compacta="true">
+        <AccionesHeader>
+            <a class="enlace-nombre-fila" href="/inbound/centros">@T["VerCentros"]</a>
+        </AccionesHeader>
+        <ChildContent>
+            @if (_avisos.Error || _avisos.LecturaIncompleta)
+            {
+                <p role="status">@T[_avisos.Error ? "ErrorInicio" : "LecturaIncompleta"]</p>
+            }
+            @if (_avisos.Elementos.Count > 0)
+            {
+                <ul>
+                    @foreach (var aviso in _avisos.Elementos)
+                    {
+                        var situacion = T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value;
+                        var formato = aviso.Vencimiento.HasValue ? "FilaVencimiento" : "FilaInicio";
+                        var centros = aviso.CentrosAdicionales == 0
+                            ? aviso.Centro
+                            : T["CentrosAdicionales", aviso.Centro, aviso.CentrosAdicionales].Value;
+                        <li>@T[formato, situacion, centros, aviso.Vencimiento ?? aviso.DiaPrevisto]</li>
+                    }
+                </ul>
+                @if (_avisos.HayMas)
+                {
+                    <p>@T["MasAvisos", _avisos.Elementos.Count, _avisos.TotalElementos]</p>
+                }
+            }
+        </ChildContent>
+    </Tarjeta>
+}
+
+@code {
+    private Guid? _tenantId;
+    private readonly CancellationTokenSource _cancelacion = new();
+    private AvisosAlInicioDto _avisos = AvisosAlInicioDto.Vacio;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Opciones.Habilitados || Tenant.TenantId is not { } tenantId)
+            return;
+
+        _tenantId = tenantId;
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+
+        try
+        {
+            var avisos = await Mediador.Send(new ObtenerAvisosInternosAlInicioQuery(), _cancelacion.Token);
+            if (_tenantId == tenantId && Tenant.TenantId == tenantId)
+                _avisos = avisos;
+        }
+        catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception excepcion)
+        {
+            if (_tenantId == tenantId && Tenant.TenantId == tenantId)
+                _avisos = new([], 0, Error: true);
+            Registro.LogWarning("No se pudieron leer los avisos internos de Inicio ({Tipo}).", excepcion.GetType().Name);
+        }
+    }
+
+    private void AlRetirarSeleccion(Guid tenantId)
+    {
+        if (_tenantId != tenantId)
+            return;
+
+        _tenantId = null;
+        _avisos = AvisosAlInicioDto.Vacio;
+        _cancelacion.Cancel();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
+        _tenantId = null;
+        _cancelacion.Cancel();
+        _cancelacion.Dispose();
+    }
+}

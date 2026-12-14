@@ -1,0 +1,522 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Regles d’avís</value>
+  </data>
+  <data name="Anadir" xml:space="preserve">
+    <value>Afegeix una regla</value>
+  </data>
+  <data name="NotaActivos" xml:space="preserve">
+    <value>Els avisos interns estan activats. El correu és genèric i enllaça a l’Inici.</value>
+  </data>
+  <data name="AvisosInternos" xml:space="preserve">
+    <value>Avisos interns</value>
+  </data>
+  <data name="VerCentros" xml:space="preserve">
+    <value>Veure els Centres de Treball</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Venciment proper</value>
+  </data>
+  <data name="Vencido" xml:space="preserve">
+    <value>Vençut</value>
+  </data>
+  <data name="PendienteDeValidar" xml:space="preserve">
+    <value>Pendent de validar</value>
+  </data>
+  <data name="CentrosAdicionales" xml:space="preserve">
+    <value>{0} i {1} més</value>
+  </data>
+  <data name="FilaInicio" xml:space="preserve">
+    <value>{0} · {1} · Avís del {2:dd/MM/yyyy}</value>
+  </data>
+  <data name="FilaVencimiento" xml:space="preserve">
+    <value>{0} · {1} · {2:dd/MM/yyyy}</value>
+  </data>
+  <data name="Nota" xml:space="preserve">
+    <value>Les regles es desen, però encara no s’envien avisos.</value>
+  </data>
+  <data name="SerieAyuda" xml:space="preserve">
+    <value>Les regles de sèrie conserven el nom i el desencadenant. Pots ajustar-les o posar-les en pausa si veus tots els seus Centres de Treball.</value>
+  </data>
+  <data name="NotaCentro" xml:space="preserve">
+    <value>Cada Centre de Treball afegit només genera avisos des del dia que s’afegeix.</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No s’han pogut carregar les regles</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Torna a carregar les regles</value>
+  </data>
+  <data name="SinAcceso" xml:space="preserve">
+    <value>No tens accés a les regles d’avís d’aquesta organització.</value>
+  </data>
+  <data name="SinLinea" xml:space="preserve">
+    <value>Aquesta organització no té una línia vigent de Valida.</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>No tens permís per canviar les regles d’avís.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat la regla. Torna a carregar les regles per veure l’última versió.</value>
+  </data>
+  <data name="Recargar" xml:space="preserve">
+    <value>Torna a carregar les regles</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No s’ha pogut desar la regla. Torna-ho a provar.</value>
+  </data>
+  <data name="Invalida" xml:space="preserve">
+    <value>Revisa el nom, el desencadenant i el missatge de la regla.</value>
+  </data>
+  <data name="EmpresaPendiente" xml:space="preserve">
+    <value>Empresa contractista · Destinatària encara no disponible.</value>
+  </data>
+  <data name="Internos" xml:space="preserve">
+    <value>Gestors CAE interns d’aquesta organització</value>
+  </data>
+  <data name="SoloInternos" xml:space="preserve">
+    <value>Només els Gestors CAE d’aquesta organització, mai els d’un Operador CAE extern.</value>
+  </data>
+  <data name="Filtrar" xml:space="preserve">
+    <value>Filtra les regles d’avís</value>
+  </data>
+  <data name="Buscar" xml:space="preserve">
+    <value>Cerca per regla, Centre de Treball o destinatari</value>
+  </data>
+  <data name="Todas" xml:space="preserve">
+    <value>Totes</value>
+  </data>
+  <data name="PorEstado" xml:space="preserve">
+    <value>Filtra per estat</value>
+  </data>
+  <data name="Limpiar" xml:space="preserve">
+    <value>Treu els filtres</value>
+  </data>
+  <data name="Regla" xml:space="preserve">
+    <value>Regla</value>
+  </data>
+  <data name="Destino" xml:space="preserve">
+    <value>Destinataris</value>
+  </data>
+  <data name="Cuando" xml:space="preserve">
+    <value>Quan</value>
+  </data>
+  <data name="Canal" xml:space="preserve">
+    <value>Canal</value>
+  </data>
+  <data name="Ambito" xml:space="preserve">
+    <value>Àmbit</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="Acciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="Serie" xml:space="preserve">
+    <value>De sèrie</value>
+  </data>
+  <data name="TodasActivas" xml:space="preserve">
+    <value>Actives</value>
+  </data>
+  <data name="TodasPausadas" xml:space="preserve">
+    <value>En pausa</value>
+  </data>
+  <data name="Activa" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="Pausada" xml:space="preserve">
+    <value>En pausa</value>
+  </data>
+  <data name="Pausar" xml:space="preserve">
+    <value>Posa en pausa la regla {0}</value>
+  </data>
+  <data name="Reanudar" xml:space="preserve">
+    <value>Reprèn la regla {0}</value>
+  </data>
+  <data name="Editar" xml:space="preserve">
+    <value>Edita la regla</value>
+  </data>
+  <data name="EditarNombre" xml:space="preserve">
+    <value>Edita la regla {0}</value>
+  </data>
+  <data name="Eliminar" xml:space="preserve">
+    <value>Elimina la regla</value>
+  </data>
+  <data name="EliminarNombre" xml:space="preserve">
+    <value>Elimina la regla {0}</value>
+  </data>
+  <data name="Confirmar" xml:space="preserve">
+    <value>S’eliminarà la regla «{0}». No es pot desfer.</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancel·la</value>
+  </data>
+  <data name="SinResultados" xml:space="preserve">
+    <value>Cap regla coincideix amb el filtre</value>
+  </data>
+  <data name="SinReglas" xml:space="preserve">
+    <value>No hi ha regles d’avís disponibles.</value>
+  </data>
+  <data name="Nueva" xml:space="preserve">
+    <value>Afegeix una regla d’avís</value>
+  </data>
+  <data name="Propia" xml:space="preserve">
+    <value>Regla pròpia d’aquesta organització</value>
+  </data>
+  <data name="Guardar" xml:space="preserve">
+    <value>Desa la regla</value>
+  </data>
+  <data name="Nombre" xml:space="preserve">
+    <value>Nom de la regla</value>
+  </data>
+  <data name="Disparador" xml:space="preserve">
+    <value>Desencadenant</value>
+  </data>
+  <data name="Vencimiento" xml:space="preserve">
+    <value>Venciment</value>
+  </data>
+  <data name="EstadoDelRequerimiento" xml:space="preserve">
+    <value>Estat del requeriment</value>
+  </data>
+  <data name="DocumentoNuevo" xml:space="preserve">
+    <value>Document nou</value>
+  </data>
+  <data name="ResumenPeriodico" xml:space="preserve">
+    <value>Resum periòdic</value>
+  </data>
+  <data name="AyudaVencimiento" xml:space="preserve">
+    <value>Avisa quan s’acosta el venciment d’un requisit vigent de l’Empresa contractista.</value>
+  </data>
+  <data name="AyudaEstadoDelRequerimiento" xml:space="preserve">
+    <value>Avisa mentre el requisit de l’Empresa contractista continuï en un dels estats triats.</value>
+  </data>
+  <data name="AyudaDocumentoNuevo" xml:space="preserve">
+    <value>A la revisió diària s’avisa un cop per cada document nou de l’Empresa contractista pendent de validar si el contracte té una sola Participació.</value>
+  </data>
+  <data name="AyudaResumenPeriodico" xml:space="preserve">
+    <value>El resum setmanal és un recordatori sense detalls. El correu és genèric i enllaça a l’Inici.</value>
+  </data>
+  <data name="Umbral" xml:space="preserve">
+    <value>Llindar i repetició</value>
+  </data>
+  <data name="Antes" xml:space="preserve">
+    <value>Dies abans del venciment</value>
+  </data>
+  <data name="Repetir" xml:space="preserve">
+    <value>Repeteix cada</value>
+  </data>
+  <data name="Frecuencia" xml:space="preserve">
+    <value>Repeteix cada quants dies</value>
+  </data>
+  <data name="Hasta" xml:space="preserve">
+    <value>dies fins que venç</value>
+  </data>
+  <data name="Cero" xml:space="preserve">
+    <value>Amb un llindar de 0 dies, l’avís correspon al dia del venciment. Amb una repetició de 0, només es genera un cop.</value>
+  </data>
+  <data name="Estados" xml:space="preserve">
+    <value>Mentre el requeriment estigui</value>
+  </data>
+  <data name="Rechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="PendienteDeSubir" xml:space="preserve">
+    <value>Pendent de pujar · Encara no disponible</value>
+  </data>
+  <data name="Incompleto" xml:space="preserve">
+    <value>Incomplet</value>
+  </data>
+  <data name="EnTolerancia" xml:space="preserve">
+    <value>Vençut en tolerància</value>
+  </data>
+  <data name="Dias" xml:space="preserve">
+    <value>dies</value>
+  </data>
+  <data name="Inmediato" xml:space="preserve">
+    <value>Amb Rebutjat i Incomplet, indica 0 per avisar un cop per rebuig a la revisió diària.</value>
+  </data>
+  <data name="DiaResumen" xml:space="preserve">
+    <value>Dia del resum setmanal</value>
+  </data>
+  <data name="DiaMonday" xml:space="preserve">
+    <value>dilluns</value>
+  </data>
+  <data name="DiaTuesday" xml:space="preserve">
+    <value>dimarts</value>
+  </data>
+  <data name="DiaWednesday" xml:space="preserve">
+    <value>dimecres</value>
+  </data>
+  <data name="DiaThursday" xml:space="preserve">
+    <value>dijous</value>
+  </data>
+  <data name="DiaFriday" xml:space="preserve">
+    <value>divendres</value>
+  </data>
+  <data name="Correo" xml:space="preserve">
+    <value>Correu</value>
+  </data>
+  <data name="Inicio" xml:space="preserve">
+    <value>Avís en iniciar la sessió</value>
+  </data>
+  <data name="Ambos" xml:space="preserve">
+    <value>Correu i avís en iniciar la sessió</value>
+  </data>
+  <data name="Todos" xml:space="preserve">
+    <value>Tots els Centres de Treball</value>
+  </data>
+  <data name="Algunos" xml:space="preserve">
+    <value>Només alguns Centres de Treball</value>
+  </data>
+  <data name="BuscarCentro" xml:space="preserve">
+    <value>Cerca un Centre de Treball</value>
+  </data>
+  <data name="SinCentros" xml:space="preserve">
+    <value>Cap Centre de Treball coincideix amb la cerca.</value>
+  </data>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>Només lectura. La teva cartera no inclou tots els Centres de Treball d’aquesta regla.</value>
+  </data>
+  <data name="Ocultos" xml:space="preserve">
+    <value>Cal que puguis veure tots els Centres de Treball als quals s’aplica la regla.</value>
+  </data>
+  <data name="SoloAlgunos" xml:space="preserve">
+    <value>Només pots triar Centres de Treball de la teva cartera.</value>
+  </data>
+  <data name="SinCentrosActivos" xml:space="preserve">
+    <value>Sense Centres de Treball actius</value>
+  </data>
+  <data name="CambioPausa" xml:space="preserve">
+    <value>Regla en pausa</value>
+  </data>
+  <data name="CambioReanudacion" xml:space="preserve">
+    <value>Regla represa</value>
+  </data>
+  <data name="Resumen semanal" xml:space="preserve">
+    <value>Resum setmanal</value>
+  </data>
+  <data name="Rechazo inmediato" xml:space="preserve">
+    <value>Rebuig a la revisió diària</value>
+  </data>
+  <data name="Vencimiento a 30 días" xml:space="preserve">
+    <value>Venciment a 30 dies</value>
+  </data>
+  <data name="Vencimiento a 15 días" xml:space="preserve">
+    <value>Venciment a 15 dies</value>
+  </data>
+  <data name="Vencimiento a 7 días" xml:space="preserve">
+    <value>Venciment a 7 dies</value>
+  </data>
+  <data name="NombreInvalido" xml:space="preserve">
+    <value>El nom de la regla admet fins a 200 caràcters i no pot contenir caràcters de control.</value>
+  </data>
+  <data name="FaltaCentro" xml:space="preserve">
+    <value>Selecciona almenys un Centre de Treball de la teva cartera.</value>
+  </data>
+  <data name="FaltaNombre" xml:space="preserve">
+    <value>Escriu el nom de la regla.</value>
+  </data>
+  <data name="FaltaUmbral" xml:space="preserve">
+    <value>Indica un llindar de 0 a 90 dies i una repetició de 0 a 30 dies.</value>
+  </data>
+  <data name="FaltaEstado" xml:space="preserve">
+    <value>Tria almenys un estat i una repetició d’1 a 30 dies.</value>
+  </data>
+  <data name="FaltaCanal" xml:space="preserve">
+    <value>Selecciona almenys un canal.</value>
+  </data>
+  <data name="FaltaAsunto" xml:space="preserve">
+    <value>Escriu un assumpte de fins a 200 caràcters sense salts de línia.</value>
+  </data>
+  <data name="FaltaCuerpo" xml:space="preserve">
+    <value>Escriu un cos de fins a 4000 caràcters.</value>
+  </data>
+  <data name="SinAsunto" xml:space="preserve">
+    <value>(sense assumpte)</value>
+  </data>
+  <data name="SinCuerpo" xml:space="preserve">
+    <value>(sense cos)</value>
+  </data>
+  <data name="Asunto" xml:space="preserve">
+    <value>Assumpte</value>
+  </data>
+  <data name="Cuerpo" xml:space="preserve">
+    <value>Cos</value>
+  </data>
+  <data name="Variables" xml:space="preserve">
+    <value>Variables</value>
+  </data>
+  <data name="Insertar" xml:space="preserve">
+    <value>Insereix {0}</value>
+  </data>
+  <data name="Vista" xml:space="preserve">
+    <value>Previsualització amb dades fictícies</value>
+  </data>
+  <data name="Momento" xml:space="preserve">
+    <value>Moment de l’avís</value>
+  </data>
+  <data name="AntesVencer" xml:space="preserve">
+    <value>Abans de vèncer</value>
+  </data>
+  <data name="Tolerancia" xml:space="preserve">
+    <value>En tolerància</value>
+  </data>
+  <data name="EjemploTolerancia" xml:space="preserve">
+    <value>Vençut en tolerància fins al 05/12</value>
+  </data>
+  <data name="Ejemplo" xml:space="preserve">
+    <value>Pòlissa de responsabilitat civil</value>
+  </data>
+  <data name="EmpresaEjemplo" xml:space="preserve">
+    <value>Muntatges Moncayo S.L.</value>
+  </data>
+  <data name="CentroEjemplo" xml:space="preserve">
+    <value>Planta Saragossa Nord</value>
+  </data>
+  <data name="Diario" xml:space="preserve">
+    <value>cada dia</value>
+  </data>
+  <data name="CadaDias" xml:space="preserve">
+    <value>cada {0} dies</value>
+  </data>
+  <data name="AlVencer" xml:space="preserve">
+    <value>El dia que venç</value>
+  </data>
+  <data name="UnDiaAntes" xml:space="preserve">
+    <value>Un dia abans del venciment</value>
+  </data>
+  <data name="DiasAntes" xml:space="preserve">
+    <value>{0} dies abans del venciment</value>
+  </data>
+  <data name="HastaVencer" xml:space="preserve">
+    <value>{0} i {1} fins que venç</value>
+  </data>
+  <data name="UnaVez" xml:space="preserve">
+    <value>Un cop per rebuig a la revisió diària ({0})</value>
+  </data>
+  <data name="Mientras" xml:space="preserve">
+    <value>Es repeteix {0} mentre estigui en un d’aquests estats: {1}</value>
+  </data>
+  <data name="AlRecibir" xml:space="preserve">
+    <value>A la revisió diària després de rebre un document pendent de validar</value>
+  </data>
+  <data name="Semanal" xml:space="preserve">
+    <value>Resum setmanal els {0}</value>
+  </data>
+  <data name="AsuntoVencimiento" xml:space="preserve">
+    <value>{requerimiento} venç el {fecha de vencimiento}</value>
+  </data>
+  <data name="CuerpoVencimiento" xml:space="preserve">
+    <value>Revisa el venciment de «{requerimiento}» a {Centro}.</value>
+  </data>
+  <data name="AsuntoEstadoDelRequerimiento" xml:space="preserve">
+    <value>Revisió pendent a {Centro}</value>
+  </data>
+  <data name="CuerpoEstadoDelRequerimiento" xml:space="preserve">
+    <value>Revisa l’estat de «{requerimiento}» a {Centro}.</value>
+  </data>
+  <data name="AsuntoDocumentoNuevo" xml:space="preserve">
+    <value>Document nou de {requerimiento}</value>
+  </data>
+  <data name="CuerpoDocumentoNuevo" xml:space="preserve">
+    <value>Valida el document de «{requerimiento}» a {Centro}.</value>
+  </data>
+  <data name="AsuntoResumenPeriodico" xml:space="preserve">
+    <value>Resum setmanal de {Centro}</value>
+  </data>
+  <data name="CuerpoResumenPeriodico" xml:space="preserve">
+    <value>Revisa els requeriments de {Centro}.</value>
+  </data>
+  <data name="Historial" xml:space="preserve">
+    <value>Historial de canvis</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>Encara no hi ha canvis registrats.</value>
+  </data>
+  <data name="Mas" xml:space="preserve">
+    <value>Mostra els canvis anteriors</value>
+  </data>
+  <data name="Alta" xml:space="preserve">
+    <value>Regla creada</value>
+  </data>
+  <data name="Cambio" xml:space="preserve">
+    <value>Regla modificada</value>
+  </data>
+  <data name="Retirada" xml:space="preserve">
+    <value>Regla eliminada</value>
+  </data>
+  <data name="Guardada" xml:space="preserve">
+    <value>S’ha desat la regla «{0}».</value>
+  </data>
+  <data name="Pausa" xml:space="preserve">
+    <value>S’ha posat en pausa la regla «{0}».</value>
+  </data>
+  <data name="Reanudacion" xml:space="preserve">
+    <value>S’ha reprès la regla «{0}».</value>
+  </data>
+  <data name="Eliminada" xml:space="preserve">
+    <value>S’ha eliminat la regla «{0}».</value>
+  </data>
+  <data name="MasAvisos" xml:space="preserve">
+    <value>Es mostren {0} de {1} avisos.</value>
+  </data>
+  <data name="ErrorInicio" xml:space="preserve">
+    <value>No s’han pogut consultar els avisos interns.</value>
+  </data>
+  <data name="LecturaIncompleta" xml:space="preserve">
+    <value>Falten avisos d’alguns Centres de Treball que no s’han pogut consultar.</value>
+  </data>
+  <data name="SoloCorreo" xml:space="preserve">
+    <value>Si tries només el correu, l’avís no apareixerà a l’Inici.</value>
+  </data>
+  <data name="CorreoFijo" xml:space="preserve">
+    <value>El correu fa servir un text fix i enllaça a l’Inici. L’assumpte i el cos que escriguis es desen, però encara no s’envien.</value>
+  </data>
+  <data name="VencimientosInactivos" xml:space="preserve">
+    <value>Les regles de venciment no generen avisos perquè l’automatització «{0}» no està activa.</value>
+  </data>
+  <data name="SinAvisos" xml:space="preserve">
+    <value>Sense avisos</value>
+  </data>
+  <data name="MotivoSinAvisos" xml:space="preserve">
+    <value>Sense avisos de venciment. L’automatització està inactiva.</value>
+  </data>
+  <data name="Cobertura" xml:space="preserve">
+    <value>Només s’avisa sobre requisits de l’Empresa contractista. Se n’exclouen els requisits de Treballadors, els documents que revelen dades de salut i les pujades a contractes amb més d’una Participació.</value>
+  </data>
+  <data name="FalloTecnico" xml:space="preserve">
+    <value>S’ha produït un error tècnic. Torna a carregar les regles d’aquí a uns minuts.</value>
+  </data>
+  <data name="Ver" xml:space="preserve">
+    <value>Veure la regla</value>
+  </data>
+  <data name="VerNombre" xml:space="preserve">
+    <value>Veure la regla {0}</value>
+  </data>
+  <data name="Cerrar" xml:space="preserve">
+    <value>Tanca la regla</value>
+  </data>
+  <data name="PerderCambios" xml:space="preserve">
+    <value>Si tornes a carregar les regles, perdràs els canvis sense desar.</value>
+  </data>
+  <data name="DescartarYRecargar" xml:space="preserve">
+    <value>Descarta els canvis i torna a carregar les regles</value>
+  </data>
+  <data name="SeguirEditando" xml:space="preserve">
+    <value>Continua editant la regla</value>
+  </data>
+</root>

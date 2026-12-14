@@ -188,6 +188,12 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
     /// </summary>
     private static readonly (string Tabla, string Politica, char Comando, string Motivo, string[] Menciona, string[] SoloUsing, string[] SoloWithCheck)[] PoliticasRestrictivasRevisadas =
     [
+        ("ReglasAvisoCentrosInbound", "alta_vinculo", 'a',
+            "solo un usuario firmado del Tenant TCE puede añadir Centros a la regla de aviso",
+            ["app_ctx_usuario_id()", "IS NOT NULL"], [], []),
+        ("ReglasAvisoCentrosInbound", "baja_vinculo", 'd',
+            "el proceso de avisos puede leer la selección de Centros, pero solo un usuario firmado puede quitar vínculos",
+            [], ["app_ctx_usuario_id()", "IS NOT NULL"], []),
         ("TareasAsistente", "solo_su_persona", '*',
             "cada Tarea del asistente es de una sola persona dentro del Tenant: ActorRealUsuarioId = app_ctx_usuario_id()",
             ["\"ActorRealUsuarioId\"", "app_ctx_usuario_id()"], [], []),
