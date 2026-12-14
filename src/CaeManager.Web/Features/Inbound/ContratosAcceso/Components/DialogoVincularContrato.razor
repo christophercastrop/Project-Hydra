@@ -1,5 +1,5 @@
 @* Vincular un contrato de acceso con la cuenta de la Empresa contratista (maqueta «Vincular», decisiones del 2026-12-05).
-   El Gestor CAE no escribe ningún identificador: razón social y CIF salen del contrato y la búsqueda por CIF la hace
+   Ambos comandos reciben el CIF que confirma el Gestor CAE tal como llega en la ficha. La búsqueda por CIF la hace
    VincularTenantContratistaCommand. Si ya hay otro contrato vinculado y no finalizado con la misma Empresa contratista se ofrece el atajo
    VincularComoEnContratoCommand, que no busca ni gasta límite. La autoridad es la de cada Command: aquí solo se muestra el
    resultado que devuelven. Un solo primario por fase, por eso el botón principal es uno y cambia de rótulo. *@
@@ -29,7 +29,7 @@
                         <dt>@Textos["VincComoEn"]</dt><dd>@DatosReferencia</dd>
                     </dl>
                     <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @RestoUnaVez</span></p>
-                    <div><Boton Variante="VarianteBoton.Fantasma" Deshabilitado="Ocupado" OnClick="BuscarPorCif">@Textos["VincBotonBuscarPorCif"]</Boton></div>
+                    <div><Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(Ocupado || FaltaCifActual)" OnClick="BuscarPorCif">@Textos["VincBotonBuscarPorCif"]</Boton></div>
                     <AvisoFormulario Mensaje="@MensajeError" EnPanel="true" />
                     break;
 
@@ -59,16 +59,24 @@
                     </dl>
                     <p class="inbound-secundario">@Textos["VincExplicacion"]</p>
                     <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @RestoUnaVez</span></p>
-                    @if (_atajoCaducado)
-                    {
-                        <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincAtajoCaducado"]</span></p>
-                    }
                     @if (_enProgreso)
                     {
                         <p class="inbound-buscando" role="status"><Icono Nombre="pulso" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincBuscando"]</span></p>
                     }
                     <AvisoFormulario Mensaje="@MensajeError" EnPanel="true" />
                     break;
+            }
+            @if (!EsResultado && MotivoSinCifActual is { } motivo)
+            {
+                <p class="inbound-aviso" role="alert">@Textos[motivo]</p>
+            }
+            else if (_fase == Fase.Confirmar && _cifDesactualizado is not null)
+            {
+                <p class="inbound-aviso" role="alert">@Textos["VincCifModificado"]</p>
+            }
+            else if (_fase == Fase.Confirmar && _atajoCaducado)
+            {
+                <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincAtajoCaducado"]</span></p>
             }
         </div>
     </ChildContent>
@@ -80,12 +88,12 @@
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="Ocupado" OnClick="CerrarAsync">@(EsResultado ? Textos["VincBotonCerrar"] : Textos["BotonCancelar"])</Boton>
         @if (TienePrincipal)
         {
-            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" Deshabilitado="_preparando" OnClick="PulsarPrincipalAsync">
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" Deshabilitado="@(_preparando || FaltaCifActual)" OnClick="PulsarPrincipalAsync">
                 @if (_fase != Fase.YaVinculado)
                 {
                     <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
                 }
-                @(_fase == Fase.YaVinculado ? Textos["VincBotonActualizar"] : Textos["VincBotonVincular"])
+                @Textos[ClavePrincipal]
             </Boton>
         }
     </Pie>
@@ -125,6 +133,7 @@
     private bool _hayError;
     private bool _eraVisible;
     private bool _atajoCaducado;
+    private string? _cifDesactualizado;
     private ContratoReferenciaVinculoDto? _referencia;
     private string? _centroReferencia;
 
@@ -137,6 +146,23 @@
     private string Empresa => Fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
 
     private string Cif => Fila?.EmpresaCif ?? string.Empty;
+
+    private bool FaltaCifActual => _fase != Fase.YaVinculado && MotivoSinCifActual is not null;
+
+    private string? MotivoSinCifActual => Fila switch
+    {
+        null => "VincSinFicha",
+        _ when string.IsNullOrWhiteSpace(Cif) => "VincSinCif",
+        _ when Cif == _cifDesactualizado => "VincCifRecargar",
+        _ => null,
+    };
+
+    private string ClavePrincipal => _fase switch
+    {
+        Fase.YaVinculado => "VincBotonActualizar",
+        Fase.Confirmar when _cifDesactualizado is not null => "VincBotonBuscarYVincular",
+        _ => "VincBotonVincular",
+    };
 
     private string Vigencia => Fila is { } f ? ContratoAccesoUi.Rango(f.Contrato.FechaInicio, f.Contrato.FechaFin, Textos) : string.Empty;
 
@@ -211,6 +237,7 @@
         _fase = Fase.Confirmar;
         _hayError = false;
         _atajoCaducado = false;
+        _cifDesactualizado = null;
         _referencia = null;
         _centroReferencia = null;
         _preparando = true;
@@ -260,16 +287,18 @@
 
     private async Task VincularAsync()
     {
-        if (Ocupado)
+        if (Ocupado || FaltaCifActual)
             return;
 
         _enProgreso = true;
         _hayError = false;
+        _cifDesactualizado = null;
         try
         {
+            var cifConfirmado = Cif;
             Result resultado = _fase == Fase.Atajo
-                ? await Mediator.Send(new VincularComoEnContratoCommand(ContratoId, Version))
-                : await Mediator.Send(new VincularTenantContratistaCommand(ContratoId, Version));
+                ? await Mediator.Send(new VincularComoEnContratoCommand(ContratoId, Version, cifConfirmado))
+                : await Mediator.Send(new VincularTenantContratistaCommand(ContratoId, Version, cifConfirmado));
 
             if (resultado.EsExitoso)
             {
@@ -278,7 +307,7 @@
                 return;
             }
 
-            await MostrarResultadoAsync(resultado.Error);
+            await MostrarResultadoAsync(resultado.Error, cifConfirmado);
         }
         catch (Exception)
         {
@@ -290,11 +319,17 @@
         }
     }
 
-    // Tres resultados propios («sin coincidencia», «ya vinculado» y el límite) y el resto como error genérico, sin repetir el
-    // mensaje técnico del Command. Ninguno cambia el contrato.
-    private async Task MostrarResultadoAsync(Error error)
+    private async Task MostrarResultadoAsync(Error error, string cifConfirmado)
     {
-        if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia) && _fase != Fase.Atajo)
+        if (error.Equals(VinculoTenantContratistaErrores.CifModificado))
+        {
+            // Si la relectura falla, el padre conserva la ficha anterior. Nunca permitir reconfirmar ese CIF.
+            _cifDesactualizado = cifConfirmado;
+            _referencia = null;
+            _fase = Fase.Confirmar;
+            await OnFallo.InvokeAsync();
+        }
+        else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia) && _fase != Fase.Atajo)
             _fase = Fase.SinCoincidencia;
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
         {

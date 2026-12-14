@@ -28,6 +28,9 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 public sealed class BloqueoEmpresaContratistaDelAtajoEnBase(CaeManagerDbContext dbContext, ITransaccionDeComando? transaccion = null)
     : IBloqueoEmpresaContratistaDelAtajo
 {
+    public Task<bool> CoincideCifAsync(Guid empresaContratistaId, string cifConfirmado, CancellationToken cancellationToken) =>
+        dbContext.Empresas.AnyAsync(e => e.Id == empresaContratistaId && e.Cif != null && e.Cif == cifConfirmado, cancellationToken);
+
     public Task<Result> EjecutarConEmpresaBloqueadaAsync(
         Guid empresaContratistaId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
     {

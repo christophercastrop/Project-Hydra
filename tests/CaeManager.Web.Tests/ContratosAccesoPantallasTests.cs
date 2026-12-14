@@ -111,7 +111,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public (string Cif, TaskCompletionSource Espera)? EsperaCotejo { get; init; }
 
         /// <summary>Lo que responden VincularTenantContratistaCommand y VincularComoEnContratoCommand: por defecto, vinculado.</summary>
-        public Result RespuestaVinculo { get; init; } = Result.Exito();
+        public Result RespuestaVinculo { get; set; } = Result.Exito();
+        public string CifEmpresaContratista { get; set; } = "B12345674";
 
         /// <summary>El contrato de referencia del atajo: por defecto, ninguno (se vincula por CIF).</summary>
         public ContratoReferenciaVinculoDto? Referencia { get; init; }
@@ -162,7 +163,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
+                    id, "Montajes Moncayo S.L.", CifEmpresaContratista, id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
                     "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
@@ -620,7 +621,89 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var orden = mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Single();
         orden.ContratoAccesoId.Should().Be(ContratoId);
         orden.Version.Should().Be(VersionContrato);
+        orden.CifConfirmado.Should().Be("B12345674");
         mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_cambio_de_CIF_exige_otra_pulsacion_con_el_nuevo_CIF_a_la_vista(bool fichaActualizada)
+    {
+        const string visto = " b12345674 ";
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            CifEmpresaContratista = visto,
+            RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.CifModificado)
+        };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain(visto);
+        if (fichaActualizada)
+            mediador.CifEmpresaContratista = "B12345674";
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain("ha cambiado"));
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle().Which.CifConfirmado.Should().Be(visto);
+        PrincipalDelDialogo(cut).HasAttribute("disabled").Should().Be(!fichaActualizada);
+        if (!fichaActualizada)
+            return;
+
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain("B12345674").And.NotContain(visto);
+        mediador.RespuestaVinculo = Result.Exito();
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Select(c => c.CifConfirmado).Should().Equal(visto, "B12345674");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Sin_ficha_o_sin_CIF_se_explica_por_que_no_se_puede_confirmar(bool conAtajo, bool conFicha)
+    {
+        Preparar(new MediadorDePrueba
+        {
+            Referencia = conAtajo ? new ContratoReferenciaVinculoDto(Guid.NewGuid(), CentroId, new DateOnly(2026, 1, 1), null) : null,
+        });
+        var fila = conFicha ? new ContratoAccesoFila(SinVincular(), "Montajes Moncayo S.L.", null, null, null) : null;
+        var cut = Render<DialogoVincularContrato>(p => p.Add(c => c.Visible, true).Add(c => c.ContratoId, ContratoId).Add(c => c.Fila, fila));
+
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie button").First(b => b.TextContent.Trim() == "Cancelar").HasAttribute("disabled").Should().BeFalse());
+        cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be(conAtajo ? "Atajo" : "Confirmar");
+        cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain(conFicha
+            ? "completar el CIF en la ficha de la Empresa contratista" : "La ficha del contrato no está disponible");
+        cut.Find(".modal-pie button.boton-primario").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_CIF_en_el_atajo_se_anuncia_la_busqueda_por_CIF_antes_de_la_segunda_pulsacion()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            Referencia = new ContratoReferenciaVinculoDto(Guid.NewGuid(), CentroId, new DateOnly(2026, 1, 1), null),
+            CifEmpresaContratista = "b12345674",
+            RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.CifModificado),
+        };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("Atajo"));
+        mediador.CifEmpresaContratista = "B10380194";
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain("buscará la cuenta por el nuevo CIF"));
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain("B10380194");
+        PrincipalDelDialogo(cut).TextContent.Trim().Should().Be("Buscar por el CIF y vincular");
+        mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Should().ContainSingle().Which.CifConfirmado.Should().Be("b12345674");
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().BeEmpty();
+
+        mediador.RespuestaVinculo = Result.Exito();
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle().Which.CifConfirmado.Should().Be("B10380194");
     }
 
     [Fact]
@@ -757,6 +840,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Should().ContainSingle());
         mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Single().Version.Should().Be(VersionContrato);
+        mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Single().CifConfirmado.Should().Be("B12345674");
         mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().BeEmpty("el atajo no busca por CIF ni gasta límite");
     }
 
@@ -1146,6 +1230,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var enCa = recursos.GetResourceSet(ca, createIfNotExists: true, tryParents: false)!.Cast<System.Collections.DictionaryEntry>().Select(e => (string)e.Key).ToHashSet();
         enCa.Should().Contain(claves, "cada clave de vincular está también en ca-ES y no cae al texto en español");
         recursos.GetString("VincBotonVincular", ca).Should().Be("Vincular contracte");
+        recursos.GetString("VincCifModificado", ca).Should().Contain("l'Empresa contractista");
+        recursos.GetString("VincCifRecargar", ca).Should().Contain("l'Empresa contractista");
     }
     // ------------------------------------------------------------ Alta (tarjetas 1 a 3)
 

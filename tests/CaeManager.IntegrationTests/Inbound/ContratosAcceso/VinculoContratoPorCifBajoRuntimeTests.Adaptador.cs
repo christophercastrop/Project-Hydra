@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -28,6 +29,70 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
 {
     private static Task<bool> CarteraVigente(CancellationToken _) => Task.FromResult(true);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_CIF_distinto_del_confirmado_exige_reconfirmar_sin_cotejo_ni_auditoria(bool esperarAlCambio)
+    {
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var contrato = await contexto.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _contrato);
+        var empresaId = contrato.EmpresaContratistaId;
+        await using var edicion = ContextoRuntime(_tce.Id);
+        var guarda = new UsoCifEmpresaContratistaEnBase(edicion);
+
+        async Task CambiarCifAsync(string cif)
+        {
+            var cambio = await guarda.EjecutarConContratosBloqueadosAsync(empresaId, async (bloqueado, ct) =>
+            {
+                bloqueado.Should().BeFalse();
+                var empresa = await edicion.Empresas.SingleAsync(e => e.Id == empresaId, ct);
+                empresa.Actualizar(empresa.RazonSocial, cif, empresa.Cnae, empresa.ConvenioAplicable, empresa.EsActividadAnexoI);
+                await edicion.SaveChangesAsync(ct);
+                return Result.Exito();
+            });
+            cambio.EsExitoso.Should().BeTrue();
+        }
+
+        // Al abrir se ve otro CIF. El nuevo sí resolvería un Tenant elegible si se omitiera la comparación.
+        await CambiarCifAsync("B12345674");
+        var visto = await contexto.Empresas.AsNoTracking().Where(e => e.Id == empresaId).Select(e => e.Cif!).SingleAsync();
+        visto.Should().Be("B12345674");
+        var cartera = new CarteraMemoizada(contrato.ClienteEmpresarialId);
+        var handler = new VincularTenantContratistaCommandHandler(new ContratoAccesoRepository(contexto),
+            cartera, new PuertaQuePermite(), new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)), cartera);
+
+        await using var transaccion = await edicion.Database.BeginTransactionAsync();
+        await CambiarCifAsync(CifTec);
+        if (!esperarAlCambio)
+            await transaccion.CommitAsync();
+
+        var intento = handler.Handle(new(_contrato, contrato.Version, visto), default);
+        if (esperarAlCambio)
+        {
+            await EsperarABloqueoAsync("transactionid", intento);
+            await transaccion.CommitAsync();
+        }
+
+        (await intento).Error.Should().Be(VinculoTenantContratistaErrores.CifModificado);
+        await ComprobarReversionAsync(_tce.Id, _contrato, contrato.Version);
+
+        // Con la misma Version, solo una confirmación nueva permite vincular y deja una única traza.
+        (await handler.Handle(new(_contrato, contrato.Version, CifTec), default)).EsExitoso.Should().BeTrue();
+        await ComprobarVinculoUnicoAsync();
+    }
+
+    [Fact]
+    public async Task El_CIF_correcto_no_suple_la_Version_obsoleta_bajo_bloqueo()
+    {
+        var version = await VersionAsync(_contrato);
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+
+        (await vinculo.VincularAsync(_contrato, Guid.NewGuid(), CifTec, CarteraVigente))
+            .Should().Be(ResultadoVinculoPorCif.ConflictoVersion);
+        await ComprobarReversionAsync(_tce.Id, _contrato, version);
+    }
+
     [Fact]
     public async Task Si_se_pierde_la_Asignacion_de_Cartera_durante_el_bloqueo_no_queda_vinculo_ni_auditoria()
     {
@@ -47,7 +112,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
             (await comando.ExecuteScalarAsync()).Should().Be(1);
         }
 
-        var intento = handler.Handle(new(_contrato, contrato.Version), default);
+        var intento = handler.Handle(new(_contrato, contrato.Version, CifTec), default);
         await EsperarABloqueoAsync("transactionid", intento);
         cartera.Revocar();
         await bloqueo.CommitAsync();
@@ -82,7 +147,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
     {
         await using var contexto = ContextoRuntime(_tce.Id);
         var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
-        (await vinculo.VincularAsync(_contratoSinTenant, await VersionAsync(_contratoSinTenant), CarteraVigente))
+        (await vinculo.VincularAsync(_contratoSinTenant, await VersionAsync(_contratoSinTenant), CifSinTenant, CarteraVigente))
             .Should().Be(ResultadoVinculoPorCif.SinCoincidencia);
         (await ContarTrazaAsync(_tce.Id)).Should().Be(1);
     }
@@ -95,7 +160,9 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         await using var contexto = ContextoRuntime(_tce.Id);
         var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
 
-        (await vinculo.VincularAsync(_contrato, version, CarteraVigente))
+        (await vinculo.VincularAsync(_contrato, version, CifSinTenant, CarteraVigente))
+            .Should().Be(ResultadoVinculoPorCif.CifModificado, "el CIF se compara antes de consultar el límite");
+        (await vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente))
             .Should().Be(ResultadoVinculoPorCif.LimiteSuperado);
         await ComprobarReversionAsync(_tce.Id, _contrato, version, AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora);
     }
@@ -107,7 +174,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         await using var contexto = ContextoRuntime(_tceSinLinea.Id);
         var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
 
-        (await vinculo.VincularAsync(_contratoSinLinea, version, CarteraVigente))
+        (await vinculo.VincularAsync(_contratoSinLinea, version, CifTec, CarteraVigente))
             .Should().Be(ResultadoVinculoPorCif.Denegado);
         await ComprobarReversionAsync(_tceSinLinea.Id, _contratoSinLinea, version);
     }
@@ -118,7 +185,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var version = await VersionAsync(_contrato);
 
         await using (var contexto = ContextoRuntime(_tce.Id))
-            (await new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)).VincularAsync(_contrato, version, CarteraVigente))
+            (await new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)).VincularAsync(_contrato, version, CifTec, CarteraVigente))
                 .Should().Be(ResultadoVinculoPorCif.Vinculado);
 
         (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().Be(_tec.Id.ToString());
@@ -142,7 +209,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
         contexto.SavingChanges += DesbordarAccion;
 
-        var fallo = await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
+        var fallo = await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente))
             .Should().ThrowAsync<DbUpdateException>();
         fallo.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState
             .Should().Be(PostgresErrorCodes.StringDataRightTruncation);
@@ -171,7 +238,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         contexto.SavingChanges += (_, _) => throw error;
         var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
 
-        (await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
+        (await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente))
             .Should().ThrowAsync<PostgresException>()).Which.Should().BeSameAs(error);
         await ComprobarReversionAsync(_tce.Id, _contrato, version);
     }
@@ -197,7 +264,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
         var version = await VersionAsync(_contrato);
 
-        (await vinculo.VincularAsync(_contrato, version, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.YaVinculado);
+        (await vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.YaVinculado);
         perdida.Provocada.Should().BeTrue();
         perdida.IntentosDeConfirmacion.Should().Be(3);
         contexto.ChangeTracker.Entries<RegistroAuditoria>().Should().BeEmpty();
@@ -219,10 +286,10 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         primero.SavingChanges += (_, _) => transaccionDelGuardado = primero.Database.CurrentTransaction?.TransactionId;
         Guid? transaccionDelBloqueo = null;
 
-        var resultado = await ganadora.VincularAsync(_contrato, version, async _ =>
+        var resultado = await ganadora.VincularAsync(_contrato, version, CifTec, async _ =>
         {
             transaccionDelBloqueo = primero.Database.CurrentTransaction!.TransactionId;
-            intento = concurrente.VincularAsync(_contrato, version, CarteraVigente);
+            intento = concurrente.VincularAsync(_contrato, version, CifTec, CarteraVigente);
             await EsperarABloqueoAsync("transactionid", intento);
             return true;
         });
@@ -244,7 +311,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var vinculo = new VinculoContratoPorCifEnBase(contexto, actor);
         contexto.SavingChanges += (_, _) => contexto.Database.CurrentTransaction.Should().NotBeNull();
 
-        (await vinculo.VincularAsync(_contrato, await VersionAsync(_contrato), CarteraVigente))
+        (await vinculo.VincularAsync(_contrato, await VersionAsync(_contrato), CifTec, CarteraVigente))
             .Should().Be(ResultadoVinculoPorCif.Vinculado);
 
         var fila = await ComprobarVinculoUnicoAsync();
@@ -281,21 +348,21 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
             var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
             await using (var transaccion = await contexto.Database.BeginTransactionAsync())
             {
-                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
+                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente))
                     .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
                 await transaccion.RollbackAsync();
             }
 
             using (new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
             {
-                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
+                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente))
                     .Should().ThrowAsync<InvalidOperationException>("también una transacción ambiental, en la que Npgsql se alista")
                     .WithMessage("*transacción*");
             }
 
             (await ContarTrazaAsync(_tce.Id)).Should().Be(0, "ninguno de los dos llegó a la función");
             (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
-            (await vinculo.VincularAsync(_contrato, version, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.Vinculado,
+            (await vinculo.VincularAsync(_contrato, version, CifTec, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.Vinculado,
                 "control: fuera de la transacción se vincula");
         }
 

@@ -560,9 +560,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new FijarCondicionesContratoAccesoCommand(id, new(TipoContratoAcceso.Obra), c.Version));
         yield return new(c.Id, VinculoTenantContratistaErrores.NoEncontrado,
-            id => new VincularComoEnContratoCommand(id, c.Version));
+            id => new VincularComoEnContratoCommand(id, c.Version, "B10380194"));
         yield return new(c.Id, VinculoTenantContratistaErrores.NoEncontrado,
-            id => new VincularTenantContratistaCommand(id, c.Version));
+            id => new VincularTenantContratistaCommand(id, c.Version, "B10380194"));
         yield return new(
             c.Id,
             VinculoTenantContratistaErrores.NoEncontrado,

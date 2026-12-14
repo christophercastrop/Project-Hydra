@@ -16,7 +16,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 ///
 /// <para>
 /// <b>El Tenant TEC sale del CIF de la Empresa contratista del propio contrato (DN-1 (b), decisión de Chris del 2026-12-05).</b>
-/// El comando ya no recibe el identificador del Tenant TEC: lo resuelve y lo escribe la función
+/// El CIF confirmado en pantalla es una condición del vínculo: editar la Empresa no renueva la Version del contrato.
+/// El identificador del Tenant TEC lo resuelve y lo escribe la función
 /// <c>app_inbound_vincular_contrato_por_cif</c> (<see cref="IVinculoContratoPorCif"/>), y la aplicación solo sabe si quedó
 /// vinculado. Si el CIF no es de ningún Tenant TEC que participe, la respuesta es «sin coincidencia», sin más detalle. El
 /// atajo de copiar el vínculo de otro contrato del mismo Tenant TCE es <see cref="VincularComoEnContratoCommand"/>. Vincular
@@ -25,13 +26,14 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record VincularTenantContratistaCommand(Guid ContratoAccesoId, Guid Version) : ICommand, IComandoInbound;
+public record VincularTenantContratistaCommand(Guid ContratoAccesoId, Guid Version, string CifConfirmado) : ICommand, IComandoInbound;
 
 public class VincularTenantContratistaCommandValidator : AbstractValidator<VincularTenantContratistaCommand>
 {
     public VincularTenantContratistaCommandValidator()
     {
         RuleFor(c => c.ContratoAccesoId).NotEmpty();
+        RuleFor(c => c.CifConfirmado).NotEmpty();
     }
 }
 
@@ -54,6 +56,10 @@ public static class VinculoTenantContratistaErrores
     /// coordinación del 2026-12-11, por la misma causa). El mismo código y texto que <c>CerrarContratoAccesoCommand</c> da al contrato ya cerrado.
     /// </summary>
     public static readonly Error ContratoCerrado = Error.Crear("ContratoAcceso.YaCerrado", "Este contrato de acceso ya está cerrado.");
+
+    public static readonly Error CifModificado = Error.Crear(
+        "ContratoAcceso.CifModificado",
+        "El CIF de la Empresa contratista ha cambiado. Revisa el nuevo CIF y vuelve a confirmar el vínculo.");
 
     public static readonly Error SinCoincidencia = Error.Crear(
         "ContratoAcceso.SinCoincidenciaCif",
@@ -107,7 +113,7 @@ public class VincularTenantContratistaCommandHandler(
         if (!contrato.EstaAbierto)
             return Result.Fallo(VinculoTenantContratistaErrores.ContratoCerrado);
 
-        return await vinculo.VincularAsync(contrato.Id, contrato.Version, ct =>
+        return await vinculo.VincularAsync(contrato.Id, contrato.Version, request.CifConfirmado, ct =>
         {
             // La función puede haber esperado el bloqueo. Se descarta el ámbito efectivo anterior en cada intento.
             invalidadorAlcance.Invalidar();
@@ -117,6 +123,7 @@ public class VincularTenantContratistaCommandHandler(
             ResultadoVinculoPorCif.FueraDeCartera => Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado),
             ResultadoVinculoPorCif.Vinculado => Result.Exito(),
             ResultadoVinculoPorCif.YaVinculado => Result.Fallo(VinculoTenantContratistaErrores.YaVinculado),
+            ResultadoVinculoPorCif.CifModificado => Result.Fallo(VinculoTenantContratistaErrores.CifModificado),
             ResultadoVinculoPorCif.ConflictoVersion => Result.Fallo(VinculoTenantContratistaErrores.Conflicto),
             ResultadoVinculoPorCif.LimiteSuperado => Result.Fallo(CotejoCifErrores.LimiteSuperado),
             ResultadoVinculoPorCif.Denegado => Result.Fallo(AutorizacionInboundErrores.SinCapacidad),
