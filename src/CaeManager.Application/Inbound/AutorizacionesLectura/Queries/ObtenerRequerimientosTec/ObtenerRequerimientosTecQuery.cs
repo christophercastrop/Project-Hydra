@@ -160,7 +160,8 @@ public sealed record VeredictoRequerimientoTecDto(
 ///
 /// <para>
 /// Solo para quien tiene la capacidad ParticipanteTec (Administrador del Tenant TEC, en su propio Tenant o con papel
-/// Outbound), cuyo alcance de datos es el Tenant entero; para el resto, lista vacía.
+/// Outbound), cuyo alcance de datos es el Tenant entero. Sin permiso devuelve una lista vacía salvo que
+/// la pantalla pida distinguir la denegación de una lista legítimamente vacía.
 /// </para>
 ///
 /// <para>
@@ -178,7 +179,7 @@ public sealed record VeredictoRequerimientoTecDto(
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerRequerimientosTecQuery(bool ConVeredictos = true) : IRequest<IReadOnlyList<RequerimientoTecDto>>;
+public record ObtenerRequerimientosTecQuery(bool ConVeredictos = true, bool AvisarSinPermiso = false) : IRequest<IReadOnlyList<RequerimientoTecDto>>;
 
 public class ObtenerRequerimientosTecQueryHandler(
     ILectorRequerimientosTec lector,
@@ -199,10 +200,10 @@ public class ObtenerRequerimientosTecQueryHandler(
     public async Task<IReadOnlyList<RequerimientoTecDto>> Handle(ObtenerRequerimientosTecQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
-            return [];
+            return request.AvisarSinPermiso ? throw new UnauthorizedAccessException() : [];
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
-            return [];
+            return request.AvisarSinPermiso ? throw new UnauthorizedAccessException() : [];
 
         // C-1: una reasignación entre X-2 y EF no puede separar el «No aplica» de la asignación que se evalúa.
         var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>

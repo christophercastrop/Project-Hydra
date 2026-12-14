@@ -1,4 +1,3 @@
-using System.Reflection;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
@@ -25,8 +24,8 @@ using Microsoft.JSInterop;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// R-06 del inventario de rendimiento: el refresco de 60 s de <c>CampanaAvisos</c> lanza cinco consultas
-/// (seis con avisos normativos pendientes) que compiten por la puerta de acceso a la base de datos del
+/// R-06 del inventario de rendimiento: el refresco de 60 s de <c>CampanaAvisos</c> lanza dos consultas
+/// (tres con avisos normativos pendientes) que compiten por la puerta de acceso a la base de datos del
 /// circuito, y las lanzaba también con la pestaña oculta, donde nadie ve el contador. Con la pestaña
 /// oculta el tick no lee; con ella visible, o si no se puede saber, lee como siempre.
 ///
@@ -43,7 +42,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     private const int FuentesPorCarga = 2;
 
     private readonly MediadorQueCuenta _mediador = new();
-    private readonly RelojConTemporizadorManual _reloj = new();
+    private readonly RelojRefrescoManual _reloj = new();
     private readonly JsConVisibilidad _js = new();
     private readonly ContadorMenuDePrueba _contador = new();
 
@@ -61,65 +60,60 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Services.AddSingleton<IJSRuntime>(_js);
     }
 
-    private IRenderedComponent<CampanaAvisos> MontarYEsperarAlReloj()
+    private IRenderedComponent<CampanaAvisos> Montar()
     {
         SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
-        var campana = Render<CampanaAvisos>();
-        Esperar(() => _reloj.Temporizador is not null, "el temporizador del refresco no se creó");
-        return campana;
+        return Render<CampanaAvisos>();
     }
 
-    private static void Esperar(Func<bool> condicion, string motivo) =>
-        SpinWait.SpinUntil(condicion, TimeSpan.FromSeconds(10)).Should().BeTrue(motivo);
-
     [Fact]
-    public void Con_la_pestana_oculta_el_tick_no_consulta_y_con_ella_visible_si()
+    public async Task Con_la_pestana_oculta_el_tick_no_consulta_y_con_ella_visible_si()
     {
-        MontarYEsperarAlReloj();
+        var campana = Montar();
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga, "el arranque del circuito lee las fuentes una vez");
 
         // Tick 1, oculta: el tick pregunta por la visibilidad y no lee.
         _js.Oculta = true;
-        _reloj.Temporizador!.Disparar();
-        Esperar(() => _js.Preguntas == 1, "el tick 1 no preguntó por la visibilidad");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _js.Preguntas.Should().Be(1, "el tick 1 no preguntó por la visibilidad");
 
         // Tick 2, visible: lee. Que el tick 2 haya empezado implica que el 1 terminó del todo.
         _js.Oculta = false;
-        _reloj.Temporizador.Disparar();
-        Esperar(() => _js.Preguntas == 2, "el tick 2 no preguntó por la visibilidad");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _js.Preguntas.Should().Be(2, "el tick 2 no preguntó por la visibilidad");
 
         // Tick 3, oculta de nuevo: que haya empezado implica que el 2 terminó de leer.
         _js.Oculta = true;
-        _reloj.Temporizador.Disparar();
-        Esperar(() => _js.Preguntas == 3, "el tick 3 no preguntó por la visibilidad");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _js.Preguntas.Should().Be(3, "el tick 3 no preguntó por la visibilidad");
 
         // Tick 4, oculta: que haya empezado implica que el 3 terminó del todo, así que el recuento ya es estable.
-        _reloj.Temporizador.Disparar();
-        Esperar(() => _js.Preguntas == 4, "el tick 4 no preguntó por la visibilidad");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _js.Preguntas.Should().Be(4, "el tick 4 no preguntó por la visibilidad");
 
         _contador.Lecturas.Should().Be(0, "sin el enlace de Contratos de acceso no hay suscriptores ni consultas");
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2,
-            "arranque (5) + ticks ocultos (0) + tick visible (5) + ticks ocultos (0): un tick con la pestaña oculta no debe leer");
+            "arranque (2) + ticks ocultos (0) + tick visible (2) + ticks ocultos (0): un tick con la pestaña oculta no debe leer");
     }
 
     [Fact]
-    public void El_reloj_pide_el_contador_aunque_fallen_el_arranque_y_un_ciclo_y_vuelve_a_leer()
+    public async Task El_reloj_pide_el_contador_aunque_fallen_el_arranque_y_un_ciclo_y_vuelve_a_leer()
     {
         Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
         _mediador.Fallar = true;
-        var campana = MontarYEsperarAlReloj();
+        var campana = Montar();
         campana.Find("[data-limite-errores-compacto]");
         _contador.Lecturas.Should().Be(1, "el fallo inicial también debe pedir el contador");
 
-        _reloj.Temporizador!.Disparar();
-        Esperar(() => _contador.Lecturas == 2, "el ciclo fallido también debe pedir el contador");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _contador.Lecturas.Should().Be(2, "el ciclo fallido también debe pedir el contador");
         _mediador.Consultas.Should().HaveCount(2);
 
         _mediador.Fallar = false;
-        _reloj.Temporizador.Disparar();
-        Esperar(() => _contador.Lecturas == 3, "el reloj debe seguir tras el fallo");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _contador.Lecturas.Should().Be(3, "el reloj debe seguir tras el fallo");
         _mediador.Consultas.Should().HaveCount(2 + FuentesPorCarga);
-        campana.WaitForAssertion(() => campana.FindAll("[data-limite-errores-compacto]").Should().BeEmpty());
+        campana.FindAll("[data-limite-errores-compacto]").Should().BeEmpty();
     }
 
     [Fact]
@@ -127,71 +121,65 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     {
         var registro = new RegistroQueCapturaTodo<ExcepcionDeCircuitoDesconectado>();
         Services.AddSingleton<ILogger<ExcepcionDeCircuitoDesconectado>>(registro);
-        // El montaje estático evita el arranque automático, que descarta la tarea que queremos observar.
-        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Static", isInteractive: false));
         Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
-        var campana = Render<CampanaAvisos>();
-        var metodo = typeof(CampanaAvisos).GetMethod(
-            "RefrescarPeriodicamenteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var bucle = (Task)metodo.Invoke(campana.Instance, [CancellationToken.None])!;
-        var reloj = _reloj.Temporizador!;
+        var campana = Montar();
+        await campana.InvokeAsync(_reloj.Minuto);
+        _contador.Lecturas.Should().Be(1);
+        _reloj.Liberado.Should().BeFalse();
 
-        reloj.Disparar();
-        await campana.WaitForAssertionAsync(() => _contador.Lecturas.Should().Be(1), TimeSpan.FromSeconds(10));
         _js.Desconectado = true;
-        reloj.Disparar();
-        await bucle.WaitAsync(TimeSpan.FromSeconds(10));
+        await campana.InvokeAsync(_reloj.Minuto);
+        _reloj.Liberado.Should().BeTrue();
 
         _js.Desconectado = false;
-        reloj.Disparar();
+        await campana.InvokeAsync(_reloj.Minuto);
         _js.Preguntas.Should().Be(2);
-        _mediador.Consultas.Should().HaveCount(FuentesPorCarga);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2);
         _contador.Lecturas.Should().Be(1);
         registro.Entradas.Should().BeEmpty("la captura general registraría la desconexión como un fallo del reloj");
     }
 
     [Fact]
-    public void Si_vence_el_plazo_de_visibilidad_lee_y_pide_el_contador_en_ese_ciclo_y_el_siguiente()
+    public async Task Si_vence_el_plazo_de_visibilidad_lee_y_pide_el_contador_en_ese_ciclo_y_el_siguiente()
     {
         Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
-        MontarYEsperarAlReloj();
+        var campana = Montar();
         _js.AgotaPlazo = true;
 
-        _reloj.Temporizador!.Disparar();
-        Esperar(() => _contador.Lecturas == 1, "sin respuesta de visibilidad se debe refrescar el contador");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _contador.Lecturas.Should().Be(1, "sin respuesta de visibilidad se debe refrescar el contador");
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2);
 
         _js.AgotaPlazo = false;
-        _reloj.Temporizador.Disparar();
-        Esperar(() => _contador.Lecturas == 2, "el reloj debe seguir tras vencer el plazo de JS");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _contador.Lecturas.Should().Be(2, "el reloj debe seguir tras vencer el plazo de JS");
         _js.Preguntas.Should().Be(2);
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 3);
     }
 
     [Fact]
-    public void Si_se_cancela_solo_la_carga_el_siguiente_ciclo_lee_y_pide_el_contador()
+    public async Task Si_se_cancela_solo_la_carga_el_siguiente_ciclo_lee_y_pide_el_contador()
     {
         Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
-        MontarYEsperarAlReloj();
+        var campana = Montar();
         _mediador.CancelarSiguiente = true;
 
-        _reloj.Temporizador!.Disparar();
-        Esperar(() => _mediador.Consultas.Count == FuentesPorCarga + 1, "se debe intentar la carga que se cancela");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga + 1, "se debe intentar la carga que se cancela");
 
-        _reloj.Temporizador.Disparar();
-        Esperar(() => _contador.Lecturas == 1, "el reloj debe seguir tras la cancelación ajena al componente");
+        await campana.InvokeAsync(_reloj.Minuto);
+        _contador.Lecturas.Should().Be(1, "el reloj debe seguir tras la cancelación ajena al componente");
         _js.Preguntas.Should().Be(2);
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2 + 1);
     }
 
     [Fact]
-    public void Si_no_se_puede_saber_la_visibilidad_el_tick_lee_como_antes()
+    public async Task Si_no_se_puede_saber_la_visibilidad_el_tick_lee_como_antes()
     {
-        MontarYEsperarAlReloj();
+        var campana = Montar();
         _js.Falla = true;
 
-        _reloj.Temporizador!.Disparar();
-        Esperar(() => _mediador.Consultas.Count >= FuentesPorCarga * 2, "con el módulo de visibilidad roto el tick debía leer");
+        await campana.InvokeAsync(_reloj.Minuto);
 
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2);
     }
@@ -208,28 +196,6 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         public void DejarMigaDePan(string mensaje) { }
         public IDisposable IniciarAmbitoDeCaptura() => new Nada();
         private sealed class Nada : IDisposable { public void Dispose() { } }
-    }
-
-    /// <summary>Reloj que entrega el temporizador del refresco (periodo de 60 s) para dispararlo a mano.</summary>
-    private sealed class RelojConTemporizadorManual : TimeProvider
-    {
-        public TemporizadorManual? Temporizador { get; private set; }
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            if (period != TimeSpan.FromSeconds(60))
-                return base.CreateTimer(callback, state, dueTime, period);
-
-            return Temporizador = new TemporizadorManual(callback, state);
-        }
-    }
-
-    private sealed class TemporizadorManual(TimerCallback callback, object? state) : ITimer
-    {
-        public void Disparar() => callback(state);
-        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-        public void Dispose() { }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class JsConVisibilidad : IJSRuntime

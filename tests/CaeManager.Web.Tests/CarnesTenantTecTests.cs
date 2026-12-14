@@ -39,13 +39,25 @@ public sealed class CarnesTenantTecTests : BunitContext
         lock (CandadoFuente) GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
     }
 
+    [Fact]
+    public async Task El_adaptador_pide_aviso_de_denegacion_y_solo_firma_para_la_descarga()
+    {
+        var mediador = new MediadorPorFuncion(_ => Array.Empty<CarneTecDto>());
+        var servicio = new CarnesTenantTecConBackend(mediador);
+        await servicio.ListarAsync(firmarQr: false);
+        await servicio.ListarAsync();
+        mediador.Enviadas.OfType<ObtenerCarnesTecQuery>().Should().Equal(
+            new ObtenerCarnesTecQuery(FirmarQr: false, AvisarSinPermiso: true),
+            new ObtenerCarnesTecQuery(FirmarQr: true, AvisarSinPermiso: true));
+    }
+
     private sealed class CarnesDoble(IReadOnlyList<CarneTecDto> carnes) : ICarnesTenantTec
     {
         public IReadOnlyList<CarneTecDto> Filas { get; set; } = carnes;
 
         public Task<IReadOnlyList<CarneTecDto>>? ProximaLectura { get; set; }
 
-        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(bool firmarQr = true, CancellationToken ct = default)
         {
             var lectura = ProximaLectura;
             ProximaLectura = null;
@@ -291,7 +303,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
     private sealed class CarnesQueFalla : ICarnesTenantTec
     {
-        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default) =>
+        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(bool firmarQr = true, CancellationToken ct = default) =>
             throw new InvalidOperationException("detalle-interno-del-fallo");
     }
 

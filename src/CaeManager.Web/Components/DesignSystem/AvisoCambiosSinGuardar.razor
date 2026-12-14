@@ -134,8 +134,7 @@
 
     /// <summary>
     /// Los avisos montados en un circuito (la clave es su NavigationManager, uno por circuito: no se mezclan entre usuarios y el
-    /// registro no retiene un circuito cerrado). Solo lo lee quien detiene una navegación, para saber qué otros avisos con
-    /// cambios la habrían detenido.
+    /// registro no retiene un circuito cerrado). También permite aplazar la actualización de listados mientras se edita.
     /// </summary>
     private static readonly ConditionalWeakTable<NavigationManager, List<AvisoCambiosSinGuardar>> Montados = new();
 
@@ -170,6 +169,15 @@
     }
 
     internal bool TieneCambios => HayCambios();
+
+    internal static bool HayCambiosEnCircuito(NavigationManager navegacion)
+    {
+        if (!Montados.TryGetValue(navegacion, out var montados)) return false;
+        lock (montados)
+            return montados.Any(ConCambios);
+    }
+
+    private static bool ConCambios(AvisoCambiosSinGuardar aviso) => aviso.TieneCambios;
 
     /// <summary>
     /// El ámbito ya preguntó una vez por todos los avisos de la zona y el líder descartó: este aviso descarta lo suyo sin volver a

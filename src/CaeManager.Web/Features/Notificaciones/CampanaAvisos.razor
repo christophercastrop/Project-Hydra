@@ -21,7 +21,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
-@implements IDisposable
+@implements IAsyncDisposable
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 @inject ToastService Toasts
@@ -31,7 +31,6 @@
 @inject IStringLocalizer<TextosApoyoCartera> TextosApoyo
 @inject IStringLocalizer<TextosNotificaciones> TextosNotificacion
 @inject AntiforgeryStateProvider AntiforgeryStateProvider
-@inject IJSRuntime JS
 @inject IServiceProvider ProveedorDeServicios
 @inherits CaeManager.Web.Components.IsloteInteractivo
 
@@ -61,7 +60,7 @@
          POST revalidado de siempre (PropuestaApoyoAceptada).
 
     El contador es el número de elementos pendientes de las cuatro. Es el único productor de la
-    lectura: se recarga al montarse, al abrir el panel y cada IntervaloRefresco —salvo con la pestaña
+    lectura: se recarga al montarse, al abrir el panel y cada 60 s —salvo con la pestaña
     oculta (Page Visibility), donde el tick no lee—; no mantiene estado propio de «leído», salvo el
     de las notificaciones, que se marca con su Command.
 *@
@@ -213,9 +212,6 @@
 </LimiteDeErrores>
 
 @code {
-    /// <summary>Único intervalo de refresco del contador y del panel (ver el comentario de arriba).</summary>
-    private static readonly TimeSpan IntervaloRefresco = TimeSpan.FromSeconds(60);
-
     private enum TipoAviso { Notificacion, Normativa, Solicitud, PropuestaApoyo, SinPrincipal }
 
     private static string RutaDeCartera => RutasIncorporacionCartera.Bandeja;
@@ -244,8 +240,7 @@
     private bool _esActorPlataforma;
     private Guid? _enCurso;
     private ItemAviso? _aRechazar;
-    private readonly CancellationTokenSource _cancelacion = new();
-    private IJSObjectReference? _moduloVisibilidad;
+    private CicloRefresco? _ciclo;
 
     private string EtiquetaBoton => _items.Count == 0
         ? Textos["CabeceraAvisos"].Value
@@ -265,12 +260,13 @@
         if (!firstRender || !RendererInfo.IsInteractive) return;
 
         _token = AntiforgeryStateProvider.GetAntiforgeryToken();
-        var token = _cancelacion.Token;
+        _ciclo = new CicloRefresco(ProveedorDeServicios, Logger);
+        var token = _ciclo.Token;
         try
         {
             await CargarAsync();
         }
-        catch (Exception ex) when (EsFalloDeCarga(ex))
+        catch (Exception ex) when (CicloRefresco.EsFalloDeCarga(ex))
         {
             // El mismo aviso compacto y registro que antes, sin dejar la raíz caída para siempre.
             LimiteDeErrores.Registrar(ProveedorDeServicios, ex);
@@ -279,7 +275,7 @@
                 ProveedorDeServicios.GetService<RefrescoContadoresMenu>()?.Solicitar();
         }
         if (token.IsCancellationRequested) return;
-        _ = RefrescarPeriodicamenteAsync(token);
+        _ciclo.Iniciar(InvokeAsync, RefrescarAsync);
         StateHasChanged();
     }
 
@@ -376,80 +372,23 @@
         }
     }
 
-    /// <summary>
-    /// ¿Está la pestaña oculta? Con la pestaña oculta nadie ve el contador, y cada refresco son cinco
-    /// consultas que compiten por la puerta de acceso a la base de datos del circuito. Si no se puede
-    /// saber por un fallo del módulo se responde «no». La cancelación del componente y la desconexión salen al bucle.
-    /// </summary>
-    private async Task<bool> PaginaOcultaAsync()
-    {
-        try
-        {
-            _moduloVisibilidad ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/visibilidad-pagina.js");
-            return await _moduloVisibilidad.InvokeAsync<bool>("estaOculta");
-        }
-        catch (Exception ex) when (EsFalloDeCarga(ex)
-            || (ex is OperationCanceledException && !_cancelacion.IsCancellationRequested))
-        {
-            return false;
-        }
-    }
-
-    private static bool EsFalloDeCarga(Exception ex)
-    {
-        return ex is not (OperationCanceledException or JSDisconnectedException or NavigationException)
-            && !ExcepcionDeCircuitoDesconectado.Es(ex);
-    }
-
-    private async Task RefrescarPeriodicamenteAsync(CancellationToken token)
-    {
-        var relojDelSistema = ProveedorDeServicios.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
-        using var reloj = new PeriodicTimer(IntervaloRefresco, relojDelSistema);
-        try
-        {
-            while (await reloj.WaitForNextTickAsync(token))
-            {
-                try
-                {
-                    await InvokeAsync(RefrescarAsync);
-                }
-                catch (Exception ex) when (EsFalloDeCarga(ex)
-                    || (ex is OperationCanceledException && !token.IsCancellationRequested))
-                {
-                    Logger.LogWarning(ex, "Falló un ciclo de refresco de CampanaAvisos.");
-                }
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            // Componente desechado.
-        }
-        catch (JSDisconnectedException)
-        {
-            // El circuito ya se desconectó.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "CampanaAvisos detuvo su refresco periódico: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
-        }
-    }
-
     private async Task RefrescarAsync()
     {
         // La resolución en curso ya recarga al terminar. Las pestañas ocultas esperan al siguiente ciclo visible.
-        if (_enCurso is not null || await PaginaOcultaAsync()) return;
+        if (_enCurso is not null || _ciclo is null) return;
+        var token = _ciclo.Token;
+        if (!await _ciclo.PuedeRefrescarAsync(esListado: false) || token.IsCancellationRequested) return;
 
         try
         {
             await CargarAsync();
         }
-        catch (Exception ex) when (EsFalloDeCarga(ex))
+        catch (Exception ex) when (CicloRefresco.EsFalloDeCarga(ex))
         {
             Logger.LogWarning(ex, "Falló la carga periódica de avisos de CampanaAvisos.");
         }
 
-        if (_cancelacion.IsCancellationRequested) return;
+        if (token.IsCancellationRequested) return;
         ProveedorDeServicios.GetService<RefrescoContadoresMenu>()?.Solicitar();
         StateHasChanged();
     }
@@ -571,10 +510,5 @@
         }
     }
 
-    public void Dispose()
-    {
-        if (_cancelacion.IsCancellationRequested) return;
-        _cancelacion.Cancel();
-        _cancelacion.Dispose();
-    }
+    public ValueTask DisposeAsync() => _ciclo?.DisposeAsync() ?? ValueTask.CompletedTask;
 }
