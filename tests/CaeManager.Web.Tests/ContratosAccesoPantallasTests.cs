@@ -49,6 +49,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Tests;
 
@@ -72,6 +73,27 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
+    }
+
+    [Theory]
+    [InlineData("es-ES", 1, 10, "Empieza en 1 día")]
+    [InlineData("es-ES", 2, 10, "Empieza en 2 días")]
+    [InlineData("es-ES", 0, 1, "Vence en 1 día")]
+    [InlineData("es-ES", 0, 2, "Vence en 2 días")]
+    [InlineData("es-ES", -1, 0, "Termina hoy")]
+    [InlineData("ca-ES", 1, 10, "Comença en 1 dia")]
+    [InlineData("ca-ES", 2, 10, "Comença en 2 dies")]
+    [InlineData("ca-ES", 0, 1, "Venç en 1 dia")]
+    [InlineData("ca-ES", 0, 2, "Venç en 2 dies")]
+    [InlineData("ca-ES", -1, 0, "Acaba avui")]
+    public void La_vigencia_distingue_un_dia_varios_y_el_fin_de_hoy(string cultura, int inicio, int fin, string esperado)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        var textos = Services.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>();
+        var hoy = new DateOnly(2026, 12, 14);
+        var contrato = new ContratoAccesoVista(EstadoContratoAcceso.Activo, hoy.AddDays(inicio), hoy.AddDays(fin), null);
+
+        ContratoAccesoUi.Vigencia(contrato, hoy, textos).Should().Be(esperado);
     }
 
     private static ContratoAccesoDto Contrato(

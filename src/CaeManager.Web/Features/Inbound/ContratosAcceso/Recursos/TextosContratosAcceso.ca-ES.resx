@@ -135,11 +135,17 @@
   <data name="VigenciaEnVigor" xml:space="preserve">
     <value>En vigor</value>
   </data>
+  <data name="VigenciaVenceEnUnDia" xml:space="preserve">
+    <value>Venç en 1 dia</value>
+  </data>
   <data name="VigenciaVenceEn" xml:space="preserve">
     <value>Venç en {0} dies</value>
   </data>
   <data name="VigenciaTermino" xml:space="preserve">
     <value>Va acabar el {0}</value>
+  </data>
+  <data name="VigenciaEmpiezaEnUnDia" xml:space="preserve">
+    <value>Comença en 1 dia</value>
   </data>
   <data name="VigenciaEmpiezaEn" xml:space="preserve">
     <value>Comença en {0} dies</value>

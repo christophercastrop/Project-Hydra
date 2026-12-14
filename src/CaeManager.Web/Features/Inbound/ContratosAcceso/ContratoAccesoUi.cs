@@ -102,7 +102,12 @@ public static class ContratoAccesoUi
             return textos["VigenciaTermino", Fecha(contrato.FechaCierreReal ?? contrato.FechaFin)].Value;
 
         if (hoy < contrato.FechaInicio)
-            return textos["VigenciaEmpiezaEn", contrato.FechaInicio.DayNumber - hoy.DayNumber].Value;
+        {
+            var diasHastaInicio = contrato.FechaInicio.DayNumber - hoy.DayNumber;
+            return diasHastaInicio == 1
+                ? textos["VigenciaEmpiezaEnUnDia"].Value
+                : textos["VigenciaEmpiezaEn", diasHastaInicio].Value;
+        }
 
         if (contrato.FechaFin is not { } fin)
             return textos["VigenciaEnVigor"].Value;
@@ -112,6 +117,7 @@ public static class ContratoAccesoUi
         {
             < 0 => textos["VigenciaTermino", Fecha(fin)].Value,
             0 => textos["VigenciaTerminaHoy"].Value,
+            1 => textos["VigenciaVenceEnUnDia"].Value,
             <= ObtenerContratosAccesoQuery.DiasDeAvisoDeVencimiento => textos["VigenciaVenceEn", dias].Value,
             _ => textos["VigenciaEnVigor"].Value,
         };
