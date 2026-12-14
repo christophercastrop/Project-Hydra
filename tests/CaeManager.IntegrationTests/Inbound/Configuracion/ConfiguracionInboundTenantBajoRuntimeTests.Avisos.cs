@@ -821,6 +821,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         await using var propietario = Contexto(_tceY.Id);
         var comandos = propietario.GetService<IMigrationsSqlGenerator>().Generate(operaciones);
+        comandos.Should().OnlyContain(c => !c.TransactionSuppressed);
         await propietario.GetService<IMigrationCommandExecutor>()
             .ExecuteNonQueryAsync(comandos, propietario.GetService<IRelationalConnection>());
     }
