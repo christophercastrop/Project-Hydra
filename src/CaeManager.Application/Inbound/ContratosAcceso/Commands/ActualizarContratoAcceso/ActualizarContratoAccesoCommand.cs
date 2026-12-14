@@ -42,7 +42,7 @@ public class ActualizarContratoAccesoCommandHandler(
 
     private async Task<Result> ActualizarAsync(ActualizarContratoAccesoCommand request, CancellationToken cancellationToken)
     {
-        var contrato = await repositorio.ObtenerConParticipacionesPorIdAsync(request.Id, cancellationToken);
+        var contrato = await repositorio.ReleerConParticipacionesPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
 
