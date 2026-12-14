@@ -7,7 +7,34 @@
     <value>2.0</value>
   </resheader>
   <data name="AptitudConConclusion" xml:space="preserve">
-    <value>Un certificat d'aptitud es registra amb la seva conclusió, que aquesta pantalla encara no recull.</value>
+    <value>Selecciona la conclusió del certificat</value>
+  </data>
+  <data name="ConclusionCertificado" xml:space="preserve">
+    <value>Conclusió d'aptitud</value>
+  </data>
+  <data name="Apto" xml:space="preserve">
+    <value>Apte</value>
+  </data>
+  <data name="AptoConRestricciones" xml:space="preserve">
+    <value>Apte amb restriccions</value>
+  </data>
+  <data name="NoApto" xml:space="preserve">
+    <value>No apte</value>
+  </data>
+  <data name="AyudaTranscripcion" xml:space="preserve">
+    <value>En validar, la conclusió es registra a l'instant i la validació no es pot desfer.</value>
+  </data>
+  <data name="AyudaValidarCertificado" xml:space="preserve">
+    <value>Per validar, confirma la conclusió del certificat.</value>
+  </data>
+  <data name="ValidarConConclusion" xml:space="preserve">
+    <value>Validar amb la conclusió «{0}»</value>
+  </data>
+  <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
+    <value>No es pot rebutjar aquest certificat perquè el rebuig exigiria registrar una conclusió d'aptitud.</value>
+  </data>
+  <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
+    <value>Mentre actues en nom d'un altre usuari no es pot validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
     <value>Descarregar</value>
@@ -33,11 +60,14 @@
   <data name="ExplicaCorreccion" xml:space="preserve">
     <value>Explica què ha de corregir l'Empresa contractista.</value>
   </data>
+  <data name="ContadorExplicacion" xml:space="preserve">
+    <value>{0} de {1} caràcters.</value>
+  </data>
   <data name="ExplicacionLarga" xml:space="preserve">
     <value>L'explicació no pot superar {0} caràcters.</value>
   </data>
-  <data name="FechasNoDisponibles" xml:space="preserve">
-    <value>Corregir les dates en validar encara no està disponible: deixa les del document original.</value>
+  <data name="ConflictoOriginal" xml:space="preserve">
+    <value>No s'ha pogut registrar la decisió sobre el document. Torna a obrir-lo i revisa'n l'estat.</value>
   </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No trobem aquest document entre els teus pendents.</value>
@@ -96,6 +126,15 @@
   <data name="ColaTerminadaDetalle" xml:space="preserve">
     <value>Has acabat la cua. Si les Empreses contractistes pugen més documents de la teva cartera, apareixeran a Documents per validar.</value>
   </data>
+  <data name="RecorridoTerminado" xml:space="preserve">
+    <value>Has acabat aquest recorregut.</value>
+  </data>
+  <data name="QuedaUnDocumento" xml:space="preserve">
+    <value>Queda 1 document per validar a la cua.</value>
+  </data>
+  <data name="QuedanDocumentos" xml:space="preserve">
+    <value>Queden {0} documents per validar a la cua.</value>
+  </data>
   <data name="VolverACola" xml:space="preserve">
     <value>Tornar a Documents per validar</value>
   </data>
@@ -117,14 +156,20 @@
   <data name="ConErrores" xml:space="preserve">
     <value>{0} amb errors</value>
   </data>
-  <data name="HechosHoy" xml:space="preserve">
-    <value>Avui en portes {0}</value>
+  <data name="DecisionRegistrada" xml:space="preserve">
+    <value>Decisió registrada</value>
+  </data>
+  <data name="AplicacionDecision" xml:space="preserve">
+    <value>La decisió s'aplicarà la pròxima vegada que es consulti la cua de Documents per validar.</value>
   </data>
   <data name="Pendientes" xml:space="preserve">
     <value>Pendents</value>
   </data>
   <data name="Buscar" xml:space="preserve">
     <value>Cercar</value>
+  </data>
+  <data name="ErrorCargaPendientes" xml:space="preserve">
+    <value>No s’han pogut carregar els documents pendents.</value>
   </data>
   <data name="BuscarPendientes" xml:space="preserve">
     <value>Cercar entre els pendents</value>
@@ -210,6 +255,18 @@
   <data name="Fechas" xml:space="preserve">
     <value>Dates</value>
   </data>
+  <data name="FechasOriginal" xml:space="preserve">
+    <value>Les dates són les de l'original. Si són incorrectes, tria «Rebutjar» o «Marcar com a incomplet» i explica el motiu.</value>
+  </data>
+  <data name="FechasInvertidas" xml:space="preserve">
+    <value>No es pot registrar cap decisió fins que es corregeixin les dates al document original.</value>
+  </data>
+  <data name="FechasCertificado" xml:space="preserve">
+    <value>Les dates són les del certificat original. Si són incorrectes, no el validis.</value>
+  </data>
+  <data name="SinFechaIndicada" xml:space="preserve">
+    <value>Sense data indicada</value>
+  </data>
   <data name="Emision" xml:space="preserve">
     <value>Emissió</value>
   </data>
@@ -230,6 +287,12 @@
   </data>
   <data name="QueCorregir" xml:space="preserve">
     <value>Què ha de corregir (ho veurà l'Empresa contractista)</value>
+  </data>
+  <data name="IncompletoSoloConclusion" xml:space="preserve">
+    <value>En aquests certificats només es registra la conclusió d'aptitud. Per això no es poden marcar com a incomplets.</value>
+  </data>
+  <data name="EligeFalta" xml:space="preserve">
+    <value>Tria què falta a la llista.</value>
   </data>
   <data name="QueFalta" xml:space="preserve">
     <value>Què falta</value>
@@ -296,9 +359,6 @@
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar com a incomplet (torna a prémer I per confirmar)</value>
-  </data>
-  <data name="AtajoEmision" xml:space="preserve">
-    <value>Anar a la data d'emissió</value>
   </data>
   <data name="AtajoNavegar" xml:space="preserve">
     <value>Següent i anterior</value>
@@ -378,9 +438,6 @@
   <data name="DatosSinDetectar" xml:space="preserve">
     <value>Hi ha dades sense detectar al document</value>
   </data>
-  <data name="FormatoFecha" xml:space="preserve">
-    <value>Escriu la data en el format dd/mm/aaaa.</value>
-  </data>
   <data name="EmisionFutura" xml:space="preserve">
     <value>La data d'emissió no pot ser futura.</value>
   </data>
@@ -394,7 +451,7 @@
     <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
-    <value>Corregeix la data per poder validar.</value>
+    <value>No es pot validar amb les dates de l'original.</value>
   </data>
   <data name="AyudaCorrecto" xml:space="preserve">
     <value>Tot correcte: prem Espai per validar.</value>
@@ -488,6 +545,9 @@
   </data>
   <data name="SinAgrupar" xml:space="preserve">
     <value>Sense agrupar</value>
+  </data>
+  <data name="PaginadorEtiqueta" xml:space="preserve">
+    <value>Pàgines dels documents pendents de validació</value>
   </data>
   <data name="OrdenRequerimiento" xml:space="preserve">
     <value>Per requeriment, després per Empresa contractista i per ordre de pujada</value>

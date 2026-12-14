@@ -78,19 +78,37 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         inbound.Should().ContainSingle().Which.Should().Be(filaCompleta);
     }
 
-    [Fact]
-    public async Task Solo_la_ficha_nombra_las_dos_Participaciones_del_contrato_visible_con_papel_Inbound()
+    [Theory]
+    [InlineData(EstadoParticipacionContrato.Activa)]
+    [InlineData(EstadoParticipacionContrato.Retirada)]
+    [InlineData(EstadoParticipacionContrato.Anulada)]
+    public async Task El_indice_y_la_ficha_incluyen_las_dos_Empresas_contratistas_con_papel_Inbound(EstadoParticipacionContrato estado)
     {
         var contrato = CrearContrato(_tenant, _clienteEmpresarial.Id);
         var primera = contrato.Participaciones.Single();
-        var segunda = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, contrato.FechaInicio);
+        var ahora = new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
+        var alta = estado == EstadoParticipacionContrato.Anulada ? new DateOnly(2026, 3, 15) : contrato.FechaInicio;
+        var segunda = contrato.AnadirParticipacion(_empresaQueTrabajaEnElCentro.Id, alta);
+        if (estado == EstadoParticipacionContrato.Retirada)
+            contrato.RetirarParticipacion(_empresaQueTrabajaEnElCentro.Id, new DateOnly(2026, 3, 9), Guid.NewGuid(), ahora);
+        if (estado == EstadoParticipacionContrato.Anulada)
+            contrato.AnularParticipacion(_empresaQueTrabajaEnElCentro.Id, Guid.NewGuid(), ahora);
         var fueraDeCartera = CrearContrato(_tenant, Guid.NewGuid());
         var cartera = new CarteraInbound(_clienteEmpresarial.Id, [_centro.Id]);
 
         var lista = await LeerAsync(PapelActivo.Inbound, cartera, contrato.Id);
+        var indice = await LeerIndiceAsync(PapelActivo.Inbound, cartera, contrato.Id, fueraDeCartera.Id);
         var ficha = await LeerFichaAsync(PapelActivo.Inbound, cartera, contrato.Id, fueraDeCartera.Id);
 
         lista.Single().NombresPorParticipacion.Should().BeNull();
+        lista.Single().EmpresasParaBusqueda.Should().BeEmpty();
+        var fila = indice.Should().ContainSingle().Which;
+        fila.NombresPorParticipacion.Should().BeNull();
+        fila.EmpresasParaBusqueda.Should().BeEquivalentTo([
+            new EmpresaParaBusquedaDto(_empresaContratista.RazonSocial, _empresaContratista.Cif),
+            new EmpresaParaBusquedaDto(_empresaQueTrabajaEnElCentro.RazonSocial, _empresaQueTrabajaEnElCentro.Cif)
+        ]);
+        ficha.Single().EmpresasParaBusqueda.Should().BeEmpty();
         ficha.Should().ContainSingle().Which.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
         {
             [primera.Id] = _empresaContratista.RazonSocial,
@@ -110,8 +128,10 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
             clienteIdsVisibles: [_clienteEmpresarial.Id], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [empresa.Id]);
 
+        var indice = (await LeerIndiceAsync(PapelActivo.TenantDeOrigen, cartera, contrato.Id)).Single();
         var ficha = (await LeerFichaAsync(PapelActivo.TenantDeOrigen, cartera, contrato.Id)).Single();
 
+        indice.EmpresasParaBusqueda.Should().Equal(new EmpresaParaBusquedaDto(empresa.RazonSocial, empresa.Cif));
         ficha.EmpresaNombre.Should().Be(visibleLaInicial ? _empresaContratista.RazonSocial : null);
         ficha.EmpresaCif.Should().Be(visibleLaInicial ? _empresaContratista.Cif : null);
         ficha.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
@@ -131,8 +151,12 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         contrato.AnularParticipacion(_empresaQueTrabajaEnElCentro.Id, Guid.NewGuid(), ahora);
         _empresaContratista.MarcarComoEliminado(Guid.NewGuid());
 
-        var ficha = (await LeerFichaAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), contrato.Id)).Single();
+        var cartera = new AlcanceDatosServiceFalso();
+        var ficha = (await LeerFichaAsync(PapelActivo.Inbound, cartera, contrato.Id)).Single();
+        var indice = (await LeerIndiceAsync(PapelActivo.Inbound, cartera, contrato.Id)).Single();
 
+        indice.EmpresasParaBusqueda.Should().Equal(
+            new EmpresaParaBusquedaDto(_empresaQueTrabajaEnElCentro.RazonSocial, _empresaQueTrabajaEnElCentro.Cif));
         ficha.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
         {
             [retirada.Id] = _empresaQueTrabajaEnElCentro.RazonSocial,
@@ -205,6 +229,10 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerAsync(
         PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds) =>
         LeerAsync(papel, cartera, new ObtenerDatosDeFilasContratoAccesoQuery(contratoIds));
+
+    private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerIndiceAsync(
+        PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds) =>
+        LeerAsync(papel, cartera, new ObtenerDatosDeFilasContratoAccesoQuery(contratoIds) { IncluirEmpresasParaBusqueda = true });
 
     private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerFichaAsync(
         PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds) =>

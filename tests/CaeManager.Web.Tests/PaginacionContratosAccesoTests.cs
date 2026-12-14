@@ -29,20 +29,26 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
     }
 
     private (IRenderedComponent<ContratosAccesoLista> Pantalla, MediadorPorFuncion Mediador, ActividadObservada Actividad)
-        Abrir(List<ContratoAccesoDto> contratos, Action? antesDeLeerPagina = null)
+        Abrir(List<ContratoAccesoDto> contratos, Action? antesDeLeerPagina = null, EmpresaParaBusquedaDto? segundaDelPrimero = null)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        var nombres = contratos.Select((c, i) => new DatosFilaContratoAccesoDto(
-            c.Id, $"Montajes {contratos.Count - i:D4}", null, "Planta norte", null)).ToList();
+        var nombres = contratos.Select((c, i) =>
+        {
+            var inicial = new EmpresaParaBusquedaDto($"Montajes {contratos.Count - i:D4}", null);
+            return new DatosFilaContratoAccesoDto(c.Id, inicial.RazonSocial, null, "Planta norte", null)
+            {
+                EmpresasParaBusqueda = i == 0 && segundaDelPrimero is not null ? [inicial, segundaDelPrimero] : [inicial]
+            };
+        }).ToList();
         var actividad = new ActividadObservada();
         var mediador = new MediadorPorFuncion(peticion => peticion switch
         {
             ObtenerContratosAccesoQuery { SoloIndice: true } =>
                 contratos.Select(c => c with { ParticipacionesCargadas = false }).ToList(),
             ObtenerContratosAccesoQuery { IdsPagina: { } ids } => LeerPagina(ids),
-            ObtenerDatosDeFilasContratoAccesoQuery => nombres,
+            ObtenerDatosDeFilasContratoAccesoQuery { IncluirEmpresasParaBusqueda: true } => nombres,
             _ => throw new NotSupportedException(peticion.GetType().Name),
         });
         Services.AddScoped<IMediator>(_ => mediador);
@@ -57,6 +63,25 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
             antesDeLeerPagina?.Invoke();
             return contratos.Where(c => ids.Contains(c.Id)).ToList();
         }
+    }
+
+    [Theory]
+    [InlineData(" b10380210 ")]
+    [InlineData("servicios del EBRO")]
+    public async Task La_segunda_Empresa_contratista_encuentra_el_contrato_fuera_de_pagina_sin_cambiar_la_fila(string texto)
+    {
+        var contratos = CrearContratos(21);
+        var segunda = new EmpresaParaBusquedaDto("Servicios del Ebro S.L.", "B10380210");
+        var (pantalla, mediador, _) = Abrir(contratos, segundaDelPrimero: segunda);
+        pantalla.FindAll("tbody tr").Should().NotContain(f => f.GetAttribute("data-contrato") == contratos[0].Id.ToString());
+
+        var buscador = pantalla.FindComponent<CampoTexto>().Instance;
+        await pantalla.InvokeAsync(() => buscador.ValorChanged.InvokeAsync(texto));
+
+        var fila = pantalla.FindAll("tbody tr").Should().ContainSingle().Which;
+        fila.GetAttribute("data-contrato").Should().Be(contratos[0].Id.ToString());
+        fila.TextContent.Should().Contain("Montajes 0021").And.NotContain(segunda.RazonSocial).And.NotContain(segunda.Cif!);
+        mediador.Enviadas.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should().ContainSingle();
     }
 
     [Fact]

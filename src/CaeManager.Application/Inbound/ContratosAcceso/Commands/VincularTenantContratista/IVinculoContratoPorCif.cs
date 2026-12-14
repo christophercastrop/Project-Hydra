@@ -16,24 +16,28 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 public interface IVinculoContratoPorCif
 {
     /// <param name="version">La Version del contrato que el Gestor CAE tenía delante: otra da <see cref="ResultadoVinculoPorCif.ConflictoVersion"/>.</param>
-    Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version,
+    /// <param name="cifConfirmado">CIF exacto mostrado al confirmar. Se compara bajo bloqueo antes del cotejo.</param>
+    Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, string cifConfirmado,
         Func<CancellationToken, Task<bool>> revalidarCartera, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Qué respondió la función, sin más detalle del que ella misma da. Nunca el Tenant TEC.</summary>
+/// <summary>Resultado del vínculo. Nunca devuelve el identificador del Tenant TEC.</summary>
 public enum ResultadoVinculoPorCif
 {
     /// <summary>El contrato ha quedado vinculado con el Tenant TEC del CIF de su Empresa contratista.</summary>
     Vinculado,
 
     /// <summary>
-    /// Una sola forma para «el CIF no es de ningún Tenant TEC que participe», «la Empresa contratista no tiene CIF» y «el
-    /// contrato no es de este Tenant»: la función no las distingue y la aplicación tampoco.
+    /// Sin coincidencia en la función o sin contrato y Empresa contratista visibles bajo RLS.
+    /// No revela si otro Tenant tiene el CIF.
     /// </summary>
     SinCoincidencia,
 
     /// <summary>El contrato ya estaba vinculado: el vínculo se escribe una sola vez.</summary>
     YaVinculado,
+
+    /// <summary>El CIF de la Empresa contratista cambió. No se llamó a la función ni se consumió límite.</summary>
+    CifModificado,
 
     /// <summary>El contrato cambió desde que el Gestor CAE lo leyó (otra Version).</summary>
     ConflictoVersion,

@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
@@ -66,19 +67,60 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        await using (var contexto = ContextoPropietarioDeLaBase(_tce.Id))
+        await ContratarLineaInboundAsync(_tce, "cus_PagadorResponsabilidadInbound", ahora);
+        await ContratarLineaInboundAsync(_tceDelOtroOperador, "cus_PagadorInboundDelOtroOperador", ahora);
+    }
+
+    private async Task ContratarLineaInboundAsync(Tenant tenant, string pagador, DateTime ahora)
+    {
+        await using var contexto = ContextoPropietarioDeLaBase(tenant.Id);
+        contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, pagador,
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahora));
+        await contexto.SaveChangesAsync();
+    }
+
+    private async Task<Guid[]> SembrarOperacionesInboundNoAsignablesAsync()
+    {
+        var ahora = DateTime.UtcNow;
+        var inicio = ahora.AddDays(-2);
+        var cerrada = new Tenant("Tenant TCE con operación cerrada");
+        var suspendida = new Tenant("Tenant TCE con operación suspendida");
+        var futura = new Tenant("Tenant TCE con operación futura");
+        var caducada = new Tenant("Tenant TCE con operación caducada");
+        Tenant[] propietarios = [cerrada, suspendida, futura, caducada];
+
+        AsignacionOperacion Externa(Tenant propietario, DateTime desde, DateTime? hasta = null) =>
+            AsignacionOperacion.Externa(propietario.Id, _operador.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal, desde, hasta, inicio);
+
+        await using (var contexto = ContextoPropietarioDeLaBase(tenant: null))
         {
-            contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorResponsabilidadInbound",
-                TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahora));
+            contexto.Tenants.AddRange(propietarios);
+            var operacionCerrada = Externa(cerrada, inicio);
+            operacionCerrada.Cerrar(MotivoCierreAsignacion.Revocada, ahora);
+            var operacionSuspendida = Externa(suspendida, inicio);
+            operacionSuspendida.Suspender();
+            contexto.AsignacionesOperacion.AddRange(operacionCerrada, operacionSuspendida,
+                Externa(futura, ahora.AddDays(1)), Externa(caducada, inicio, ahora.AddDays(-1)));
             await contexto.SaveChangesAsync();
         }
 
-        await using (var contexto = ContextoPropietarioDeLaBase(_tceDelOtroOperador.Id))
+        foreach (var propietario in propietarios)
+            await ContratarLineaInboundAsync(propietario, $"cus_{propietario.Id:N}", ahora);
+
+        // En Inbound solo la operación interna admite un ámbito parcial (Q25). El amparo excluye la parcial y la raíz.
+        await ContratarLineaInboundAsync(_operador, "cus_PagadorInboundInterna", ahora);
+        await using (var contexto = ContextoPropietarioDeLaBase(_operador.Id))
         {
-            contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorInboundDelOtroOperador",
-                TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahora));
+            var empresa = Empresa.CrearComoCliente("Cliente empresarial de prueba", "B10380202", false, null, null);
+            contexto.Empresas.Add(empresa);
+            await contexto.SaveChangesAsync();
+            contexto.AsignacionesOperacion.AddRange(
+                AsignacionOperacion.Raiz(_operador.Id, ServicioCae.Inbound, inicio, ahora),
+                AsignacionOperacion.Interna(_operador.Id, ServicioCae.Inbound, AmbitoAsignacion.DeRelacionCliente(empresa.Id), inicio, null, ahora));
             await contexto.SaveChangesAsync();
         }
+
+        return propietarios.Select(t => t.Id).ToArray();
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
@@ -86,9 +128,17 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Asigna_bajo_la_operacion_Inbound_amparada_y_lo_lee_desde_el_Tenant_de_origen()
     {
+        var externasNoAsignables = await SembrarOperacionesInboundNoAsignablesAsync();
         await using (var contexto = ContextoRuntime(_operador.Id, _administrador))
         {
             var responsabilidad = new ResponsabilidadInbound(contexto);
+            var amparadas = await ((IOperacionesQueryContext)contexto).OperacionesInboundAmparadas
+                .Where(o => o.OperadorTenantId == _operador.Id)
+                .Select(o => o.PropietarioTenantId).ToListAsync();
+            amparadas.Should().BeEquivalentTo(externasNoAsignables.Append(_tce.Id),
+                "la RLS y el amparo dejan pasar también las operaciones cerrada, suspendida, futura y caducada");
+            (await responsabilidad.ObtenerAsignablesAsync(_operador.Id)).Select(t => t.PropietarioTenantId).Should().Equal(_tce.Id);
+            (await responsabilidad.ObtenerAsignablesAsync(_otroOperador.Id)).Should().BeEmpty();
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tce.Id)).Should().BeTrue();
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tceSinLinea.Id)).Should().BeFalse("sin línea Inbound no se ampara");
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tceOutbound.Id)).Should().BeFalse("una Outbound no cuenta");

@@ -58,8 +58,7 @@ public interface ILectorDocumentosInbound
     /// Para los contratos que ya pasaron la comprobación de cartera, comprueba la autorización vigente una vez por
     /// contrato distinto. La función documental vuelve a comprobarla al listar. Solo se devuelven claves con originales,
     /// en el mismo orden por contrato que en la lectura individual. Cada lectura concedida y entregada deja una traza
-    /// Listado en el Tenant propietario, incluso sin originales o sin pendientes. Si falla la sentencia documental
-    /// agrupada, no se entrega ningún listado y PostgreSQL revierte todas sus trazas, sin confirmaciones parciales.
+    /// Listado en el Tenant propietario, incluso sin originales o sin pendientes. Si falla cualquier lote documental, no se entrega ningún listado y PostgreSQL revierte todas sus trazas, sin confirmaciones parciales.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
         IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default);

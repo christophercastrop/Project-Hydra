@@ -185,6 +185,7 @@ public class DetectorEstadoMaterializadoTests
             "EjecutorAvisosInternosInbound.cs",        // programa y entrega avisos internos (B-31), con un contexto nuevo por reintento; solo escribe reglas de serie, grupos de destino y avisos, no toca entradas
             "TransicionLineaBaseCompactada.cs",        // migraciones, conexión propia
             "ReparacionAdjuntosTemporales.cs",         // modo manual: solo cambia rutas de adjuntos, ninguna entrada del cálculo
+            "LectorDocumentosInboundEnBase.cs",        // confirma juntos los lotes de una lectura entre Tenants: solo escribe su traza (AccesosLecturaInbound), ninguna entrada del cálculo
         };
 
         var fuera = FicherosDeSrc()

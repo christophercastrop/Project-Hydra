@@ -15,8 +15,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 
 /// <summary>
-/// La cola «Documentos por validar» del Gestor CAE del Tenant TCE en la demo mínima (DECISION_LOG 2026-11-17, opción b),
-/// hasta que B-21 traiga el índice de pendientes y la cola paginada. El universo es el mismo que ya define la lectura Inbound,
+/// La cola «Documentos por validar» del Gestor CAE del Tenant TCE. La paginación sigue al filtrado global en el servidor Blazor.
+/// El universo es el mismo que ya define la lectura Inbound,
 /// sin un segundo criterio: por cada contrato de acceso que el usuario puede validar (<see cref="LecturaInboundAutoridad"/>)
 /// y con autorización vigente hoy, los Documentos autorizados por el listado agrupado de <see cref="ILectorDocumentosInbound"/>
 /// que todavía no tienen evidencia en ese contrato, en ningún estado, ni un veredicto previo en su ventana de Deshacer
@@ -112,9 +112,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .Where(nombre => nombre.Count() == 1)
                 .ToDictionary(nombre => nombre.Key, nombre => nombre.Single(), StringComparer.OrdinalIgnoreCase));
 
-        // El lector comprueba las autorizaciones y lista los originales en dos consultas para todos los contratos
-        // legibles. Cada listado concedido deja su traza en el Tenant propietario, incluso sin pendientes.
-        var contratoIds = contratos.Select(c => c.Id).ToList();
+        // El lector comprueba las autorizaciones y lista los originales por lotes de contratos legibles.
+        // Cada listado concedido deja su traza en el Tenant propietario, incluso sin pendientes.
+        var contratoIds = contratos.Select(c => c.Id).ToArray();
         // B-22: un par con un veredicto previo en ventana ya está decidido y no admite otro veredicto (EnVentana) hasta que se
         // deshaga, se materialice o se descarte; no vuelve a la cola mientras tanto. Las evidencias y los veredictos en ventana
         // se leen en una sola sentencia (UNION ALL), con una sola instantánea: la materialización crea la evidencia y saca el
@@ -138,7 +138,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .Select(p => p.EmpresaContratistaId).Distinct().ToArray();
             return vigentes is [var unica] ? (Guid?)unica : null;
         });
-        var empresaIds = empresaPorContrato.Values.OfType<Guid>().Distinct().ToList();
+        var empresaIds = empresaPorContrato.Values.OfType<Guid>().Distinct().ToArray();
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, currentUser, cancellationToken);
         var empresas = (await presentables
@@ -146,7 +146,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .Select(e => new { e.Id, e.RazonSocial, e.Cif })
                 .ToListAsync(cancellationToken))
             .ToDictionary(e => e.Id);
-        var centroIds = contratos.Select(c => c.CentroId).Distinct().ToList();
+        var centroIds = contratos.Select(c => c.CentroId).Distinct().ToArray();
         var centros = (await centrosContext.Centros
                 .Where(c => centroIds.Contains(c.Id))
                 .Select(c => new { c.Id, c.Nombre })

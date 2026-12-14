@@ -9,6 +9,7 @@ using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.EliminarCentros;
 using CaeManager.Application.Centros.Commands.MarcarCanalGestionPrincipal;
 using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma.Commands.AbrirSesionPrivilegiada;
 using CaeManager.Application.Contactos.Commands.EliminarContactoAgenda;
 using CaeManager.Application.Contactos.Commands.FijarNotaContactoAgenda;
 using CaeManager.Application.Contactos.Commands.GuardarContactoAgenda;
@@ -183,6 +184,13 @@ public class AutorizacionEscrituraBehaviorTests
             codigo.Should().BeNull();
         else
             codigo.Should().Be("Autorizacion.SoloLectura");
+    }
+
+    [Fact]
+    public async Task Abrir_una_sesion_con_Consulta_devuelve_el_codigo_que_traduce_la_pantalla()
+    {
+        (await PasaConRol(typeof(AbrirSesionPrivilegiadaCommand), "Consulta"))
+            .Should().Be("Autorizacion.SoloLectura");
     }
 
     /// <summary><c>null</c> si el behavior llama al siguiente paso; si no, el código del error con el que deniega.</summary>

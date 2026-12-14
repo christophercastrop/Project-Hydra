@@ -581,6 +581,40 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_validar_el_sustituto_sin_versiones_el_detalle_oculta_el_historial_del_rechazado()
+    {
+        var original = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true,
+            veredicto: RechazadoPor("Falta la firma."));
+        var rechazado = (await Adaptador(new MediadorDePrueba([original])).ListarAsync()).Single();
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, rechazado).Add(x => x.Visible, true));
+        cut.Find(".det-historial li").TextContent.Should().Contain("Falta la firma.");
+
+        var sustituto = original with { Veredicto = Aceptado() with { DocumentoOrigenId = Guid.NewGuid() } };
+        var validado = (await Adaptador(new MediadorDePrueba([sustituto])).ListarAsync()).Single();
+        cut.Render(p => p.Add(x => x.Requerimiento, validado).Add(x => x.Visible, true));
+
+        cut.Find(".det-estado").TextContent.Should().Contain("Validado");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Último documento")
+            .And.NotContainAny("Historial", "Sin documentos anteriores", "Falta la firma.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_detalle_sin_versiones_solo_indica_que_no_hay_anteriores_si_no_se_ha_subido_documento(bool conDocumento)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento);
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, r).Add(x => x.Visible, true));
+
+        var texto = cut.Find("[role=dialog]").TextContent;
+        if (conDocumento)
+            texto.Should().Contain("Pendiente de validar").And.NotContainAny("Historial", "Sin documentos anteriores");
+        else
+            texto.Should().Contain("Todavía no has subido ningún documento.").And.Contain("Sin documentos anteriores.");
+    }
+
+    [Fact]
     public async Task El_detalle_muestra_la_fecha_global_y_el_historial_sin_boton_Ver()
     {
         var vence = new DateOnly(2027, 3, 4);

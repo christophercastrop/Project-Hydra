@@ -887,19 +887,31 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Un_testigo_que_caduca_mientras_la_sentencia_final_espera_un_bloqueo_no_se_consume()
     {
-        var alLimite = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        // Que no lea ni consuma se exige en cada intento. Solo es concluyente si observamos la espera antes de la
+        // caducidad y la lectura termina antes de los 31 s, para descartar un segundo extra de vigencia.
+        const int intentos = 4;
+        var concluyente = false;
+        for (var intento = 1; intento <= intentos && !concluyente; intento++)
+        {
+            var alLimite = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+            var (filas, edadAlObservar, edadFinal) = await LeerConTrabajadoresBloqueadosAsync(alLimite, soltarCuandoCaduque: true);
+            filas.Should().BeEmpty("al soltar el bloqueo el testigo ya tiene al menos 30 s");
+            (await EstadoDeLaReservaAsync(alLimite)).Should().Be(("committed", false));
+            concluyente = edadAlObservar < TimeSpan.FromSeconds(30) && edadFinal < TimeSpan.FromSeconds(31);
+        }
 
-        (await LeerConTrabajadoresBloqueadosAsync(alLimite, soltarCuandoCaduque: true))
-            .Should().BeEmpty("al soltar el bloqueo el testigo ya tiene al menos 30 s");
-        (await EstadoDeLaReservaAsync(alLimite)).Should().Be(("committed", false));
+        concluyente.Should().BeTrue(
+            $"en al menos uno de los {intentos} intentos debe observarse la espera antes de los 30 s y terminar la lectura antes de los 31 s");
 
         var reciente = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
-        (await LeerConTrabajadoresBloqueadosAsync(reciente, soltarCuandoCaduque: false))
-            .Should().HaveCount(3, "control: con la misma espera en la sentencia final, un testigo vigente lee");
+        var control = await LeerConTrabajadoresBloqueadosAsync(reciente, soltarCuandoCaduque: false);
+        control.EdadAlObservar.Should().BeLessThan(TimeSpan.FromSeconds(30), "el testigo de control debe seguir vigente al observar la espera");
+        control.Filas.Should().HaveCount(3, "control: con la misma espera en la sentencia final, un testigo vigente lee");
         (await EstadoDeLaReservaAsync(reciente)).Should().Be(("committed", true));
     }
 
-    private async Task<List<Guid>> LeerConTrabajadoresBloqueadosAsync(Guid testigo, bool soltarCuandoCaduque)
+    private async Task<(List<Guid> Filas, TimeSpan EdadAlObservar, TimeSpan EdadFinal)> LeerConTrabajadoresBloqueadosAsync(
+        Guid testigo, bool soltarCuandoCaduque)
     {
         await using var observadora = new NpgsqlConnection(_cadena);
         await observadora.OpenAsync();
@@ -926,14 +938,14 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             """, observadora);
         edad.Parameters.AddWithValue("id", testigo);
         List<Guid> filas;
+        TimeSpan edadAlObservar;
         var lectura = LeerConTestigoAsync(contexto, _contrato, testigo);
         try
         {
             await EsperarAsync(observadora, lectura,
                 $"""SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND relation = 'public."Trabajadores"'::regclass AND NOT granted AND pid = {pid}""",
                 "la lectura no llegó a esperar a Trabajadores en la sentencia final");
-            ((TimeSpan)(await edad.ExecuteScalarAsync())!).Should().BeLessThan(TimeSpan.FromSeconds(30),
-                "el testigo debe seguir vigente al observar la espera");
+            edadAlObservar = (TimeSpan)(await edad.ExecuteScalarAsync())!;
             if (soltarCuandoCaduque)
                 await EsperarAsync(observadora, lectura,
                     $"""SELECT count(*) FROM public."AccesosLecturaInbound" WHERE "Id" = '{testigo}' AND "MomentoUtc" <= clock_timestamp() - interval '30 seconds'""",
@@ -945,10 +957,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             filas = await lectura;
         }
 
-        if (soltarCuandoCaduque)
-            ((TimeSpan)(await edad.ExecuteScalarAsync())!).Should().BeLessThan(TimeSpan.FromSeconds(31),
-                "una lectura terminada después de los 31 s no descartaría un segundo extra de vigencia");
-        return filas;
+        return (filas, edadAlObservar, (TimeSpan)(await edad.ExecuteScalarAsync())!);
     }
 
     // Sondeo del catálogo o de la traza, no un tiempo fijo, como EsperarAQueEspereElCandadoAsync de LecturaInboundBajoRuntimeTests.

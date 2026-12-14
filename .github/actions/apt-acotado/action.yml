@@ -21,15 +21,16 @@ description: >
 # verificando la firma de cada InRelease con las claves de Ubuntu de la imagen.
 # Nunca trusted=yes ni verificación desactivada: AptAcotadoEnCiTests lo vigila.
 #
-# Desde el 2026-12-10 hay runners con la imagen ubuntu26/20261207.23 cuyo
-# ubuntu.sources llega vacío (actions/runner-images#15501): antes de nada,
-# fuentes-ubuntu.sh comprueba con apt que hay fuentes de Ubuntu activas para el
-# codename y su -security y, si falta alguna, la escribe con el mismo Signed-By
-# (fuentes-ubuntu.tests.sh).
+# La imagen ubuntu26/20261207.23 llegó con ubuntu.sources vacío en algunos
+# runners (actions/runner-images#15501). Además, un 403 de packages.microsoft.com
+# bloqueó los tres intentos del run 49167503785. LibreOffice, age y las
+# dependencias de Chromium salen de Ubuntu. En cada ejecución, fuentes-ubuntu.sh
+# escribe las fuentes firmadas en una carpeta aislada y vacía y comprueba con
+# apt el codename y su -security sin borrar los índices de otros repositorios.
 #
-# Cada comando con apt del CI pasa por aquí: AptAcotadoEnCiTests lo exige. Los
-# que llaman a apt por dentro (`playwright install --with-deps`) heredan las
-# fuentes ya reescritas, porque el comando corre después de elegir el archivo.
+# Cada comando con apt del CI pasa por aquí: AptAcotadoEnCiTests lo exige.
+# La configuración de apt aplica el aislamiento incluso cuando Playwright
+# ejecuta apt mediante sudo (`playwright install --with-deps`).
 # El sondeo evita el cuelgue conocido; el límite por intento cubre el resto.
 
 inputs:
@@ -54,7 +55,6 @@ runs:
         # debe abortar el paso, porque quitaría los reintentos que quedan.
         set +e -uo pipefail
 
-        fuentes=/etc/apt/sources.list.d/ubuntu.sources
         . /etc/os-release
         sonda="http://azure.archive.ubuntu.com/ubuntu/dists/${VERSION_CODENAME}/InRelease"
 
@@ -101,16 +101,40 @@ runs:
             && printf '%s\n' 'Acquire::Retries "0";' | sudo tee -a /etc/apt/apt.conf > /dev/null \
             && comprobar_reintentos_efectivos
         }
+        # La configuración es global: se presupone un solo trabajo con apt por
+        # máquina. Tras un corte sin EXIT, retira el desvío y solo las carpetas
+        # de mktemp bajo /etc/apt, sin seguir enlaces.
+        conf_fuentes=/etc/apt/apt.conf.d/zz-99-ci-apt-acotado-fuentes
+        sudo rm -f "$conf_fuentes" || exit 1
+        sudo find -P /etc/apt -mindepth 1 -maxdepth 1 -regextype posix-extended \
+          -type d -regex '/etc/apt/ci-ubuntu-[a-zA-Z0-9]{8}' -exec rm -rf -- {} + || exit 1
+
         # Sin errexit, cada preparación se comprueba a mano y falla cerrada: apt
         # nunca corre sin esta configuración ni con unas fuentes a medio reescribir.
         escribir_conf_apt || { echo "::error::No se pudo escribir la configuración de apt."; exit 1; }
 
-        # Desde la imagen ubuntu26/20261207.23 hay runners (vistos en AWS) con
-        # ubuntu.sources vacío (actions/runner-images#15501): apt solo ve
-        # packages.microsoft.com y apuntar_fuentes_a no tiene ningún URIs: que
-        # reescribir. fuentes-ubuntu.sh pregunta a apt qué fuentes activas de
-        # origen Ubuntu ve y escribe, firmadas, las suites que no sirva ningún
-        # fichero; falla cerrada si apt sigue sin ver el codename y su -security.
+        # Desactiva el desvío de apt antes de borrar las fuentes. Si también
+        # falla la limpieza, conserva el código del fallo original.
+        limpiar_fuentes() {
+          local estado=$?
+          if ! sudo rm -f "$conf_fuentes" || ! sudo rm -f "$fuentes" || ! sudo rmdir "$carpeta"; then
+            echo "::error::No se pudieron retirar las fuentes temporales de apt."
+            [ "$estado" -ne 0 ] || exit 1
+          fi
+        }
+        carpeta="$(sudo mktemp -d /etc/apt/ci-ubuntu-XXXXXXXX)" || exit 1
+        fuentes="$carpeta/ubuntu.sources"
+        export FUENTES_UBUNTU="$fuentes"
+        trap limpiar_fuentes EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        sudo chmod 755 "$carpeta" || exit 1
+        printf '%s\n' \
+          'Dir::Etc::sourcelist "/dev/null";' \
+          "Dir::Etc::sourceparts \"$carpeta\";" \
+          'Acquire::List-Cleanup "false";' \
+          'APT::Get::List-Cleanup "false";' \
+          | sudo tee "$conf_fuentes" > /dev/null || exit 1
         bash "$GITHUB_ACTION_PATH/fuentes-ubuntu.sh" "$VERSION_CODENAME" \
           || { echo "::error::No se pudieron rehacer las fuentes de Ubuntu: no se ejecuta apt."; exit 1; }
 
@@ -191,4 +215,4 @@ runs:
         done
 
         echo "::error::El comando con apt no terminó bien en tres intentos."
-        exit 1
+        exit "$codigo"

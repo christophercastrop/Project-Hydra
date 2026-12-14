@@ -44,6 +44,9 @@ public sealed class SeguimientoProcesoAislado
     private int _idProceso;
     private int _constaTerminado;
 
+    // En una subida cada byte inicial confirma una entrada y permite enviar la siguiente.
+    internal TaskCompletionSource<byte>[]? Confirmaciones { get; init; }
+
     /// <summary>El hijo, en cuanto <see cref="Process.Start()"/> vuelve; <c>null</c> si no llegó a arrancar.</summary>
     public int? IdProceso => Volatile.Read(ref _idProceso) is var id and not 0 ? id : null;
 
@@ -145,7 +148,7 @@ public sealed class LanzadorProcesoAislado(ILogger<LanzadorProcesoAislado> logge
             matarAlVencer = plazo.Token.Register(() => MatarArbolSinEsperar(proceso));
             plazo.CancelAfter(tiempoMaximo);
             escritura = EscribirAsync(proceso.StandardInput.BaseStream, escribirEntrada, plazo.Token);
-            var leyendo = LeerConTopeAsync(proceso.StandardOutput.BaseStream, maximoBytesSalida, plazo.Token);
+            var leyendo = LeerConTopeAsync(proceso.StandardOutput.BaseStream, maximoBytesSalida, plazo.Token, seguimiento.Confirmaciones);
             lectura = leyendo;
 
             desenlace = await DesenlaceAsync(proceso, leyendo, plazo.Token, cancellationToken, id);
@@ -159,6 +162,11 @@ public sealed class LanzadorProcesoAislado(ILogger<LanzadorProcesoAislado> logge
         // También al cancelar el llamante o ante cualquier excepción: no se deja un hijo vivo con el PDF abierto. Solo cuenta
         // como terminado lo que se confirma: el hijo salió y cada tubería acabó. Una escritura que sigue pendiente retiene la
         // entrada (los PDF) y quizá la tubería sigue abierta en otro proceso: no consta terminado.
+        // Si el hijo murió antes de confirmar una entrada, la escritura no debe quedar esperando su respuesta.
+        if (seguimiento.Confirmaciones is { } pendientes)
+            foreach (var pendiente in pendientes)
+                pendiente.TrySetCanceled();
+
         var terminado = await MatarArbolAsync(proceso, id);
         var tuberias = await TerminaEnAsync(lectura, EsperaDeMuerte);
         tuberias &= await TerminaEnAsync(escritura, EsperaDeMuerte);
@@ -240,15 +248,19 @@ public sealed class LanzadorProcesoAislado(ILogger<LanzadorProcesoAislado> logge
     internal static Task<T> HastaElPlazoAsync<T>(Task<T> lectura, CancellationToken plazo) => lectura.WaitAsync(plazo);
 
     /// <summary>La salida entera, o <c>null</c> en cuanto pasa de <paramref name="maximo"/> bytes.</summary>
-    internal static async Task<ReadOnlyMemory<byte>?> LeerConTopeAsync(Stream origen, int maximo, CancellationToken cancellationToken)
+    internal static async Task<ReadOnlyMemory<byte>?> LeerConTopeAsync(Stream origen, int maximo, CancellationToken cancellationToken,
+        TaskCompletionSource<byte>[]? confirmaciones = null)
     {
-        using var leido = new MemoryStream();
+        using var leido = new FlujoMemoriaAcotado(maximo);
         var bloque = new byte[81_920];
         int bytes;
         while ((bytes = await origen.ReadAsync(bloque, cancellationToken)) > 0)
         {
             if (leido.Length + bytes > maximo)
                 return null;
+            if (confirmaciones is not null)
+                for (var j = 0; j < bytes && leido.Length + j < confirmaciones.Length; j++)
+                    confirmaciones[(int)leido.Length + j].TrySetResult(bloque[j]);
             leido.Write(bloque, 0, bytes);
         }
 

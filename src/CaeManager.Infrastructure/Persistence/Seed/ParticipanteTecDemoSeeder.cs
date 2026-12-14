@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -33,8 +34,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// dentro del <see cref="AmbitoTenantExplicito"/> de cada Tenant (el registro de auditoría que el interceptor añade queda en
 /// ese Tenant). Un Tenant ya marcado no se vuelve a escribir y nada lo desmarca. La otra escritura, con los mismos
 /// límites, es el CIF del Tenant propietario de cada Tenant TEC del lote
-/// (DN-1, en staging por decisión de Chris del 2026-12-05). No escribe ninguna otra
-/// tabla ni ningún otro Tenant. Las únicas lecturas más son para la autoverificación de la vía administrativa:
+/// (DN-1, en staging por decisión de Chris del 2026-12-05). Antes de declarar cada CIF se comprueba la única
+/// Empresa propia viva de ese Tenant. Las lecturas de autoverificación de la vía administrativa son las siguientes:
 /// <see cref="NombresMarcadosAsync"/>, la columna de los cuatro Tenants del lote, Tenant TCE incluido, con el contexto de
 /// tráfico; y <see cref="CifsDelLoteAsync"/>, si esos cuatro Tenants tienen CIF declarado y si es el de la siembra, con la
 /// identidad de bootstrap, porque ningún rol de la aplicación lee <c>CifsPropietarioTenant</c>.
@@ -76,8 +77,8 @@ public static class ParticipanteTecDemoSeeder
                 $"{InboundDemoSeeder.ClaveConfiguracion} solo puede activarse en Development (entorno actual: {entorno.EnvironmentName}): " +
                 "el marcador de Tenant TEC participante de la demostración se escribe con el rol propietario.");
 
-        await MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
         await DeclararCifsTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+        await MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
     }
 
     /// <summary>También completa bases de volumen anteriores a D3 y DN-1, aunque ya tengan contratos y evidencias.</summary>
@@ -117,9 +118,9 @@ public static class ParticipanteTecDemoSeeder
     /// qué hacer, sin el valor del CIF. Las altas van en una sola transacción, dentro de la estrategia de reintento del contexto,
     /// para que no quede un lote a medias. Cada fila va
     /// dentro del <see cref="AmbitoTenantExplicito"/> de su Tenant (el registro de auditoría del CIF queda en ese Tenant, con el
-    /// CIF enmascarado). El CIF es el determinista de la siembra, <see cref="CifDeclaradoDe"/>, no el que tenga hoy la Empresa
-    /// propia: el Tenant TEC puede reescribir el CIF de su Empresa propia (B-07) y el CIF del Tenant propietario no debe
-    /// seguirlo. Idempotente: un Tenant que ya tiene CIF no se vuelve a escribir, y nada lo cambia ni lo borra.
+    /// CIF enmascarado). El CIF determinista de la siembra (<see cref="CifDeclaradoDe"/>) debe coincidir al declararlo
+    /// con el de la única Empresa propia viva. Si falla el cotejo, se deshace el lote. Un Tenant que ya tiene CIF
+    /// no se vuelve a escribir, y nada lo cambia ni lo borra.
     /// </para>
     /// </summary>
     internal static async Task<int> DeclararCifsTenantsTecAsync(
@@ -201,11 +202,17 @@ public static class ParticipanteTecDemoSeeder
             await using var transaccion = await dbContextBootstrap.Database.BeginTransactionAsync(ct);
             try
             {
-                foreach (var (id, _, cif) in pendientes)
+                var repositorio = new CifPropietarioTenantRepository(dbContextBootstrap);
+                foreach (var (id, nombre, cif) in pendientes)
                 {
                     using (AmbitoTenantExplicito.Establecer(id))
                     {
-                        dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(id, cif));
+                        var declaracion = CifPropietarioTenant.Declarar(id, cif);
+                        if (!await repositorio.CoincideConEmpresaPropiaAsync(declaracion, ct))
+                            throw new InvalidOperationException(
+                                $"El Tenant «{nombre}» debe tener una única Empresa propia viva con el CIF de la siembra. No se declara ninguno.");
+
+                        dbContextBootstrap.CifsPropietarioTenant.Add(declaracion);
                         await dbContextBootstrap.SaveChangesAsync(ct);
                     }
                 }
@@ -241,7 +248,7 @@ public static class ParticipanteTecDemoSeeder
     /// <summary>
     /// El CIF del Tenant propietario que la demostración declara para el Tenant TEC de ese nombre: el determinista de la
     /// siembra (<see cref="InboundDemoSeeder.CifDeTec"/> con el índice de <see cref="InboundDemoSeeder.TenantsTec"/>), el mismo
-    /// con el que <see cref="InboundDemoSeeder"/> crea su Empresa propia, y no el que esa Empresa tenga hoy (B-07).
+    /// con el que <see cref="InboundDemoSeeder"/> crea su Empresa propia y que se comprueba al declarar.
     /// </summary>
     internal static string CifDeclaradoDe(string nombreTenant) =>
         InboundDemoSeeder.CifDeTec(InboundDemoSeeder.TenantsTec.Single(t => t.NombreTenant == nombreTenant).Indice);

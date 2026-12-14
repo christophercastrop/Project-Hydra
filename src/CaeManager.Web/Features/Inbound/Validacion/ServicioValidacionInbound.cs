@@ -6,15 +6,15 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 
 /// <summary>
 /// Puerto de las pantallas «Documentos por validar» y «Validación» (Tenant TCE). En la demo mínima
-/// (<see cref="ServicioValidacionInboundConBackend"/>) tienen backend la cola, Validar y Rechazar uno a uno; siguen sin él
-/// el veredicto previo con su Deshacer de 10 s y Marcar incompleto (B-22), el veredicto del sistema (B-24), la propuesta de
+/// (<see cref="ServicioValidacionInboundConBackend"/>) tienen backend la cola, Validar, Rechazar y Marcar incompleto
+/// uno a uno. Siguen sin él el veredicto del sistema (B-24), la propuesta de
 /// la IA (B-26) y el lote (B-27). Antes de conectar el lote, hay que adaptar la barra y el diálogo de confirmación
 /// para que exijan revisar el original completo en lugar de una muestra.
 /// </summary>
 public interface IServicioValidacionInbound
 {
-    /// <summary>La cola pendiente del Gestor CAE, con los datos que la pantalla filtra y agrupa en memoria.</summary>
-    Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(CancellationToken cancellationToken = default);
+    /// <summary>La cola pendiente del Gestor CAE, filtrada, agrupada y paginada en el servidor.</summary>
+    Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default);
 
     /// <summary>El documento abierto con su lectura previa, su historial y su propuesta.</summary>
     Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default);
@@ -46,14 +46,13 @@ public sealed class ColaEnCursoValidacion
 
     public void Fijar(IEnumerable<Guid> ids) => _ids = [.. ids];
 
-    public bool AbrirPrimero(IReadOnlyList<DocumentoPorValidar> documentos, NavigationManager navegacion)
+    public bool AbrirPrimero(IReadOnlyList<Guid> ids, NavigationManager navegacion)
     {
-        if (documentos.Count == 0)
+        if (ids.Count == 0)
             return false;
 
-        var ordenados = LogicaValidacionInbound.Ordenar(documentos);
-        Fijar(ordenados.Select(d => d.Id));
-        navegacion.NavigateTo($"/inbound/validacion/{ordenados[0].Id}");
+        Fijar(ids);
+        navegacion.NavigateTo($"/inbound/validacion/{ids[0]}");
         return true;
     }
 
@@ -61,7 +60,7 @@ public sealed class ColaEnCursoValidacion
 }
 
 /// <summary>
-/// Si la cola, el documento, Validar y Rechazar de Inbound funcionan. Apagado por defecto; lo enciende solo la clave
+/// Habilita la cola, el documento y los veredictos de Inbound. Apagado por defecto, lo enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> (<c>Inbound__Validacion__Habilitado</c> en el entorno), en cualquier entorno,
 /// sin mirar su nombre (DECISION_LOG 2026-11-17, entradas de los commits 2757bac y cc7e68e: «solo con la variable»; la
 /// opción de arrancar staging como entorno «Staging» quedó sin efecto). Apagado, todo responde «no disponible» y no se lee
@@ -74,7 +73,8 @@ public sealed class ColaEnCursoValidacion
 /// marca la versión que subió quien lee (usuario efectivo o Actor real del autor, D-12.2; un autor nulo se puede validar,
 /// D-12.1), y <c>RegistrarVeredictoInboundCommand</c>, <c>RegistrarEvidenciaInboundCommand</c> y
 /// <c>ValidarEvidenciaInboundCommand</c> rechazan Validar con esa marca o bajo impersonación (<c>GuardaD12</c>, provisional
-/// hasta que el contexto firmado lleve el Actor real); la pantalla solo deshabilita Validar. Desde B-22, Validar y Rechazar
+/// hasta que el contexto firmado lleve el Actor real). Los certificados de solo conclusión solo admiten Validar,
+/// sin copia ni plazo de Deshacer. Para los demás documentos, Validar, Rechazar y Marcar incompleto
 /// dan un veredicto previo que se deshace en 10 s sin efectos; pasada la ventana, al materializarse, se registra la
 /// evidencia y se copia el binario al Tenant TCE en el mismo guardado (DN-12 (a)), y esa copia no se borra. Producción usa
 /// la misma imagen y queda protegida solo porque allí nunca se pone la clave: es una consecuencia
@@ -91,8 +91,7 @@ public sealed class OpcionesValidacionInbound
 public static class ValidacionInboundServiceCollectionExtensions
 {
     /// <summary>
-    /// Registra el puerto de la validación Inbound sobre el backend de la demo mínima: cola, y Validar y Rechazar uno a uno
-    /// detrás de <see cref="OpcionesValidacionInbound"/>. Lo demás sigue «no disponible» hasta B-21, B-22, B-24, B-26 y B-27.
+    /// Registra la cola y la validación individual de documentos detrás de <see cref="OpcionesValidacionInbound"/>.
     /// </summary>
     public static IServiceCollection AddValidacionInbound(
         this IServiceCollection services, IConfiguration configuration)

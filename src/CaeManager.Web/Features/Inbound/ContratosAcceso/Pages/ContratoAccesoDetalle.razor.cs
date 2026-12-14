@@ -38,6 +38,7 @@ public partial class ContratoAccesoDetalle
 
     /// <summary>Viene del botón «Editar» del listado: abre la edición de condiciones al cargar.</summary>
     [SupplyParameterFromQuery(Name = "editar")] public bool? Editar { get; set; }
+    [SupplyParameterFromQuery(Name = "pestana")] public string? Pestana { get; set; }
 
     [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
 
@@ -75,7 +76,7 @@ public partial class ContratoAccesoDetalle
     private int _lecturaFicha;
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
-    private string _pestanaActiva = PestanaSolicitudes;
+    private string _pestanaActiva = PestanaTrabajadores;
     private bool _cargando = true;
     private bool _noEncontrado;
     private bool _errorCarga;
@@ -257,7 +258,12 @@ public partial class ContratoAccesoDetalle
     // Desmontar también los diálogos que viven fuera del esqueleto antes de esperar la nueva ficha.
     private void ReiniciarFicha()
     {
-        if (_idCargado != Id) _editarYaAbierto = false;
+        if (_idCargado != Id)
+        {
+            _editarYaAbierto = false;
+            _pestanaActiva = _pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
+                ?? PestanaTrabajadores;
+        }
         _idCargado = Id;
         _visita++;
         _fila = null;

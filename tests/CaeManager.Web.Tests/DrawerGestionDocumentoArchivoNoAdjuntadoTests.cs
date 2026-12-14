@@ -130,6 +130,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddSingleton<ICombinadorPdfSubida>(new CombinadorPdfDePrueba());
         Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_presupuesto);
         _mediator.LeerReservado = () => _presupuesto.Reservado;
     }

@@ -1,0 +1,15 @@
+.gestion,
+.campos {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.gestion ::deep .tarjeta {
+    max-width: 46rem;
+    overflow-wrap: anywhere;
+}
+
+.campos ::deep button {
+    align-self: flex-start;
+}

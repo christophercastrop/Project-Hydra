@@ -47,7 +47,7 @@ public partial class EvidenciasInboundTests
         new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
             new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
             registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(ahora)), _unidad,
-            new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+            _descarte, new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
         new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, rechazo);
@@ -65,11 +65,24 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task El_veredicto_previo_no_admite_Incompleto_durante_el_relevo_ni_siquiera_sin_pipeline()
+    public async Task El_validador_admite_Incompleto_solo_sin_lote()
     {
-        var comando = ComandoVeredicto(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página."));
+        var lote = await ProponerAsync(OtroCentro().Id);
+        var incompleto = ComandoVeredicto(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo."));
+        var validador = new RegistrarVeredictoInboundCommandValidator();
+
+        validador.Validate(lote).IsValid.Should().BeTrue();
+        validador.Validate(incompleto).IsValid.Should().BeTrue();
+        validador.Validate(incompleto with { Lote = lote.Lote }).Errors.Should().ContainSingle()
+            .Which.PropertyName.Should().Be("Rechazo.Causa");
+    }
+
+    [Fact]
+    public async Task Incompleto_exige_motivo_incluso_sin_pipeline()
+    {
+        var comando = ComandoVeredicto(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "  "));
         var validacion = new RegistrarVeredictoInboundCommandValidator().Validate(comando);
-        validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Rechazo.Causa");
+        validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Rechazo.Motivo");
 
         Func<Task> ejecutar = () => RegistrarVeredicto().Handle(comando, CancellationToken.None);
         var fallo = await ejecutar.Should().ThrowAsync<ValidationException>();
@@ -79,23 +92,35 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task La_lectura_de_la_cola_deja_pendiente_Incompleto_e_intenta_materializar_los_demas()
+    public async Task Incompleto_se_puede_deshacer_a_los_diez_segundos_sin_copia_ni_evidencia()
     {
-        var pendiente = VeredictoEnVentana(Ahora.AddMinutes(-1),
-            rechazo: new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Otro, "Falta una página."));
-        // Simula un veredicto recibido de una instancia de B-22b sin abrir la escritura local.
-        typeof(VeredictoInbound).GetProperty(nameof(VeredictoInbound.CausaRechazo))!
-            .SetValue(pendiente, CausaRechazoEvidenciaInbound.Incompleto);
-        var otroDocumento = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, Guid.NewGuid(), HuellaDelContenido,
-            _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
-        var ordinario = VeredictoInbound.Validar(otroDocumento, ViaVeredictoInbound.Manual, _gestor, Ahora.AddMinutes(-1).UtcDateTime);
-        _veredictos.Lista.Add(ordinario);
-        var espia = new RegistroEspia();
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página. La segunda.");
+        var alta = await RegistrarVeredicto().Handle(ComandoVeredicto(rechazo), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        var veredicto = _veredictos.Lista.Should().ContainSingle().Subject;
+        (veredicto.CausaRechazo, veredicto.MotivoRechazo).Should().Be((rechazo.Causa, rechazo.Motivo));
 
-        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var resultado = await Deshacer(Ahora.AddSeconds(10)).Handle(new DeshacerVeredictoInboundCommand(alta.Valor), CancellationToken.None);
+        await Materializar(Ahora.AddSeconds(11)).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
-        espia.Veredictos.Should().Equal(ordinario.Id);
-        pendiente.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        resultado.EsExitoso.Should().BeTrue();
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
+        _almacen.Guardados.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_id_de_veredicto_no_permite_inventar_que_falta()
+    {
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.");
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11), rechazo: rechazo);
+        var comando = Comando() with { VeredictoId = veredicto.Id, Rechazo = rechazo with { Motivo = "Otro motivo." } };
+
+        var resultado = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora)).Handle(comando, CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        _almacen.Guardados.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
     }
 
     [Fact]
@@ -125,6 +150,64 @@ public partial class EvidenciasInboundTests
         var veredicto = _veredictos.Lista.Should().ContainSingle().Subject;
         (veredicto.Tipo, veredicto.CausaRechazo, veredicto.MotivoRechazo).Should().Be(
             (TipoVeredictoInbound.Rechazado, CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validar_admite_hoy_en_Madrid_pero_no_manana_ni_con_veredicto_ni_en_firme(bool enFirme)
+    {
+        // En Madrid ya es día 24, aunque en UTC todavía sea 23.
+        var reloj = new RelojFijo(new DateTimeOffset(2026, 10, 23, 23, 0, 0, TimeSpan.Zero));
+        Task<Result<Guid>> Validar(DateOnly emision)
+        {
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision };
+            var fechas = FechasDelOriginal with { Emision = emision };
+            return enFirme
+                ? Registrar(reloj: reloj).Handle(Comando() with { FechasVistas = fechas }, CancellationToken.None)
+                : RegistrarVeredicto(reloj).Handle(ComandoVeredicto() with { FechasVistas = fechas }, CancellationToken.None);
+        }
+
+        (await Validar(new DateOnly(2026, 10, 25))).Error.Should().Be(EvidenciaInboundErrores.EmisionFutura);
+        _veredictos.Lista.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
+        (await Validar(new DateOnly(2026, 10, 24))).EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(CausaRechazoEvidenciaInbound.DatosErroneos, "Revisa la fecha.")]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. Revisa la fecha.")]
+    public async Task Una_emision_futura_se_conserva_al_rechazar_o_marcar_incompleto_y_materializar(
+        CausaRechazoEvidenciaInbound causa, string motivo)
+    {
+        var emision = DiaDeNegocio.De(Ahora).AddDays(1);
+        var fechas = new FechasDocumentoVistas(emision, emision.AddYears(1));
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision, FechaVencimiento = fechas.Vencimiento };
+        var comando = ComandoVeredicto(new RechazoInicialEvidenciaInbound(causa, motivo)) with { FechasVistas = fechas };
+
+        var resultado = await RegistrarVeredicto().Handle(comando, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var veredicto = _veredictos.Lista.Should().ContainSingle().Subject;
+        veredicto.FechaEmisionVista.Should().Be(emision);
+        await Materializar(Ahora.AddSeconds(11)).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
+        (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(
+            (EstadoEvidenciaInbound.Rechazada, causa, motivo));
+        (evidencia.FechaEmision, evidencia.FechaVencimiento).Should().Be((emision, fechas.Vencimiento));
+    }
+
+    [Fact]
+    public async Task El_rechazo_firme_admite_una_emision_futura()
+    {
+        var emision = DiaDeNegocio.De(Ahora).AddDays(1);
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision };
+        var comando = ComandoRechazo() with { FechasVistas = FechasDelOriginal with { Emision = emision } };
+
+        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _repositorio.Agregadas.Should().ContainSingle().Which.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
     }
 
     [Fact]
@@ -236,17 +319,19 @@ public partial class EvidenciasInboundTests
         _orden.Count(o => o == "SaveChanges").Should().Be(1, "evidencia y transición van en un solo guardado");
     }
 
-    [Fact]
-    public async Task Un_rechazo_se_materializa_como_evidencia_ya_rechazada()
+    [Theory]
+    [InlineData(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide")]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página. La segunda.")]
+    public async Task Un_rechazo_se_materializa_como_evidencia_ya_rechazada(CausaRechazoEvidenciaInbound causa, string motivo)
     {
         var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11),
-            rechazo: new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide"));
+            rechazo: new RechazoInicialEvidenciaInbound(causa, motivo));
 
         await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
         var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
         (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(
-            (EstadoEvidenciaInbound.Rechazada, CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide"));
+            (EstadoEvidenciaInbound.Rechazada, causa, motivo));
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
     }
 
@@ -516,6 +601,74 @@ public partial class EvidenciasInboundTests
         resultado.Valor.Should().Be(0);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "queda para quien lo dio o para otro Gestor CAE con cartera");
         _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_validado_de_otro_Tenant_de_origen_o_con_emision_futura_se_descarta_y_la_cola_continua(bool emisionFutura)
+    {
+        var documento = Guid.NewGuid();
+        var origen = emisionFutura ? _tenantContratista : Guid.NewGuid();
+        var fechas = emisionFutura ? FechasDelOriginal with { Emision = DiaDeNegocio.De(Ahora).AddDays(1) } : FechasDelOriginal;
+        _lector.Documentos.Add(Documento(documento, soloConclusion: false) with { FechaEmision = fechas.Emision });
+        var objeto = new VeredictoInbound.Objeto(_contrato.Id, origen, documento, HuellaDelContenido,
+            _tipoFormacion.Id, fechas.Emision, fechas.Vencimiento);
+        var antiguo = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-20).UtcDateTime);
+        _veredictos.Lista.Add(antiguo);
+        var siguiente = VeredictoEnVentana(Ahora.AddSeconds(-11));
+
+        var comando = Comando(documento: documento) with { VeredictoId = antiguo.Id, FechasVistas = fechas };
+        (await Registrar(usuario: Gestor()).Handle(comando, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        _lector.ContratosLeidos.Should().BeEmpty();
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(1);
+        antiguo.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        siguiente.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        _repositorio.Agregadas.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(_documento);
+    }
+
+    [Fact]
+    public async Task Si_otra_lectura_cerro_el_veredicto_se_limpia_el_descarte_y_se_materializa_el_siguiente()
+    {
+        var objeto = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, Guid.NewGuid(), null,
+            _tipoFormacion.Id, DiaDeNegocio.De(Ahora).AddDays(1), null);
+        _veredictos.Lista.Add(VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-20).UtcDateTime));
+        var siguiente = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _unidad.AlGuardar = () =>
+        {
+            _unidad.AlGuardar = null;
+            throw new DbUpdateException("ya cerrado", new ErrorDeLaBase("23514", "TR_VeredictosInbound_Terminal"));
+        };
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        _descarte.Veces.Should().Be(1);
+        resultado.Valor.Should().Be(1);
+        siguiente.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        siguiente.EvidenciaId.Should().Be(_repositorio.Agregadas.Should().ContainSingle().Which.Id);
+    }
+
+    [Theory]
+    [InlineData("23514", "TR_VeredictosInbound_PlazoDeshacer")]
+    [InlineData("23514", "TR_VeredictosInbound_DescartarEnVentana")]
+    [InlineData("23514", "TR_VeredictosInbound_HoraDescartar")]
+    [InlineData("23514", null)]
+    [InlineData("42501", "TR_VeredictosInbound_Terminal")]
+    [InlineData(null, null)]
+    public async Task El_descarte_propaga_los_demas_errores_de_la_base(string? sqlState, string? restriccion)
+    {
+        VeredictoEnVentana(Ahora.AddSeconds(-11), huella: new string('a', 64));
+        _unidad.ExcepcionAlGuardar = sqlState is null
+            ? new DbUpdateConcurrencyException("conflicto ajeno al veredicto")
+            : new DbUpdateException("otro error", new ErrorDeLaBase(sqlState, restriccion));
+
+        var materializar = () => Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        (await materializar.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(_unidad.ExcepcionAlGuardar);
+        _descarte.Veces.Should().Be(0);
     }
 
     [Fact]

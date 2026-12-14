@@ -344,6 +344,67 @@ public class ConsentimientoLecturaHandlersTests
         var panorama = await Quien(usuario, new AutorizacionInbound(usuario)).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
         panorama.Should().NotBeNull();
         panorama!.TieneCuentaPropiaAdministradora.Should().BeFalse();
+        var registro = new ObtenerQuienLeeQuery { Registro = new FiltroAperturas(_tenantTce) };
+        (await Quien(usuario, new AutorizacionInbound(usuario)).Handle(registro, default)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_registro_exige_cuenta_propia_vigente_y_un_Tenant_lector_del_panorama(bool incluirOpciones)
+    {
+        var usuario = Admin();
+        var degradada = new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+        var filtro = new FiltroAperturas(_tenantTce, IncluirOpciones: incluirOpciones);
+        var registro = new ObtenerQuienLeeQuery { Registro = filtro };
+        (await Quien(degradada, new AutorizacionInbound(degradada)).Handle(registro, default)).Should().BeNull();
+        var consulta = Quien(usuario, new AutorizacionInbound(usuario));
+        (await consulta.Handle(registro with { Registro = filtro with { TenantLectorId = _otroTce } }, default)).Should().BeNull();
+        (await consulta.Handle(registro with { SoloEntrega = true }, default)).Should().BeNull();
+        (await consulta.Handle(new ObtenerQuienLeeQuery(), default))!.Registro.Should().BeNull();
+        (await consulta.Handle(registro, default))!.Registro!.Aperturas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Las_aperturas_se_filtran_por_lector_Documento_y_dia_peninsular_inclusivo_sin_perder_los_empates()
+    {
+        var documento = Guid.NewGuid();
+        var otroDocumento = Guid.NewGuid();
+        var dia = new DateOnly(2026, 3, 29);
+        var inicio = new DateTime(2026, 3, 28, 23, 0, 0, DateTimeKind.Utc);
+        var fin = inicio.AddHours(23);
+        // Solo la base escribe la traza. En este doble reproducimos los campos que materializa EF.
+        Guid Anotar(Guid lector, Guid? id, DateTime momento)
+        {
+            var acceso = (AccesoLecturaInbound)Activator.CreateInstance(typeof(AccesoLecturaInbound), nonPublic: true)!;
+            var tipo = id is null ? TipoAccesoLecturaInbound.Listado : TipoAccesoLecturaInbound.Apertura;
+            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.Tipo))!.SetValue(acceso, tipo);
+            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.TenantLectorId))!.SetValue(acceso, lector);
+            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.DocumentoId))!.SetValue(acceso, id);
+            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.MomentoUtc))!.SetValue(acceso, momento);
+            _repositorio.Accesos.Add(acceso);
+            return acceso.Id;
+        }
+
+        Anotar(_tenantTce, null, inicio);
+        Anotar(_otroTce, documento, inicio);
+        Anotar(_tenantTce, otroDocumento, inicio);
+        Anotar(_tenantTce, documento, inicio.AddTicks(-1));
+        Anotar(_tenantTce, documento, fin);
+        var ultimo = Anotar(_tenantTce, documento, fin.AddTicks(-1));
+        var empates = Enumerable.Range(0, 22).Select(_ => Anotar(_tenantTce, documento, inicio)).OrderDescending().ToList();
+        var usuario = Admin();
+        var consulta = Quien(usuario, new AutorizacionInbound(usuario));
+        var filtro = new FiltroAperturas(_tenantTce, documento, dia, dia);
+        var primera = (await consulta.Handle(new ObtenerQuienLeeQuery { Registro = filtro }, default))!.Registro!;
+        primera.Documentos.Select(d => d.DocumentoId).Should().BeEquivalentTo([documento, otroDocumento]);
+        primera.Siguiente.Should().NotBeNull();
+        var siguiente = new ObtenerQuienLeeQuery { Registro = filtro with { DespuesDe = primera.Siguiente, IncluirOpciones = false } };
+        var segunda = (await consulta.Handle(siguiente, default))!.Registro!;
+        _lector.LlamadasParticipacion.Should().Be(1, "solo la primera petición calcula el panorama");
+        segunda.Documentos.Select(d => d.DocumentoId).Should().Equal(documento);
+        segunda.Siguiente.Should().BeNull();
+        primera.Aperturas.Concat(segunda.Aperturas).Select(a => a.AccesoId).Should().Equal(empates.Prepend(ultimo));
     }
 
     [Fact]
@@ -664,7 +725,9 @@ public class ConsentimientoLecturaHandlersTests
 
         var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
         directorio.ConsultasNombres.Should().Be(0);
-        var destino = entrega!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        entrega!.Registro.Should().BeNull();
+        entrega.TieneCuentaPropiaAdministradora.Should().BeFalse();
+        var destino = entrega.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
         destino.TrabajadoresAsignados.Should().Be(0);
         var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
         directorio.ConsultasNombres.Should().Be(1);
@@ -1192,6 +1255,7 @@ public class ConsentimientoLecturaHandlersTests
     /// </summary>
     private sealed class RepositorioFalso : IConsentimientoLecturaRepository
     {
+        public List<AccesoLecturaInbound> Accesos { get; } = [];
         public List<EmpresaAutorizanteTec> Propias { get; } = [EmpresaPropia];
         public Action? AlLeerPropias { get; set; }
 
@@ -1263,9 +1327,11 @@ public class ConsentimientoLecturaHandlersTests
         public IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso =>
             new TestAsyncQueryable<AsignacionTrabajadorContratoAcceso>(repositorio.Asignaciones.AsQueryable());
 
-        // AccesoLecturaInbound solo la escribe la base: aquí no hay ninguna.
+        public IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro =>
+            new TestAsyncQueryable<DocumentoDelRegistroTec>(Array.Empty<DocumentoDelRegistroTec>().AsQueryable());
+
         public IQueryable<AccesoLecturaInbound> AccesosLecturaInbound =>
-            new TestAsyncQueryable<AccesoLecturaInbound>(new List<AccesoLecturaInbound>().AsQueryable());
+            new TestAsyncQueryable<AccesoLecturaInbound>(repositorio.Accesos.AsQueryable());
     }
 
     private sealed class LectorFalso : ILectorContratosVinculadosTec

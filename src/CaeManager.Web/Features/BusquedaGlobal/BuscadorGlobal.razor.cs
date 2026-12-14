@@ -5,6 +5,7 @@ using CaeManager.Application.BusquedaGlobal.Queries.ContarVencenEstaSemana;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Documentos;
 using Microsoft.AspNetCore.Components.Authorization;
 using CaeManager.Application.BusquedaGlobal.Queries.ObtenerRecientes;
@@ -15,6 +16,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.BusquedaGlobal;
@@ -138,6 +140,9 @@ public partial class BuscadorGlobal
     /// cada apertura; el alta sigue autorizándose en servidor.
     /// </summary>
     private bool _puedeEscribir;
+    private bool _admiteGestion;
+    private bool _admiteReclamar;
+    private bool _empresaResuelta;
 
     /// <summary>Recuento «vencen esta semana» de cada Empresa sujeto de «Reclamar a…», pedido una vez por apertura; null = no calculado (fuera de cartera o fallo).</summary>
     private readonly Dictionary<Guid, int?> _vencenEstaSemana = [];
@@ -168,7 +173,7 @@ public partial class BuscadorGlobal
     /// filtro" donde el propio módulo no lo tiene todavía.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<(string Titulo, string Ruta)>> AccionesContextualesPorPantalla =
-        new Dictionary<string, IReadOnlyList<(string, string)>>
+        new Dictionary<string, IReadOnlyList<(string, string)>>(StringComparer.OrdinalIgnoreCase)
         {
             ["clientes"] = [("Nuevo Cliente", "/clientes?accion=crear"), ("Exportar a Excel", "/clientes/exportar.xlsx"), ("Guardar filtro actual", MarcadorGuardarFiltro)],
             ["empresas"] = [("Nueva empresa", "/empresas?accion=crear"), ("Exportar a Excel", "/empresas/exportar.xlsx")],
@@ -179,14 +184,20 @@ public partial class BuscadorGlobal
         };
 
     /// <summary>Grupo "Acciones" del palette — verbos que crean algo, nunca navegación pura.</summary>
-    private static readonly IReadOnlyList<(string Nombre, string Ruta)> AccionesFijas =
-    [
-        ("Crear Cliente", "/clientes?accion=crear"),
-        ("Alta guiada de Cliente", "/clientes/alta-guiada"),
-        ("Crear documento", "/documentos?accion=crear"),
-        ("Reclamar…", "/comunicaciones"),
-        ("Subir…", "/documentos?accion=crear"),
-    ];
+    private IEnumerable<(string Nombre, string Ruta)> AccionesFijas
+    {
+        get
+        {
+            if (_admiteGestion && _puedeEscribir)
+            {
+                yield return ("Crear Cliente", "/clientes?accion=crear");
+                yield return ("Alta guiada de Cliente", "/clientes/alta-guiada");
+            }
+            if (_puedeEscribir) yield return ("Crear documento", "/documentos?accion=crear");
+            if (_admiteReclamar) yield return ("Reclamar…", "/comunicaciones");
+            if (_puedeEscribir) yield return ("Subir…", "/documentos?accion=crear");
+        }
+    }
 
     [Inject] private IServiceProvider Servicios { get; set; } = default!;
 
@@ -197,11 +208,6 @@ public partial class BuscadorGlobal
     /// </summary>
     private Func<string, bool>? _admiteDestino;
 
-    private IReadOnlyList<(string Nombre, string Ruta)> DestinosOfrecidos =>
-        _admiteDestino is null
-            ? []
-            : [.. CoberturaDePaleta.DestinosNavegacion.Where(c => _admiteDestino(c.Ruta))];
-
     private IReadOnlyList<ItemBusquedaDto> IrA
     {
         get
@@ -210,10 +216,10 @@ public partial class BuscadorGlobal
             if (termino.StartsWith("ir a", StringComparison.OrdinalIgnoreCase))
                 termino = termino[4..].Trim();
             if (_termino.Trim().Equals("ir a", StringComparison.OrdinalIgnoreCase))
-                return DestinosOfrecidos.Select(c => new ItemBusquedaDto(Guid.Empty, c.Nombre, null, c.Ruta)).ToList();
+                return CoberturaDePaleta.DestinosNavegacion.Select(c => new ItemBusquedaDto(Guid.Empty, c.Nombre, null, c.Ruta)).ToList();
             if (termino.Length < 2) return [];
 
-            return DestinosOfrecidos
+            return CoberturaDePaleta.DestinosNavegacion
                 .Where(c => c.Nombre.Contains(termino, StringComparison.OrdinalIgnoreCase))
                 .Select(c => new ItemBusquedaDto(Guid.Empty, c.Nombre, null, c.Ruta))
                 .ToList();
@@ -227,16 +233,16 @@ public partial class BuscadorGlobal
     private async Task ResolverDestinosAdmitidosAsync(int apertura, CancellationToken token)
     {
         Func<string, bool> admite;
+        var admiteGestion = false;
+        var puedeEscribir = false;
         try
         {
             var contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: true, token);
             admite = AdmisionDeDestinos.Predicado(contexto);
+            admiteGestion = contexto?.TieneAlgunRol(RolesComunicaciones.Gestion) == true && admite("/clientes");
+            puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
         {
             admite = _ => false;
         }
@@ -244,6 +250,9 @@ public partial class BuscadorGlobal
         if (apertura != _generacionApertura) return;
 
         _admiteDestino = admite;
+        _admiteGestion = admiteGestion;
+        _admiteReclamar = EstadoAutenticacion is not null && admite("/comunicaciones");
+        _puedeEscribir = puedeEscribir;
         StateHasChanged();
     }
 
@@ -286,15 +295,15 @@ public partial class BuscadorGlobal
 
             acciones.InsertRange(0, conSujeto);
 
-            if (_resultado is not null && verbo is null && !acciones.Any(a => a.Item.Titulo is "Reclamar…" or "Subir…"))
+            if (_puedeEscribir && _resultado is not null && verbo is null && !acciones.Any(a => a.Item.Titulo is "Reclamar…" or "Subir…"))
             {
                 var terminoCodificado = Uri.EscapeDataString(termino);
 
-                if (_resultado.Empresas.Count == 0)
+                if (_resultado.Empresas.Count == 0 && _admiteDestino?.Invoke("/empresas") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear empresa «{termino}»", null, $"/empresas?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Centros.Count == 0)
+                if (_resultado.Centros.Count == 0 && _admiteDestino?.Invoke("/centros") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear centro «{termino}»", null, $"/centros?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Trabajadores.Count == 0)
+                if (_resultado.Trabajadores.Count == 0 && _admiteDestino?.Invoke("/trabajadores") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear trabajador «{termino}»", null, $"/trabajadores?accion=crear&nombre={terminoCodificado}")));
             }
 
@@ -372,7 +381,7 @@ public partial class BuscadorGlobal
 
     /// <summary>La Empresa reciente que casa con lo escrito tras el verbo: el sujeto de «Reclamar a…».</summary>
     private ItemRecienteDto? EmpresaSujeto(string filtro) =>
-        _recientes.FirstOrDefault(r => r.Tipo == "Empresa" &&
+        !_admiteReclamar ? null : _recientes.FirstOrDefault(r => r.Tipo == "Empresa" &&
             (filtro.Length == 0 || r.Titulo.Contains(filtro, StringComparison.OrdinalIgnoreCase)));
 
     private string TextoVencenEstaSemana(Guid? empresaId) =>
@@ -438,6 +447,28 @@ public partial class BuscadorGlobal
 
     private static bool EsRutaLocal(string url) =>
         string.Equals(url, RedireccionLocal.Sanear(url), StringComparison.Ordinal) && !url.Contains('\\');
+
+    // Se comprueba la URL final, también si se guardó con otro rol o la búsqueda por CIF cambió de ficha.
+    private bool AdmiteFila(string url)
+    {
+        if (_admiteDestino is null || !EsRutaLocal(url)) return false;
+        var ruta = AdmisionDeDestinos.Normalizar(url);
+        if (!_admiteDestino(ruta)) return false;
+        if (ruta.EndsWith("/exportar.xlsx", StringComparison.OrdinalIgnoreCase)) return _empresaResuelta;
+        if (ruta.Equals("clientes/alta-guiada", StringComparison.OrdinalIgnoreCase)) return _puedeEscribir;
+
+        var inicio = url.IndexOf('?');
+        if (inicio < 0) return true;
+        var consulta = QueryHelpers.ParseQuery(url[inicio..].Split('#')[0]);
+        if (!consulta.TryGetValue("accion", out var accion)) return true;
+        return accion.ToString() switch
+        {
+            "crear" => _empresaResuelta && _puedeEscribir && AccionesContextualesPorPantalla.ContainsKey(ruta),
+            "guardar-filtro" => _empresaResuelta && ruta is "clientes" or "trabajadores" or "documentos",
+            "subir" => _puedeEscribir && ruta.StartsWith("trabajadores/", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
+    }
 
     /// <summary>
     /// Una fila del palette, ya resuelta para pintar: el DTO, el tipo con el
@@ -513,7 +544,12 @@ public partial class BuscadorGlobal
     /// olvidada en otra habría hecho que Enter abriera un elemento distinto
     /// del resaltado.
     /// </summary>
-    private IReadOnlyList<GrupoPaleta> GruposVisibles
+    private IReadOnlyList<GrupoPaleta> GruposVisibles => _admiteDestino is null ? [] : Grupos
+        .Select(g => g with { Items = [.. g.Items.Where(f => AdmiteFila(f.Item.UrlDestino))] })
+        .Where(g => g.Items.Count > 0)
+        .ToList();
+
+    private IReadOnlyList<GrupoPaleta> Grupos
     {
         get
         {
@@ -560,9 +596,10 @@ public partial class BuscadorGlobal
                 grupos.Add(new GrupoPaleta("Entidades", entidades, UrlVerMas(_resultado, _termino.Trim())));
             }
 
-            if (IrA.Count > 0)
+            var destinos = IrA;
+            if (destinos.Count > 0)
             {
-                grupos.Add(new GrupoPaleta("Ir a", [.. IrA.Select(i =>
+                grupos.Add(new GrupoPaleta("Ir a", [.. destinos.Select(i =>
                     new ItemPaleta(i, null, "configuracion", string.Empty, "ir"))]));
             }
 
@@ -579,15 +616,13 @@ public partial class BuscadorGlobal
     /// coincidencias de las que caben, con el término en su filtro (?q=). El listado aplica su propio alcance; el
     /// palette no consulta nada más. Null si ninguna categoría se quedó corta.
     /// </summary>
-    private static string? UrlVerMas(ResultadoBusquedaGlobalDto resultado, string termino)
+    private string? UrlVerMas(ResultadoBusquedaGlobalDto resultado, string termino)
     {
         // Empresas: el listado lo decide la consulta con el mismo criterio que cada fila (clientes, subcontratas o
         // empresas según el alcance que la trajo), para no aterrizar en un listado donde no se ven.
-        var modulo = resultado.ListadoVerMasEmpresas
-            ?? (resultado.HayMasCentros ? "centros"
-                : resultado.HayMasTrabajadores ? "trabajadores"
-                : resultado.HayMasDocumentos ? "documentos"
-                : null);
+        string?[] listados = [resultado.ListadoVerMasEmpresas, resultado.HayMasCentros ? "centros" : null,
+            resultado.HayMasTrabajadores ? "trabajadores" : null, resultado.HayMasDocumentos ? "documentos" : null];
+        var modulo = listados.FirstOrDefault(l => l is not null && _admiteDestino?.Invoke(l) == true);
         return modulo is null ? null : $"/{modulo}?q={Uri.EscapeDataString(termino)}";
     }
 
@@ -676,7 +711,7 @@ public partial class BuscadorGlobal
             acciones.Add(new(new ItemBusquedaDto(Guid.Empty, Texto("SubirDocumentoPara", primero.Titulo), null, RutaSubirDocumentoDeTrabajador(primero.Id)),
                 null, "importar", Texto("SubirDocumentoParaSub"), "Subir"));
         // La organización empleadora es el subtítulo del Trabajador; sin ella no hay a quién reclamar.
-        if (!string.IsNullOrWhiteSpace(primero.Subtitulo))
+        if (_admiteReclamar && !string.IsNullOrWhiteSpace(primero.Subtitulo))
             acciones.Add(new(new ItemBusquedaDto(Guid.Empty, Texto("ReclamarA", primero.Subtitulo), null, "/comunicaciones"),
                 null, "enviar", Texto("ReclamarASub", primero.Titulo), "Reclamar"));
         if (acciones.Count > 0)
@@ -782,16 +817,13 @@ public partial class BuscadorGlobal
     /// abrir el modal, y "guardar filtro actual" acabaría guardando un
     /// filtro vacío.
     /// </summary>
-    private IReadOnlyList<ItemBusquedaDto> ConstruirAccionesPantalla(bool exportarPermitido = false)
+    private IReadOnlyList<ItemBusquedaDto> ConstruirAccionesPantalla()
     {
         var segmento = SegmentoDeRuta(Navigation.Uri);
         if (segmento is null || !AccionesContextualesPorPantalla.TryGetValue(segmento, out var acciones))
             return [];
 
         return acciones
-            // Las exportaciones de RutasExportarQuePidenEmpresa solo se ofrecen cuando ya se ha
-            // comprobado que la pantalla no está en el estado 4a (ver ResolverExportacionDeTrabajadoresAsync).
-            .Where(a => exportarPermitido || !EsExportacionQuePideEmpresa(a.Ruta))
             .Select(a => new ItemBusquedaDto(
                 Guid.Empty,
                 a.Titulo,
@@ -803,35 +835,16 @@ public partial class BuscadorGlobal
             .ToList();
     }
 
-    private static bool EsExportacionQuePideEmpresa(string ruta) =>
-        RutasExportarQuePidenEmpresa.Values.Contains(ruta, StringComparer.Ordinal);
-
-    /// <summary>
-    /// Pantallas cuyo endpoint de exportación redirige en el estado 4a
-    /// (<see cref="ClientesAutorizados.PideElegirEmpresa"/>): la paleta no ofrece lo que el endpoint negaría.
-    /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> RutasExportarQuePidenEmpresa = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["trabajadores"] = "/trabajadores/exportar.xlsx",
-        ["documentos"] = "/documentos/exportar.xlsx",
-        ["empresas"] = "/empresas/exportar.xlsx",
-        ["subcontratas"] = "/subcontratas/exportar.xlsx",
-        ["clientes"] = "/clientes/exportar.xlsx",
-        ["centros"] = "/centros/exportar.xlsx",
-    };
-
     /// <summary>
     /// Estado 4a (misma condición que aplica la página vía <c>ContextoEmpresaActiva</c>; el endpoint y esta
     /// paleta usan <see cref="ClientesAutorizados.PideElegirEmpresa"/>): solo si la comprobación sale
     /// limpia se añade la exportación. Cualquier fallo la deja fuera.
     /// </summary>
-    private async Task ResolverExportacionDeTrabajadoresAsync(int apertura, CancellationToken token)
+    private async Task ResolverEmpresaActivaAsync(int apertura, CancellationToken token)
     {
         // D-14: el ámbito honesto de la búsqueda (la empresa gestionada activa, no «tu cartera»)
         // sale de la misma lista autorizada que decide el estado 4a: una sola consulta por apertura.
         // Es solo un rótulo: el alcance real lo siguen decidiendo la consulta y RLS.
-        var segmento = SegmentoDeRuta(Navigation.Uri);
-        var enPantallaQuePideEmpresa = segmento is not null && RutasExportarQuePidenEmpresa.ContainsKey(segmento);
         _nombreAmbito = null;
         _selectorVisible = false;
         try
@@ -841,10 +854,9 @@ public partial class BuscadorGlobal
             var activo = ClientesAutorizados.Activo(autorizados, TenantActual.TenantId);
             // Estado 4a: sin empresa elegida no hay empresa activa que nombrar (el Tenant de origen no es
             // una empresa de la cartera): rótulo genérico, igual que pide la pantalla.
-            _nombreAmbito = ClientesAutorizados.PideElegirEmpresa(autorizados, TenantActual.TenantId) ? null : activo?.Nombre;
+            _empresaResuelta = !ClientesAutorizados.PideElegirEmpresa(autorizados, TenantActual.TenantId);
+            _nombreAmbito = _empresaResuelta ? activo?.Nombre : null;
             _selectorVisible = ClientesAutorizados.SelectorVisible(autorizados, activo);
-            if (enPantallaQuePideEmpresa && !ClientesAutorizados.PideElegirEmpresa(autorizados, TenantActual.TenantId))
-                _accionesPantalla = ConstruirAccionesPantalla(exportarPermitido: true);
             StateHasChanged();
         }
         catch
@@ -953,6 +965,10 @@ public partial class BuscadorGlobal
         _navegando = false;
         _recientes = [];
         _admiteDestino = null;
+        _admiteGestion = false;
+        _admiteReclamar = false;
+        _empresaResuelta = false;
+        _puedeEscribir = false;
         _vencenEstaSemana.Clear();
 
         // Una sola vez por apertura, no en cada tecla (a diferencia de la
@@ -1001,10 +1017,7 @@ public partial class BuscadorGlobal
         await ResolverDestinosAdmitidosAsync(apertura, token.Value);
         if (apertura != _generacionApertura) return;
 
-        await ResolverExportacionDeTrabajadoresAsync(apertura, token.Value);
-        if (apertura != _generacionApertura) return;
-
-        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
+        await ResolverEmpresaActivaAsync(apertura, token.Value);
         if (apertura != _generacionApertura) return;
 
         try
@@ -1015,7 +1028,7 @@ public partial class BuscadorGlobal
             // contexto que ya no existe: llegan tarde y no se pintan.
             if (apertura != _generacionApertura) return;
 
-            _recientes = recientes.Where(r => EsRutaLocal(r.UrlDestino)).ToList();
+            _recientes = recientes.Where(r => AdmiteFila(r.UrlDestino)).ToList();
             StateHasChanged();
         }
         catch (OperationCanceledException)

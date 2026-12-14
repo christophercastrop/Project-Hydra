@@ -16,6 +16,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -725,10 +726,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         pdf.AddPage();
         using var contenido = new MemoryStream();
         pdf.Save(contenido, false);
-        contenido.Position = 0;
+        var bytes = contenido.ToArray();
         var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(servicios);
-        return await subida.SubirAsync(new(requerimiento, "formacion.pdf", "application/pdf", contenido.Length,
-            contenido, Hoy, Hoy.AddYears(1), null), ct);
+        return await subida.SubirAsync(new(requerimiento,
+            [new ArchivoSubidaTec("formacion.pdf", bytes.Length, _ => new MemoryStream(bytes))],
+            Hoy, Hoy.AddYears(1), null), ct);
     }
 
     private ServiceProvider Aplicacion(Sesion sesion, Action<IServiceCollection>? configurar = null)
@@ -744,7 +746,13 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        // Aquí el ensamblado de entrada es el de pruebas. El modo de proceso aparte vive en la web.
+        builder.Services.AddSingleton(new OpcionesProcesoHerramientasPdf
+        {
+            RutaEnsamblado = typeof(SubidaDocumentoTenantTecConBackend).Assembly.Location,
+        });
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddLocalization();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();
         builder.Services.AddSingleton<ICurrentUserService>(sesion.UsuarioActual);

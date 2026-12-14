@@ -1,23 +1,45 @@
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
 /// <summary>
-/// Cuántos procesos aislados corren a la vez. Cada uno puede llegar a su límite de memoria dentro del mismo contenedor que la
-/// aplicación, así que el techo de memoria que suman es capacidad × límite. Sirve para cualquier herramienta que abra
-/// archivos ajenos en un proceso aparte: quien lo registre decide si comparte la instancia.
-///
-/// Esa cota solo vale si cada turno se suelta con su hijo ya muerto. Por eso un turno cuyo hijo no se pudo confirmar
-/// terminado no se suelta nunca (<see cref="TurnoProcesoAislado.RetenerPorHijoSinConfirmar"/>) y el limitador pasa a
-/// degradado: desde entonces no da turnos, y quien lo pida recibe <c>null</c> en el acto, sin lanzar nada. Quien ya esperaba
-/// hueco cuando se degradó tampoco lo recibe: con capacidad 1 agota su espera (el hueco retenido no vuelve) y con más
-/// capacidad lo devuelve al despertar. Quien ya tenía turno cuando se degradó podría lanzar igualmente con capacidad mayor
-/// que 1: por eso <see cref="UnidorPdfEnProcesoAparte"/> solo acepta capacidad 1, en la que el único que puede degradar es
-/// quien tiene el turno. No hay reactivación automática: la instancia se recupera al reiniciarse, que es lo que
-/// garantiza que ese hijo ya no existe.
+/// Unir y Dividir toman el único turno en exclusiva. Varias subidas pueden compartirlo con un límite de
+/// montón por hijo según el peso del lote. La admisión y la degradación del grupo se serializan sin
+/// mantener el cerrojo durante el arranque. Un hijo sin muerte confirmada conserva su fracción hasta el
+/// reinicio e impide nuevas admisiones, incluidas las exclusivas.
 /// </summary>
 public sealed class LimitadorProcesosAislados(int capacidad)
 {
     private readonly SemaphoreSlim _huecos = new(capacidad, capacidad);
     private volatile bool _degradado;
+    private readonly object _cerrojo = new();
+    private int _subidas;
+    private long _bytesEnUso;
+
+    // La primera subida toma el único hueco en exclusiva frente a Unir y Dividir. La última lo devuelve.
+    // Una retención degrada el grupo entero y deja el hueco ocupado, incluso si terminan las demás.
+    internal TurnoProcesoAislado? IntentarSubida(int turnos, long bytes, long maximo, CancellationToken cancellationToken)
+    {
+        lock (_cerrojo)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_degradado || _subidas >= turnos || bytes > maximo - _bytesEnUso ||
+                (_subidas == 0 && !_huecos.Wait(0)))
+                return null;
+
+            _subidas++;
+            _bytesEnUso += bytes;
+            return new TurnoProcesoAislado(this, bytes);
+        }
+    }
+
+    internal void SoltarSubida(long bytes)
+    {
+        lock (_cerrojo)
+        {
+            _bytesEnUso -= bytes;
+            if (--_subidas == 0)
+                _huecos.Release();
+        }
+    }
 
     public int Capacidad { get; } = capacidad;
 
@@ -50,7 +72,11 @@ public sealed class LimitadorProcesosAislados(int capacidad)
 
     internal void Soltar() => _huecos.Release();
 
-    internal void Degradar() => _degradado = true;
+    internal void Degradar()
+    {
+        lock (_cerrojo)
+            _degradado = true;
+    }
 }
 
 /// <summary>El hueco de un proceso aislado. Desecharlo lo suelta, una sola vez, salvo que se haya retenido.</summary>
@@ -59,7 +85,13 @@ public sealed class TurnoProcesoAislado : IDisposable
     private readonly LimitadorProcesosAislados _limitador;
     private int _cerrado;
 
-    internal TurnoProcesoAislado(LimitadorProcesosAislados limitador) => _limitador = limitador;
+    private readonly long? _bytesSubida;
+
+    internal TurnoProcesoAislado(LimitadorProcesosAislados limitador, long? bytesSubida = null)
+    {
+        _limitador = limitador;
+        _bytesSubida = bytesSubida;
+    }
 
     /// <summary>
     /// El hijo de este turno quizá sigue vivo: el hueco no se devuelve nunca (ese hijo puede seguir gastando su límite de
@@ -73,7 +105,11 @@ public sealed class TurnoProcesoAislado : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _cerrado, 1) == 0)
+        if (Interlocked.Exchange(ref _cerrado, 1) != 0)
+            return;
+        if (_bytesSubida is long bytes)
+            _limitador.SoltarSubida(bytes);
+        else
             _limitador.Soltar();
     }
 }

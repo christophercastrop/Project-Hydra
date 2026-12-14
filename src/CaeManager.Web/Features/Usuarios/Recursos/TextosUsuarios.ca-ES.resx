@@ -511,4 +511,55 @@
   <data name="EnlaceSinUrlPublica" xml:space="preserve">
     <value>No s’ha generat cap enllaç ni s’ha canviat res: falta l’URL pública de l’aplicació.</value>
   </data>
+  <data name="ResponsabilidadTitulo" xml:space="preserve">
+    <value>Responsabilitat sobre la documentació de les empreses contractistes</value>
+  </data>
+  <data name="ResponsabilidadAyuda" xml:space="preserve">
+    <value>El canvi s’aplica al moment. No modifica els permisos d’accés de l’equip.</value>
+  </data>
+  <data name="ResponsabilidadAsignar" xml:space="preserve">
+    <value>Assigna la responsabilitat</value>
+  </data>
+  <data name="ResponsabilidadRetirar" xml:space="preserve">
+    <value>Retira la responsabilitat</value>
+  </data>
+  <data name="ResponsabilidadConfirmar" xml:space="preserve">
+    <value>Vols retirar a {0} la responsabilitat sobre la documentació de les empreses contractistes a {1}?</value>
+  </data>
+  <data name="ResponsabilidadAsignada" xml:space="preserve">
+    <value>{0} ja s’encarrega de la documentació de les empreses contractistes a {1}.</value>
+  </data>
+  <data name="ResponsabilidadRetirada" xml:space="preserve">
+    <value>{0} ja no s’encarrega de la documentació de les empreses contractistes a {1}.</value>
+  </data>
+  <data name="ResponsabilidadError" xml:space="preserve">
+    <value>No hem pogut comprovar l’estat de la responsabilitat. Torna a obrir la llista.</value>
+  </data>
+  <data name="Cartera.SinAutoridad" xml:space="preserve">
+    <value>El teu rol no permet assignar empreses a la cartera d’un Gestor CAE.</value>
+  </data>
+  <data name="Cartera.GestorNoAlcanzable" xml:space="preserve">
+    <value>No trobem aquest Gestor CAE a la teva organització.</value>
+  </data>
+  <data name="Cartera.CuentaNoEsGestorCae" xml:space="preserve">
+    <value>Només un Gestor CAE té empreses a la seva cartera.</value>
+  </data>
+  <data name="ResponsabilidadInbound.OrganizacionNoAsignable" xml:space="preserve">
+    <value>La teva organització ja no gestiona aquesta organització. Revisa la llista i torna-ho a provar.</value>
+  </data>
+  <data name="ResponsabilidadInbound.YaEsResponsable" xml:space="preserve">
+    <value>Aquest Gestor CAE ja s’encarrega d’aquesta organització.</value>
+  </data>
+  <data name="ResponsabilidadInbound.NoEsResponsable" xml:space="preserve">
+    <value>Aquest Gestor CAE ja no s’encarrega d’aquesta organització.</value>
+  </data>
+  <data name="ResponsabilidadInbound.GestorDesactivado" xml:space="preserve">
+    <value>Aquest Gestor CAE té el compte desactivat. No se li pot assignar res.</value>
+  </data>
+  <data name="ResponsabilidadInbound.NoGuardada" xml:space="preserve">
+    <value>No hem pogut desar el canvi. No s’ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="Autorizacion.SoloLectura" xml:space="preserve">
+    <value>El teu rol només permet consultar dades. No pots crear-ne, editar-ne ni eliminar-ne.</value>
+  </data>
 </root>

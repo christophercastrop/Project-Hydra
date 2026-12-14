@@ -342,6 +342,9 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await EscribirAsync(cut, "input[data-campo=nombre]", "   ");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("un nombre de solo espacios no cuenta");
 
+        await EscribirAsync(cut, "input[data-campo=nombre]", "\u200B\u200D");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("un nombre de solo caracteres invisibles no cuenta");
+
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse();
         _servicio.Acuses.Should().BeEmpty();

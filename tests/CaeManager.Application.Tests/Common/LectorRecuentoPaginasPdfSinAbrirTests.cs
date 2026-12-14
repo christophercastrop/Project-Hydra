@@ -6,12 +6,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Common;
 
 /// <summary>
-/// Cobertura del gemelo de Application (REC-186) del pre-escaneo de
-/// ConversorArchivosPdf (REC-176) — ver el doc-comment de
-/// <see cref="LectorRecuentoPaginasPdfSinAbrir"/> para por qué es un gemelo
-/// deliberado y no código compartido. Misma batería de casos límite que
-/// ConversorArchivosPdfTests, porque es la misma lógica exacta duplicada:
-/// lectura real de /Count, abstención ante formas no cubiertas, último
+/// Preescaneo compartido por los consumidores de PDF, incluidas las subidas en el proceso aparte.
+/// Lectura real de /Count, abstención ante formas no cubiertas, último
 /// trailer de varias actualizaciones incrementales, y los dos hallazgos de
 /// la revisión adversarial de REC-176 (clave que es prefijo de otra, número
 /// de objeto que no cabe en un entero).

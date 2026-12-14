@@ -190,11 +190,11 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
             var handler = new AnadirParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(contexto), contexto, contexto, alcance, usuario, tenantActual, contexto, autorizacion);
 
-            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
-            var iniciada = await handler.Handle(new(contratoId, contratistaIniciada.Id, hoy.AddDays(-1), contrato.Version), CancellationToken.None);
+            var versiones = contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version);
+            var iniciada = await handler.Handle(new(contratoId, contratistaIniciada.Id, hoy.AddDays(-1), await versiones.SingleAsync()), CancellationToken.None);
             iniciada.EsExitoso.Should().BeTrue();
             retiradaId = iniciada.Valor;
-            var futura = await handler.Handle(new(contratoId, contratistaFutura.Id, hoy.AddDays(1), contrato.Version), CancellationToken.None);
+            var futura = await handler.Handle(new(contratoId, contratistaFutura.Id, hoy.AddDays(1), await versiones.SingleAsync()), CancellationToken.None);
             futura.EsExitoso.Should().BeTrue();
             anuladaId = futura.Valor;
         }

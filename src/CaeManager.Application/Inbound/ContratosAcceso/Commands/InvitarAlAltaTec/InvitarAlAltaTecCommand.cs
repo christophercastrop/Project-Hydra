@@ -58,7 +58,7 @@ public sealed class InvitarAlAltaTecCommandHandler(
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        var contrato = await contratos.ReleerPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
         if (Validar(contrato, request.Version) is { } error)

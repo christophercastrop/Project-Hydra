@@ -159,7 +159,8 @@
 <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
                       VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
-<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="ContinuarSubidaAsync" />
+<SubirDocumento @ref="_panelSubida" Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora"
+                OnCerrado="CerrarSubirAsync" OnSubidaTrasCierre="CargarAsync" OnSiguiente="ContinuarSubidaAsync" />
 
 </LimiteDeErrores>
 
@@ -190,6 +191,7 @@
     private string _filtroVigencia = string.Empty;
     private string? _estado;
     private RequerimientoTec? _detalle;
+    private SubirDocumento? _panelSubida;
 
     /// <summary>Requerimiento al que se sube el documento; vacío en la lista.</summary>
     [Parameter] public Guid RequerimientoId { get; set; }
@@ -229,6 +231,9 @@
 
     private async Task CargarAsync()
     {
+        if (_desechado || _refresco.SinAcceso)
+            return;
+
         _cargando = true;
         _error = false;
         try
@@ -253,6 +258,8 @@
         }
 
         Recalcular();
+        if (!_desechado && _disponible && !_error && !_refresco.SinAcceso)
+            _panelSubida?.ListaRecargada();
     }
 
     private bool Ocupado() => _cargando || !_disponible || _detalle is not null || RequerimientoId != Guid.Empty;
@@ -284,6 +291,8 @@
         _error = false;
         ActualizarOpciones(automatico: true);
         Recalcular();
+        // Si falló la recarga al cerrar la subida, esta lectura ya actualiza la lista.
+        _panelSubida?.ListaRecargada();
         StateHasChanged();
     }
 
@@ -403,19 +412,27 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
-        if (!_desechado && !_refresco.SinAcceso)
+        if (!_desechado && _disponible && !_error && !_refresco.SinAcceso)
         {
             IrASubir(id);
         }
     }
 
-    private async Task CerrarSubirAsync(bool seHaSubido)
+    private Task CerrarSubirAsync()
     {
         Navegacion.NavigateTo("/inbound/requerimientos");
-        if (seHaSubido)
-        {
-            await CargarAsync();
-        }
+        return RecargarSiHaySubidasAsync();
+    }
+
+    // «Atrás» entrega la ruta de la lista sin pasar por el cierre manual.
+    protected override Task OnParametersSetAsync()
+    {
+        return RequerimientoId == Guid.Empty ? RecargarSiHaySubidasAsync() : Task.CompletedTask;
+    }
+
+    private Task RecargarSiHaySubidasAsync()
+    {
+        return !_cargando && _panelSubida?.HaySubidas == true ? CargarAsync() : Task.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

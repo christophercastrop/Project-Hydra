@@ -1,12 +1,13 @@
 using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
-public partial class ValidacionDocumento
+public partial class ValidacionDocumento : IDisposable
 {
     private enum ModoVeredicto
     {
@@ -34,14 +35,7 @@ public partial class ValidacionDocumento
         ("Otro", "Otro"),
     ];
 
-    private static readonly (string Valor, string Etiqueta)[] Faltas =
-    [
-        ("Falta una página", "FaltaPagina"),
-        ("Falta la firma o el sello", "FaltaFirma"),
-        ("Falta un anexo", "FaltaAnexo"),
-        ("Falta la otra cara", "FaltaCara"),
-        ("Otro", "Otro"),
-    ];
+    private static (string Valor, string Etiqueta)[] Faltas => SolicitudMarcarIncompleto.Faltas;
 
     private static readonly (string Clave, string Etiqueta)[] FiltrosEntidad =
     [
@@ -55,23 +49,21 @@ public partial class ValidacionDocumento
     private readonly HashSet<Guid> _destinos = [];
 
     private DocumentoAValidar? _doc;
+    private ConclusionAptitud? _conclusion;
     private ColaValidacion? _cola;
     private IReadOnlyList<Guid> _ids = [];
     private Guid _cargadoId;
+    private (Guid Destino, bool ReutilizarCola)? _avance;
     private bool _cargando = true;
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
+    private bool _plazoDeshacerVencido;
     private bool _enviando;
-
-    private DateOnly? _emision;
-    private DateOnly? _vencimiento;
-    private bool _emisionNoValida;
-    private bool _vencimientoNoValido;
 
     private ModoVeredicto _modo;
     private string _motivo = MotivosRechazo[0].Valor;
-    private string _falta = Faltas[0].Valor;
+    private string _falta = string.Empty;
     private string _explicacion = string.Empty;
 
     private bool _confirmandoValidar;
@@ -85,6 +77,7 @@ public partial class ValidacionDocumento
     private VersionAnterior? _anterior;
     private bool _historialAbierto;
     private bool _criterioExpandido;
+    private static readonly int[] SinOpcionesTamano = [];
     private bool _selectorAbierto;
     private string _busquedaPendientes = string.Empty;
     private string _filtroEntidad = string.Empty;
@@ -95,17 +88,23 @@ public partial class ValidacionDocumento
 
     private Guid? SiguienteId => Vecino(1);
 
-    private int HechosHoy => (_cola?.HechosHoy ?? 0) + _resueltos.Count;
-
-    private int _generacion;
+    private CancellationTokenSource? _lectura;
+    private bool _errorSelector;
+    private bool _desechada;
+    private int _paginaSolicitada;
 
     // Sin documento cargado, con la cola terminada o con un veredicto en vuelo no se actúa: los atajos de teclado
     // siguen vivos aunque los botones se oculten, así que la guarda vive aquí y no en el marcado.
     private bool PuedeActuar => _doc is not null && !_resuelto && !_cargando && !_terminado && !_error && !_enviando;
 
-    // D-12: quien subió la versión no la valida, pero sí puede rechazarla. El servidor lo vuelve a decidir
-    // (RegistrarVeredictoInboundCommand, y otra vez al materializarse); esta guarda solo evita ofrecer lo que rechazaría.
-    private bool PuedeValidar => PuedeActuar && _doc is { Propio: false };
+    // D-12: quien subió la versión no la valida. El servidor lo vuelve a decidir
+    // al registrar la evidencia o el veredicto previo.
+    private bool PuedeIniciarValidacion => PuedeActuar && _doc is { Propio: false } && !FechaMala;
+    private bool PuedeValidar => PuedeIniciarValidacion && !FaltaConclusion;
+    // El veredicto conserva ambas fechas y exige que el vencimiento no preceda a la emisión, incluso al rechazar.
+    private bool FechasInvertidas => _doc is { Emision: { } emision, Vencimiento: { } vencimiento } && vencimiento < emision;
+    private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false } && !FechasInvertidas;
+    private bool FaltaConclusion => _doc is { SoloConclusionAptitud: true } && _conclusion is null;
 
     private IReadOnlyList<PaginaDocumento> PaginasVisibles => _anterior?.Paginas ?? _doc?.Paginas ?? [];
 
@@ -139,9 +138,11 @@ public partial class ValidacionDocumento
 
     private string TextoVigencia(int meses) => LogicaValidacionInbound.TextoVigencia(meses, TextosValidacion);
 
-    private string TituloConfirmacion => Lectura == ResultadoLectura.ConError
-        ? TextosValidacion["ErroresDocumento"]
-        : TextosValidacion["DatosSinDetectar"];
+    private string TituloConfirmacion => _conclusion is { } conclusion
+        ? TextosValidacion["ValidarConConclusion", TextosValidacion[conclusion.ToString()].Value]
+        : Lectura == ResultadoLectura.ConError
+            ? TextosValidacion["ErroresDocumento"]
+            : TextosValidacion["DatosSinDetectar"];
 
     private int Recuento(ResultadoLectura resultado) =>
         _doc is null ? 0 : _doc.DatosAVerificar.Count(d => d.Resultado == resultado) + _doc.Chequeos.Count(c => c.Resultado == resultado);
@@ -152,9 +153,9 @@ public partial class ValidacionDocumento
     {
         get
         {
-            if (_emisionNoValida || _vencimientoNoValido) return TextosValidacion["FormatoFecha"];
-            if (_emision is { } emision && emision > DiaDeNegocio.Hoy()) return TextosValidacion["EmisionFutura"];
-            if (_emision is { } e && _vencimiento is { } v && v < e) return TextosValidacion["VencimientoAnterior"];
+            if (_doc?.Emision is not { } emision) return null;
+            if (emision > DiaDeNegocio.Hoy()) return TextosValidacion["EmisionFutura"];
+            if (FechasInvertidas) return TextosValidacion["VencimientoAnterior"];
             return null;
         }
     }
@@ -174,6 +175,8 @@ public partial class ValidacionDocumento
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
+            if (PuedeIniciarValidacion && FaltaConclusion) return TextosValidacion["AptitudConConclusion"];
+            if (_doc is { SoloConclusionAptitud: true }) return TextosValidacion["AyudaValidarCertificado"];
             return Lectura switch
             {
                 ResultadoLectura.Correcto => TextosValidacion["AyudaCorrecto"],
@@ -188,63 +191,185 @@ public partial class ValidacionDocumento
         get
         {
             if (SiguienteId is not { } siguiente) return null;
-            var resumen = _cola?.Documentos.FirstOrDefault(d => d.Id == siguiente);
+            var resumen = _errorSelector ? null : _cola?.Resumen(siguiente);
             return resumen is null ? TextosValidacion["SiguienteDocumento"] : $"{resumen.Titular} · {resumen.Requerimiento}";
         }
     }
 
     private IReadOnlyList<DocumentoPorValidar> Pendientes =>
-        _cola is null
-            ? []
-            : [.. LogicaValidacionInbound.Ordenar(_cola.Documentos.Where(d => !_resueltos.Contains(d.Id)))
-                .Where(d => _filtroEntidad == "" || d.Entidad.ToString() == _filtroEntidad)
-                .Where(d => string.IsNullOrWhiteSpace(_busquedaPendientes)
-                    || LogicaValidacionInbound.Contiene($"{d.Requerimiento} {d.Titular} {d.Identificador} {d.EmpresaContratista}", _busquedaPendientes.Trim()))];
+        _cola?.Documentos.Where(d => !_resueltos.Contains(d.Id)).ToList() ?? [];
+
+    private IReadOnlyList<Guid> IdsSinFiltroDelSelector => _cola?.IdsSinFiltroDelSelector ?? _cola?.Ids ?? [];
+
+    private int TotalPorValidar => _ids.Count == 0 && !_resuelto ? 1 : _ids.Count(x => !_resueltos.Contains(x));
+
+    private (string Titulo, string Detalle) FinDelRecorrido()
+    {
+        var pendientes = IdsSinFiltroDelSelector.Count(x => !_resueltos.Contains(x));
+        if (pendientes == 0)
+            return (TextosValidacion["ColaTerminada"], TextosValidacion["ColaTerminadaDetalle"]);
+
+        return (TextosValidacion["RecorridoTerminado"], pendientes == 1
+            ? TextosValidacion["QuedaUnDocumento"]
+            : TextosValidacion["QuedanDocumentos", pendientes]);
+    }
+
+    private Guid? PrimerPendiente(Guid? excluir = null) =>
+        _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
+
+    private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
+
+    private void ActualizarRecorrido()
+    {
+        var autorizados = IdsSinFiltroDelSelector;
+        if (_resuelto)
+        {
+            var restantes = autorizados.ToHashSet();
+            _ids = [.. _ids.Where(x => x == Id || restantes.Contains(x))];
+            return;
+        }
+        var enCurso = ColaEnCurso.Ids;
+        var orden = enCurso.Contains(Id) ? enCurso.Intersect(autorizados) : autorizados;
+        _ids = [.. orden.Where(x => x == Id || !_resueltos.Contains(x))];
+    }
+
+    private void BuscarPendientes(ChangeEventArgs cambio)
+    {
+        _busquedaPendientes = cambio.Value?.ToString() ?? string.Empty;
+        FiltrarPendientes();
+    }
+
+    private void CambiarEntidad(string entidad)
+    {
+        _filtroEntidad = entidad;
+        FiltrarPendientes();
+    }
+
+    private ConsultaCola ConsultaSelector(int numero) => new(Numero: numero, DocumentoAbierto: Id,
+        Filtros: new FiltrosCola(_busquedaPendientes,
+            Entidad: Enum.TryParse<EntidadValidable>(_filtroEntidad, out var entidad) ? entidad : null));
+
+    private void FiltrarPendientes()
+    {
+        if (_cola is null || _errorSelector) return;
+        _lectura?.Cancel();
+        _cola = LogicaValidacionInbound.Paginar(_cola, ConsultaSelector(1), _cola.Ahora);
+    }
+
+    private Task ReintentarSelectorAsync() => CambiarPaginaAsync(_paginaSolicitada);
+
+    private async Task CambiarPaginaAsync(int numero)
+    {
+        _lectura?.Cancel();
+        using var lectura = _lectura = new CancellationTokenSource();
+        _paginaSolicitada = numero;
+        try
+        {
+            var respuesta = await Servicio.ObtenerColaAsync(ConsultaSelector(numero), lectura.Token);
+            if (lectura.IsCancellationRequested) return;
+            _errorSelector = respuesta.Valor is null;
+            if (_errorSelector) return;
+            _cola = respuesta.Valor;
+            ActualizarRecorrido();
+            if (!_ids.Contains(Id)) _doc = null;
+        }
+        catch (Exception)
+        {
+            if (!lectura.IsCancellationRequested) _errorSelector = true;
+        }
+        finally
+        {
+            if (_lectura == lectura) _lectura = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _desechada = true;
+        _lectura?.Cancel();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
         if (_cargadoId == Id && _doc is not null) return;
+        if (_avance?.Destino != Id) _avance = null;
         _cargadoId = Id;
         await CargarAsync();
     }
 
-    private async Task CargarAsync()
+    private Task CargarAsync() => CargarAsync(null);
+
+    private async Task CargarAsync(Action? alCargar)
     {
-        // Cada carga tiene su número: si llega otra (J, J seguidos) mientras esta espera, la vieja no pisa a la nueva.
-        var generacion = ++_generacion;
+        _lectura?.Cancel();
+        using var lectura = _lectura = new CancellationTokenSource();
+        _errorSelector = false;
         _cargando = true;
         _error = false;
         _terminado = false;
         _resuelto = false;
+        _plazoDeshacerVencido = false;
         _doc = null;
         ReiniciarFormulario();
         try
         {
-            var colaRespuesta = await Servicio.ObtenerColaAsync();
-            if (generacion != _generacion) return;
-            _cola = colaRespuesta.Valor;
-            var ordenados = _cola is null ? [] : LogicaValidacionInbound.Ordenar(_cola.Documentos).Select(d => d.Id).ToList();
-            var enCurso = ColaEnCurso.Ids;
-            _ids = [.. (enCurso.Contains(Id) ? enCurso : ordenados).Where(x => x == Id || !_resueltos.Contains(x))];
+            _busquedaPendientes = _filtroEntidad = string.Empty;
+            if (_avance is { ReutilizarCola: true } && _cola is not null)
+            {
+                _avance = null;
+                _cola = LogicaValidacionInbound.Paginar(_cola, new(Localizar: Id), _cola.Ahora);
+            }
+            else
+            {
+                // Se conserva también la alternativa por si queda fuera de la página de destino.
+                var automatico = _avance is not null;
+                var alternativa = automatico ? SiguienteId ?? PrimerPendiente(Id) : null;
+                var colaRespuesta = await Servicio.ObtenerColaAsync(new(Localizar: Id, DocumentoAbierto: alternativa), lectura.Token);
+                if (lectura.IsCancellationRequested) return;
+                _avance = null;
+                _cola = colaRespuesta.Valor;
+                if (automatico && _cola is not null && !IdsSinFiltroDelSelector.Contains(Id))
+                {
+                    var posteriores = _ids.SkipWhile(x => x != Id).Skip(1).ToHashSet();
+                    _ids = [.. _ids.Intersect(IdsSinFiltroDelSelector).Where(x => !_resueltos.Contains(x))];
+                    if (_ids.Count == 0)
+                    {
+                        _terminado = true;
+                        return;
+                    }
 
-            var respuesta = await Servicio.ObtenerDocumentoAsync(Id);
-            if (generacion != _generacion) return;
+                    var siguiente = _ids.FirstOrDefault(posteriores.Contains, _ids[0]);
+                    _avance = (siguiente, true);
+                    Navegacion.NavigateTo($"/inbound/validacion/{siguiente}", replace: true);
+                    return;
+                }
+
+                ActualizarRecorrido();
+                if (_cola is not null && !_ids.Contains(Id)) return;
+            }
+
+            // Si también desaparece el candidato al reutilizar la cola, se muestra como no disponible sin reintentar.
+            var respuesta = await Servicio.ObtenerDocumentoAsync(Id, lectura.Token);
+            if (lectura.IsCancellationRequested) return;
             _doc = respuesta.Valor;
             if (_doc is not null)
-            {
-                _emision = _doc.Emision;
-                _vencimiento = _doc.Vencimiento;
                 _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
-                _falta = Contiene(Faltas, _doc.FaltaSugerida) ?? Faltas[0].Valor;
-            }
         }
         catch (Exception)
         {
-            if (generacion == _generacion) _error = true;
+            if (!lectura.IsCancellationRequested) _error = true;
         }
         finally
         {
-            if (generacion == _generacion) _cargando = false;
+            if (_lectura == lectura)
+            {
+                _lectura = null;
+                if (!lectura.IsCancellationRequested && _avance is not { ReutilizarCola: true })
+                {
+                    _cargando = false;
+                    if (!_desechada && !_error && _doc is not null) alCargar?.Invoke();
+                }
+            }
         }
     }
 
@@ -253,14 +378,14 @@ public partial class ValidacionDocumento
 
     private void ReiniciarFormulario()
     {
+        _conclusion = null;
         _modo = ModoVeredicto.Ninguno;
+        _falta = string.Empty;
         _explicacion = string.Empty;
         _destinos.Clear();
         _pagina = 0;
         _anterior = null;
         _confirmandoValidar = false;
-        _emisionNoValida = false;
-        _vencimientoNoValido = false;
         _selectorAbierto = false;
     }
 
@@ -288,14 +413,6 @@ public partial class ValidacionDocumento
     {
         _selectorAbierto = false;
         if (!_enviando) Navegacion.NavigateTo($"/inbound/validacion/{id}");
-    }
-
-    private void CambiarEmision(DateOnly? emision)
-    {
-        _emision = emision;
-        // Con vigencia fija el vencimiento se calcula; sin ella, lo escribe el Gestor CAE.
-        if (_doc?.VigenciaMeses is { } meses)
-            _vencimiento = emision is { } e ? LogicaValidacionInbound.SumarMeses(e, meses) : null;
     }
 
     private void AlternarDestino(Guid id, bool marcado)
@@ -326,11 +443,11 @@ public partial class ValidacionDocumento
         _ => TextosValidacion["MarcadoIncompleto"]
     };
 
-    // Validar: con errores o datos sin detectar pide confirmarlo; con todo correcto, valida directamente.
+    // La transcripción es firme y siempre se confirma.
     private async Task ValidarPulsado()
     {
-        if (!PuedeValidar || FechaMala || _enviando) return;
-        if (Lectura != ResultadoLectura.Correcto)
+        if (!PuedeValidar) return;
+        if (_doc is { SoloConclusionAptitud: true } || Lectura != ResultadoLectura.Correcto)
         {
             _confirmandoValidar = true;
             return;
@@ -339,13 +456,13 @@ public partial class ValidacionDocumento
         await EnviarValidarAsync(confirmado: false);
     }
 
-    private Task ConfirmarValidarAsync() => PuedeValidar && !FechaMala ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
+    private Task ConfirmarValidarAsync() => PuedeValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
 
     private async Task EnviarValidarAsync(bool confirmado)
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _emision, _vencimiento, confirmado, [.. _destinos])),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion)),
             confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
         _confirmandoValidar = false;
     }
@@ -353,7 +470,7 @@ public partial class ValidacionDocumento
     // Rechazar y Marcar incompleto piden doble pulsación: la primera abre el formulario; la segunda confirma.
     private async Task RechazarPulsado()
     {
-        if (!PuedeActuar || _enviando) return;
+        if (!PuedeRechazarOMarcarIncompleto) return;
         if (_modo != ModoVeredicto.Rechazando)
         {
             _modo = ModoVeredicto.Rechazando;
@@ -367,24 +484,25 @@ public partial class ValidacionDocumento
             return;
         }
 
-        if (_emisionNoValida || _vencimientoNoValido)
-        {
-            Toast.Mostrar(TextoFechaMala!);
-            return;
-        }
-
         await Registrar(
-            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _emision, _vencimiento)),
+            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento)),
             null);
     }
 
     private async Task IncompletoPulsado()
     {
-        if (!PuedeActuar || _enviando) return;
+        if (!PuedeRechazarOMarcarIncompleto) return;
         if (_modo != ModoVeredicto.Incompleto)
         {
             _modo = ModoVeredicto.Incompleto;
+            _falta = string.Empty;
             _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            return;
+        }
+
+        if (SolicitudMarcarIncompleto.EtiquetaDe(_falta) is not { } etiqueta)
+        {
+            Toast.Mostrar(TextosValidacion["EligeFalta"]);
             return;
         }
 
@@ -394,7 +512,9 @@ public partial class ValidacionDocumento
             return;
         }
 
-        await Registrar(() => Servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim())), null);
+        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento);
+        await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
+            etiqueta == "Otro" ? null : $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
 
     private void CancelarModo()
@@ -405,13 +525,15 @@ public partial class ValidacionDocumento
 
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, string? textoEspecial)
     {
-        if (_enviando) return;
+        if (_enviando || _cargando || _desechada) return;
         _enviando = true;
+        var recargar = false;
         // El documento del veredicto se fija antes del await: si el Gestor CAE navega mientras la petición vuela, el veredicto
         // es de este documento y no del que tenga delante cuando vuelva.
         var documentoId = Id;
         try
         {
+            _lectura?.Cancel();
             var respuesta = await enviar();
             if (!respuesta.Disponible)
             {
@@ -421,6 +543,7 @@ public partial class ValidacionDocumento
 
             if (respuesta.Valor is not { } registrado)
             {
+                recargar = respuesta.EsConflicto;
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
@@ -441,24 +564,44 @@ public partial class ValidacionDocumento
             _modo = ModoVeredicto.Ninguno;
 
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
-            if (documentoId != Id) return;
+            if (_desechada || documentoId != Id) return;
 
-            var siguiente = SiguienteId;
-            if (_pasarAlSiguiente)
+            _conclusion = null;
+            _resuelto = true;
+            _selectorAbierto = false;
+            _confirmandoValidar = false;
+            StateHasChanged();
+
+            var pasarAlSiguiente = _pasarAlSiguiente;
+            if (pasarAlSiguiente)
             {
+                // Desde un enlace a la última fila pueden quedar pendientes anteriores.
+                var siguiente = SiguienteId ?? PrimerPendiente();
                 if (siguiente is { } id)
+                {
+                    _avance = (id, false);
                     Navegacion.NavigateTo($"/inbound/validacion/{id}");
-                else
-                    _terminado = true;
+                    return;
+                }
             }
-            else
-            {
-                _resuelto = true;
-            }
+
+            await CambiarPaginaAsync(_cola?.Numero ?? 1);
+            if (_desechada || documentoId != Id || !_resuelto) return;
+            if (pasarAlSiguiente) _terminado = true;
         }
         finally
         {
             _enviando = false;
+            if (recargar && !_desechada && documentoId == Id)
+            {
+                var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
+                await CargarAsync(() =>
+                {
+                    if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
+                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
+                        (_modo, _motivo, _falta, _explicacion) = borrador;
+                });
+            }
         }
     }
 
@@ -467,16 +610,21 @@ public partial class ValidacionDocumento
         if (_veredicto is not { } veredicto) return;
         // El documento del veredicto se fija antes del await: si entre medias se registra otro, no se toca el equivocado.
         var documentoDelVeredicto = _veredictoDocumentoId;
+        var cargaInterrumpida = _cargando && _lectura is not null ? Id : (Guid?)null;
+        _lectura?.Cancel();
         var respuesta = await Servicio.DeshacerAsync(veredicto.VeredictoId);
         if (!respuesta.Aceptada)
         {
             Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorDeshacer"]);
             if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
+            if (!_desechada && cargaInterrumpida == Id && _doc is null)
+                await CargarAsync();
             return;
         }
 
         if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
         _resueltos.Remove(documentoDelVeredicto);
+        if (_desechada) return;
         if (documentoDelVeredicto == Id)
         {
             _terminado = false;
@@ -489,7 +637,11 @@ public partial class ValidacionDocumento
         }
     }
 
-    private void CerrarAviso() => _veredicto = null;
+    private void CerrarAviso()
+    {
+        _plazoDeshacerVencido = _resuelto && _veredictoDocumentoId == Id;
+        _veredicto = null;
+    }
 
     private async Task ManejarAtajoAsync(string tecla)
     {
@@ -499,7 +651,7 @@ public partial class ValidacionDocumento
             return;
         }
 
-        // Con la confirmación de «Validar con errores» abierta, el teclado solo la cierra: confirmar exige pulsar el botón,
+        // Con la confirmación de Validar abierta, el teclado solo la cierra: confirmar exige pulsar el botón,
         // para que quien tiene la tecla apretada (o la pulsa dos veces) no la salte sin haberla leído.
         if (_confirmandoValidar)
         {

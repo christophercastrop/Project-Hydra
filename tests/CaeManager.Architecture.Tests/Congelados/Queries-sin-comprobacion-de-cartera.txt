@@ -25,6 +25,7 @@
 # entrado en origin/main después van aparte). El bloqueo de usabilidad n.º 4 (opción A, 2026-12-05) añade
 # TieneContratoAccesoVinculadoQueryHandler, con su comentario encima, como nuevo gate del grupo «Mis Clientes»: una entrada más;
 # la de TieneAutorizacionLecturaConcedidaQueryHandler se conserva hasta B9-4.
+# Con ObtenerGestionAprovisionamientoQueryHandler hay 133 entradas.
 ApiKeys.Queries.ObtenerClavesApi :: ObtenerClavesApiQueryHandler[ApiKeys.Queries.ObtenerClavesApi.ObtenerClavesApiQuery] = 1
 ApiKeys.Queries.ObtenerClavesApiDeMiOrganizacion :: ObtenerClavesApiDeMiOrganizacionQueryHandler[ApiKeys.Queries.ObtenerClavesApiDeMiOrganizacion.ObtenerClavesApiDeMiOrganizacionQuery] = 1
 AsistenteIa.Candidatos :: ComprobarInstruccionIaCarteraQueryHandler[AsistenteIa.Candidatos.ComprobarInstruccionIaCarteraQuery] = 1
@@ -188,6 +189,10 @@ Plantillas.Queries.DetectarCamposPlantilla :: DetectarCamposPlantillaQueryHandle
 Plataforma.OrdenMenu :: ObtenerOrdenMenuLateralQueryHandler[Plataforma.OrdenMenu.ObtenerOrdenMenuLateralQuery] = 1
 Plataforma.Queries.ObtenerAccesosSoporteTalveg :: ObtenerAccesosSoporteTalvegQueryHandler[Plataforma.Queries.ObtenerAccesosSoporteTalveg.ObtenerAccesosSoporteTalvegQuery] = 1
 Plataforma.Queries.ObtenerAjusteSegundoFactorPorPlataforma :: ObtenerAjusteSegundoFactorPorPlataformaQueryHandler[Plataforma.Queries.ObtenerAjusteSegundoFactorPorPlataforma.ObtenerAjusteSegundoFactorPorPlataformaQuery] = 1
+Plataforma.Queries.ObtenerConcesionesAprovisionamiento :: ObtenerConcesionesAprovisionamientoQueryHandler[Plataforma.Queries.ObtenerConcesionesAprovisionamiento.ObtenerConcesionesAprovisionamientoQuery] = 1
+# Plano de Plataforma. El Actor real ve las concesiones vigentes de Aprovisionamiento que recibió o concedió
+# y los objetivos de las recibidas. Solo AdminPlataforma global permite listar cuentas y organizaciones elegibles.
+Plataforma.Queries.ObtenerGestionAprovisionamiento :: ObtenerGestionAprovisionamientoQueryHandler[Plataforma.Queries.ObtenerGestionAprovisionamiento.ObtenerGestionAprovisionamientoQuery] = 1
 Plataforma.Queries.ObtenerIdentidadPlataforma :: ObtenerIdentidadPlataformaQueryHandler[Plataforma.Queries.ObtenerIdentidadPlataforma.ObtenerIdentidadPlataformaQuery] = 1
 Plataforma.Queries.ObtenerSesionPrivilegiadaPorId :: ObtenerSesionPrivilegiadaPorIdQueryHandler[Plataforma.Queries.ObtenerSesionPrivilegiadaPorId.ObtenerSesionPrivilegiadaPorIdQuery] = 1
 Plataforma.Queries.PuedeInicializarPlataforma :: PuedeInicializarPlataformaQueryHandler[Plataforma.Queries.PuedeInicializarPlataforma.PuedeInicializarPlataformaQuery] = 1
@@ -238,6 +243,9 @@ Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant :: ObtenerOperadoresCaeDeMiTenan
 # la de su equipo y el Gestor CAE solo su cartera viva, con EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync (decision
 # del 2026-10-20; DECISION_LOG 2026-11-30), no con IAlcanceDatosService.
 Usuarios.Queries.ObtenerPersonasConCartera :: ObtenerPersonasConCarteraQueryHandler[Usuarios.Queries.ObtenerPersonasConCartera.ObtenerPersonasConCarteraQuery] = 1
+# Plano del Operador CAE: lee las responsabilidades Inbound actuales del Gestor CAE y, si su cuenta esta activa,
+# las que se le pueden asignar. AutoridadSobreCarteraDeGestorCae.ResolverAsync decide quien puede consultarlas.
+Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae :: ObtenerResponsabilidadesDeGestorCaeQueryHandler[Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae.ObtenerResponsabilidadesDeGestorCaeQuery] = 1
 Usuarios.Queries.ObtenerRestablecimientoPorSoporte :: ObtenerRestablecimientoPorSoporteQueryHandler[Usuarios.Queries.ObtenerRestablecimientoPorSoporte.ObtenerRestablecimientoPorSoporteQuery] = 1
 Usuarios.Queries.ObtenerRolesNoAsignables :: ObtenerRolesNoAsignablesQueryHandler[Usuarios.Queries.ObtenerRolesNoAsignables.ObtenerRolesNoAsignablesQuery] = 1
 VigilanciaNormativa.Queries.ObtenerAvisosRevisionNormativa :: ObtenerAvisosRevisionNormativaQueryHandler[VigilanciaNormativa.Queries.ObtenerAvisosRevisionNormativa.ObtenerAvisosRevisionNormativaQuery] = 1

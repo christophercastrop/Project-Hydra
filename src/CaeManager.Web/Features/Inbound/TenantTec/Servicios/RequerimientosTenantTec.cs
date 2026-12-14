@@ -134,13 +134,13 @@ public enum ResultadoSubidaTec
     Error,
 }
 
-/// <summary>El archivo elegido y lo que la persona ha rellenado. El flujo se consume una sola vez.</summary>
+/// <summary>El servidor abre cada flujo por turno, después de reservar la memoria del conjunto.</summary>
+public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<CancellationToken, Stream> Abrir);
+
+/// <summary>Un requerimiento y un único Documento, con los archivos en el orden elegido.</summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,
-    string NombreArchivo,
-    string TipoContenido,
-    long Tamano,
-    Stream Contenido,
+    IReadOnlyList<ArchivoSubidaTec> Archivos,
     DateOnly? Emision,
     DateOnly? Vencimiento,
     string? Comentarios);

@@ -134,6 +134,7 @@ CrearRequisitoPropioCommand	no-aplica
 CrearSubcontrataCommand	cerrado-datos	solo si la relaciona con Clientes empresariales (ILimiteTenantTecSegunDatos; D3/DN-4 y EP-4 dentro de lo que abre D5)
 CrearTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CrearTarifaClienteCommand	no-aplica	Facturación: configuración comercial propia sobre Empresas del Tenant; fuera del cierre por decisión T-2 (a), DECISION_LOG 2026-11-19 punto 4
+CrearTenantPropietarioCommand	no-aplica	alta global de un Tenant propietario sin marca de participante ni Producto Contratado
 CrearTenantPropietarioDeOperadorCaeExternoCommand	cerrado-handler	por el Tenant de origen del Operador CAE (TenantOperadorId, EP-4); el Tenant propietario nuevo nace sin el marcador
 CrearTipoDocumentoCommand	no-aplica
 CrearTrabajadorCommand	no-aplica

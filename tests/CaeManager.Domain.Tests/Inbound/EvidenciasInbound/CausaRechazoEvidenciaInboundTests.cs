@@ -40,7 +40,7 @@ public class CausaRechazoEvidenciaInboundTests
     [Theory]
     [InlineData((CausaRechazoEvidenciaInbound)99)]
     [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
-    public void Ni_una_causa_desconocida_ni_Incompleto_se_escriben_en_la_evidencia(CausaRechazoEvidenciaInbound causa)
+    public void El_rechazo_posterior_no_admite_causas_desconocidas_ni_Incompleto(CausaRechazoEvidenciaInbound causa)
     {
         var evidencia = Aceptada();
 
@@ -49,6 +49,52 @@ public class CausaRechazoEvidenciaInboundTests
         accion.Should().Throw<ArgumentException>().WithParameterName("causa");
         evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.CausaRechazo.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Contrato")]
+    [InlineData("TenantOrigen")]
+    [InlineData("Tipo")]
+    [InlineData("Autor")]
+    [InlineData("Huella")]
+    [InlineData("Emision")]
+    [InlineData("Vencimiento")]
+    [InlineData("SoloConclusion")]
+    [InlineData("Documento")]
+    [InlineData("Estado")]
+    public void Incompleto_no_se_materializa_si_el_veredicto_no_corresponde_o_esta_deshecho(string diferencia)
+    {
+        var ahora = DateTime.UtcNow;
+        var emision = new DateOnly(2026, 3, 1);
+        var vencimiento = emision.AddYears(1);
+        var autor = Guid.NewGuid();
+        var tipo = Guid.NewGuid();
+        var origen = new EvidenciaInbound.Procedencia(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        // En solo conclusión ambas huellas son nulas para que la comparación de huellas no oculte la de aptitud.
+        var soloConclusion = diferencia == "SoloConclusion";
+        var archivo = soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado("copia.pdf", new string('a', 64));
+        var objeto = new VeredictoInbound.Objeto(
+            diferencia == "Contrato" ? Guid.NewGuid() : origen.ContratoAccesoId,
+            diferencia == "TenantOrigen" ? Guid.NewGuid() : origen.TenantOrigenId,
+            diferencia == "Documento" ? Guid.NewGuid() : origen.DocumentoOrigenId,
+            diferencia == "Huella" ? new string('b', 64) : archivo?.HuellaSha256,
+            diferencia == "Tipo" ? Guid.NewGuid() : tipo,
+            diferencia == "Emision" ? emision.AddDays(1) : emision,
+            diferencia == "Vencimiento" ? vencimiento.AddDays(1) : vencimiento);
+        var veredicto = VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual,
+            CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.",
+            diferencia == "Autor" ? Guid.NewGuid() : autor, ahora);
+        if (diferencia == "Estado")
+            veredicto.Deshacer(autor, ahora);
+
+        var registrar = () => EvidenciaInbound.Registrar(origen, tipo,
+            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), emision, vencimiento,
+            soloConclusion, soloConclusion ? ConclusionAptitud.Apto : null, archivo, autor, ahora.AddSeconds(11), veredicto);
+
+        registrar.Should().Throw<InvalidOperationException>().WithMessage(diferencia == "Estado"
+            ? "Solo un veredicto en su ventana se materializa."
+            : "La evidencia no corresponde al veredicto previo.");
+        veredicto.EvidenciaId.Should().BeNull();
     }
 
     private static EvidenciaInbound Aceptada()

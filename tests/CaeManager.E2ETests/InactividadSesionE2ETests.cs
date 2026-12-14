@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -27,5 +28,39 @@ public class InactividadSesionE2ETests(WebAppFixtureListados fixture)
         await page.Locator("body").ClickAsync(new LocatorClickOptions { Position = new Position { X = 1, Y = 1 } });
 
         Assert.Equal(204, (await senal).Status);
+    }
+
+    [Fact]
+    public async Task Una_senal_de_la_sesion_revocada_no_borra_las_cookies_auxiliares_de_Identity()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var page = await contexto.NewPageAsync();
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailPrueba("gestorcae", 1), Ayudas.ContrasenaUsuariosPrueba);
+        var cookies = string.Join("; ", (await contexto.CookiesAsync()).Select(c => $"{c.Name}={c.Value}"));
+
+        using var cliente = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        {
+            BaseAddress = new Uri(fixture.BaseUrl)
+        };
+        cliente.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        const string ruta = "/sesion/actividad";
+        using var anonima = await cliente.PostAsync(ruta, null);
+        Assert.InRange((int)anonima.StatusCode, 300, 499);
+        cliente.DefaultRequestHeaders.Add("Cookie", cookies);
+        using var vigente = await cliente.PostAsync(ruta, null);
+        Assert.Equal(HttpStatusCode.NoContent, vigente.StatusCode);
+        Assert.Contains(vigente.Headers.GetValues("Set-Cookie"), c => c.StartsWith("Talveg.ActividadSesion=", StringComparison.Ordinal));
+
+        await Ayudas.AbrirMenuDeUsuarioAsync(page);
+        await page.ClickAsync(".boton-cerrar-sesion");
+        await page.WaitForURLAsync("**/cuenta/iniciar-sesion**");
+
+        // El mismo ticket, ahora revocado, obliga al validador real a cerrar también los
+        // esquemas auxiliares. Sin ProtegerCookiesAuxiliares en Program saldrían sus borrados.
+        using var revocada = await cliente.PostAsync(ruta, null);
+        Assert.Equal(anonima.StatusCode, revocada.StatusCode);
+        if (revocada.Headers.TryGetValues("Set-Cookie", out var cabeceras))
+            Assert.DoesNotContain(cabeceras.Select(c => c.Split('=')[0]),
+                nombre => nombre.Contains("Identity.", StringComparison.Ordinal) || nombre == "Talveg.ActividadSesion");
     }
 }

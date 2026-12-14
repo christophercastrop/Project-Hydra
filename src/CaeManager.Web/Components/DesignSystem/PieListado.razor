@@ -4,7 +4,7 @@
 
 @if (PresentacionMaqueta)
 {
-<div class="pie-lista-maqueta">
+<div class="pie-lista-maqueta" role="@(Etiqueta is null ? null : "group")" aria-label="@Etiqueta">
     <div class="pie-lista-inicio">
         <button type="button" aria-label="@(EtiquetaAnterior ?? TextosPie["PaginadorAnterior"].Value)" disabled="@(PaginaActual <= 1 || !PaginaActualChanged.HasDelegate)" @onclick="() => CambiarPaginaAsync(PaginaActual - 1)"><Icono Nombre="volver" Tamano="TamanoIcono.Pequeno" /> @(EtiquetaAnterior ?? TextosPie["PaginadorAnterior"].Value)</button>
         <span class="paginador-texto">@TextosPie["ListaPagina", PaginaActual, Math.Max(TotalPaginas, 1)] — @(TextoFilasMostradas ?? TextosPie["PaginadorMostrando", ElementosEnPagina ?? 0, TotalElementos].Value)</span>
@@ -24,7 +24,7 @@
 else
 {
 @* Variante localizada de PaginadorSimple, activada solo para el pie de tarjeta. *@
-<div class="paginador paginador-simple paginador-pie-listado">
+<div class="paginador paginador-simple paginador-pie-listado" role="@(Etiqueta is null ? null : "group")" aria-label="@Etiqueta">
     <span class="paginador-inicio">
         <span class="paginador-texto">@(TextoFilasMostradas ?? TextosPie["PaginadorMostrando", ElementosEnPagina ?? 0, TotalElementos].Value)</span>
         @if (TotalPaginas > 1)
@@ -33,7 +33,13 @@ else
             <button type="button" aria-label="@(EtiquetaSiguiente ?? TextosPie["PaginadorSiguiente"].Value)" disabled="@(PaginaActual >= TotalPaginas)" @onclick="() => CambiarPaginaAsync(PaginaActual + 1)"><Icono Nombre="siguiente" Tamano="TamanoIcono.Pequeno" /></button>
         }
     </span>
-    <div class="paginador-centro">@Centro</div>
+    <div class="paginador-centro">
+        @if (MostrarEstadoPagina)
+        {
+            <span role="status">@TextosPie["ListaPagina", PaginaActual, Math.Max(TotalPaginas, 1)]</span>
+        }
+        @Centro
+    </div>
     @* Sin opciones (una lista que no pagina, como Documentos agrupada) no hay tamaño de página que elegir. *@
     @if (OpcionesTamanoPagina.Count > 0)
     {
@@ -54,6 +60,8 @@ else
 }
 
 @code {
+    [Parameter] public string? Etiqueta { get; set; }
+    [Parameter] public bool MostrarEstadoPagina { get; set; }
     [Parameter] public bool PresentacionMaqueta { get; set; }
     [Parameter] public int PaginaActual { get; set; } = 1;
     [Parameter] public int TotalPaginas { get; set; }

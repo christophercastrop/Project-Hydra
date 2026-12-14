@@ -49,16 +49,22 @@
     <value>El {0}, per {1}</value>
   </data>
   <data name="AvNotaB" xml:space="preserve">
-    <value>Confirma que treballes per a ell</value>
+    <value>Confirma el Client si treballes per a ell.</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> abans que rebi els teus documents. En confirmar, els seus contractes següents quedaran actius sols.</value>
+    <value> En confirmar, també acceptes els seus contractes pendents, i els següents quedaran actius sols. Pots fer-ho aquí o a </value>
   </data>
   <data name="AvPendiente" xml:space="preserve">
     <value>Pendent de confirmar</value>
   </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisits</value>
+  </data>
+  <data name="AvSoloActivos" xml:space="preserve">
+    <value>Pots confirmar el Client {0} a</value>
+  </data>
+  <data name="AvSoloActivosSinNombre" xml:space="preserve">
+    <value>Pots confirmar el Client sense nom disponible a</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
     <value>Puja la teva</value>
@@ -462,9 +468,6 @@
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contractes actius</value>
   </data>
-  <data name="QlCuenta" xml:space="preserve">
-    <value>{0} lectures</value>
-  </data>
   <data name="QlFiltroDesde" xml:space="preserve">
     <value>Des de</value>
   </data>
@@ -534,17 +537,47 @@
   <data name="QlNotaExcluir" xml:space="preserve">
     <value>Per excloure un document concret, escriu a Suport TALVEG.</value>
   </data>
+  <data name="QlDocumentoNoDisponible" xml:space="preserve">
+    <value>Document no disponible</value>
+  </data>
+  <data name="QlTitularNoDisponible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="QlRangoInvertido" xml:space="preserve">
+    <value>La data final no pot ser anterior a la data inicial.</value>
+  </data>
+  <data name="QlTodosDocumentos" xml:space="preserve">
+    <value>Tots els documents</value>
+  </data>
+  <data name="QlRegistroCargando" xml:space="preserve">
+    <value>S’estan carregant les obertures…</value>
+  </data>
+  <data name="QlRegistroError" xml:space="preserve">
+    <value>No s’han pogut consultar les obertures.</value>
+  </data>
+  <data name="QlRegistroReintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="QlRegistroAnterior" xml:space="preserve">
+    <value>Anterior</value>
+  </data>
+  <data name="QlRegistroPagina" xml:space="preserve">
+    <value>Pàgina {0}</value>
+  </data>
+  <data name="QlRegistroSiguiente" xml:space="preserve">
+    <value>Següent</value>
+  </data>
   <data name="QlNotaRegistro" xml:space="preserve">
-    <value>El registre mostra a quin Client pertany cada lectura, sense noms de persones de la seva organització.</value>
+    <value>Només es mostren les obertures de documents, sense identificar la persona que els va obrir. Les llistes no s’hi inclouen. Horari de Madrid.</value>
+  </data>
+  <data name="QlRegistroVacio" xml:space="preserve">
+    <value>Cap obertura coincideix amb els filtres.</value>
   </data>
   <data name="QlQueLee" xml:space="preserve">
     <value>Documents de l&apos;Empresa, de {0} Treballadors i de {1} vehicles</value>
   </data>
   <data name="QlRegistroTitulo" xml:space="preserve">
     <value>Registre de lectures</value>
-  </data>
-  <data name="QlRegistroVacio" xml:space="preserve">
-    <value>Cap lectura coincideix amb els filtres.</value>
   </data>
   <data name="QlRevocadoEl" xml:space="preserve">
     <value>Revocat el {0}</value>
@@ -675,6 +708,69 @@
   <data name="Revocar" xml:space="preserve">
     <value>Revoca</value>
   </data>
+  <data name="SbAntes" xml:space="preserve">
+    <value>Mou abans</value>
+  </data>
+  <data name="SbCantidad" xml:space="preserve">
+    <value>Tria entre 1 i {0} arxius en total.</value>
+  </data>
+  <data name="SbCombinacion" xml:space="preserve">
+    <value>Els arxius es combinen en un únic PDF en l’ordre de la llista.</value>
+  </data>
+  <data name="SbDespues" xml:space="preserve">
+    <value>Mou després</value>
+  </data>
+  <data name="SbFalloArchivo" xml:space="preserve">
+    <value>Arxiu {0} ({1}). {2}</value>
+  </data>
+  <data name="SbFirma" xml:space="preserve">
+    <value>El contingut no coincideix amb el format admès.</value>
+  </data>
+  <data name="SbLongitud" xml:space="preserve">
+    <value>La mida real no coincideix amb la indicada.</value>
+  </data>
+  <data name="SbServidorOcupado" xml:space="preserve">
+    <value>El servidor està ocupat. Espera un moment i torna-ho a provar.</value>
+  </data>
+  <data name="SbWordTiempoAgotado" xml:space="preserve">
+    <value>S’ha esgotat el temps per convertir l’arxiu de Word. Prova de pujar-lo en PDF.</value>
+  </data>
+  <data name="SbWordOcupado" xml:space="preserve">
+    <value>La conversió de Word està ocupada. Torna-ho a provar d’aquí a un minut o puja l’arxiu en PDF.</value>
+  </data>
+  <data name="SbAntesArchivo" xml:space="preserve">
+    <value>Mou abans {0}</value>
+  </data>
+  <data name="SbDespuesArchivo" xml:space="preserve">
+    <value>Mou després {0}</value>
+  </data>
+  <data name="SbQuitarArchivo" xml:space="preserve">
+    <value>Treu {0}</value>
+  </data>
+  <data name="SbAnadidos" xml:space="preserve">
+    <value>Arxius afegits: {0}. Total: {1}.</value>
+  </data>
+  <data name="SbQuitado" xml:space="preserve">
+    <value>S’ha tret {0}.</value>
+  </data>
+  <data name="SbPosicion" xml:space="preserve">
+    <value>{0} ocupa la posició {1} de {2}.</value>
+  </data>
+  <data name="SbNoAnadidos" xml:space="preserve">
+    <value>No s’ha afegit cap arxiu. Pots triar fins a {0} arxius en total.</value>
+  </data>
+  <data name="SbNoConvertido" xml:space="preserve">
+    <value>No s’ha pogut incorporar al PDF. Comprova que s’obre sense contrasenya i que conté pàgines llegibles.</value>
+  </data>
+  <data name="SbQuitar" xml:space="preserve">
+    <value>Treu</value>
+  </data>
+  <data name="SbTotal" xml:space="preserve">
+    <value>El conjunt supera els {0} MB.</value>
+  </data>
+  <data name="SbVacio" xml:space="preserve">
+    <value>L’arxiu és buit.</value>
+  </data>
   <data name="SbAnteriores" xml:space="preserve">
     <value>Documents pujats abans</value>
   </data>
@@ -709,7 +805,7 @@
     <value>Format admès: {0}.</value>
   </data>
   <data name="SbCheckTamano" xml:space="preserve">
-    <value>L&apos;arxiu supera els 10 MB.</value>
+    <value>L’arxiu supera els {0} MB.</value>
   </data>
   <data name="SbCliente" xml:space="preserve">
     <value>Client</value>
@@ -733,7 +829,7 @@
     <value>No s&apos;ha pogut pujar el document. Torna-ho a provar.</value>
   </data>
   <data name="SbFormatos" xml:space="preserve">
-    <value>PDF, Word (.docx) o foto (JPG, PNG), fins a 10 MB.</value>
+    <value>PDF, Word (.docx) o foto (JPG, PNG). Fins a {0} MB per arxiu, {1} arxius i {2} MB en total.</value>
   </data>
   <data name="SbHechoTitulo" xml:space="preserve">
     <value>Document pujat</value>
@@ -775,7 +871,7 @@
     <value>Data de venciment</value>
   </data>
   <data name="SbZona" xml:space="preserve">
-    <value>Arrossega aquí l&apos;arxiu o selecciona&apos;l</value>
+    <value>Afegeix arxius</value>
   </data>
   <data name="Subir" xml:space="preserve">
     <value>Puja</value>
@@ -914,6 +1010,9 @@
   </data>
   <data name="McRecargar" xml:space="preserve">
     <value>Tornar a carregar contractes</value>
+  </data>
+  <data name="McRecargarContrato" xml:space="preserve">
+    <value>Torna a carregar el contracte</value>
   </data>
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tens permís per veure els contractes d&apos;accés</value>
@@ -1307,5 +1406,8 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>És possible que el perfil del treballador s’hagi desat. Torna a carregar la pàgina per comprovar-ho abans de tornar-ho a provar.</value>
+  </data>
+  <data name="SbOtraSubida" xml:space="preserve">
+    <value>Espera que acabi la pujada del document anterior.</value>
   </data>
 </root>

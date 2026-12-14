@@ -106,43 +106,46 @@
                         </section>
                     }
 
-                    <section>
-                        <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
-                        @if (r.Historial.Count == 0)
-                        {
-                            <p class="det-sub">@Textos["DetSinHistorial"]</p>
-                        }
-                        else
-                        {
-                            <ul class="det-historial">
-                                @foreach (var version in r.Historial)
-                                {
-                                    <li>
-                                        <div>
-                                            <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
-                                            <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
-                                        </div>
-                                        @if (version.AportadoPorAutorizacionUnica)
-                                        {
-                                            <span>@Textos["DetAportado"]</span>
-                                        }
-                                        else if (!string.IsNullOrWhiteSpace(version.SubidoPor))
-                                        {
-                                            <span>@Textos["DetSubidoPor", version.SubidoPor]</span>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(version.Motivo))
-                                        {
-                                            <span class="det-sub">@version.Motivo</span>
-                                        }
-                                        @if (version.Emision is { } emision)
-                                        {
-                                            <span class="det-sub">@Textos["DetEmision", PresentacionTenantTec.Fecha(emision)]</span>
-                                        }
-                                    </li>
-                                }
-                            </ul>
-                        }
-                    </section>
+                    @if (!r.HayDocumento || r.Historial.Count > 0)
+                    {
+                        <section>
+                            <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
+                            @if (r.Historial.Count == 0)
+                            {
+                                <p class="det-sub">@Textos["DetSinHistorial"]</p>
+                            }
+                            else
+                            {
+                                <ul class="det-historial">
+                                    @foreach (var version in r.Historial)
+                                    {
+                                        <li>
+                                            <div>
+                                                <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
+                                                <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
+                                            </div>
+                                            @if (version.AportadoPorAutorizacionUnica)
+                                            {
+                                                <span>@Textos["DetAportado"]</span>
+                                            }
+                                            else if (!string.IsNullOrWhiteSpace(version.SubidoPor))
+                                            {
+                                                <span>@Textos["DetSubidoPor", version.SubidoPor]</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(version.Motivo))
+                                            {
+                                                <span class="det-sub">@version.Motivo</span>
+                                            }
+                                            @if (version.Emision is { } emision)
+                                            {
+                                                <span class="det-sub">@Textos["DetEmision", PresentacionTenantTec.Fecha(emision)]</span>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </section>
+                    }
                 </div>
             </div>
         </ChildContent>

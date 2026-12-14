@@ -353,6 +353,38 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task El_detalle_conserva_la_version_abierta_y_al_cerrarlo_se_refresca_solo_el_historial()
+    {
+        _datos.DosEmpresas = true;
+        var anterior = new VersionDocumentoTec(Guid.NewGuid(), DateTimeOffset.UnixEpoch,
+            EstadoRequerimientoTec.Rechazado, null, false, "Falta la firma", null);
+        _datos.Historial = [anterior];
+        var vista = Render<Requerimientos>();
+        await vista.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
+        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
+        var fila = vista.Find("tbody tr").GetAttribute("data-requerimiento");
+        fila.Should().NotBeNullOrEmpty();
+        var lectura = _datos.DetenerSiguiente();
+        _datos.Historial = [anterior with { Id = Guid.NewGuid(), Motivo = "Documento ilegible" }];
+        await Minuto(vista);
+        await vista.Find(".req-nombre").ClickAsync(new MouseEventArgs());
+        await vista.InvokeAsync(lectura.SetResult);
+        await Minuto(vista);
+
+        _datos.Lecturas.Should().Be(2);
+        vista.Find(".det-historial li").TextContent.Should().Contain("Falta la firma").And.NotContain("Documento ilegible");
+        await vista.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        await Minuto(vista);
+
+        vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
+        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.FindAll("tbody tr").Should().ContainSingle().Which.GetAttribute("data-requerimiento").Should().Be(fila);
+        await vista.Find(".req-nombre").ClickAsync(new MouseEventArgs());
+        vista.Find(".det-historial li").TextContent.Should().Contain("Documento ilegible").And.NotContain("Falta la firma");
+    }
+
+    [Fact]
     public async Task Invertir_las_filas_al_refrescar_conserva_el_orden_de_las_pestanas_y_la_seleccion()
     {
         _datos.DosEmpresas = true;
@@ -490,6 +522,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         public bool DosEmpresas, Tercera, Empate, InvertirOrden, Fallar;
         public Exception? Fallo;
         public EstadoEntregaTec Entrega = EstadoEntregaTec.LecturaVigente;
+        public IReadOnlyList<VersionDocumentoTec> Historial = [];
         public List<bool> FirmasSolicitadas { get; } = [];
         public List<bool> RefrescosSolicitados { get; } = [];
         public bool Emitido = true;
@@ -525,7 +558,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
             RefrescosSolicitados.Add(refresco);
             var fila = new RequerimientoTec(Id, "Primera", Nombre, Empresa, null, EntidadRequerimientoTec.Empresa,
                 "Empresa", null, Centro, Estado, VigenciaRequerimientoTec.Vigente, null, 0, null, null, null,
-                AccionRequerimientoTec.Subir, true, false, false, [], [new("Legal")], [], Entrega);
+                AccionRequerimientoTec.Subir, true, Historial.Count > 0, false, [], [new("Legal")], Historial, Entrega);
             RequerimientoTec[] filas = DosEmpresas
                 ? [fila, fila with { Id = _segunda, ClienteEmpresarial = "Segunda" },
                     fila with { Id = _otra, ClienteEmpresarial = "Segunda", Nombre = "Otro" }]
