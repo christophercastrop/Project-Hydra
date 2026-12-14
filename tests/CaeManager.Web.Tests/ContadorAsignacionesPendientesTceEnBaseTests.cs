@@ -1,3 +1,8 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -10,25 +15,54 @@ namespace CaeManager.Web.Tests;
 public class ContadorAsignacionesPendientesTceEnBaseTests
 {
     [Fact]
-    public void Npgsql_traduce_los_contratos_visibles_y_el_recuento_en_una_sola_sentencia()
+    public async Task Npgsql_traduce_los_contratos_visibles_y_el_recuento_en_una_sola_sentencia()
     {
         var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql("Host=127.0.0.1;Port=1;Database=ninguna;Timeout=1")
             .Options;
         using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
-        Guid[] cartera = [Guid.NewGuid(), Guid.NewGuid()];
-        var centroId = Guid.NewGuid();
-        var visibles = contexto.ContratosAcceso
-            .Where(c => cartera.Contains(c.ClienteEmpresarialId) && c.CentroId == centroId)
-            .Select(c => c.Id);
+        var contador = new ContadorQueCaptura();
+        var handler = new ContarAsignacionesPendientesQueryHandler(contexto,
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid(), Guid.NewGuid()],
+                centroIdsVisibles: [Guid.NewGuid(), Guid.NewGuid()]),
+            new GestionInboundPermitida(), tenant, new SesionPrivilegiadaAusente(),
+            new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())), contador);
 
-        var sql = ContadorAsignacionesPendientesTceEnBase.Consulta(visibles).ToQueryString();
+        await handler.Handle(new ContarAsignacionesPendientesQuery(), CancellationToken.None);
+        Assert.NotNull(contador.Visibles);
+        var sql = ContadorAsignacionesPendientesTceEnBase.Consulta(contador.Visibles).ToQueryString();
 
         sql.Should().MatchRegex(@"app_inbound_tce_asignaciones_pendientes""?\(array_agg\(");
         sql.Should().Contain("\"ContratosAcceso\"").And.Contain("\"TenantId\"").And.Contain("\"EstaEliminado\"");
-        sql.Should().Contain("\"ClienteEmpresarialId\"").And.Contain("\"CentroId\" = @");
+        sql.Should().Contain("\"Estado\" = 'Activo'").And.Contain("\"FechaCierreReal\" IS NULL")
+            .And.Contain("\"TenantContratistaId\" IS NOT NULL");
+        sql.Should().MatchRegex(@"""ClienteEmpresarialId"" (?:= ANY|IN)\s*\(");
+        sql.Should().MatchRegex(@"""CentroId"" (?:= ANY|IN)\s*\(");
         sql.Should().Contain("GROUP BY", "sin contratos visibles no debe formarse ningún grupo");
         sql.Trim().TrimEnd(';').Should().NotContain(";");
+    }
+
+    private sealed class ContadorQueCaptura : IContadorAsignacionesPendientesTce
+    {
+        public IQueryable<Guid>? Visibles { get; private set; }
+
+        public Task<int> ContarAsync(IQueryable<Guid> contratosVisibles, CancellationToken cancellationToken)
+        {
+            Visibles = contratosVisibles;
+            return Task.FromResult(0);
+        }
+    }
+
+    private sealed class GestionInboundPermitida : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.GestionarInbound);
+    }
+
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
     }
 }
