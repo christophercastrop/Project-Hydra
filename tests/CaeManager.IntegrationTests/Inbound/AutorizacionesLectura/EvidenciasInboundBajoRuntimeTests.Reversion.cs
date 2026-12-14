@@ -1,5 +1,6 @@
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -11,7 +12,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class EvidenciasInboundBajoRuntimeTests
 {
-    private async Task PrepararReversionAsync(TratamientoRequisitosReingreso? tratamiento)
+    internal async Task PrepararReversionAsync(TratamientoRequisitosReingreso? tratamiento)
     {
         if (tratamiento is null)
             await RegistrarAsync(_formacion, _tipoFormacionX);
@@ -30,49 +31,54 @@ public partial class EvidenciasInboundBajoRuntimeTests
         }
     }
 
-    // Solo los casos de reversión migran desde cero. El resto de las pruebas de evidencias usa la plantilla.
-    public sealed class ReversionReingresoTests : IAsyncLifetime
+    internal static EvidenciasInboundBajoRuntimeTests DesdeBaseVacia() =>
+        new(BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia());
+
+    internal CaeManagerDbContext ContextoDeMigracion() => Contexto(_contratista.Id);
+}
+
+// Solo los casos de reversión migran desde cero. El resto de las pruebas de evidencias usa la plantilla.
+public sealed class ReversionReingresoTests : IAsyncLifetime
+{
+    private readonly EvidenciasInboundBajoRuntimeTests _escenario = EvidenciasInboundBajoRuntimeTests.DesdeBaseVacia();
+
+    public async Task InitializeAsync()
     {
-        private readonly EvidenciasInboundBajoRuntimeTests _escenario = new(BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia());
+        await using var propietario = _escenario.ContextoDeMigracion();
+        await propietario.Database.MigrateAsync();
+        await _escenario.InitializeAsync();
+    }
 
-        public async Task InitializeAsync()
-        {
-            await using var propietario = _escenario.Contexto(_escenario._contratista.Id);
-            await propietario.Database.MigrateAsync();
-            await _escenario.InitializeAsync();
-        }
+    public Task DisposeAsync() => _escenario.DisposeAsync();
 
-        public Task DisposeAsync() => _escenario.DisposeAsync();
+    [Theory]
+    [InlineData(null, "CK_Reversion_SinFechaNiRevalidacion")]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, "CK_Reversion_SinReingreso")]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, "CK_Reversion_SinReingreso")]
+    public async Task El_Down_de_reingreso_no_pierde_datos_de_otro_Tenant_aunque_no_haya_duplicados(
+        TratamientoRequisitosReingreso? tratamiento, string restriccion)
+    {
+        await _escenario.PrepararReversionAsync(tratamiento);
 
-        [Theory]
-        [InlineData(null, "CK_Reversion_SinFechaNiRevalidacion")]
-        [InlineData(TratamientoRequisitosReingreso.Conservar, "CK_Reversion_SinReingreso")]
-        [InlineData(TratamientoRequisitosReingreso.Rechazar, "CK_Reversion_SinReingreso")]
-        public async Task El_Down_de_reingreso_no_pierde_datos_de_otro_Tenant_aunque_no_haya_duplicados(
-            TratamientoRequisitosReingreso? tratamiento, string restriccion)
-        {
-            await _escenario.PrepararReversionAsync(tratamiento);
+        await using var propietario = _escenario.ContextoDeMigracion();
+        var migrador = propietario.GetService<IMigrator>();
+        const string reingreso = "20261213220000_AnadeTratamientoRequisitosReingresoInbound";
+        await migrador.MigrateAsync(reingreso);
+        var revertir = () => migrador.MigrateAsync("20261213210000_AnadeRecuentoAsignacionesPendientesInbound");
+        var error = (await revertir.Should().ThrowAsync<PostgresException>()).Which;
+        (error.SqlState, error.ConstraintName).Should().Be((PostgresErrorCodes.CheckViolation, restriccion));
+        (await propietario.Database.GetAppliedMigrationsAsync()).Last().Should().Be(reingreso);
+    }
 
-            await using var propietario = _escenario.Contexto(_escenario._contratista.Id);
-            var migrador = propietario.GetService<IMigrator>();
-            const string reingreso = "20261213220000_AnadeTratamientoRequisitosReingresoInbound";
-            await migrador.MigrateAsync(reingreso);
-            var revertir = () => migrador.MigrateAsync("20261213210000_AnadeRecuentoAsignacionesPendientesInbound");
-            var error = (await revertir.Should().ThrowAsync<PostgresException>()).Which;
-            (error.SqlState, error.ConstraintName).Should().Be((PostgresErrorCodes.CheckViolation, restriccion));
-            (await propietario.Database.GetAppliedMigrationsAsync()).Last().Should().Be(reingreso);
-        }
-
-        [Fact]
-        public async Task El_Down_de_reingreso_permite_revertir_y_reaplicar_sin_datos_nuevos()
-        {
-            await using var propietario = _escenario.Contexto(_escenario._contratista.Id);
-            var migrador = propietario.GetService<IMigrator>();
-            const string anterior = "20261213210000_AnadeRecuentoAsignacionesPendientesInbound";
-            await migrador.MigrateAsync(anterior);
-            (await propietario.Database.GetAppliedMigrationsAsync()).Last().Should().Be(anterior);
-            await migrador.MigrateAsync();
-            (await propietario.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
-        }
+    [Fact]
+    public async Task El_Down_de_reingreso_permite_revertir_y_reaplicar_sin_datos_nuevos()
+    {
+        await using var propietario = _escenario.ContextoDeMigracion();
+        var migrador = propietario.GetService<IMigrator>();
+        const string anterior = "20261213210000_AnadeRecuentoAsignacionesPendientesInbound";
+        await migrador.MigrateAsync(anterior);
+        (await propietario.Database.GetAppliedMigrationsAsync()).Last().Should().Be(anterior);
+        await migrador.MigrateAsync();
+        (await propietario.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
     }
 }
