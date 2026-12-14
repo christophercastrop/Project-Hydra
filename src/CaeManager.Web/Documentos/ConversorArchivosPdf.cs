@@ -120,15 +120,24 @@ public static class ConversorArchivosPdf
     /// resultado es equivalente al original — no hace falta un camino
     /// especial para el caso de un único PDF sin convertir.
     /// </summary>
-    public static async Task<byte[]> UnificarAsync(
+    public static Task<byte[]> UnificarAsync(
         IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos,
         IConversorWordPdfService conversorWord,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        UnificarAsync(archivos, conversorWord, null, exigirPaginas: false, cancellationToken);
+
+    /// <summary>Informa del origen en curso para poder identificarlo si falla la conversión.</summary>
+    internal static async Task<byte[]> UnificarAsync(
+        IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos,
+        IConversorWordPdfService conversorWord, Action<int?>? alCambiarOrigen, bool exigirPaginas,
+        CancellationToken cancellationToken)
     {
         using var documentoFinal = new PdfDocument();
 
-        foreach (var (contenido, nombreArchivo) in archivos)
+        for (var i = 0; i < archivos.Count; i++)
         {
+            alCambiarOrigen?.Invoke(i);
+            var (contenido, nombreArchivo) = archivos[i];
             var contenidoPdf = EsImagen(nombreArchivo) ? ConvertirImagenAPdf(contenido)
                 : EsWord(nombreArchivo) ? await conversorWord.ConvertirAPdfAsync(contenido, cancellationToken)
                 : contenido;
@@ -159,10 +168,14 @@ public static class ConversorArchivosPdf
                 throw new InvalidDataException(
                     $"El documento combinado supera el máximo de {MaximoPaginasCombinadas} páginas admitidas y no se puede procesar.");
 
+            if (exigirPaginas && documentoOrigen.PageCount == 0)
+                throw new InvalidDataException("El archivo no contiene páginas.");
+
             foreach (var pagina in documentoOrigen.Pages)
                 documentoFinal.AddPage(pagina);
         }
 
+        alCambiarOrigen?.Invoke(null);
         using var salida = new MemoryStream();
         documentoFinal.Save(salida);
         return salida.ToArray();

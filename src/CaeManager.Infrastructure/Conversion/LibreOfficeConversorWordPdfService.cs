@@ -117,7 +117,7 @@ public class LibreOfficeConversorWordPdfService : IConversorWordPdfService
                 }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException)
                 {
-                    throw new InvalidOperationException(
+                    throw new FalloConversionWordPdfException(MotivoFalloConversionWordPdf.EjecutableNoDisponible,
                         $"No se encontró el ejecutable de LibreOffice (\"{_opciones.RutaEjecutable}\"). " +
                         "En despliegue debe estar instalado en la imagen (ver Dockerfile); en desarrollo local, instala LibreOffice o ajusta \"ConversionWordPdf:RutaEjecutable\".", ex);
                 }
@@ -153,7 +153,7 @@ public class LibreOfficeConversorWordPdfService : IConversorWordPdfService
                     if (cancellationToken.IsCancellationRequested)
                         throw;
 
-                    throw new InvalidOperationException(
+                    throw new FalloConversionWordPdfException(MotivoFalloConversionWordPdf.TiempoAgotado,
                         $"La conversión de Word a PDF con LibreOffice superó el tiempo máximo de {_opciones.TimeoutSegundos} segundos.");
                 }
 
@@ -161,7 +161,7 @@ public class LibreOfficeConversorWordPdfService : IConversorWordPdfService
                 if (proceso.ExitCode != 0 || !File.Exists(rutaPdf))
                 {
                     var salidaError = await salidaErrorTask;
-                    throw new InvalidOperationException(
+                    throw new FalloConversionWordPdfException(MotivoFalloConversionWordPdf.Contenido,
                         $"LibreOffice no pudo convertir el documento Word a PDF (código de salida {proceso.ExitCode}). {salidaError}");
                 }
 
