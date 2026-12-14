@@ -9,16 +9,16 @@
 
 <LimiteDeErrores Pagina="this">
 @* Tarjeta 10 de la maqueta de Inbound, «Documentos por validar»: la cola del Gestor CAE del Tenant TCE. En la demo
-   mínima la cola es real (ObtenerColaValidacionInboundQuery), sin paginar ni índice de pendientes (B-21) y sin lectura con
+   mínima la cola es real (ObtenerColaValidacionInboundQuery), paginada y sin índice de pendientes (B-21) y sin lectura con
    IA, así que nada entra en lote (B-27). «Exportar a Excel» de la maqueta tampoco está: no hay endpoint hasta B-21. La línea Inbound activa
    (gate B-01) la impone la base; la pantalla no tiene aún una consulta con la que ocultarse sola. *@
 <PageTitle>@TituloPagina</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@(TituloPagina)" />
 
-<div class="contenedor-pagina lista-design dpv">
-    <CabeceraListado Grupo="@TextosValidacion["Validacion"]" Titulo="@TextosValidacion["DocumentosPorValidar"]" Contador="@(HayDatos ? Visibles.Count : null)">
+<div class="contenedor-pagina lista-design dpv" aria-busy="@(_cargando ? "true" : "false")">
+    <CabeceraListado Grupo="@TextosValidacion["Validacion"]" Titulo="@TextosValidacion["DocumentosPorValidar"]" Contador="@(HayDatos ? Total : null)">
         <Primaria>
-            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!HayDatos || Visibles.Count == 0)" OnClick="() => EmpezarAsync(Visibles)">@TextoEmpezar</Boton>
+            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!HayDatos || Visibles.Count == 0)" OnClick="() => EmpezarAsync(_cola!.Ids)">@TextoEmpezar</Boton>
         </Primaria>
     </CabeceraListado>
     @if (HayDatos)
@@ -34,7 +34,7 @@
                        OnDeshacer="DeshacerLoteAsync" OnVencido="CerrarAvisoLote" />
     }
 
-    @if (_cargando)
+    @if (_cargando && _cola is null)
     {
         <EstadoCargando Filas="4" />
     }
@@ -64,7 +64,7 @@
             </Pastillas>
             <Estados>
                 <FranjaEstado Opciones="OpcionesTramo" Valor="@(_tramo == "" ? null : _tramo)" ValorChanged="v => Cambiar(() => _tramo = v ?? string.Empty)"
-                              Recuentos="RecuentosTramo" TotalTodos="@Base.Count" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
+                              Recuentos="@(_cola!.RecuentosTramo)" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
             </Estados>
             <Herramientas>
                 <div class="dpv-agrupar" role="group" aria-label="@TextosValidacion["AgruparPor"]">
@@ -73,7 +73,7 @@
                     {
                         var actual = agrupacion;
                         <button type="button" class="@("dpv-agrupar-opcion" + (_agrupar == actual ? " dpv-agrupar-activa" : ""))"
-                                aria-pressed="@(_agrupar == actual ? "true" : "false")" @onclick="() => _agrupar = actual">@TextoAgrupacion(actual)</button>
+                                aria-pressed="@(_agrupar == actual ? "true" : "false")" @onclick="() => Cambiar(() => _agrupar = actual)">@TextoAgrupacion(actual)</button>
                     }
                 </div>
             </Herramientas>
@@ -116,8 +116,8 @@
                                 <tr class="dpv-grupo">
                                     <td colspan="7">
                                         <div class="dpv-grupo-cabecera">
-                                            <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(grupo.Documentos.Count)</span></span>
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(grupo.Documentos)">@TextosValidacion["EmpezarValidacion"]</Boton>
+                                            <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(_cola!.Grupos[grupo.Titulo].Length)</span></span>
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])">@TextosValidacion["EmpezarValidacion"]</Boton>
                                         </div>
                                     </td>
                                 </tr>
@@ -151,13 +151,16 @@
                                         <div class="dpv-mut dpv-pequeno">@documento.RolEmpresaContratista</div>
                                     </td>
                                     <td title="@string.Join(", ", documento.Centros)">@TextoCentros(documento.Centros)</td>
-                                    <td class="@(LogicaValidacionInbound.Tramo(documento, _ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>
+                                    <td class="@(LogicaValidacionInbound.Tramo(documento, _cola!.Ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>
                                     <td><span class="@($"dpv-lectura dpv-lectura-{LogicaValidacionInbound.ClaseResultado(documento.Lectura)}")">@TextoLectura(documento)</span></td>
                                 </tr>
                             }
                         </tbody>
                     }
                 </table>
+                <PaginadorSimple PresentacionMaqueta="false" MostrarEstadoPagina="true" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
+                                 TotalElementos="Total" Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync"
+                                 TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoAsync" ElementosEnPagina="Visibles.Count" />
             </div>
         }
 

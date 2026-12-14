@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 
@@ -15,6 +16,8 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
     : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound
 {
+    internal int TamanoLote { get; init; } = 4096;
+
     public async Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
         var fila = await dbContext.Database.SqlQuery<FilaAutorizacion>($"SELECT * FROM app_inbound_autorizacion_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);
@@ -46,12 +49,31 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         if (ids.Length == 0)
             return new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>>();
 
-        var vigentes = await dbContext.FromExpression(ContratosVigentes(ids)).ToArrayAsync(cancellationToken);
-        if (vigentes.Length == 0)
-            return new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>>();
+        // EF expande los identificadores al componer la función tabular. Si hacen falta varias
+        // sentencias documentales, se confirman juntas antes de entregar el primer original.
+        var tamanoLote = TamanoLote;
+        if (ids.Length > tamanoLote && ExecutionStrategy.Current is null
+            && dbContext.Database.CreateExecutionStrategy() is { RetriesOnFailure: true } estrategia)
+        {
+            // La estrategia instala Current durante cada intento. Se vuelve a comprobar la guarda
+            // y se repite la operación completa, incluida la autorización.
+            return await estrategia.ExecuteAsync<IReadOnlyCollection<Guid>, IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>>(
+                ids, DocumentosAutorizadosAsync, cancellationToken);
+        }
 
-        // Una sola materialización: la función revalida el consentimiento y escribe el Listado aun sin originales.
-        var filas = await dbContext.FromExpression(Originales(vigentes)).ToListAsync(cancellationToken);
+        var vigentes = new List<Guid>();
+        foreach (var lote in ids.Chunk(tamanoLote))
+            vigentes.AddRange(await dbContext.FromExpression(ContratosVigentes(lote)).ToArrayAsync(cancellationToken));
+
+        var filas = new List<DocumentoPorContrato>();
+        await using var transaccion = vigentes.Count > tamanoLote
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        foreach (var lote in vigentes.Chunk(tamanoLote))
+            filas.AddRange(await dbContext.FromExpression(Originales(lote)).ToListAsync(cancellationToken));
+        if (transaccion is not null)
+            await transaccion.CommitAsync(cancellationToken);
+
         return filas.GroupBy(f => f.ContratoAccesoId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<DocumentoInboundDto>)g.Select(f => f.Documento).ToList());
     }
