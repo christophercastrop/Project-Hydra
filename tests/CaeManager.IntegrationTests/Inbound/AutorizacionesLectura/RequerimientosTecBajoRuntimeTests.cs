@@ -4,6 +4,7 @@ using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -330,21 +331,24 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             [_activo], "VigenteEn incluye el día de inicio y el de fin");
     }
 
+    private async Task<Guid> CrearTrabajadoraAsignadaAsync()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        contexto.Empresas.Add(propia);
+        await contexto.SaveChangesAsync();
+        var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
+        contexto.Trabajadores.Add(pilar);
+        contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tce.Id, _activo, _centro, pilar.Id, _usuarioTec, DateTime.UtcNow));
+        await contexto.SaveChangesAsync();
+        return pilar.Id;
+    }
+
     [Fact]
     public async Task Un_No_aplica_eliminado_no_oculta_el_requisito_ni_para_todos_ni_para_un_Trabajador()
     {
-        // Un Trabajador del propio Tenant TEC: si no lo fuera, la lectura lo dejaría fuera por el Tenant y no por la baja.
-        Guid trabajador;
-        await using (var contexto = Contexto(_tec.Id))
-        {
-            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
-            contexto.Empresas.Add(propia);
-            await contexto.SaveChangesAsync();
-            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
-            contexto.Trabajadores.Add(pilar);
-            await contexto.SaveChangesAsync();
-            trabajador = pilar.Id;
-        }
+        var trabajador = await CrearTrabajadoraAsignadaAsync();
 
         // Los dos «No aplica» del requisito del Centro (de Trabajador y no N1), vigentes y eliminados. Dos días de margen: el
         // día de la función sale de now().
@@ -404,17 +408,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Un_No_aplica_de_un_Trabajador_anonimizado_o_dado_de_baja_no_devuelve_su_id(bool anonimizar)
     {
-        Guid trabajador;
-        await using (var contexto = Contexto(_tec.Id))
-        {
-            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
-            contexto.Empresas.Add(propia);
-            await contexto.SaveChangesAsync();
-            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
-            contexto.Trabajadores.Add(pilar);
-            await contexto.SaveChangesAsync();
-            trabajador = pilar.Id;
-        }
+        var trabajador = await CrearTrabajadoraAsignadaAsync();
 
         await using (var contexto = Contexto(_tce.Id))
         {

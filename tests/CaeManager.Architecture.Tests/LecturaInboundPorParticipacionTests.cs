@@ -197,7 +197,42 @@ public class LecturaInboundPorParticipacionTests
             nameof(ExcluyeCentrosDeBajaDelCarneTec),
             // Posterior (IN-48): parte de las últimas definiciones por participación y solo añade el corte a los
             // veredictos y sus dos columnas a los requerimientos; lo fija la prueba de abajo.
-            nameof(AnadeTratamientoRequisitosReingresoInbound));
+            nameof(AnadeTratamientoRequisitosReingresoInbound),
+            nameof(RestringeNoAplicaALasAsignacionesDelContratoTec));
+    }
+
+    [Fact]
+    public void El_No_aplica_individual_solo_anade_el_filtro_de_asignacion_y_su_Down_restaura_el_reingreso()
+    {
+        var migracion = new RestringeNoAplicaALasAsignacionesDelContratoTec();
+        const string inicio = "CREATE FUNCTION public.app_inbound_tec_requerimientos()";
+        var bloque = new AnadeTratamientoRequisitosReingresoInbound().UpOperations.OfType<SqlOperation>()
+            .Single(o => o.Sql.Contains(inicio, StringComparison.Ordinal)).Sql.ReplaceLineEndings("\n");
+        const string reemplazo = "CREATE OR REPLACE FUNCTION public.app_inbound_tec_requerimientos()";
+        const string cierre = "\nEND;\n$$;";
+        var cuerpo = bloque.IndexOf(inicio, StringComparison.Ordinal) + inicio.Length;
+        var fin = bloque.IndexOf(cierre, cuerpo, StringComparison.Ordinal) + cierre.Length;
+        var anterior = reemplazo + bloque[cuerpo..fin];
+        const string trabajador = """AND t."AnonimizadoEnUtc" IS NULL""";
+        var filtro = """
+
+                                AND EXISTS (
+                                    SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso" a
+                                     WHERE a."TenantId" = v_tec AND a."TrabajadorId" = t."Id"
+                                       AND a."TenantTceId" = c."TenantId" AND a."ContratoAccesoId" = c."Id"
+                                       AND a."CentroId" = c."CentroId" AND a."RetiradaEnUtc" IS NULL
+                                       AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada'))
+            """.ReplaceLineEndings("\n");
+        var up = SqlDe(migracion.UpOperations).Single();
+        var down = SqlDe(migracion.DownOperations).Single();
+        foreach (var sql in new[] { up, down })
+        {
+            sql.Should().StartWith(reemplazo).And.EndWith(cierre)
+                .And.NotMatchRegex(@"(?i)\b(DROP|GRANT|REVOKE|ALTER|DO)\b|\$migracion\$");
+        }
+        Regex.Matches(up, Regex.Escape(trabajador + filtro)).Should().ContainSingle();
+        up.Replace(trabajador + filtro, trabajador, StringComparison.Ordinal).Should().Be(anterior);
+        down.Should().Be(anterior);
     }
 
     [Fact]

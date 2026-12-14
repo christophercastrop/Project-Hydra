@@ -19,9 +19,11 @@ using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 
@@ -66,6 +68,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Logística Delta Sur S.A.");
+    private readonly Tenant _otroTce = new("Otro Tenant TCE de prueba");
     private readonly Tenant _tec = new("Montajes Moncayo S.L.");
     private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
     private readonly Guid _usuarioTce = Guid.NewGuid();
@@ -86,7 +89,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id))
         {
             await contexto.Database.MigrateAsync();
-            contexto.Tenants.AddRange(_tce, _tec, _otroTec);
+            contexto.Tenants.AddRange(_tce, _otroTce, _tec, _otroTec);
             await contexto.SaveChangesAsync();
         }
 
@@ -360,6 +363,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             .Where(f => f.ContratoAccesoId == _espana && f.Niveles.Any(n => n.RequisitoId == _requisitos[clave]))
             .Select(f => f.SujetoId);
         Sujetos("centro").Should().BeEquivalentTo([_pilar, extranjero]);
+        Sujetos("no aplica sujeto").Should().Equal([extranjero], "la exención de Pilar se conserva mientras espera confirmación");
         Sujetos("permiso de trabajo").Should().Equal(extranjero);
     }
 
@@ -382,23 +386,34 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         Claves(filas, _francia).Should().Contain("no aplica todos", "el «No aplica» es del contrato de España");
     }
 
-    [Fact]
-    public async Task El_No_aplica_se_conserva_sin_asignacion_y_tras_el_rechazo_para_la_ranura_anterior()
+    private async Task<Guid[]> SujetosExentosAsync() =>
+        Fila(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec), _espana, "no aplica sujeto").NoAplicaSujetoIds;
+
+    private async Task<AsignacionTrabajadorContratoAcceso> AsignarPilarAsync(Guid tenantTce, Guid contrato, Guid centro)
     {
-        async Task<Guid[]> SujetosAsync() =>
-            Fila(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec), _espana, "no aplica sujeto").NoAplicaSujetoIds;
-
-        (await SujetosAsync()).Should().Equal([_pilar]);
+        await using var tec = Contexto(_tec.Id);
         var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
-            _tce.Id, _espana, _centro, _pilar, _usuarioTec, DateTime.UtcNow);
-        await using (var tec = Contexto(_tec.Id))
-        {
-            tec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
-            await tec.SaveChangesAsync();
-        }
-        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(1);
-        (await SujetosAsync()).Should().Equal([_pilar]);
+            tenantTce, contrato, centro, _pilar, _usuarioTec, DateTime.UtcNow);
+        tec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+        await tec.SaveChangesAsync();
+        return asignacion;
+    }
 
+    [Fact]
+    public async Task El_No_aplica_solo_se_expone_con_asignacion_PendienteDeConfirmar_o_Confirmada()
+    {
+        (await SujetosExentosAsync()).Should().BeEmpty("sin asignación");
+        var asignacion = await AsignarPilarAsync(_tce.Id, _espana, _centro);
+        (await SujetosExentosAsync()).Should().Equal([_pilar], "pendiente de confirmar");
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(1);
+        (await SujetosExentosAsync()).Should().Equal([_pilar], "confirmada");
+
+        await RechazarConfirmadaAsync(asignacion.Id);
+        (await SujetosExentosAsync()).Should().BeEmpty("el rechazo no pone fecha de retirada");
+    }
+
+    private async Task RechazarConfirmadaAsync(Guid asignacionId)
+    {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -407,16 +422,143 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         await using var rechazo = new NpgsqlCommand(
             "SELECT public.app_inbound_tce_decidir_asignacion(@contrato, @asignacion, false, false)", conexion, transaccion);
         rechazo.Parameters.AddWithValue("contrato", _espana);
-        rechazo.Parameters.AddWithValue("asignacion", asignacion.Id);
+        rechazo.Parameters.AddWithValue("asignacion", asignacionId);
         (await rechazo.ExecuteScalarAsync()).Should().Be("RechazadaTrasConfirmar");
         await transaccion.CommitAsync();
+    }
 
-        (await SujetosAsync()).Should().Equal([_pilar]);
+    [Fact]
+    public async Task Retirar_la_asignacion_oculta_el_No_aplica_aunque_siga_pendiente()
+    {
+        await AsignarPilarAsync(_tce.Id, _espana, _centro);
+        (await SujetosExentosAsync()).Should().Equal([_pilar]);
+        await using var tec = Contexto(_tec.Id);
+        var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+        asignacion.Retirar(_usuarioTec, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+
+        (await SujetosExentosAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("contrato")]
+    [InlineData("Tenant TCE")]
+    [InlineData("Centro")]
+    public async Task Una_asignacion_que_difiere_solo_en_un_dato_del_contrato_no_expone_el_No_aplica(string dato)
+    {
+        await AsignarPilarAsync(dato == "Tenant TCE" ? _otroTce.Id : _tce.Id,
+            dato == "contrato" ? _francia : _espana, dato == "Centro" ? Guid.NewGuid() : _centro);
+
+        (await SujetosExentosAsync()).Should().BeEmpty();
+    }
+
+    private async Task<(Guid[] ConFiltro, Guid[] SinFiltro)> PrepararExentosPorAsignacionAsync()
+    {
+        await using var tec = Contexto(_tec.Id);
+        var empresa = await tec.Empresas.SingleAsync();
+        AsignacionTrabajadorContratoAcceso Asignar(string nombre, string dni)
+        {
+            var trabajador = Trabajador.DeEmpresa(empresa.Id, nombre, "Díaz Gil", dni);
+            tec.Trabajadores.Add(trabajador);
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _espana, _centro, trabajador.Id, _usuarioTec, DateTime.UtcNow);
+            tec.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            return asignacion;
+        }
+
+        var rechazada = Asignar("Ana", "22222222J");
+        var confirmada = Asignar("Luis", "33333333P");
+        await tec.SaveChangesAsync();
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(2);
+        await RechazarConfirmadaAsync(rechazada.Id);
+
+        var pendiente = Asignar("Eva", "44444444A");
+        var retirada = Asignar("Juan", "55555555K");
+        await tec.SaveChangesAsync();
+        retirada.Retirar(_usuarioTec, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+
+        await using var tce = Contexto(_tce.Id);
+        var requisitoId = _requisitos["no aplica sujeto"];
+        var requisito = await tce.RequisitosPlantilla.SingleAsync(r => r.Id == requisitoId);
+        var respaldoId = await tce.ExcepcionesRequisito
+            .Where(e => e.ContratoAccesoId == _espana && e.RequisitoId == requisitoId && e.SujetoId == _pilar)
+            .Select(e => e.DocumentoRespaldoId).SingleAsync();
+        Guid[] sujetos = [rechazada.TrabajadorId, retirada.TrabajadorId, pendiente.TrabajadorId, confirmada.TrabajadorId];
+        foreach (var sujeto in sujetos)
+            tce.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(
+                _espana, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz", "Directora de PRL", respaldoId, _usuarioTce,
+                _hoy.AddDays(-2), null, _hoy.AddDays(-2)));
+        await tce.SaveChangesAsync();
+
+        // Pilar ya tiene un «No aplica» y sigue sin asignación al contrato.
+        return ([pendiente.TrabajadorId, confirmada.TrabajadorId], [_pilar, .. sujetos]);
+    }
+
+    [Fact]
+    public async Task El_Down_restaura_la_funcion_de_reingreso_y_el_Up_solo_acota_los_sujetos_exentos()
+    {
+        var exentos = await PrepararExentosPorAsignacionAsync();
+        var migracion = new RestringeNoAplicaALasAsignacionesDelContratoTec();
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+
+        async Task AplicarAsync(string sql)
+        {
+            await using var comando = new NpgsqlCommand(sql, conexion);
+            await comando.ExecuteNonQueryAsync();
+        }
+
+        async Task<(string Definicion, string Propietario, string Permisos)> CatalogoAsync()
+        {
+            await using var comando = new NpgsqlCommand(
+                """
+                SELECT pg_catalog.pg_get_functiondef(p.oid), pg_catalog.pg_get_userbyid(p.proowner), p.proacl::text
+                  FROM pg_catalog.pg_proc p WHERE p.oid = 'public.app_inbound_tec_requerimientos()'::regprocedure
+                """.ReplaceLineEndings("\n"), conexion);
+            await using var lector = await comando.ExecuteReaderAsync();
+            (await lector.ReadAsync()).Should().BeTrue();
+            return (lector.GetString(0), lector.GetString(1), lector.GetString(2));
+        }
+
+        // El clon es exclusivo. Cada cambio debe ser visible desde la conexión de cae_app_runtime.
+        var migrada = await CatalogoAsync();
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
+        var anterior = new AnadeTratamientoRequisitosReingresoInbound().UpOperations.OfType<SqlOperation>()
+            .Single(o => o.Sql.Contains("CREATE FUNCTION public.app_inbound_tec_requerimientos()", StringComparison.Ordinal));
+        await AplicarAsync(anterior.Sql);
+        var conReingreso = await CatalogoAsync();
+        migrada.Propietario.Should().Be(conReingreso.Propietario);
+        migrada.Permisos.Should().Be(conReingreso.Permisos);
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.SinFiltro, "la definición anterior no exige asignación");
+
+        var up = migracion.UpOperations.Cast<SqlOperation>().Single().Sql;
+        await AplicarAsync(up);
+        (await CatalogoAsync()).Should().Be(migrada);
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
+        await AplicarAsync(migracion.DownOperations.Cast<SqlOperation>().Single().Sql);
+        (await CatalogoAsync()).Should().Be(conReingreso);
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.SinFiltro);
+        await AplicarAsync(up);
+        (await CatalogoAsync()).Should().Be(migrada);
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
     }
 
     [Fact]
     public async Task Un_No_aplica_de_un_Trabajador_solo_lista_Trabajadores_del_propio_Tenant_TEC()
     {
+        await using (var tec = Contexto(_tec.Id))
+        {
+            var empresa = await tec.Empresas.SingleAsync();
+            var otro = Trabajador.DeEmpresa(empresa.Id, "Luis", "Díaz Gil", "12345678Z");
+            tec.Trabajadores.Add(otro);
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _espana, _centro, otro.Id, _usuarioTec, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
+        (await SujetosExentosAsync()).Should().BeEmpty("la asignación de Luis no habilita la exención de Pilar");
+
+        await AsignarPilarAsync(_tce.Id, _espana, _centro);
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
 
         var nivel = Fila(filas, _espana, "no aplica sujeto");
