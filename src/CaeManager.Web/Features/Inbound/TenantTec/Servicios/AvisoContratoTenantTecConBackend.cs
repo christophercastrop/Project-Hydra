@@ -18,7 +18,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// </summary>
 /// <remarks>
 /// La lectura vinculada de los contratos (<c>app_inbound_tec_contratos_vinculados</c>) da el Tenant TCE, el Centro y las
-/// fechas, y nada más: quién dio de alta el contrato y cuándo, su tipo, sus Actividades, quién entra, la dirección y el
+/// fechas y el estado del contrato: quién dio de alta el contrato y cuándo, su tipo, sus Actividades, quién entra, la dirección y el
 /// cupo del Centro, sus requisitos y los documentos pedidos quedan en null, y el aviso no los enseña antes que inventarlos.
 /// Deuda terminológica: <c>clienteEmpresarialId</c> lleva aquí el <c>TenantTceId</c>, como en <see cref="QuienLeeTenantTecConBackend"/>.
 /// </remarks>
@@ -73,7 +73,8 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutori
                 .Select(c => new CentroAvisoTec(c.CentroNombre!, Direccion: null, Cupo: null, Requisitos: null, Propios: []))
                 .ToList(),
             DocumentosAportados: null,
-            DocumentosPedidos: null);
+            DocumentosPedidos: null,
+            TienePendientes: aviso.TienePendientes);
     }
 
     internal static string Iniciales(string nombre) =>
