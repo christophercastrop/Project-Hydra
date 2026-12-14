@@ -85,9 +85,21 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task<(string Contrato, string Centro)> CrearContratoDeTeruelAsync(IPage gestora)
     {
         const string notas = "Revisión de lucernarios en Teruel";
+        var hoy = Ayudas.HoyDeNegocio();
+        var (id, centro) = await DarDeAltaEnTeruelAsync(gestora, hoy, hoy.AddMonths(6), notas);
+        await gestora.Locator($"tr[data-contrato='{id}']").GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }).ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=notas-contrato]")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Vincular contrato" }).ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=dialogo-vincular][data-fase=Atajo]")).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
+        await BotonDelDialogo(gestora, "Vincular contrato").ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Vinculado", new() { Timeout = EsperaMs });
+        return (id, centro);
+    }
+
+    private async Task<(string Contrato, string Centro)> DarDeAltaEnTeruelAsync(IPage gestora, DateOnly hoy, DateOnly fin, string notas)
+    {
         await AbrirAsync(gestora, "contratos");
-        await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Dar de alta" }).ClickAsync();
-        var alta = gestora.GetByRole(AriaRole.Dialog);
+        var alta = await AbrirAltaContratoAsync(gestora);
         await alta.GetByLabel("Empresa contratista", new() { Exact = true }).SelectOptionAsync(
             new SelectOptionValue { Label = $"{EmpresaContratista} ({Ayudas.GenerarCifValido(8_300_001)})" });
         var contacto = alta.Locator("[data-pieza=contacto-contratista]");
@@ -96,8 +108,6 @@ public partial class AccesoFisicoRecorridoE2ETests
         await BotonDelDialogo(gestora, "Continuar").ClickAsync();
         var centros = await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
             new SelectOptionValue { Label = $"{CentroTeruel} · Centros Delta Sur S.A." });
-        var hoy = Ayudas.HoyDeNegocio();
-        var fin = hoy.AddMonths(6);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), fin);
         await alta.GetByLabel("Notas").FillAsync(notas);
@@ -105,19 +115,110 @@ public partial class AccesoFisicoRecorridoE2ETests
         await BotonDelDialogo(gestora, "Dar de alta contrato de acceso").ClickAsync();
         await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
 
-        // El otro contrato activo de la misma Empresa en Teruel es indefinido, y otra Empresa contratista tiene uno con el mismo fin.
-        var fila = gestora.GetByRole(AriaRole.Row, new() { Name = CentroTeruel })
-            .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }) })
-            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = fin.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) }) });
+        var fila = FilaDeMoncayo(gestora, CentroTeruel, $"{Fecha(hoy)} – {Fecha(fin)}");
         await Expect(fila).ToContainTextAsync("Activo", new() { Timeout = EsperaMs });
-        var id = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
-        await fila.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }).ClickAsync();
-        await Expect(gestora.Locator("[data-pieza=notas-contrato]")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
-        await gestora.GetByRole(AriaRole.Button, new() { Name = "Vincular contrato" }).ClickAsync();
-        await Expect(gestora.Locator("[data-pieza=dialogo-vincular][data-fase=Atajo]")).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
-        await BotonDelDialogo(gestora, "Vincular contrato").ClickAsync();
-        await Expect(gestora.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Vinculado", new() { Timeout = EsperaMs });
-        return (id, Assert.Single(centros));
+        return (await IdContratoAsync(fila), Assert.Single(centros));
+    }
+
+    private static async Task<string> IdContratoAsync(ILocator fila) =>
+        await fila.GetAttributeAsync("data-contrato", new() { Timeout = EsperaMs })
+            ?? throw new InvalidOperationException("Falta el identificador del contrato.");
+
+    private static ILocator FilaDeMoncayo(IPage gestora, string centro, string? vigencia = null)
+    {
+        var filas = gestora.GetByRole(AriaRole.Row)
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }) })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = centro, Exact = true }) });
+        return vigencia is null ? filas : filas.Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = vigencia }) });
+    }
+
+    private static async Task ComprobarFilaAsync(ILocator fila, string id, string estado)
+    {
+        await Expect(fila).ToHaveAttributeAsync("data-contrato", id, new() { Timeout = EsperaMs });
+        await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = estado, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+    }
+
+    [Fact]
+    public async Task La_Gestora_CAE_del_Tenant_TCE_busca_por_CIF_y_razon_social_y_finaliza_solo_el_contrato_de_Teruel_con_fin()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var paso = "Dar de alta el contrato de Teruel con fecha de fin";
+        var limpiezas = new List<Func<Task>>();
+        await RecorridoInbound.EjecutarAsync(async () =>
+        {
+            var gestora = await EntrarAsync(contexto, EmailGestoraTce);
+            var hoy = Ayudas.HoyDeNegocio();
+            var fin = hoy.AddMonths(5);
+            var vigencia = $"{Fecha(hoy)} – {Fecha(fin)}";
+            var notas = $"Inspección de canalones en Teruel {Guid.NewGuid():N}";
+            var (id, _) = await DarDeAltaEnTeruelAsync(gestora, hoy, fin, notas);
+            limpiezas.Add(async () =>
+            {
+                // Un contrato ya iniciado solo se puede cerrar. La fixture retira su historial con la base de la colección.
+                paso = "Cerrar el contrato de prueba si el recorrido se interrumpió";
+                await AbrirAsync(gestora, $"contratos/{id}");
+                await Expect(gestora.Locator("[data-pieza=notas-contrato]")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
+                if (await gestora.GetByRole(AriaRole.Button, new() { Name = "Finalizar", Exact = true }).IsVisibleAsync())
+                    await FinalizarContratoAsync(gestora);
+                else
+                    await Expect(gestora.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
+            });
+
+            var buscador = gestora.GetByLabel("Buscar por Empresa contratista, CIF o Centro", new() { Exact = true });
+            var otras = gestora.Locator("tr[data-contrato]").Filter(new()
+            {
+                HasNot = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }),
+            });
+            var nuevo = FilaDeMoncayo(gestora, CentroTeruel, vigencia);
+            var indefinido = FilaDeMoncayo(gestora, CentroTeruel, "Desde");
+            var zaragoza = FilaDeMoncayo(gestora, CentroZaragoza);
+
+            async Task BuscarAsync(string texto)
+            {
+                // Cada búsqueda parte de la lista sin filtrar para detectar si se ignora el criterio.
+                await Expect(buscador).ToHaveValueAsync(string.Empty, new() { Timeout = EsperaMs });
+                await Expect(otras).Not.ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+                await buscador.FillAsync(texto);
+                await Expect(otras).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+            }
+
+            paso = "Filtrar por el CIF de la Empresa contratista principal";
+            var cif = Ayudas.GenerarCifValido(8_300_001);
+            await BuscarAsync(cif);
+            paso = "Identificar los contratos sembrados de Zaragoza y Teruel";
+            var idIndefinido = await IdContratoAsync(indefinido);
+            var idZaragoza = await IdContratoAsync(zaragoza);
+
+            async Task ComprobarListaAsync(string estadoNuevo)
+            {
+                await ComprobarFilaAsync(nuevo, id, estadoNuevo);
+                await ComprobarFilaAsync(indefinido, idIndefinido, "Activo");
+                await ComprobarFilaAsync(zaragoza, idZaragoza, "Activo");
+            }
+
+            await ComprobarListaAsync("Activo");
+            paso = "Filtrar por la razón social de la Empresa contratista";
+            await buscador.FillAsync(string.Empty);
+            await BuscarAsync(EmpresaContratista);
+            await ComprobarListaAsync("Activo");
+
+            paso = "Abrir y cotejar el contrato de Teruel con las fechas del alta";
+            await nuevo.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }).ClickAsync();
+            await Expect(gestora).ToHaveURLAsync($"{fixture.BaseUrl}/inbound/contratos/{id}", new() { Timeout = EsperaMs });
+            var datos = gestora.Locator("[data-pieza=datos-contrato]");
+            await Expect(datos).ToContainTextAsync(cif, new() { Timeout = EsperaMs });
+            await Expect(datos).ToContainTextAsync(CentroTeruel);
+            await Expect(datos).ToContainTextAsync(vigencia);
+            await Expect(gestora.Locator("[data-pieza=notas-contrato]")).ToHaveTextAsync(notas);
+
+            paso = "Finalizar solo el contrato de prueba";
+            await FinalizarContratoAsync(gestora);
+            limpiezas.Clear();
+            paso = "Comprobar el cierre y los contratos activos al reabrir la lista del Tenant TCE";
+            await AbrirAsync(gestora, "contratos");
+            await BuscarAsync(cif);
+            await ComprobarListaAsync("Finalizado");
+        }, () => paso, limpiezas);
     }
 
     private async Task ExigirAlturaEnTeruelAsync(IPage gestora)
@@ -477,9 +578,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToBeEnabledAsync(new() { Timeout = EsperaMs });
 
         await AbrirAsync(gestora, $"contratos/{contrato}");
-        await gestora.GetByRole(AriaRole.Button, new() { Name = "Finalizar", Exact = true }).ClickAsync();
-        await BotonDelDialogo(gestora, "Finalizar").ClickAsync();
-        await Expect(gestora.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
+        await FinalizarContratoAsync(gestora);
 
         var resultado = await LeerEnPorteriaAsync(porteria, centro, token);
         await Expect(resultado).ToHaveAttributeAsync("data-estado", "rojo", new() { Timeout = EsperaMs });
@@ -494,5 +593,12 @@ public partial class AccesoFisicoRecorridoE2ETests
         // El contador solo aparece tras una consulta correcta, también si quedan visitas de otros Centros.
         await Expect(moncayo.Locator(".cabecera-listado-contador")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(VisitaDeTeruel(moncayo)).ToHaveCountAsync(0);
+    }
+
+    private static async Task FinalizarContratoAsync(IPage gestora)
+    {
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Finalizar", Exact = true }).ClickAsync();
+        await BotonDelDialogo(gestora, "Finalizar").ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
     }
 }
