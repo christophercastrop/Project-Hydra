@@ -9,6 +9,9 @@
 // plantilla. Leer sin tocar nada no cuenta como interacción.
 //
 // `isTrusted` deja fuera lo que dispare un guion: tiene que actuar la persona.
+// El clic que envía un formulario puede disparar la señal antes de la navegación.
+// Aunque la respuesta llegue después, solo puede escribir la marca de actividad
+// de esa sesión. Nunca sustituye ni borra la cookie de autenticación.
 
 (function () {
     const RUTA = '/sesion/actividad';
