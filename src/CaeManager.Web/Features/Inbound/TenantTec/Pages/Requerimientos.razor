@@ -3,7 +3,7 @@
 @* Sin prerender, como el resto de listados: la página carga en el ciclo de vida y no persiste su estado. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
-@implements IDisposable
+@implements IAsyncDisposable
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
@@ -13,6 +13,7 @@
 @inject IRequerimientosTenantTec Servicio
 @inject NavigationManager Navegacion
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IServiceProvider Servicios
 @inject ILogger<Requerimientos> Registro
 
 <LimiteDeErrores Pagina="this">
@@ -21,18 +22,22 @@
 
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["ReqTitulo"]"
-                     Contador="@(_cargando || _error || !_disponible ? null : _delCliente.Count)">
+                     Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _delCliente.Count)">
         <Primaria>
             @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. Con encargo de administración no
                pleno el área AutorizacionesLectura está excluida y los Commands y Queries lo niegan: la entrada no se ofrece. *@
-            @if (!_encargoNoPleno)
+            @if (!_encargoNoPleno && !_refresco.SinAcceso)
             {
                 <Boton Variante="VarianteBoton.Secundario" OnClick="IrAInformacionDelCentro" data-accion="firmar-informacion-centro">@Textos["IcTitulo"]</Boton>
             }
         </Primaria>
     </CabeceraListado>
 
-    @if (_cargando)
+    @if (_refresco.SinAcceso)
+    {
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
+    }
+    else if (_cargando)
     {
         <EstadoCargando Filas="4" />
     }
@@ -160,6 +165,7 @@
 </LimiteDeErrores>
 
 @code {
+    private RefrescoListado<RequerimientoTec> _refresco = default!;
     private IReadOnlyList<RequerimientoTec> _todos = [];
     private IReadOnlyList<RequerimientoTec> _delCliente = [];
     private IReadOnlyList<RequerimientoTec> _visibles = [];
@@ -191,7 +197,7 @@
     [Parameter] public Guid RequerimientoId { get; set; }
 
     private bool SubiendoAhora =>
-        RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
+        !_refresco.SinAcceso && RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
 
@@ -204,6 +210,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _refresco = new(Servicios, Registro, LeerRefrescoAsync, Ocupado, AplicarRefresco, RetirarDatos);
+        _refresco.Iniciar(InvokeAsync);
         if (EstadoDeAutenticacion is not null)
         {
             _encargoNoPleno = CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones((await EstadoDeAutenticacion).User);
@@ -231,33 +239,17 @@
         try
         {
             _disponible = Servicio.Disponible;
-            _todos = _disponible ? await Servicio.ListarAsync() : [];
-            _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
-                .Where(e => e != EstadoRequerimientoTec.Guardado || _todos.Any(r => r.Estado == e))
-                .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
-                .ToList();
-            _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
-                .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
-            _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
-                .Select(c => new PestanaDefinicion(c, c)
-                {
-                    Contador = new ContadorPestana(
-                        _todos.Count(r => r.ClienteEmpresarial == c && EsUrgente(r)), Textos["ReqPestanaGlosa"]),
-                })
-                .ToList();
-            if (_pestanas.All(p => p.Id != _cliente))
-            {
-                _cliente = RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty;
-            }
+            _todos = _disponible ? Ordenar(await _refresco.LeerAsync(ct => Servicio.ListarAsync(ct: ct))) : [];
+            ActualizarOpciones(automatico: false);
         }
-        catch (OperationCanceledException) when (_desechado)
+        catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
             return;
         }
         catch (Exception excepcion)
         {
             // El detalle va al log; el aviso de la pantalla nunca enseña el mensaje de la excepción.
-            Registro.LogError(excepcion, "No se han podido cargar los requerimientos del Tenant TEC.");
+            _refresco.RegistrarFallo(excepcion, automatico: false);
             _error = true;
         }
         finally
@@ -270,6 +262,65 @@
             _panelSubida?.ListaRecargada();
     }
 
+    private bool Ocupado() => _cargando || !_disponible || _detalle is not null || RequerimientoId != Guid.Empty;
+
+    private async Task<IReadOnlyList<RequerimientoTec>> LeerRefrescoAsync(CancellationToken ct)
+    {
+        var filas = await Servicio.ListarAsync(refresco: true, ct);
+        if (filas.Any(f => f.Entrega == EstadoEntregaTec.NoDisponible))
+            throw new InvalidOperationException("No se pudo determinar la entrega documental del listado.");
+        return Ordenar(filas);
+    }
+
+    private static IReadOnlyList<RequerimientoTec> Ordenar(IReadOnlyList<RequerimientoTec> filas) =>
+        filas.OrderBy(f => f.Nombre).ThenBy(f => f.ReferenciaEntidad).ThenBy(f => f.Id).ToList();
+
+    private void RetirarDatos()
+    {
+        _todos = [];
+        _detalle = null;
+        ActualizarOpciones(automatico: false);
+        Recalcular();
+        StateHasChanged();
+    }
+
+    private void AplicarRefresco(IReadOnlyList<RequerimientoTec> filas)
+    {
+        if (!_error && RefrescoListado<RequerimientoTec>.Iguales(_todos, filas, MismoRequerimiento)) return;
+        _todos = filas;
+        _error = false;
+        ActualizarOpciones(automatico: true);
+        Recalcular();
+        StateHasChanged();
+    }
+
+    private static bool MismoRequerimiento(RequerimientoTec a, RequerimientoTec b) =>
+        a with { Lectura = b.Lectura, Niveles = b.Niveles, Historial = b.Historial } == b
+        && a.Lectura.SequenceEqual(b.Lectura) && a.Niveles.SequenceEqual(b.Niveles) && a.Historial.SequenceEqual(b.Historial);
+
+    private void ActualizarOpciones(bool automatico)
+    {
+        _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct().Order().ThenBy(c => c, StringComparer.Ordinal)
+            .Select(c => new PestanaDefinicion(c, c)
+            {
+                Contador = new ContadorPestana(
+                    _todos.Count(r => r.ClienteEmpresarial == c && EsUrgente(r)), Textos["ReqPestanaGlosa"]),
+            })
+            .ToList();
+        if (_pestanas.All(p => p.Id != _cliente))
+        {
+            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty);
+        }
+
+        var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
+        _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
+            .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
+            .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
+            .ToList();
+        _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
+            .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
+    }
+
     private static bool EsUrgente(RequerimientoTec r) =>
         r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto;
 
@@ -278,6 +329,10 @@
         _delCliente = _todos.Where(r => r.ClienteEmpresarial == _cliente).ToList();
         _opcionesEmpresa = _delCliente.Select(r => r.Empresa).Distinct().Order().Select(e => new OpcionEstado(e, e)).ToList();
         _opcionesCentro = _delCliente.Select(r => r.Centro).Distinct().Order().Select(c => new OpcionEstado(c, c)).ToList();
+        if (_filtroEmpresa.Length > 0 && _opcionesEmpresa.All(o => o.Valor != _filtroEmpresa))
+            _filtroEmpresa = string.Empty;
+        if (_filtroCentro.Length > 0 && _opcionesCentro.All(o => o.Valor != _filtroCentro))
+            _filtroCentro = string.Empty;
 
         var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
         _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
@@ -295,11 +350,15 @@
             || r.ReferenciaEntidad.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
             || r.Empresa.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase));
 
-    private Task CambiarClienteAsync(string cliente)
+    private void SeleccionarClienteEmpresarial(string clienteEmpresarial)
     {
-        _cliente = cliente;
-        _busqueda = _filtroEmpresa = _filtroEntidad = _filtroCentro = _filtroVigencia = string.Empty;
-        _estado = null;
+        _cliente = clienteEmpresarial;
+        RestablecerFiltros();
+    }
+
+    private Task CambiarClienteAsync(string clienteEmpresarial)
+    {
+        SeleccionarClienteEmpresarial(clienteEmpresarial);
         Recalcular();
         return Task.CompletedTask;
     }
@@ -318,10 +377,15 @@
         Recalcular();
     }
 
-    private void LimpiarFiltros()
+    private void RestablecerFiltros()
     {
         _busqueda = _filtroEmpresa = _filtroEntidad = _filtroCentro = _filtroVigencia = string.Empty;
         _estado = null;
+    }
+
+    private void LimpiarFiltros()
+    {
+        RestablecerFiltros();
         Recalcular();
     }
 
@@ -346,7 +410,11 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
+<<<<<<< HEAD
         if (!_desechado && _disponible && !_error)
+=======
+        if (!_desechado && !_refresco.SinAcceso)
+>>>>>>> origin/inbound/refresco-pantallas-tec
         {
             IrASubir(id);
         }
@@ -369,5 +437,9 @@
         return !_cargando && _panelSubida?.HaySubidas == true ? CargarAsync() : Task.CompletedTask;
     }
 
-    public void Dispose() => _desechado = true;
+    public ValueTask DisposeAsync()
+    {
+        _desechado = true;
+        return _refresco.DisposeAsync();
+    }
 }

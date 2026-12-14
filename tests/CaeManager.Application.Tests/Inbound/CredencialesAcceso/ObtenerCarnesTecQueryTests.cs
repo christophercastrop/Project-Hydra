@@ -119,6 +119,22 @@ public class ObtenerCarnesTecQueryTests
     }
 
     [Fact]
+    public async Task Listar_sin_firmar_conserva_la_disponibilidad_y_las_fechas_de_la_descarga()
+    {
+        var lector = new LectorFalso([Fila(Guid.NewGuid(), true, Guid.NewGuid(), _hoy)]);
+        var handler = Handler(lector);
+        var listado = (await handler.Handle(new ObtenerCarnesTecQuery(FirmarQr: false), default)).Single();
+        _firmante.Firmadas.Should().BeEmpty();
+        listado.Tokens.Should().BeEmpty();
+        listado.Disponible.Should().BeTrue();
+        listado.ValidoHasta.Should().Be(_hoy);
+        var descarga = (await handler.Handle(new ObtenerCarnesTecQuery(), default)).Single();
+        _firmante.Firmadas.Should().ContainSingle();
+        descarga.Tokens.Should().NotBeEmpty();
+        listado.Should().BeEquivalentTo(descarga, opciones => opciones.Excluding(c => c.Tokens));
+    }
+
+    [Fact]
     public async Task Un_carne_no_disponible_no_se_firma_ni_lleva_QR_ni_fecha()
     {
         var lector = new LectorFalso([Fila(Guid.NewGuid(), false, Guid.NewGuid(), null)]);
@@ -171,6 +187,10 @@ public class ObtenerCarnesTecQueryTests
 
         (await Handler(lector, puerta: new PuertaQueNiega()).Handle(new ObtenerCarnesTecQuery(), default)).Should().BeEmpty();
         (await Handler(lector, rol: "GestorCae").Handle(new ObtenerCarnesTecQuery(), default)).Should().BeEmpty();
+
+        var consulta = new ObtenerCarnesTecQuery(AvisarSinPermiso: true);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, puerta: new PuertaQueNiega()).Handle(consulta, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, rol: "GestorCae").Handle(consulta, default));
 
         lector.Llamadas.Should().Be(0);
         _firmante.Firmadas.Should().BeEmpty();

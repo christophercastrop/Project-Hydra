@@ -75,6 +75,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public Task<IReadOnlyList<RequerimientoTec>>? Lectura { get; set; }
 
+<<<<<<< HEAD
         public int Lecturas { get; private set; }
 
         public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default)
@@ -82,6 +83,10 @@ public sealed class InboundTenantTecTests : BunitContext
             Lecturas++;
             return Lectura ?? Task.FromResult(Datos);
         }
+=======
+        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default) =>
+            Lectura ?? Task.FromResult(Datos);
+>>>>>>> origin/inbound/refresco-pantallas-tec
     }
 
     private sealed class SubidaDoble(bool disponible, RespuestaSubidaTec respuesta) : ISubidaDocumentoTenantTec
@@ -232,6 +237,8 @@ public sealed class InboundTenantTecTests : BunitContext
         pestañas.Should().HaveCount(2);
         pestañas.Should().Contain(t => t.Contains("Logística Delta Sur S.A.") && t.Contains("2"));
         pestañas.Should().Contain(t => t.Contains("Frío Industrial Cierzo S.L."));
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
 
         var franja = cut.Find(".franja-estado").TextContent;
         foreach (var estado in new[] { "Rechazado", "Pendiente de subir", "Incompleto", "Pendiente de validar", "Validado" })
@@ -308,6 +315,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
 
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
         cut.Find("[data-estado=Rechazado]").Click();
 
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Formación en altura");
@@ -326,6 +334,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
 
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
         cut.FindAll("button.req-nombre").First(b => b.TextContent == "Aptitud médica").Click();
 
         var detalle = cut.Find("[role=dialog]").TextContent;
@@ -344,6 +353,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
 
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
         cut.FindAll("button.req-nombre").First(b => b.TextContent == "Formación en altura").Click();
 
         var detalle = cut.Find("[role=dialog]").TextContent;
