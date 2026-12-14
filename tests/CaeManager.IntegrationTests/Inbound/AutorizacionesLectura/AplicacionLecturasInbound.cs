@@ -18,7 +18,7 @@ internal static class AplicacionLecturasInbound
 {
     // El mismo usuario resuelto alimenta la autorización de MediatR y la firma de la conexión de los lectores SQL.
     public static ServiceProvider Crear(string cadena, Guid tenant, Guid usuario, CurrentUserServiceFalso sesion,
-        IAlcanceDatosService ambito, Action<IServiceCollection> configurar)
+        IAlcanceDatosService? ambito = null, Action<IServiceCollection>? configurar = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -39,10 +39,10 @@ internal static class AplicacionLecturasInbound
         servicios.AddSingleton<ICurrentUserService>(sesion);
         servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = tenant });
         servicios.AddSingleton<IActorAuditoria>(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(usuario)));
-        servicios.AddSingleton(ambito);
+        if (ambito is not null) servicios.AddSingleton(ambito);
         servicios.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
         servicios.AddSingleton<IFileStorageService>(new AlmacenDeSiembraInboundEnMemoria());
-        configurar(servicios);
+        configurar?.Invoke(servicios);
         return servicios.BuildServiceProvider();
     }
 

@@ -3,6 +3,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Operaciones;
 using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
 using CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
+using CaeManager.Application.Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
 using FluentAssertions;
@@ -43,6 +44,11 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
 
         private CurrentUserServicePorAmbito Usuario => new(Actor, Operador, RolDeSesion);
 
+        public Task<IReadOnlyList<ResponsabilidadDeGestorCae>> Consultar() =>
+            new ObtenerResponsabilidadesDeGestorCaeQueryHandler(
+                    Usuario, Directorio, new DirectorioDestinosCarteraFalso(Destino), Inbound)
+                .Handle(new ObtenerResponsabilidadesDeGestorCaeQuery(Gestor), default);
+
         public Task<Result> Asignar(Guid tenantTce, IDirectorioDestinosCartera? destinos = null) =>
             new AsignarResponsabilidadInboundCommandHandler(
                     Usuario, Directorio, destinos ?? new DirectorioDestinosCarteraFalso(Destino), Inbound, Transaccion, Bloqueo)
@@ -59,6 +65,50 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
         e.Inbound.TenantsAlEscribir.Should().BeEmpty();
         e.Inbound.TenantsAlGuardar.Should().BeEmpty();
         e.Transaccion.Ejecutadas.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    [InlineData("CoordinadorCae")]
+    public async Task La_consulta_distingue_asignables_y_retirables_solo_del_Operador_CAE_y_la_persona(string rol)
+    {
+        var e = new Escenario { RolDeSesion = rol, Destino = new(true, "GestorCae", Actor, false) }.ActorConRol(rol);
+        var anterior = Guid.NewGuid();
+        e.Inbound.ConCartera(Operador, anterior, Gestor)
+            .ConCartera(OtroOperador, TenantTceDeOtro, Gestor)
+            .ConCartera(Operador, TenantTce, Guid.NewGuid());
+
+        (await e.Consultar()).Should().BeEquivalentTo(new[]
+        {
+            new ResponsabilidadDeGestorCae(anterior, "Organización", true),
+            new ResponsabilidadDeGestorCae(TenantTce, "TCE", false),
+        });
+        e.Inbound.ConCartera(Operador, TenantTce, Gestor);
+        (await e.Consultar()).Should().HaveCount(2).And.OnlyContain(f => f.EsResponsable);
+        NadaEscrito(e);
+    }
+
+    [Theory]
+    [InlineData("Consulta")]
+    [InlineData("GestorCae")]
+    [InlineData("CoordinadorCae")]
+    public async Task Sin_autoridad_o_fuera_del_equipo_no_se_revelan_ni_operaciones_ni_responsabilidades(string rol)
+    {
+        var e = new Escenario { RolDeSesion = rol }.ActorConRol(rol);
+        e.Inbound.ConCartera(Operador, TenantTce, Gestor);
+        (await e.Consultar()).Should().BeEmpty();
+        NadaEscrito(e);
+    }
+
+    [Fact]
+    public async Task Para_una_cuenta_desactivada_solo_se_ofrecen_retiradas()
+    {
+        var e = new Escenario { Destino = new(false, "GestorCae", null, false) }.ActorConRol("Administrador");
+        var anterior = Guid.NewGuid();
+        e.Inbound.ConCartera(Operador, anterior, Gestor);
+        (await e.Consultar()).Should().ContainSingle().Which.Should().Be(new ResponsabilidadDeGestorCae(anterior, "Organización", true));
+        NadaEscrito(e);
     }
 
     // --- Asignar ---
