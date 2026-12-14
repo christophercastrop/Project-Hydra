@@ -84,11 +84,11 @@ Entrada registrada
 # 2026-12-13 (Inbound, historial de Gobierno): Valor anterior se escribe igual en catalan; no hay nada que traducir.
 Valor anterior
 #
-# 2026-12-13 (Plataforma TALVEG, alta de organización): Primer Administrador se escribe igual en catalan; no hay nada que traducir.
-Primer Administrador
-#
 # 2026-12-13 (Inbound, historial de reglas de aviso): Regla creada, Regla modificada y Regla eliminada se
 # escriben igual en catalan; no hay nada que traducir.
 Regla creada
 Regla modificada
 Regla eliminada
+#
+# 2026-12-13 (Plataforma TALVEG, alta de organización): Primer Administrador se escribe igual en catalan; no hay nada que traducir.
+Primer Administrador
