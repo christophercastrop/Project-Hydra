@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
 using FluentAssertions;
@@ -14,7 +15,7 @@ namespace CaeManager.Application.Tests.Inbound;
 /// Cada handler de Inbound pide su capacidad <b>antes de tocar nada</b> y, si se le niega, responde la denegación sin
 /// ningún efecto (B-03; Codex, ronda 1: el doble permisivo de los tests de cada handler y el grafo de IL no ven que un
 /// handler ignore el booleano). Se construye cada handler con una puerta que niega y anota la capacidad pedida, y
-/// <c>null</c> en todas las demás dependencias, sobre una petición sin inicializar: si el handler leyera la base, el
+/// los avisos internos habilitados y <c>null</c> en las demás dependencias, sobre una petición sin inicializar: si el handler leyera la base, el
 /// alcance, el usuario o la petición antes de la puerta, fallaría con una excepción. La tabla fija qué capacidad pide cada
 /// uno, así que pedir otra (una escritura con LeerInbound, una validación con Gestionar) también pone esto en rojo.
 /// </summary>
@@ -101,6 +102,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Commands.VincularTenantContratista.VincularTenantContratistaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.InvitarAlAltaTec.InvitarAlAltaTecCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec.ObtenerEstadoInvitacionAltaTecQueryHandler"] = CapacidadInbound.GestionarInbound,
+        ["ReglasAviso.GuardarReglaAvisoInboundCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ReglasAviso.ObtenerAvisosInternosAlInicioQueryHandler"] = CapacidadInbound.GestionarInbound,
+        ["ReglasAviso.ObtenerReglasAvisoInboundQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.VincularTenantContratista.VincularComoEnContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo.ObtenerContratosReferenciaVinculoQueryHandler"] = CapacidadInbound.GestionarInbound,
@@ -233,7 +237,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         var puerta = new PuertaQueNiega();
         var constructor = tipo.GetConstructors().Single();
         var argumentos = constructor.GetParameters()
-            .Select(p => p.ParameterType == typeof(IAutorizacionInbound) ? puerta : null)
+            .Select(p => p.ParameterType == typeof(IAutorizacionInbound) ? (object)puerta
+                : p.ParameterType == typeof(OpcionesAvisosInternosInbound) ? new OpcionesAvisosInternosInbound(true) : null)
             .ToArray();
         var handler = constructor.Invoke(argumentos);
 

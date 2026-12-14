@@ -265,6 +265,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // Control de acceso, sin cartera, por su Centro asignado (ComprobadorCredencialEnCentro).
         "AccesoFisico.RegistrarEntradaCommandHandler",
         "AccesoFisico.RegistrarSalidaCommandHandler",
+        // CarteraReglasAviso exige cartera de gestión y, para escribir sobre una regla existente,
+        // visibilidad de todos los Centros de Trabajo a los que se aplica la regla.
+        "ReglasAviso.GuardarReglaAvisoInboundCommandHandler",
         // Copias de evidencia validada (Inbound M1, PR 4): la autoridad es la de la lectura Inbound
         // (LecturaInboundAutoridad), por el Cliente del contrato de la evidencia.
         "ContratosAcceso.RegistrarEvidenciaInboundCommandHandler",
