@@ -303,7 +303,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             consultas.Clear();
             var handler = new ObtenerColaValidacionInboundQueryHandler(
-                db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db,
+                db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db, db,
                 new AutorizacionInboundQuePermite(), db);
             var cola = await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
             consultas.Should().HaveCount(7);

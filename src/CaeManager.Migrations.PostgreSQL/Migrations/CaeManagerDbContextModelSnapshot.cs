@@ -9747,6 +9747,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("CorteRequisitosEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9773,6 +9776,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaRetirada")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("ReingresoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReingresoPorUsuarioId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("RetiradaEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9784,6 +9793,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TratamientoCorte")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TratamientoReingreso")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<Guid>("Version")
                         .IsConcurrencyToken()
@@ -9804,7 +9821,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         {
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
 
+                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_CorteCoherente", "((\"TratamientoCorte\" IS NULL AND \"CorteRequisitosEnUtc\" IS NULL\n  AND (\"TratamientoReingreso\" IS NULL OR \"TratamientoReingreso\" = 'Conservar'))\n OR (\"TratamientoCorte\" IN ('Rechazar', 'Limpiar') AND \"CorteRequisitosEnUtc\" IS NOT NULL\n     AND (\"TratamientoReingreso\" = 'Conservar'\n          OR (\"TratamientoReingreso\" = \"TratamientoCorte\" AND \"ReingresoEnUtc\" = \"CorteRequisitosEnUtc\")))) IS TRUE");
+
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_Estado", "\"Estado\" IN ('Activa', 'Retirada', 'Anulada')");
+
+                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_ReingresoCoherente", "(\"TratamientoReingreso\" IS NULL) = (\"ReingresoPorUsuarioId\" IS NULL) AND (\"TratamientoReingreso\" IS NULL) = (\"ReingresoEnUtc\" IS NULL)");
 
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaCoherente", "(\"Estado\" = 'Retirada') = (\"FechaRetirada\" IS NOT NULL) AND (\"Estado\" = 'Activa') = (\"RetiradaPorUsuarioId\" IS NULL) AND (\"Estado\" = 'Activa') = (\"RetiradaEnUtc\" IS NULL)");
 
@@ -10087,6 +10108,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid?>("EliminadoPorUsuarioId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("EsRevalidacionPorCorte")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("EstaEliminado")
                         .HasColumnType("boolean");
 
@@ -10118,6 +10144,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<bool>("SoloConclusionAptitud")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("SubidoEnUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("SujetoDocumentoIdentidad")
                         .HasMaxLength(50)
@@ -10156,7 +10185,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId")
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte")
                         .IsUnique()
                         .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
 

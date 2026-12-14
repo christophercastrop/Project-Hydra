@@ -13,6 +13,7 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -36,6 +37,8 @@ public enum EstadoRequerimientoTecSinVeredicto
 {
     PendienteDeSubir,
     PendienteDeValidar,
+    // La decisión de la Participación no crea un veredicto ni una versión de Documento.
+    RechazadoPorReingreso,
 }
 
 /// <summary>
@@ -289,8 +292,8 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
-        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). Hay una sola evidencia por contrato y
-        // Documento de origen (IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen): un duplicado lanza en vez de elegir.
+        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). La función devuelve solo
+        // la revalidación si existe. Un duplicado lanza en vez de elegir.
         var veredictos = (request.ConVeredictos && documentos.Count > 0
                 ? await lectorVeredictos.VeredictosAsync(cancellationToken)
                 : [])
@@ -304,8 +307,12 @@ public class ObtenerRequerimientosTecQueryHandler(
 
             var idsDelTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
                 .Select(t => t.Id).ToHashSet();
+            // IN-48: el corte afecta también a lo que esperaba validación, antes de elegir el documento efectivo.
+            var participacion = niveles[0];
             var candidatos = documentos
                 .Where(d => idsDelTipo.Contains(d.TipoDocumentoId)
+                            && ParticipacionContratoAcceso.AdmiteSubida(
+                                participacion.TratamientoReingreso, participacion.ReingresoEnUtc, d.CreadoEnUtc)
                             && (trabajadorId is not null ? d.TrabajadorId == trabajadorId : d.EmpresaId == empresaId));
 
             // El documento efectivo representa al par (tipo, sujeto); el orden es el único de DocumentoEfectivo.
@@ -453,7 +460,13 @@ public class ObtenerRequerimientosTecQueryHandler(
             criterios.Count == 0 ? null : string.Join(" · ", criterios),
             ordenados.Select(n => new NivelRequerimientoTecDto(n.RequisitoId, n.CapaPlantilla, n.AmbitoDocumento)).ToList(),
             ordenados.Any(n => n.BloqueaAcceso), empresaNombre, sujetoNombre,
-            documento is { Cuantos: > 0 } ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
+            documento switch
+            {
+                { Cuantos: > 0 } => EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
+                null when primero.TratamientoReingreso == TratamientoRequisitosReingreso.Rechazar =>
+                    EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso,
+                _ => EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
+            },
             documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0,
             tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {

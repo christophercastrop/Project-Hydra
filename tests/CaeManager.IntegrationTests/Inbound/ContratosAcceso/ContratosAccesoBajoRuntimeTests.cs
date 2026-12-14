@@ -967,7 +967,7 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         {
             // El índice único solo cuenta las activas: la Anulada no impide volver a darla de alta.
             var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
-            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(1));
+            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(1), TratamientoRequisitosReingreso.Conservar, _administrador, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
         }
 
@@ -977,6 +977,67 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         suyas.Should().ContainSingle(p => p.Estado == EstadoParticipacionContrato.Anulada && p.FechaRetirada == null
             && p.RetiradaPorUsuarioId == _administrador && p.RetiradaEnUtc != null);
         suyas.Should().ContainSingle(p => p.EstaActiva && p.FechaAlta == hoy.AddDays(1));
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task Participaciones_la_base_rechaza_un_reingreso_incompleto(bool eleccion, bool autor, bool instante)
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+        var nueva = contrato.AnadirParticipacion(_segundaContratista, DiaDeNegocio.Hoy());
+        var fila = contexto.Entry(nueva);
+        if (eleccion)
+            fila.Property(p => p.TratamientoReingreso).CurrentValue = TratamientoRequisitosReingreso.Conservar;
+        if (autor)
+            fila.Property(p => p.ReingresoPorUsuarioId).CurrentValue = _administrador;
+        if (instante)
+            fila.Property(p => p.ReingresoEnUtc).CurrentValue = DateTime.UtcNow;
+
+        var guardar = () => contexto.SaveChangesAsync();
+        var error = (await guardar.Should().ThrowAsync<DbUpdateException>()).Which;
+        error.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should()
+            .Be("CK_ParticipacionesContratoAcceso_ReingresoCoherente");
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, null, 0)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, TratamientoRequisitosReingreso.Rechazar, null)]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, TratamientoRequisitosReingreso.Conservar, -1)]
+    [InlineData(null, TratamientoRequisitosReingreso.Limpiar, -1)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, null, null)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, null, null)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, TratamientoRequisitosReingreso.Limpiar, 0)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, TratamientoRequisitosReingreso.Rechazar, 0)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, TratamientoRequisitosReingreso.Rechazar, -1)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, TratamientoRequisitosReingreso.Limpiar, 1)]
+    public async Task Participaciones_la_base_rechaza_un_corte_incoherente(
+        TratamientoRequisitosReingreso? eleccion, TratamientoRequisitosReingreso? tratamientoCorte, int? desfaseSegundos)
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+        var nueva = contrato.AnadirParticipacion(_segundaContratista, DiaDeNegocio.Hoy());
+        var fila = contexto.Entry(nueva);
+        var ahora = DateTime.UtcNow;
+        if (eleccion.HasValue)
+        {
+            fila.Property(p => p.TratamientoReingreso).CurrentValue = eleccion;
+            fila.Property(p => p.ReingresoPorUsuarioId).CurrentValue = _administrador;
+            fila.Property(p => p.ReingresoEnUtc).CurrentValue = ahora;
+        }
+        fila.Property(p => p.TratamientoCorte).CurrentValue = tratamientoCorte;
+        if (desfaseSegundos.HasValue)
+            fila.Property(p => p.CorteRequisitosEnUtc).CurrentValue = ahora.AddSeconds(desfaseSegundos.Value);
+
+        var guardar = () => contexto.SaveChangesAsync();
+        var error = (await guardar.Should().ThrowAsync<DbUpdateException>()).Which;
+        error.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should()
+            .Be("CK_ParticipacionesContratoAcceso_CorteCoherente");
     }
 
     [Fact]

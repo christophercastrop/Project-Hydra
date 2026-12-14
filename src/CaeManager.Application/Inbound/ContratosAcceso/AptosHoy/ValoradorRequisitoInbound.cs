@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
@@ -41,7 +42,16 @@ internal sealed record ResultadoRequisito(
 /// </summary>
 internal sealed record RequisitoValorado(
     string Nombre, SujetoDelRequisitoInbound Sujeto, ResultadoRequisito Resultado, bool RevelaSalud, bool HayRechazada,
-    bool NoAplica = false);
+    bool NoAplica = false, TratamientoRequisitosReingreso? Tratamiento = null)
+{
+    public CausaNoAptitudInbound? CausaParaMostrar =>
+        !RevelaSalud && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
+            && Tratamiento is TratamientoRequisitosReingreso.Rechazar or TratamientoRequisitosReingreso.Limpiar
+            ? HayRechazada || Tratamiento == TratamientoRequisitosReingreso.Rechazar
+                ? CausaNoAptitudInbound.Rechazado
+                : CausaNoAptitudInbound.PendienteDeSubir
+            : Resultado.Causa;
+}
 
 /// <summary>
 /// Lo que se exige en un Centro a unos contratos: las capas que alcanzan a cada uno, sus «No aplica», sus ajustes y las
@@ -482,7 +492,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null) =>
+        IReadOnlySet<Guid>? ajenas = null, ParticipacionContratoAcceso? participacion = null, ContratoAcceso? contrato = null) =>
         exigidos
             .Select(efectivo =>
             {
@@ -505,6 +515,11 @@ internal static class ValoradorRequisitoInbound
                         var delTipo = delSujeto.Where(e => x.Tipos.Contains(e.TipoDocumentoId)
                             || (x.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true
                                 && EvidenciasInboundProyeccion.EstaAceptada(e) && EsNoAptoVigente(x, e, hoy))).ToList();
+                        // IN-48: la identidad y la protección de salud se calculan con todas las evidencias.
+                        // Validar después una subida antigua no la rehabilita. Un «No apto» sigue bloqueando.
+                        // Al valorar el contrato completo, cada evidencia tiene el corte de su Participación vigente.
+                        delTipo.RemoveAll(e => !EsNoApto(e)
+                            && (participacion ?? contrato?.ParticipacionVigenteDe(e.TenantOrigenId, hoy))?.AdmiteSubida(e.SubidoEnUtc) == false);
                         // R-6: la tolerancia nunca se aplica a la aptitud médica, tampoco cuando lo dice la marca de la evidencia y
                         // no el tipo del Tenant TCE.
                         var exigido = acreditaConSalud ? x with { ToleranciaDias = 0 } : x;
@@ -525,7 +540,8 @@ internal static class ValoradorRequisitoInbound
                 if (peor.ContratoAjenoId is not null
                     && porNivel.Any(n => n.Resultado.Estado == peor.Estado && n.Resultado.ContratoAjenoId is null))
                     peor = peor with { ContratoAjenoId = null };
-                return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada));
+                return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada),
+                    Tratamiento: participacion?.TratamientoCorte);
             })
             .ToList();
 
@@ -608,7 +624,7 @@ internal static class ValoradorRequisitoInbound
     {
         // Una conclusión «No apto» transcrita no acredita nada, aunque la evidencia esté Aceptada y en plazo: solo se sabe
         // que no acredita, no por qué.
-        if (evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto)
+        if (EsNoApto(evidencia))
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null);
 
         // Con varias vigencias (un N1 con un «Modificar» que solo puede endurecerlo, B-15b), la que peor deja la evidencia; a
@@ -658,11 +674,63 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     private static bool EsNoAptoVigente(NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy) =>
         EsNoApto(evidencia)
-        && exigido.Vigencias.Any(v => VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento) is not { } dia
-                                      || hoy.DayNumber <= dia.DayNumber);
+        && exigido.Vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento), hoy));
 
-    public static bool EsNoApto(EvidenciaInbound evidencia) =>
-        evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto;
+    private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
+        vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;
+
+    private static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
+        e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
+    private static readonly Func<EvidenciaInbound, bool> NoAptoEnMemoria = NoAptoEnConsulta.Compile();
+
+    public static bool EsNoApto(EvidenciaInbound evidencia) => NoAptoEnMemoria(evidencia);
+
+    internal readonly record struct Certificado(
+        Guid ContratoId, Guid OriginalId, Guid TipoId, Guid? TrabajadorId, DateOnly Emision, DateOnly? Vencimiento);
+
+    // IN-48: solo para los «No apto» aceptados sin fecha de subida.
+    // Se resuelven las capas en lote. Si ningún nivel fija su vigencia, se conserva la del Documento.
+    public static async Task<HashSet<(Guid ContratoId, Guid OriginalId)>> BloqueadosPorVigenciaAsync(
+        IContratosAccesoQueryContext contratos, IPlantillasRequisitosQueryContext plantillas,
+        ITiposDocumentoQueryContext tipos, IReadOnlyList<Certificado> candidatos, DateOnly hoy, CancellationToken ct)
+    {
+        var vigentes = candidatos.Where(c => VigenteSinTolerancia(c.Vencimiento, hoy)).ToList();
+        if (vigentes.Count == 0)
+            return [];
+
+        var ids = vigentes.Select(c => c.ContratoId).Distinct().ToList();
+        var porId = await contratos.ContratosAcceso.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var exigencias = await ExigidosAsync(contratos, plantillas, tipos, null, porId.Values.ToList(), hoy, false, ct);
+        var bloqueados = new HashSet<(Guid, Guid)>();
+        foreach (var c in vigentes)
+        {
+            if (porId.TryGetValue(c.ContratoId, out var contrato))
+            {
+                var entidad = c.TrabajadorId.HasValue ? EntidadRequisito.Trabajador : EntidadRequisito.Empresa;
+                var vigencias = exigencias.De(contrato, entidad, c.TrabajadorId)
+                    .SelectMany(r => r.Niveles)
+                    .Where(n => n.Tipos.Contains(c.TipoId) || n.TiposSoloBloqueo?.Contains(c.TipoId) == true)
+                    .SelectMany(n => n.Vigencias).ToList();
+                if (vigencias.Count > 0 && !vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, c.Emision, c.Vencimiento), hoy)))
+                    continue;
+            }
+
+            bloqueados.Add((c.ContratoId, c.OriginalId));
+        }
+
+        return bloqueados;
+    }
+
+    // Prefiltro SQL. La vigencia fija se comprueba después con las exigencias efectivas.
+    public static Expression<Func<EvidenciaInbound, T>> ConPosibleBloqueoDeRevalidacion<T>(
+        Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
+    {
+        var evidencia = NoAptoEnConsulta.Parameters[0];
+        var bloquea = Expression.AndAlso(NoAptoEnConsulta.Body,
+            Expression.Invoke(EvidenciasInboundProyeccion.AceptadaEnConsulta, evidencia));
+        return Expression.Lambda<Func<EvidenciaInbound, T>>(
+            Expression.Invoke(proyeccion, evidencia, bloquea), evidencia);
+    }
 
     private static DateOnly? MasTemprana(DateOnly? a, DateOnly? b) =>
         a is null ? b : b is null ? a : a < b ? a : b;

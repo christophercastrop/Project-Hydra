@@ -89,7 +89,7 @@ public class CausaRechazoEvidenciaInboundTests
 
         var registrar = () => EvidenciaInbound.Registrar(origen, tipo,
             new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), emision, vencimiento,
-            soloConclusion, soloConclusion ? ConclusionAptitud.Apto : null, archivo, autor, ahora.AddSeconds(11), veredicto);
+            soloConclusion, soloConclusion ? ConclusionAptitud.Apto : null, archivo, autor, ahora.AddSeconds(11), veredictoPrevio: veredicto);
 
         registrar.Should().Throw<InvalidOperationException>().WithMessage(diferencia == "Estado"
             ? "Solo un veredicto en su ventana se materializa."

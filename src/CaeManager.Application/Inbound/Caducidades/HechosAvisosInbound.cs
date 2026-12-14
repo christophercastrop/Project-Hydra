@@ -132,7 +132,7 @@ public static class HechosAvisosInbound
                 {
                     if (exigencias.Tipo(requisito.TipoDocumentoId) is null)
                         continue;
-                    hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion.Id, requisito,
+                    hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion, requisito,
                         propias, subidas, veredictos, ahoraUtc, fechasTipo));
                 }
             }
@@ -142,7 +142,7 @@ public static class HechosAvisosInbound
     }
 
     internal static IEnumerable<HechoParaAvisoInbound> DeRequisito(
-        Guid centroId, Guid contratoId, Guid participacionId, RequisitoExigido requisito,
+        Guid centroId, Guid contratoId, ParticipacionContratoAcceso participacion, RequisitoExigido requisito,
         IReadOnlyList<EvidenciaInbound> evidencias, IReadOnlyList<PendienteValidacionInbound> pendientes,
         IReadOnlyList<VeredictoInbound> veredictos, DateTime ahoraUtc,
         IReadOnlyDictionary<Guid, DateTime?>? fechasTipo = null)
@@ -161,13 +161,16 @@ public static class HechosAvisosInbound
             DateOnly? vence = null, DateOnly? hasta = null)
         {
             var valor = FormattableString.Invariant(
-                $"{contratoId:N}/{participacionId:N}/{requisito.TipoDocumentoId:N}/{fuente:N}/{(int)estado}/{instanteUtc.Ticks}/{desde.DayNumber}/{vence?.DayNumber}/{hasta?.DayNumber}");
+                $"{contratoId:N}/{participacion.Id:N}/{requisito.TipoDocumentoId:N}/{fuente:N}/{(int)estado}/{instanteUtc.Ticks}/{desde.DayNumber}/{vence?.DayNumber}/{hasta?.DayNumber}");
             return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(valor)).AsSpan(0, 16));
         }
 
+        propias.RemoveAll(e => !participacion.AdmiteSubida(e.SubidoEnUtc));
+
         var hayPendiente = false;
         foreach (var subida in pendientes.Where(p => p.TrabajadorOrigenId is null && p.EstaPendiente
-            && p.TipoDocumentoId is { } tipo && tipos.Contains(tipo) && p.IndexadoEnUtc <= ahoraUtc))
+            && p.TipoDocumentoId is { } tipo && tipos.Contains(tipo) && p.IndexadoEnUtc <= ahoraUtc
+            && participacion.AdmiteSubida(p.IndexadoEnUtc)))
         {
             hayPendiente = true;
             var instante = subida.IndexadoEnUtc;

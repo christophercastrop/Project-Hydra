@@ -137,6 +137,8 @@ public class AptosHoyDelCentroConBackendTests
     [InlineData(CausaNoAptitudInbound.SinFechaDeVencimiento, null, "El documento no trae fecha de vencimiento")]
     [InlineData(CausaNoAptitudInbound.NoAcreditado, null, "Vencido")]
     [InlineData(CausaNoAptitudInbound.SinDocumentoValidado, null, "Sin documento validado")]
+    [InlineData(CausaNoAptitudInbound.Rechazado, null, "Rechazado hasta validar una nueva aportación")]
+    [InlineData(CausaNoAptitudInbound.PendienteDeSubir, null, "Sin nueva documentación validada")]
     public async Task El_detalle_de_un_No_apto_dice_la_causa_sin_ningun_motivo_clinico(CausaNoAptitudInbound causa, string? vence, string esperado)
     {
         var mediador = new MediadorDePrueba

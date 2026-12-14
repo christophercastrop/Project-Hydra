@@ -981,9 +981,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegistrarSalidaCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),
         // B-22: el veredicto previo valida el tipo del catálogo propio, como el registro de la evidencia.
         ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IPlantillasRequisitosQueryContext"),
         // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
         // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
         ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
@@ -1041,6 +1043,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
         // Filas de los contratos de acceso (ResolutorContratosAcceso): nombre y CIF de la Empresa contratista, nombre del

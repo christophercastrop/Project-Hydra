@@ -44,10 +44,11 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
         builder.Property(e => e.Estado).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(e => e.CausaRechazo).HasConversion<string>().HasMaxLength(30);
 
-        // Una evidencia por Documento original y contrato de acceso (RegistrarEvidenciaInboundCommand lo comprueba antes
-        // con EvidenciaInbound.YaRegistrada). Cubre también la consulta por contrato.
+        // Un registro ordinario y, solo para recuperar uno sin fecha, una revalidación por corte.
+        // La versión anterior omite esta columna durante el relevo.
+        builder.Property(e => e.EsRevalidacionPorCorte).HasDefaultValue(false);
         // Nombre explícito: el que genera EF tiene 64 caracteres y PostgreSQL trunca los identificadores a 63.
-        builder.HasIndex(e => new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId }).IsUnique()
+        builder.HasIndex(e => new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId, e.EsRevalidacionPorCorte }).IsUnique()
             .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
         builder.HasIndex(e => new { e.TenantId, e.DocumentoOrigenId });
 
