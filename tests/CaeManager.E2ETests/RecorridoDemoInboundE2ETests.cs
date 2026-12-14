@@ -434,6 +434,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(confirmacion).ToHaveTextAsync($"Salida de {TrabajadoraTeruel} registrada.", new() { Timeout = EsperaMs });
     }
 
+    private static ILocator VisitaDeTeruel(IPage moncayo) =>
+        moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })
+            .Filter(new() { Has = moncayo.GetByRole(AriaRole.Cell, new() { Name = CentroTeruel, Exact = true }) });
+
     private async Task ComprobarRegistrosAsync(IPage gestora, IPage moncayo)
     {
         await AbrirAsync(gestora, "bitacora");
@@ -445,8 +449,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         var entradaYSalida = await horas.AllInnerTextsAsync();
 
         await AbrirAsync(moncayo, "mis-ingresos");
-        var propio = moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
-        await Expect(propio).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
+        var propio = VisitaDeTeruel(moncayo);
+        await Expect(propio).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         // Ambas vistas dan la hora peninsular. La salida puede ser de otro día si se cruza la medianoche.
         var marcas = propio.GetByRole(AriaRole.Cell, new() { Name = "Portería" });
         var esperadas = entradaYSalida.Select(hora => new Regex(@"^\d{2}\x2F\d{2}\x2F\d{4} · " + hora + @"\s*Portería$"));
@@ -473,5 +477,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         var finalizado = moncayo.Locator($"[data-contrato='{contrato}'][data-estado=Finalizado]");
         await Expect(finalizado).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
         await Expect(finalizado).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
+
+        await AbrirAsync(moncayo, "mis-ingresos");
+        // El contador solo aparece tras una consulta correcta, también si quedan visitas de otros Centros.
+        await Expect(moncayo.Locator(".cabecera-listado-contador")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(VisitaDeTeruel(moncayo)).ToHaveCountAsync(0);
     }
 }

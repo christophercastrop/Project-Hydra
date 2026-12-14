@@ -61,6 +61,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var tec = await contextoTec.NewPageAsync();
         await ActivarCuentaConSegundoFactorAsync(tec, enlace, correo);
         await ConfirmarDeltaSurDesdeInicioAsync(tec, contrato);
+        await RevocarYComprobarDenegacionAsync(concedente, beneficiario, concesion);
     }
 
     [Fact]
@@ -497,4 +498,40 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private static ILocator BotonExacto(IPage pagina, string nombre) =>
         pagina.GetByRole(AriaRole.Button, new() { Name = nombre, Exact = true });
+
+    private async Task RevocarYComprobarDenegacionAsync(IPage concedente, IPage beneficiario, Guid concesion)
+    {
+        await Ayudas.NavegarYEsperarAsync(concedente, $"{fixture.BaseUrl}/plataforma/conceder-aprovisionamiento");
+        await BotonExacto(concedente, "Revocar").ClickAsync();
+        var confirmar = BotonExacto(concedente, "Confirmar revocación");
+        await Expect(confirmar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var gestion = concedente.GetByRole(AriaRole.Main);
+        await Expect(gestion).ToContainTextAsync($"Concesión {concesion}");
+
+        // Mientras falta la confirmación, la otra cuenta aún puede elegir la concesión en una consulta nueva.
+        var apertura = $"{fixture.BaseUrl}/plataforma/abrir-aprovisionamiento";
+        await Ayudas.NavegarYEsperarAsync(beneficiario, apertura);
+        var selector = beneficiario.GetByLabel("Organización", new() { Exact = true });
+        var opcion = selector.Locator($"option[value^='{concesion:N}/']");
+        await Expect(opcion).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
+        var valor = await opcion.GetAttributeAsync("value") ?? throw new InvalidOperationException("Falta la concesión de Aprovisionamiento.");
+        await selector.SelectOptionAsync(valor);
+        await beneficiario.GetByLabel("Motivo del acceso").FillAsync(MotivoAprovisionamiento);
+        await beneficiario.GetByLabel("Duración en horas").FillAsync("1");
+        var abrir = BotonExacto(beneficiario, "Abrir sesión");
+        await Expect(abrir).ToBeEnabledAsync(new() { Timeout = EsperaMs });
+
+        await confirmar.ClickAsync();
+        await Expect(gestion.GetByRole(AriaRole.Status)).ToHaveTextAsync("Se ha revocado la concesión.", new() { Timeout = EsperaMs });
+
+        // Enviar el formulario ya preparado obliga a comprobar la vigencia de nuevo al abrir la Sesión Privilegiada.
+        await abrir.ClickAsync();
+        await Expect(beneficiario).ToHaveURLAsync($"{apertura}?errorSoporte=SesionPrivilegiada.NoAbrible", new() { Timeout = EsperaMs });
+        var pagina = beneficiario.GetByRole(AriaRole.Main);
+        await Expect(pagina.GetByRole(AriaRole.Alert)).ToHaveTextAsync(
+            "No se pudo abrir la sesión. Comprueba que la concesión siga vigente y vuelve a intentarlo.", new() { Timeout = EsperaMs });
+        await Expect(pagina.GetByRole(AriaRole.Status)).ToContainTextAsync(
+            "No tienes concesiones vigentes de Aprovisionamiento.", new() { Timeout = EsperaMs });
+        await Expect(beneficiario.Locator("[data-tono=soporte]")).ToHaveCountAsync(0);
+    }
 }
