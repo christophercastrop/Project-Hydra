@@ -270,7 +270,7 @@ else
             var visita = _visita;
             <DialogoAjusteRequisitoContrato @key="_edicionId" Datos="lectura" Edicion="edicion"
                 Serie="_serie" GeneracionActual="() => ReferenceEquals(_edicion, edicion) ? _generacion : null"
-                AlCerrar="() => _edicion = null" AlRecargar="aviso => RecargarAjustesAsync(visita, aviso)" />
+                AlCerrar="CerrarAjusteAsync" AlRecargar="aviso => RecargarAjustesAsync(visita, aviso)" />
         }
     </SoloConEscritura>
 }
@@ -282,6 +282,9 @@ else
 @code {
     [Parameter, EditorRequired] public Guid ContratoId { get; set; }
     [Parameter] public DateOnly? FechaFin { get; set; }
+    [Parameter] public EventCallback AlCerrarDialogo { get; set; }
+
+    internal bool DialogoAbierto => _edicion is not null;
 
     /// <summary>El contrato de acceso ya no admite cambios según la ficha: se suma a lo que dice la lectura (ContratoCerrado).</summary>
     [Parameter] public bool SoloLectura { get; set; }
@@ -397,10 +400,17 @@ else
         _edicion = new Solicitud(accion, fila, inclusion, ajuste);
     }
 
+    private Task CerrarAjusteAsync()
+    {
+        _edicion = null;
+        return AlCerrarDialogo.InvokeAsync();
+    }
+
     private async Task RecargarAjustesAsync(int visita, string? aviso)
     {
         if (visita != _visita) return;
-        _edicion = null;
+        await CerrarAjusteAsync();
+        if (visita != _visita) return;
         _avisoAjuste = aviso;
         await CargarAsync(conEsqueleto: true);
         if (visita != _visita) return;

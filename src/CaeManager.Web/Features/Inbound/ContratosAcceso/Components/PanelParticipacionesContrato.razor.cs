@@ -28,6 +28,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         [Parameter] public bool PuedeEscribir { get; set; }
         [Parameter] public bool DialogoCabeceraAbierto { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
+        [Parameter] public EventCallback AlCerrarDialogo { get; set; }
         [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
 
         [Inject] private IMediator Mediator { get; set; } = default!;
@@ -175,9 +176,11 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 
         private bool HayCambios() => _fechaNoValida || (_empresa, _fecha) != _inicial;
 
-        private void Cerrar(bool visible)
+        private async Task Cerrar(bool visible)
         {
-            if (!visible && !_ocupado) _accion = null;
+            if (visible || _ocupado || !DialogoAbierto) return;
+            _accion = null;
+            await AlCerrarDialogo.InvokeAsync();
         }
 
         private async Task ConfirmarAsync()

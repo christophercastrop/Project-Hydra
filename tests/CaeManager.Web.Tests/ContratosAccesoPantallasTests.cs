@@ -27,6 +27,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosRef
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
@@ -478,7 +479,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public async Task La_pestaña_pedida_durante_el_dialogo_sigue_pendiente_al_recibir_los_parametros()
+    public async Task Al_cerrar_Actividades_se_aplica_la_pestaña_pedida_sin_recibir_mas_parametros()
     {
         var mediador = Preparar(Contrato() with { Actividades = [] });
         var cut = await AbrirDialogoDeActividadesAsync();
@@ -487,11 +488,37 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Actividades");
         await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Descartar cambios").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().BeEmpty();
-
-        cut.Render(p => p.Add(c => c.Id, ContratoId));
-
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Solicitudes");
         mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Al_cerrar_el_dialogo_de_Asignaciones_se_atiende_la_direccion()
+    {
+        var cut = await TrabajadoresAsync(new MediadorDePrueba { Asignaciones = [Asignacion("Ana")] });
+        await PulsarAsignacionAsync(cut, "Rechazar asignación");
+        await ComprobarCierreEnTrabajadoresAsync(cut);
+    }
+
+    [Fact]
+    public async Task Al_cerrar_el_dialogo_de_Credenciales_se_atiende_la_direccion()
+    {
+        var ana = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada);
+        var cut = await TrabajadoresAsync(new MediadorDePrueba
+        {
+            Asignaciones = [ana],
+            Credenciales = new(true, Asignada, [new(Guid.NewGuid(), ana.TrabajadorId, "Ana Sanz", true, null, null, true, false, false)]),
+        });
+        await PulsarAsignacionAsync(cut, "Emitir credencial", "[data-pieza=credenciales-contrato]");
+        await ComprobarCierreEnTrabajadoresAsync(cut);
+    }
+
+    private async Task ComprobarCierreEnTrabajadoresAsync(IRenderedComponent<ContratoAccesoDetalle> cut)
+    {
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Solicitudes"));
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
+        await PulsarAsignacionAsync(cut, "Cancelar", Dialogo);
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Solicitudes");
     }
 
     [Fact]

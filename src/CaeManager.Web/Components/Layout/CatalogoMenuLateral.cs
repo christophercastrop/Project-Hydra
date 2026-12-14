@@ -37,7 +37,9 @@ public sealed record ContextoMenuLateral(
     bool MiTrabajoOculto = false,
     bool LineaInboundVigente = false,
     bool EsTenantTecInbound = false,
-    bool ConPapelInbound = false)
+    bool ConPapelInbound = false,
+    bool OperacionQueYaNoAutoriza = false,
+    bool SoloInboundEnOrigen = false)
 {
     /// <summary>
     /// Mismo criterio que <c>&lt;AuthorizeView Roles="…"&gt;</c>, que era como el marcado lo

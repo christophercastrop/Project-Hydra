@@ -10,10 +10,13 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Features.AtajosGlobales;
 using CaeManager.Web.Features.BusquedaGlobal;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -75,23 +78,20 @@ public class BuscadorGlobalGen2Tests : BunitContext
     [InlineData("https://evil.example")]
     [InlineData("//evil.example")]
     [InlineData("/\\evil.example")]
-    public async Task Un_resultado_con_destino_externo_no_navega_ni_registra_uso_y_su_href_cae_a_la_raiz(string ruta)
+    public async Task Un_resultado_externo_no_se_ofrece_ni_navega_ni_registra_uso(string ruta)
     {
         var mediador = new MediadorControlado
         {
             Resultado = new ResultadoBusquedaGlobalDto(
                 [new ItemBusquedaDto(IdCliente, "Refrielectric S.A.", "Cliente", ruta)], [], [], [])
         };
-        var cut = await RenderizarYAbrir(mediador);
+        var cut = await RenderizarYAbrir(mediador, Roles.Consulta);
         await Input(cut).EscribirAsync("refri");
 
-        var fila = cut.FindAll("a.buscador-item")
-            .Single(a => a.QuerySelector(".buscador-item-titulo")!.TextContent.Contains("Refrielectric", StringComparison.Ordinal));
-        fila.GetAttribute("href").Should().Be("/");
+        Filas(cut).Should().BeEmpty();
 
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var inicial = navegacion.Uri;
-        await fila.ClickAsync(new MouseEventArgs());
         await Input(cut).TeclaAsync("Enter");
         navegacion.Uri.Should().Be(inicial);
         mediador.Enviados.OfType<RegistrarUsoRecienteCommand>().Should().BeEmpty();
@@ -210,6 +210,14 @@ public class BuscadorGlobalGen2Tests : BunitContext
         Services.AddSingleton<ICurrentUserService>(new UsuarioConPapel(papel));
         var mediador = new MediadorControlado { Resultado = UnTrabajador, Recientes = RecientesConSujeto };
         var cut = await RenderizarYAbrir(mediador);
+        var abreNucleo = papel == PapelActivo.Outbound;
+        Filas(cut).Count.Should().Be(abreNucleo ? 3 : 0);
+        await Input(cut).EscribirAsync("ir a centro");
+        Filas(cut).Any(f => f.Titulo == "Ir a Centro Norte").Should().Be(abreNucleo);
+        await Input(cut).EscribirAsync("subir");
+        Filas(cut).Any(f => f.Titulo == "Subir documento para Juan Pérez").Should().Be(abreNucleo);
+        await Input(cut).EscribirAsync("sub");
+        Filas(cut).Any(f => f.Titulo == "Subir…").Should().Be(abreNucleo);
 
         await Input(cut).EscribirAsync("reclam");
         Filas(cut).Any(f => f.Titulo == "Reclamar…").Should().Be(admite);
@@ -217,18 +225,117 @@ public class BuscadorGlobalGen2Tests : BunitContext
         Filas(cut).Any(f => f.Titulo == "Reclamar a Obras y Estructuras del Ebro S.L.").Should().Be(admite);
         mediador.Enviados.OfType<ContarVencenEstaSemanaDeEmpresaQuery>().Any().Should().Be(admite);
         await Input(cut).EscribirAsync("12345678Z");
-        Filas(cut).Should().Contain(f => f.Titulo == "Juan Pérez");
+        Filas(cut).Any(f => f.Titulo == "Juan Pérez").Should().Be(abreNucleo);
+        Filas(cut).Any(f => f.Titulo == "Subir documento para Juan Pérez").Should().Be(abreNucleo);
         Filas(cut).Any(f => f.Titulo == "Reclamar a Montajes Ebro S.L.").Should().Be(admite);
 
         await Input(cut).EscribirAsync("crear");
+        Filas(cut).Any(f => f.Titulo == "Crear documento").Should().Be(abreNucleo);
         Filas(cut).Any(f => f.Titulo == "Crear Cliente").Should().Be(papel == PapelActivo.Outbound);
         await Input(cut).EscribirAsync("alta guiada");
         Filas(cut).Any(f => f.Titulo == "Alta guiada de Cliente").Should().Be(papel == PapelActivo.Outbound);
     }
 
+    [Fact]
+    public async Task Inbound_filtra_tambien_las_acciones_de_pantalla_los_resultados_y_los_enlaces_fuera_de_la_lista()
+    {
+        Services.AddSingleton<ICurrentUserService>(new UsuarioConPapel(PapelActivo.Inbound));
+        var mediador = new MediadorControlado
+        {
+            Resultado = DosEntidades with { HayMasTrabajadores = true },
+            Recientes = [new("Accion", null, "Exportar", null, "/documentos/exportar.xlsx"),
+                new("Accion", null, "Mi avatar", null, "/mi-avatar")],
+        };
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("/documentos"));
+        await cut.InvokeAsync(cut.Instance.AbrirDesdeJs);
+        Filas(cut).Select(f => f.Href).Should().Equal("/mi-avatar");
+
+        foreach (var termino in new[] { "refri", "B12345674", "12345678Z" })
+        {
+            await Input(cut).EscribirAsync(termino);
+            Filas(cut).Should().BeEmpty();
+            cut.FindAll("a.buscador-ver-mas, a.buscador-vacio-enlace").Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task Consulta_conserva_las_lecturas_pero_no_las_escrituras_guardadas_como_recientes()
+    {
+        var cut = await RenderizarYAbrir(new MediadorControlado
+        {
+            Recientes = [
+                new("Accion", null, "Alta", null, "/documentos?accion=crear"),
+                new("Accion", null, "Guiada", null, "/clientes/alta-guiada"),
+                new("Accion", null, "Subir", null, $"/trabajadores/{IdTrabajador}?pestana=documentacion&accion=subir"),
+                new("Accion", null, "Filtro", null, "/documentos?accion=guardar-filtro"),
+                new("Centro", null, "Ruta antigua", null, "/inexistente"),
+                new("Accion", null, "Exportar", null, "/centros/exportar.xlsx")],
+        }, Roles.Consulta);
+        Filas(cut).Select(f => f.Titulo).Should().Equal("Filtro", "Exportar");
+    }
+
+    [Fact]
+    public async Task El_CIF_abre_la_ficha_de_Cliente_empresarial_aunque_el_rol_no_pueda_abrir_la_lista()
+    {
+        var cut = await RenderizarYAbrir(new MediadorControlado
+        {
+            Resultado = DosEntidades with { ListadoVerMasEmpresas = "clientes", HayMasTrabajadores = true },
+        }, Roles.ControlAcceso);
+        await Input(cut).EscribirAsync("refri");
+        Filas(cut).Select(f => f.Titulo).Should().Equal("Juan Pérez");
+        cut.Find("a.buscador-ver-mas").GetAttribute("href").Should().Be("/trabajadores?q=refri");
+        await Input(cut).EscribirAsync("B12345674");
+        Filas(cut).Select(f => f.Href).Should().Equal($"/clientes/{IdCliente}");
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_papel_conserva_la_paleta_y_los_atajos_y_la_siguiente_consulta_no_lo_reutiliza()
+    {
+        var usuario = new UsuarioConPapel(PapelActivo.Inbound) { Fallo = new InvalidOperationException() };
+        Services.AddSingleton<ICurrentUserService>(usuario);
+        Services.AddLocalization();
+        var cut = await RenderizarYAbrir(new MediadorControlado());
+        await Input(cut).EscribirAsync("crear");
+        Filas(cut).Should().Contain(f => f.Titulo == "Crear documento");
+        await Input(cut).TeclaAsync("Escape");
+
+        var atajos = Render<AtajosGlobales>();
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        await atajos.InvokeAsync(() => atajos.Instance.IrA("t"));
+        navegacion.Uri.Should().EndWith("/trabajadores");
+        await atajos.InvokeAsync(atajos.Instance.AlternarAyuda);
+        atajos.FindAll("kbd").Select(k => k.TextContent).Should().Contain("g t").And.Contain("n");
+        await atajos.InvokeAsync(atajos.Instance.AlternarAyuda);
+        usuario.Fallo = null;
+        await atajos.InvokeAsync(atajos.Instance.CrearAqui);
+        await atajos.InvokeAsync(() => atajos.Instance.IrA("d"));
+        navegacion.Uri.Should().EndWith("/trabajadores");
+        await atajos.InvokeAsync(atajos.Instance.AlternarAyuda);
+        atajos.FindAll("kbd").Select(k => k.TextContent).Should().NotContain("g t").And.NotContain("n");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cancelacion_de_la_lectura_del_papel_se_propaga(bool canceladoAntes)
+    {
+        using var fuente = new CancellationTokenSource();
+        var usuario = new UsuarioConPapel(PapelActivo.Outbound);
+        if (canceladoAntes) fuente.Cancel();
+        else usuario.Fallo = new OperationCanceledException();
+        Services.AddSingleton<ICurrentUserService>(usuario);
+        this.ConRolDeEscritura();
+        var estado = Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            AdmisionDeDestinos.ContextoAsync(estado, Services, false, fuente.Token));
+    }
+
     private sealed class UsuarioConPapel(PapelActivo papel) : ICurrentUserService
     {
-        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+        public Exception? Fallo { get; set; }
+        public Task<PapelActivo> ObtenerPapelActivoAsync() =>
+            Fallo is { } fallo ? Task.FromException<PapelActivo>(fallo) : Task.FromResult(papel);
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(Roles.GestorCae);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();

@@ -1,14 +1,17 @@
 using System.Reflection;
 using System.Security.Claims;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.AtajosGlobales;
 using CaeManager.Web.Features.BusquedaGlobal;
 using CaeManager.Web.Services;
+using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -82,7 +85,7 @@ public class AdmisionDeDestinosTests
         if (exactas.Count > 0)
             return exactas.Single().Tipo;
 
-        var conParametros = candidatas.Where(c => c.Plantilla.Contains('{')
+        var conParametros = candidatas.Where(c => c.Plantilla.EndsWith("?}", StringComparison.Ordinal)
             && string.Equals(c.Plantilla.Split('{')[0].Trim('/'), destino, StringComparison.OrdinalIgnoreCase)).ToList();
         return conParametros.Count == 1 ? conParametros[0].Tipo : null;
     }
@@ -99,6 +102,43 @@ public class AdmisionDeDestinosTests
         return (true, roles.Length == 0 ? null : roles);
     }
     public static TheoryData<string> RutasOfrecidas => [.. RutasDeLaPaleta.Concat(RutasDeLosAtajos).Distinct()];
+
+    [Fact]
+    public async Task Cada_ruta_con_regla_se_ofrece_con_papel_Inbound_si_y_solo_si_la_abren_las_barreras_de_su_pagina()
+    {
+        var usuario = new UsuarioInbound();
+        using var servicios = new ServiceCollection().BuildServiceProvider();
+        var nucleo = new NucleoCerradoConPapelInboundAuthorizationHandler(usuario);
+        var outbound = new PaginaDeOutboundPorPapelAuthorizationHandler(usuario, servicios);
+        foreach (var ruta in AdmisionDeDestinos.RutasConRegla)
+        {
+            var pagina = PaginaDe(ruta);
+            pagina.Should().NotBeNull($"debe existir la página de /{ruta}");
+            RutaTrasCambioDeTenant.PaginaDe(ruta).Should().Be(pagina, $"una ruta desconocida también se deniega: /{ruta}");
+            var recurso = new RouteData(pagina!, new Dictionary<string, object?>());
+            foreach (var rol in Roles.Todos)
+            {
+                var contexto = ContextoDe(rol, plataforma: true) with { ConPapelInbound = true };
+                var evaluacion = new AuthorizationHandlerContext([], contexto.Usuario, recurso);
+                await nucleo.HandleAsync(evaluacion);
+                await outbound.HandleAsync(evaluacion);
+                var admiteRol = pagina!.GetCustomAttributes<AuthorizeAttribute>().All(a =>
+                    a.Roles is null || a.Roles.Split(',', StringSplitOptions.TrimEntries).Contains(rol));
+                AdmisionDeDestinos.Predicado(contexto)(ruta).Should().Be(admiteRol && !evaluacion.HasFailed,
+                    $"/{ruta} con el rol {rol} y papel Inbound");
+            }
+        }
+    }
+
+    private sealed class UsuarioInbound : ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.Inbound);
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
 
     [Fact]
     public void La_subida_masiva_se_ofrece_exactamente_a_los_roles_de_su_pagina()
@@ -143,7 +183,6 @@ public class AdmisionDeDestinosTests
     [InlineData("/importacion")]
     [InlineData("/integraciones")]
     [InlineData("/retencion")]
-    [InlineData("/delegaciones")]
     [InlineData("/dashboard-ejecutivo")]
     [InlineData("/vision-cartera")]
     public void El_Gestor_CAE_no_recibe_destinos_de_direccion_ni_de_administracion(string ruta)
@@ -192,10 +231,22 @@ public class AdmisionDeDestinosTests
     }
 
     [Fact]
-    public void Delegaciones_se_ofrece_con_capacidad_de_plataforma_aunque_no_se_tenga_el_rol_Administrador()
+    public void Delegaciones_admite_a_quien_lee_o_tiene_capacidad_de_plataforma()
     {
-        AdmisionDeDestinos.Predicado(ContextoDe(Roles.Consulta, plataforma: true))("/delegaciones").Should().BeTrue();
-        AdmisionDeDestinos.Predicado(ContextoDe(Roles.Consulta, plataforma: false))("/delegaciones").Should().BeFalse();
+        AdmisionDeDestinos.Predicado(ContextoDe(Roles.ControlAcceso, plataforma: true))("/delegaciones").Should().BeTrue();
+        AdmisionDeDestinos.Predicado(ContextoDe(Roles.ControlAcceso))("/delegaciones").Should().BeFalse();
+        AdmisionDeDestinos.Predicado(ContextoDe(Roles.Consulta))("/delegaciones").Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_cierre_del_Tenant_de_origen_solo_Inbound_afecta_a_las_exportaciones_de_Outbound_y_no_a_sus_listas()
+    {
+        var admite = AdmisionDeDestinos.Predicado(ContextoDe(Roles.GestorCae) with { SoloInboundEnOrigen = true });
+        foreach (var lista in new[] { "clientes", "subcontratas", "empresas", "centros", "trabajadores", "documentos" })
+        {
+            admite(lista).Should().BeTrue();
+            admite($"/{lista}/exportar.xlsx").Should().Be(lista is not ("clientes" or "subcontratas"));
+        }
     }
 
     [Fact]
@@ -270,18 +321,17 @@ public class AdmisionDeDestinosTests
     // ------------------------------------------------------------- rol Cliente
 
     [Fact]
-    public void El_rol_Cliente_conserva_los_destinos_de_su_menu_fijo_y_ningun_otro()
+    public void El_rol_Cliente_conserva_su_menu_fijo_las_paginas_personales_y_Vega()
     {
         var admite = AdmisionDeDestinos.Predicado(ContextoDe(Roles.Cliente));
 
-        // Inicio, Empresas, Subcontratas, Centros, Trabajadores y Documentos (NavMenu.razor), más lo personal.
-        string[] esperados = ["/", "/empresas", "/subcontratas", "/centros", "/trabajadores", "/documentos", "/mi-avatar", "/mi-firma"];
+        string[] esperados = ["/", "/empresas", "/subcontratas", "/centros", "/trabajadores", "/documentos", "/mi-avatar", "/mi-firma", "/asistente"];
         RutasDeLaPaleta.Concat(RutasDeLosAtajos).Distinct().Where(admite).Should().BeEquivalentTo(esperados);
     }
     [Fact]
     public void El_menu_lateral_y_la_paleta_coinciden_en_los_enlaces_de_cada_rol()
     {
-        // Mismo criterio: un destino de la paleta que es también un enlace del menú se ofrece en ambos o en ninguno.
+        // Delegaciones tiene dos audiencias. La paleta incluye también a quienes pueden leer la lista.
         // El rol Cliente no usa el catálogo: su menú es fijo (NavMenu.razor) y lo cubre otro test.
         foreach (var rol in TodosLosRoles.Where(r => r != Roles.Cliente))
         {
@@ -296,8 +346,8 @@ public class AdmisionDeDestinosTests
                 if (!RutasDeLaPaleta.Contains(grupo.Key, StringComparer.OrdinalIgnoreCase))
                     continue;
 
-                admite(grupo.Key).Should().Be(grupo.Any(e => idsEnMenu.Contains(e.Id)),
-                    $"«{grupo.Key}» para {rol}: el menú y la paleta no pueden divergir");
+                admite(grupo.Key).Should().Be(grupo.Key == "/delegaciones" || grupo.Any(e => idsEnMenu.Contains(e.Id)),
+                    $"«{grupo.Key}» para {rol}");
             }
         }
     }
