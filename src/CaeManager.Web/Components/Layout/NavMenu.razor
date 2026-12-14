@@ -32,6 +32,10 @@
     distintas entre /bandeja y /mi-trabajo, y Comunicaciones no tiene el concepto
     «sin leer»): pintarlos exigiría cargar esas colas en cada página o decidir qué
     es «pendiente», y eso es decisión de producto/modelo.
+
+    «Contratos de acceso» es la excepción. Tiene una consulta de solo recuento
+    y un criterio preciso para las asignaciones de trabajadores pendientes de
+    decisión. Permite saber si hay que actuar sin abrir cada ficha.
 *@
 @using System.Security.Claims
 @using CaeManager.Application.VistaDemo
@@ -168,6 +172,10 @@
         <NavLink class="@ClaseDeEnlace(enlace)" href="@enlace.RutaPara(_contexto!)"
                  Match="@(enlace.CoincidenciaExacta ? NavLinkMatch.All : NavLinkMatch.Prefix)">
             <Icono Nombre="@enlace.Icono" /> <span class="nav-item-texto">@enlace.RotuloPara(_contexto!, Textos)</span>
+            @if (enlace.Id == "inbound-contratos")
+            {
+                <ContadorAsignacionesPendientes TenantDelMenu="_tenantDelMenu" @rendermode="InteractiveServer" />
+            }
         </NavLink>
     </div>;
 
@@ -193,6 +201,7 @@
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     private ContextoMenuLateral? _contexto;
+    private Guid? _tenantDelMenu;
     private Task<AuthenticationState>? _estadoEvaluado;
     private IReadOnlyList<string>? _ordenGrupos;
     private IReadOnlyList<string>? _ordenEnlaces;
@@ -210,6 +219,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _tenantDelMenu = Servicios.GetService<ITenantActual>()?.TenantId;
         // Vocabulario, rótulos, señal de AdminPlataforma, Tenants beneficiarios autorizados, orden del menú y
         // participación en la incorporación a cartera: el contexto del marco, un despacho por ámbito compartido con el
         // resto del marco (ObtenerContextoMarcoQuery). Las Queries y su autorización son las de siempre.

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
@@ -12,6 +13,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Notificaciones;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Forms;
@@ -43,6 +45,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     private readonly MediadorQueCuenta _mediador = new();
     private readonly RelojConTemporizadorManual _reloj = new();
     private readonly JsConVisibilidad _js = new();
+    private readonly ContadorMenuDePrueba _contador = new();
 
     public CampanaAvisosVisibilidadTests()
     {
@@ -53,12 +56,14 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgerySinToken());
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<TimeProvider>(_reloj);
+        Services.AddSingleton<IContadorAsignacionesPendientesMenu>(_contador);
+        Services.AddScoped<RefrescoContadoresMenu>();
         Services.AddSingleton<IJSRuntime>(_js);
-        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
     }
 
     private IRenderedComponent<CampanaAvisos> MontarYEsperarAlReloj()
     {
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
         var campana = Render<CampanaAvisos>();
         Esperar(() => _reloj.Temporizador is not null, "el temporizador del refresco no se creó");
         return campana;
@@ -92,8 +97,91 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         _reloj.Temporizador.Disparar();
         Esperar(() => _js.Preguntas == 4, "el tick 4 no preguntó por la visibilidad");
 
+        _contador.Lecturas.Should().Be(0, "sin el enlace de Contratos de acceso no hay suscriptores ni consultas");
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2,
             "arranque (5) + ticks ocultos (0) + tick visible (5) + ticks ocultos (0): un tick con la pestaña oculta no debe leer");
+    }
+
+    [Fact]
+    public void El_reloj_pide_el_contador_aunque_fallen_el_arranque_y_un_ciclo_y_vuelve_a_leer()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        _mediador.Fallar = true;
+        var campana = MontarYEsperarAlReloj();
+        campana.Find("[data-limite-errores-compacto]");
+        _contador.Lecturas.Should().Be(1, "el fallo inicial también debe pedir el contador");
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _contador.Lecturas == 2, "el ciclo fallido también debe pedir el contador");
+        _mediador.Consultas.Should().HaveCount(2);
+
+        _mediador.Fallar = false;
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 3, "el reloj debe seguir tras el fallo");
+        _mediador.Consultas.Should().HaveCount(2 + FuentesPorCarga);
+        campana.WaitForAssertion(() => campana.FindAll("[data-limite-errores-compacto]").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task Al_desconectarse_JS_el_reloj_termina_sin_error_y_no_vuelve_a_consultar()
+    {
+        var registro = new RegistroQueCapturaTodo<ExcepcionDeCircuitoDesconectado>();
+        Services.AddSingleton<ILogger<ExcepcionDeCircuitoDesconectado>>(registro);
+        // El montaje estático evita el arranque automático, que descarta la tarea que queremos observar.
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Static", isInteractive: false));
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        var campana = Render<CampanaAvisos>();
+        var metodo = typeof(CampanaAvisos).GetMethod(
+            "RefrescarPeriodicamenteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var bucle = (Task)metodo.Invoke(campana.Instance, [CancellationToken.None])!;
+        var reloj = _reloj.Temporizador!;
+
+        reloj.Disparar();
+        await campana.WaitForAssertionAsync(() => _contador.Lecturas.Should().Be(1), TimeSpan.FromSeconds(10));
+        _js.Desconectado = true;
+        reloj.Disparar();
+        await bucle.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _js.Desconectado = false;
+        reloj.Disparar();
+        _js.Preguntas.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga);
+        _contador.Lecturas.Should().Be(1);
+        registro.Entradas.Should().BeEmpty("la captura general registraría la desconexión como un fallo del reloj");
+    }
+
+    [Fact]
+    public void Si_vence_el_plazo_de_visibilidad_lee_y_pide_el_contador_en_ese_ciclo_y_el_siguiente()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        MontarYEsperarAlReloj();
+        _js.AgotaPlazo = true;
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _contador.Lecturas == 1, "sin respuesta de visibilidad se debe refrescar el contador");
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2);
+
+        _js.AgotaPlazo = false;
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 2, "el reloj debe seguir tras vencer el plazo de JS");
+        _js.Preguntas.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 3);
+    }
+
+    [Fact]
+    public void Si_se_cancela_solo_la_carga_el_siguiente_ciclo_lee_y_pide_el_contador()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        MontarYEsperarAlReloj();
+        _mediador.CancelarSiguiente = true;
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _mediador.Consultas.Count == FuentesPorCarga + 1, "se debe intentar la carga que se cancela");
+
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 1, "el reloj debe seguir tras la cancelación ajena al componente");
+        _js.Preguntas.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2 + 1);
     }
 
     [Fact]
@@ -149,6 +237,8 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         private int _preguntas;
         public volatile bool Oculta;
         public volatile bool Falla;
+        public volatile bool AgotaPlazo;
+        public volatile bool Desconectado;
         public int Preguntas => Volatile.Read(ref _preguntas);
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
@@ -165,6 +255,10 @@ public class CampanaAvisosVisibilidadTests : BunitContext
                     return default;
 
                 Interlocked.Increment(ref js._preguntas);
+                if (js.Desconectado)
+                    throw new JSDisconnectedException("Circuito desconectado");
+                if (js.AgotaPlazo)
+                    throw new TaskCanceledException("Venció el plazo de JS");
                 if (js.Falla)
                     throw new JSException("módulo roto");
                 return ValueTask.FromResult((TValue)(object)js.Oculta);
@@ -181,6 +275,8 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     {
         private readonly List<Type> _consultas = [];
         private readonly object _cerrojo = new();
+        public volatile bool Fallar;
+        public volatile bool CancelarSiguiente;
 
         public IReadOnlyList<Type> Consultas
         {
@@ -190,6 +286,12 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             lock (_cerrojo) _consultas.Add(request.GetType());
+            if (CancelarSiguiente)
+            {
+                CancelarSiguiente = false;
+                throw new OperationCanceledException();
+            }
+            if (Fallar) throw new InvalidOperationException("Fallo de la campana");
             object respuesta = request switch
             {
                 ObtenerAvisosCampanaQuery => new AvisosCampanaDto([], [], new PropuestasApoyoPendientesDto([], []), AlertaDePrincipal.Ninguna),
