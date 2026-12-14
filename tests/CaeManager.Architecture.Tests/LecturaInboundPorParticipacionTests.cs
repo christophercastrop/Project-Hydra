@@ -195,6 +195,8 @@ public class LecturaInboundPorParticipacionTests
             // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
             // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
             nameof(ExcluyeCentrosDeBajaDelCarneTec),
+            // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
+            nameof(ContrastaIdentidadCredencialAcceso),
             // Posterior (IN-48): parte de las últimas definiciones por participación y solo añade el corte a los
             // veredictos y sus dos columnas a los requerimientos; lo fija la prueba de abajo.
             nameof(AnadeTratamientoRequisitosReingresoInbound),
@@ -369,6 +371,46 @@ public class LecturaInboundPorParticipacionTests
         up.Should().Contain(
             "JOIN public.\"Centros\" ce ON ce.\"TenantId\" = c.\"TenantId\" AND ce.\"Id\" = c.\"CentroId\"" + filtro,
             "en la unión excluye el Centro siempre; dentro de otra condición, un contrato con fecha de fin podría saltárselo");
+    }
+
+    [Fact]
+    public void El_carne_parte_de_la_ultima_lectura_por_participacion_y_solo_anade_el_cotejo_de_identidad()
+    {
+        var anterior = SqlDe(new ExcluyeCentrosDeBajaDelCarneTec().UpOperations).Single();
+        var migracion = new ContrastaIdentidadCredencialAcceso();
+        var up = SqlDe(migracion.UpOperations);
+        var down = SqlDe(migracion.DownOperations);
+        down.Should().Equal("DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_salida(uuid, uuid, integer, boolean);",
+            "DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid);", anterior);
+        up.Should().HaveCount(3);
+        Plano(up[2]).Should().Contain("IF p_bloquear THEN").And.Contain("FOR SHARE OF t")
+            .And.Contain("public.app_ctx_tenant_id()").And.Contain("RETURN COALESCE(coincide, false)");
+        var funcion = Plano(up[1]);
+        funcion.Should().StartWith("CREATE FUNCTION public.app_inbound_tce_coteja_identidad(p_tec uuid, p_centro uuid, p_trabajador uuid, p_evidencia uuid)");
+        var ramas = funcion.Split("ELSIF NOT pg_catalog.current_setting('transaction_read_only')::boolean THEN", StringSplitOptions.None);
+        ramas.Should().HaveCount(2);
+        ramas[0].Should().Contain("IF p_evidencia IS NULL THEN RETURN QUERY").And.NotContain("FOR SHARE");
+        ramas[1].Should().Contain("AND e.\"Id\" = p_evidencia FOR SHARE").And.Contain("FOR SHARE OF t");
+        foreach (var rama in ramas)
+        {
+            Regex.Matches(rama, @"FROM public\.app_inbound_tce_asignaciones_confirmadas\(").Should().ContainSingle();
+            rama.Should().Contain("FROM public.app_inbound_tce_asignaciones_confirmadas(p_tec, p_centro, p_trabajador) a");
+        }
+        var carne = up[0];
+        Regex.Matches(Plano(carne), Regex.Escape(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)))
+            .Should().ContainSingle();
+        const string inicio = "(cr.\"Estado\" = 'Emitida' AND ";
+        const string fin = ") AS disponible";
+        var desde = carne.IndexOf(inicio, StringComparison.Ordinal) + inicio.Length;
+        var hasta = carne.IndexOf(fin, desde, StringComparison.Ordinal);
+        var cotejo = carne[desde..hasta];
+        Plano(cotejo).Should().StartWith(
+            "EXISTS ( SELECT 1 FROM public.\"Trabajadores\" t WHERE t.\"TenantId\" = v_tec AND t.\"Id\" = cr.\"TrabajadorOrigenId\"" +
+            " AND NOT t.\"EstaEliminado\" AND t.\"AnonimizadoEnUtc\" IS NULL AND ")
+            .And.Contain("t.\"Dni\"").And.Contain("cr.\"SujetoDocumentoIdentidad\"");
+        carne.Should().Be(anterior
+            .Replace("(cr.\"Estado\" = 'Emitida') AS disponible", inicio + cotejo + fin, StringComparison.Ordinal)
+            .Replace("AND NOT e.\"EstaEliminado\")", "AND e.\"Estado\" = 'Aceptada' AND NOT e.\"EstaEliminado\")", StringComparison.Ordinal));
     }
 
     [Fact]

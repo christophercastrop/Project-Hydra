@@ -748,6 +748,19 @@ public partial class ComprobarCredencialTests
     /// </summary>
     private sealed class RegistrosFalsos : IRegistroAccesoRepository, ITransaccionDeComando
     {
+        public Func<Guid, bool> CoincideDocumento { get; set; } = _ => false;
+        public Action? AlCotejarSalida { get; set; }
+
+        public Task<bool> CoincideIdentidadDeSalidaAsync(Guid entradaId, Guid credencialId, int serie, bool bloquear, CancellationToken ct)
+        {
+            if (bloquear)
+            {
+                _enTransaccion.Should().BeTrue();
+                AlCotejarSalida?.Invoke();
+            }
+            return Task.FromResult(CoincideDocumento(credencialId));
+        }
+
         private RegistroAcceso? _pendiente;
         private bool _enTransaccion;
 

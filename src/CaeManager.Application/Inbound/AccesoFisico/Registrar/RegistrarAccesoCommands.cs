@@ -266,7 +266,7 @@ internal sealed class RegistradorAcceso(
         // Solo la salida admite la credencial que no vale para entrar, y solo sobre la entrada abierta de esa credencial (abajo).
         var comprobacion = tipo == TipoRegistroAcceso.Salida
             ? comprobador.ComprobarParaSalidaAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken)
-            : comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken);
+            : comprobador.ComprobarParaEntradaAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken);
         // El mismo token da la misma credencial; si su sujeto no fuera el serializado, falla cerrado.
         if (await comprobacion is not { } comprobada
             || comprobada.Credencial.TenantId != delToken.TenantId
@@ -295,10 +295,11 @@ internal sealed class RegistradorAcceso(
         {
             // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
             // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
-            if (comprobada.SoloSalida && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
-            if (!RegistroAcceso.EsEntradaAbierta(ultimo))
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+            if (!await comprobada.PuedeCerrarEntradaAsync(registros, ultimo, bloquear: true, cancellationToken))
+                return Result.Fallo<RegistroAccesoDto>(
+                    comprobada.SoloSalida || comprobada.RequiereReemision || RegistroAcceso.EsEntradaAbierta(ultimo)
+                        ? RegistroAccesoErrores.CredencialNoValida
+                        : RegistroAccesoErrores.SinEntradaAbierta);
         }
 
         var registro = RegistroAcceso.RegistrarEnPorteria(ultimo, tipo, solicitud.Medio, lugarEntrada, sujeto,

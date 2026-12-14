@@ -966,6 +966,56 @@ public class EvaluadorAptitudInboundTests
         evaluacion.ContratosPorId.Should().NotContainKey(otro.Id);
     }
 
+    [Fact]
+    public async Task La_ultima_rechazada_no_da_identidad_ni_levanta_el_bloqueo_de_otro_contrato_del_mismo_Centro()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(pilar, "Nombre incorrecto", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Nombre incorrecto", _usuario, Ahora.UtcDateTime);
+
+        var evaluacion = await Evaluar(pilar);
+        evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
+        evaluacion.EmpresasContratistas[(pilar, otro.Id)].Should().Be(otro.EmpresaContratistaId);
+        evaluacion.Trabajadores.Single().Pendientes.Should().Contain(p => p.HayRechazada);
+        var fila = evaluacion.Trabajadores.Single().Dto;
+        fila.Nombre.Should().Be("Pilar Sanjuán");
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
+    [Theory]
+    [InlineData(2025, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(2026, EstadoAptitudInbound.Apto)]
+    public async Task La_pertenencia_a_la_Empresa_no_revela_la_tolerancia_con_solo_rechazadas_del_Trabajador(
+        int ano, EstadoAptitudInbound estado)
+    {
+        _plantillas.Plantillas.Clear();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var tipo = Tipo("Certificado A1", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, tipo, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(null, "Empresa A", tipo, new DateOnly(2026, 6, 1));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(null, "Empresa B", tipo, new DateOnly(ano, 11, 10), contrato: otro);
+        Dar(pilar, "Nombre incorrecto", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Nombre incorrecto", _usuario, Ahora.UtcDateTime);
+
+        var evaluacion = await Evaluar(pilar);
+        var fila = evaluacion.Trabajadores.Single().Dto;
+        var contrato = estado == EstadoAptitudInbound.EnTolerancia ? otro : _contrato;
+        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((estado, contrato.Id, "Pilar Sanjuán"));
+        fila.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, otro.EmpresaContratistaId]);
+        evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
+    }
+
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));

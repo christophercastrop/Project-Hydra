@@ -83,6 +83,7 @@ public sealed class AptosHoyDelCentroConBackend(
             _ => fila.Causa switch
             {
                 null => null,
+                CausaNoAptitudInbound.RequiereReemision => textos["AptosRequiereReemision"].Value,
                 CausaNoAptitudInbound.Rechazado => textos["RequisitoRechazado"].Value,
                 CausaNoAptitudInbound.PendienteDeSubir => textos["EstadoPendienteDeSubir"].Value,
                 CausaNoAptitudInbound.Vencido => cuando is null ? textos["AptosVencido"].Value : textos["AptosVencidoEl", cuando].Value,

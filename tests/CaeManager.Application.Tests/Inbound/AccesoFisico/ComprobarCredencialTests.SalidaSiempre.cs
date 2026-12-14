@@ -143,8 +143,15 @@ public partial class ComprobarCredencialTests
         _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
     }
 
-    [Fact]
-    public async Task La_credencial_reemitida_cierra_la_entrada_de_la_anterior_con_el_veredicto_actual()
+    [Theory]
+    [InlineData(false, "vigente")]
+    [InlineData(true, "vigente")]
+    [InlineData(false, "sin asignación")]
+    [InlineData(true, "durante el registro")]
+    [InlineData(true, "sin aceptadas")]
+    [InlineData(true, "sin asignación")]
+    [InlineData(true, "centro de baja")]
+    public async Task La_credencial_reemitida_solo_cierra_la_entrada_de_la_anterior_si_acredita_la_identidad(bool corregida, string caso)
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         var aptitud = Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
@@ -158,6 +165,31 @@ public partial class ComprobarCredencialTests
         _credenciales.Filas.Add(reemitida);
         var token = _firmante.Firmar(new CredencialParaFirmar(reemitida.Id, reemitida.Serie,
             [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
+        if (caso == "sin asignación")
+            _contratos.AsignacionesIndividuales.Clear();
+        if (corregida)
+        {
+            void Corregir() => _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+            if (caso == "durante el registro")
+                _registros.AlCotejarSalida = Corregir;
+            else
+                Corregir();
+            if (caso == "sin aceptadas")
+                foreach (var evidencia in _evidencias)
+                    evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _portero, Ahora.UtcDateTime);
+            if (caso == "centro de baja")
+            {
+                _asignaciones.CentroEliminado = _centro;
+                _asignaciones.ConEntradasAbiertas = true;
+                (await Comprobar(token)).EsExitoso.Should().BeFalse();
+            }
+
+            (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+            _registros.Filas.Should().ContainSingle();
+            (await Salir(Token())).EsExitoso.Should().BeTrue();
+            return;
+        }
+
         aptitud.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "El nombre no coincide", _portero, Ahora.UtcDateTime);
 
         var resultado = await Salir(token);

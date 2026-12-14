@@ -26,6 +26,42 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public partial class EvidenciasInboundBajoRuntimeTests
 {
     [Fact]
+    public async Task El_cotejo_de_salida_con_otro_carne_exige_la_estancia_el_Tenant_la_serie_y_la_ficha_del_Trabajador()
+    {
+        var (_, portero, anterior) = await PrepararEntradaAutorizadaAsync();
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        (await EntrarAsync(porteria, portero, anterior)).EsExitoso.Should().BeTrue();
+        var entrada = await porteria.RegistrosAcceso.AsNoTracking().SingleAsync();
+        await using var gestion = Contexto(_lector.Id);
+        var original = await gestion.CredencialesAcceso.SingleAsync();
+        original.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _usuarioLector, DateTime.UtcNow);
+        await gestion.SaveChangesAsync();
+        var nueva = CredencialAcceso.Emitir(new(_contratista.Id, _ana, "Ana Pérez", "12345678Z"),
+            _usuarioLector, DateTime.UtcNow, original.Serie);
+        gestion.CredencialesAcceso.Add(nueva);
+        await gestion.SaveChangesAsync();
+
+        var registros = new RegistroAccesoRepository(porteria);
+        (await registros.CoincideIdentidadDeSalidaAsync(entrada.Id, nueva.Id, nueva.Serie, false, default)).Should().BeTrue();
+        (await registros.CoincideIdentidadDeSalidaAsync(Guid.NewGuid(), nueva.Id, nueva.Serie, false, default)).Should().BeFalse();
+        (await registros.CoincideIdentidadDeSalidaAsync(entrada.Id, nueva.Id, original.Serie, false, default)).Should().BeFalse();
+        await using var otro = Contexto(_contratista.Id, _usuarioContratista);
+        (await new RegistroAccesoRepository(otro).CoincideIdentidadDeSalidaAsync(
+            entrada.Id, nueva.Id, nueva.Serie, false, default)).Should().BeFalse();
+
+        await using var escritura = await porteria.Database.BeginTransactionAsync();
+        (await registros.CoincideIdentidadDeSalidaAsync(entrada.Id, nueva.Id, nueva.Serie, true, default)).Should().BeTrue();
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var intento = new NpgsqlCommand("""SELECT 1 FROM public."Trabajadores" WHERE "Id" = @id FOR UPDATE NOWAIT""", conexion);
+        intento.Parameters.AddWithValue("id", _ana);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => intento.ExecuteNonQueryAsync());
+        error.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+        await escritura.RollbackAsync();
+        await intento.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
     public async Task El_bloqueo_es_compartido_y_exige_la_fila_visible_del_Tenant_propietario_y_el_identificador_pedidos()
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
@@ -220,7 +256,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("app_inbound_tce_asignaciones_confirmadas", StringComparison.Ordinal))
+            if (command.CommandText.Contains("app_inbound_tce_coteja_identidad", StringComparison.Ordinal))
             {
                 Alcanzada.TrySetResult(((NpgsqlConnection)command.Connection!).ProcessID);
                 await Soltar.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);

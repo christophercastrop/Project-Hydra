@@ -110,9 +110,13 @@ internal sealed class ComprobadorCredencialEnCentro(
         string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken, bool? centroDeBaja = null) =>
         ComprobarAsync(token, centroId, completa, hoy, paraSalida: true, cancellationToken, centroDeBaja);
 
+    internal Task<CredencialComprobada?> ComprobarParaEntradaAsync(
+        string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken) =>
+        ComprobarAsync(token, centroId, completa, hoy, paraSalida: false, cancellationToken, registrarEntrada: true);
+
     private async Task<CredencialComprobada?> ComprobarAsync(
         string? token, Guid centroId, bool completa, DateOnly hoy, bool paraSalida, CancellationToken cancellationToken,
-        bool? centroDeBaja = null)
+        bool? centroDeBaja = null, bool registrarEntrada = false)
     {
         var verificada = Verificar(token);
         if (verificada is null)
@@ -154,7 +158,33 @@ internal sealed class ComprobadorCredencialEnCentro(
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
             && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
-        // La participación que ampara la entrada (parte 2c2): la misma que acaba de dar la aptitud.
+        // En la consulta sin cerrojo, una regeneración durante el cotejo podría haber acreditado
+        // otra serie. Para la entrada el registro ya mantiene el bloqueo de la credencial.
+        if (!registrarEntrada)
+        {
+            var actual = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
+            if (actual is null)
+                return null;
+            if (actual.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, actual.Serie))
+                return paraSalida ? new CredencialComprobada(actual, fechaMaxima, null, null, SoloSalida: true) : null;
+        }
+        else if (aptitud is { RequiereReemision: false } && aptitud.Dto.Estado != EstadoAptitudInbound.NoApto)
+        {
+            // Reutiliza el cotejo de escritura. La ficha y la evidencia que acredita la identidad
+            // quedan bloqueadas hasta confirmar la entrada, aunque otro contrato dé el peor estado.
+            var identidad = aptitud.IdentidadMasReciente;
+            var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
+                credencial.TenantOrigenId, centroId, credencial.TrabajadorOrigenId, cancellationToken,
+                cotejarIdentidad: true, evidenciaParaEmitir: identidad.Id);
+            if (!confirmadas.Any(a => a.ContratoAccesoId == identidad.ContratoAccesoId
+                && a.TrabajadorId == credencial.TrabajadorOrigenId && a.CentroId == centroId && !a.RequiereReemision))
+                return new CredencialComprobada(credencial, fechaMaxima, null, null);
+        }
+
+        if (aptitud?.RequiereReemision == true)
+            return new CredencialComprobada(credencial, fechaMaxima, null, null, RequiereReemision: true);
+
+        // La Participación que ampara la entrada es la misma que acaba de dar la aptitud.
         var participacionId = aptitud is null
             ? null
             : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
@@ -178,7 +208,7 @@ internal sealed class ComprobadorCredencialEnCentro(
 }
 
 /// <summary>
-/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
+/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia Aceptada en un contrato que cuente hoy allí con una
 /// participación vigente de su Tenant TEC y una asignación individual confirmada y vigente, Centro de baja o <paramref name="SoloSalida"/>)
 /// y, con aptitud, la participación vigente que la da. Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie
 /// antigua o token caducado) solo vale sobre la entrada abierta de esa misma credencial. Sin aptitud, su resultado es No
@@ -186,8 +216,21 @@ internal sealed class ComprobadorCredencialEnCentro(
 /// </summary>
 internal sealed record CredencialComprobada(
     CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
-    bool SoloSalida = false)
+    bool SoloSalida = false, bool RequiereReemision = false)
 {
+    // El carné de la entrada permite salir incluso tras su retirada. Para otro carné solo
+    // cuenta el cotejo actual de identidad de la estancia, sin exigir aptitud ni asignación.
+    public Task<bool> PuedeCerrarEntradaAsync(
+        ILectorUltimoRegistroAcceso registros, RegistroAcceso? ultimo, bool bloquear, CancellationToken ct)
+    {
+        if (RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, Credencial.Id))
+            return Task.FromResult(true);
+        if (!RegistroAcceso.EsEntradaAbierta(ultimo) || SoloSalida || RequiereReemision)
+            return Task.FromResult(false);
+
+        return registros.CoincideIdentidadDeSalidaAsync(ultimo!.Id, Credencial.Id, Credencial.Serie, bloquear, ct);
+    }
+
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {
         EstadoAptitudInbound.Apto => ResultadoComprobacionCredencial.Autorizado,

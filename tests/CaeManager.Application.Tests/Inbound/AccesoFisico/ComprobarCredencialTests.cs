@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -63,6 +64,8 @@ public partial class ComprobarCredencialTests
     public ComprobarCredencialTests()
     {
         _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        _registros.CoincideDocumento = id => _credenciales.Filas.Single(c => c.Id == id).SujetoDocumentoIdentidad
+            == _contratos.DocumentosActuales[(_tenantContratista, _trabajador)];
         _credenciales.Traza = _registros.Traza;
         _asignaciones.Traza = _registros.Traza;
         var empresa = new Empresa("Montajes Moncayo S.L.");
@@ -84,6 +87,9 @@ public partial class ComprobarCredencialTests
             new CredencialAcceso.Sujeto(_tenantContratista, _trabajador, "Pilar Sanjuán Aznar", "12345678Z"), Guid.NewGuid(),
             Ahora.UtcDateTime.AddDays(-1), serieAnterior: null);
         _credenciales.Filas.Add(_credencial);
+        _contratos.Credenciales = _credenciales.Filas;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "12345678Z";
         _asignaciones.Filas.Add(new UsuarioControlAccesoCentro(_portero, _centro));
     }
 
@@ -131,6 +137,71 @@ public partial class ComprobarCredencialTests
         var bloqueada = await ComprobarOk(Token());
         bloqueada.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         bloqueada.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Una_regeneracion_durante_el_cotejo_no_autoriza_el_token_de_la_serie_anterior()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            _contratos.AlLeerAsignaciones = null;
+            _credencial.Regenerar(_credencial.SujetoNombre, "87654321X", _portero, Ahora.UtcDateTime);
+            _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+        };
+
+        (await ComprobarOk(token)).Should().BeEquivalentTo(ComprobacionCredencialDto.NoValida);
+    }
+
+    [Fact]
+    public async Task La_entrada_repite_el_cotejo_bajo_bloqueo_y_detecta_una_correccion_concurrente()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            if (_contratos.EvidenciasCotejadasAlGuardar.Count > 0)
+                _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+        };
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_documento_corregido_impide_otra_entrada_y_permite_cerrar_la_anterior()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+
+        var dto = await ComprobarOk(token);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequiereReemision.Should().BeTrue();
+        dto.DocumentoIdentidad.Should().Be("****678Z");
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task La_unica_evidencia_rechazada_no_da_identidad_aunque_no_haya_requisitos_bloqueantes()
+    {
+        _plantillas.Plantillas.Clear();
+        var evidencia = Dar(_formacion, new DateOnly(2026, 6, 1));
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(token);
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequiereReemision.Should().BeFalse();
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
     }
 
     [Fact]
@@ -284,6 +355,23 @@ public partial class ComprobarCredencialTests
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         dto.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Porteria_muestra_el_rechazo_del_segundo_contrato_con_la_identidad_acreditada_en_el_primero()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(Token());
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.EmpresaContratistaId.Should().Be(otro.EmpresaContratistaId);
+        dto.RequisitosPendientes.Should().Contain(p => p.Estado == EstadoRequisitoPendiente.Rechazado);
     }
 
     [Fact]
