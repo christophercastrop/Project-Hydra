@@ -79,6 +79,8 @@ public class CrearClienteDeleganteCommandHandler(
     public async Task<Result<Guid>> Handle(CrearClienteDeleganteCommand request, CancellationToken cancellationToken)
     {
         // El alta exige autoridad global porque el Tenant propietario aún no existe.
+        // No concede capacidad sobre Tenants existentes: delegar uno exige ser
+        // Administrador del Tenant propietario (CrearDelegacionTenantCommand, ADR-004 § 12.2).
         // El Tenant activo debe coincidir con el Tenant de origen. Sigue abierto
         // quién más puede iniciar el alta (ADR-004 § 12.2).
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
@@ -95,6 +97,7 @@ public class CrearClienteDeleganteCommandHandler(
             return Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
 
         // Si el Tenant de origen tiene Outbound cerrado, se rechaza el alta (D3, EP-4).
+        // Va después de la guarda de origen: ahí el Tenant de origen es el activo.
         // No se comprueba que sea un Operador CAE externo.
         if (await outboundCerrado.EstaCerradoAsync(tenantOrigenId.Value, cancellationToken))
             return Result.Fallo<Guid>(ErroresLimiteTenantTec.OutboundCerrado);

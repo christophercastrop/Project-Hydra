@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
@@ -7,11 +8,14 @@ using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Plataforma.Pages;
+using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -21,6 +25,20 @@ namespace CaeManager.Web.Tests;
 public class AltaTenantPropietarioTests : BunitContext
 {
     private readonly Mediador _mediador = new();
+    private readonly Guid _origen = Guid.NewGuid();
+
+    private sealed class Sesion(Task<AuthenticationState> estado) : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => estado;
+    }
+
+    private static AuthenticationState Identidad(Guid? origen)
+    {
+        var identidad = new ClaimsIdentity("Prueba");
+        if (origen is { } id)
+            identidad.AddClaim(new Claim(TenantClaimsPrincipalFactory.TipoClaimTenantId, id.ToString()));
+        return new AuthenticationState(new ClaimsPrincipal(identidad));
+    }
 
     public AltaTenantPropietarioTests()
     {
@@ -28,7 +46,11 @@ public class AltaTenantPropietarioTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddSingleton<IMediator>(_mediador);
-        Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba());
+        Services.AddHttpContextAccessor();
+        Services.AddScoped<AuthenticationStateProvider>(_ => new Sesion(Task.FromResult(Identidad(_origen))));
+        Services.AddScoped<IClienteActivoSeleccionado>(_ => new SeleccionEmpresaGestionadaDePrueba());
+        Services.AddScoped<ICurrentUserService, CurrentUserService>();
+        Services.AddScoped<ITenantActual, TenantActual>();
         Services.AddSingleton(SeguridadCuentaPruebas.Enlaces());
     }
 
@@ -53,7 +75,7 @@ public class AltaTenantPropietarioTests : BunitContext
     public void Sin_concesion_global_y_con_otra_organizacion_seleccionada_prevalece_la_falta_de_permiso()
     {
         _mediador.Global = false;
-        Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
+        Services.AddScoped<IClienteActivoSeleccionado>(_ => new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
         var pagina = Render<AltaTenantPropietario>();
         pagina.FindAll("[role=alert]").Should().ContainSingle().Which.TextContent.Should().Be(
             "Necesitas permiso global de administración de plataforma y una sesión normal para dar de alta una organización.");
@@ -70,12 +92,45 @@ public class AltaTenantPropietarioTests : BunitContext
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
-            Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
+            Services.AddScoped<IClienteActivoSeleccionado>(_ => new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
             var pagina = Render<AltaTenantPropietario>();
             pagina.Find("[role=alert]").TextContent.Should().Be(aviso);
             pagina.FindAll("input").Should().BeEmpty();
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Fact]
+    public void La_seleccion_del_propio_origen_permite_el_formulario()
+    {
+        Services.AddScoped<IClienteActivoSeleccionado>(_ => new SeleccionEmpresaGestionadaDePrueba(_origen));
+        var pagina = Render<AltaTenantPropietario>();
+        pagina.FindAll("[role=alert]").Should().BeEmpty();
+        pagina.FindAll(".campo input").Should().HaveCount(5);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sin_origen_valido_no_ofrece_el_formulario_aunque_coincidan_los_identificadores(bool vacio)
+    {
+        Services.AddScoped<AuthenticationStateProvider>(_ => new Sesion(Task.FromResult(Identidad(vacio ? Guid.Empty : null))));
+        var pagina = Render<AltaTenantPropietario>();
+        pagina.FindAll("input").Should().BeEmpty();
+        pagina.Find("[role=alert]").TextContent.Should().Contain("vuelve primero a tu organización");
+    }
+
+    [Fact]
+    public void Mientras_se_resuelve_el_origen_no_adelanta_el_formulario_ni_el_aviso()
+    {
+        var pendiente = new TaskCompletionSource<AuthenticationState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.AddScoped<AuthenticationStateProvider>(_ => new Sesion(pendiente.Task));
+        var pagina = Render<AltaTenantPropietario>();
+        pagina.FindAll("input, [role=alert]").Should().BeEmpty();
+        pagina.FindAll("[aria-busy=true]").Should().NotBeEmpty();
+
+        pendiente.SetResult(Identidad(_origen));
+        pagina.WaitForAssertion(() => pagina.FindAll(".campo input").Should().HaveCount(5));
     }
 
     private async Task<IRenderedComponent<AltaTenantPropietario>> RellenarAsync()
