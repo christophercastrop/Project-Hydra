@@ -129,7 +129,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
         var hoy = DiaDeNegocio.Hoy();
         var registros = await evidenciasContext.EvidenciasInbound
                 .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-                .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion(hoy, (e, bloquea) => new
+                .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion((e, bloquea) => new
                 {
                     e.ContratoAccesoId,
                     e.DocumentoOrigenId,

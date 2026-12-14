@@ -31,7 +31,7 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
         var hoy = DiaDeNegocio.Hoy();
         var registros = await evidencias.EvidenciasInbound
             .Where(e => e.ContratoAccesoId == contratoId && e.DocumentoOrigenId == documentoId)
-            .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion(hoy,
+            .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion(
                 (e, bloquea) => new
                 {
                     e.TenantOrigenId,

@@ -674,8 +674,10 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     private static bool EsNoAptoVigente(NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy) =>
         EsNoApto(evidencia)
-        && exigido.Vigencias.Any(v => VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento) is not { } dia
-                                      || hoy.DayNumber <= dia.DayNumber);
+        && exigido.Vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento), hoy));
+
+    private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
+        vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;
 
     private static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
         e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
@@ -686,20 +688,21 @@ internal static class ValoradorRequisitoInbound
     internal readonly record struct Certificado(
         Guid ContratoId, Guid OriginalId, Guid TipoId, Guid? TrabajadorId, DateOnly Emision, DateOnly? Vencimiento);
 
-    // IN-48: solo para los «No apto» aceptados sin fecha de subida que aún no han vencido según el Documento.
+    // IN-48: solo para los «No apto» aceptados sin fecha de subida.
     // Se resuelven las capas en lote. Si ningún nivel fija su vigencia, se conserva la del Documento.
     public static async Task<HashSet<(Guid ContratoId, Guid OriginalId)>> BloqueadosPorVigenciaAsync(
         IContratosAccesoQueryContext contratos, IPlantillasRequisitosQueryContext plantillas,
         ITiposDocumentoQueryContext tipos, IReadOnlyList<Certificado> candidatos, DateOnly hoy, CancellationToken ct)
     {
-        if (candidatos.Count == 0)
+        var vigentes = candidatos.Where(c => VigenteSinTolerancia(c.Vencimiento, hoy)).ToList();
+        if (vigentes.Count == 0)
             return [];
 
-        var ids = candidatos.Select(c => c.ContratoId).Distinct().ToList();
+        var ids = vigentes.Select(c => c.ContratoId).Distinct().ToList();
         var porId = await contratos.ContratosAcceso.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
         var exigencias = await ExigidosAsync(contratos, plantillas, tipos, null, porId.Values.ToList(), hoy, false, ct);
         var bloqueados = new HashSet<(Guid, Guid)>();
-        foreach (var c in candidatos)
+        foreach (var c in vigentes)
         {
             if (porId.TryGetValue(c.ContratoId, out var contrato))
             {
@@ -708,7 +711,7 @@ internal static class ValoradorRequisitoInbound
                     .SelectMany(r => r.Niveles)
                     .Where(n => n.Tipos.Contains(c.TipoId) || n.TiposSoloBloqueo?.Contains(c.TipoId) == true)
                     .SelectMany(n => n.Vigencias).ToList();
-                if (vigencias.Count > 0 && vigencias.All(v => VencimientoDe(v, c.Emision, c.Vencimiento) < hoy))
+                if (vigencias.Count > 0 && !vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, c.Emision, c.Vencimiento), hoy)))
                     continue;
             }
 
@@ -720,13 +723,11 @@ internal static class ValoradorRequisitoInbound
 
     // Prefiltro SQL. La vigencia fija se comprueba después con las exigencias efectivas.
     public static Expression<Func<EvidenciaInbound, T>> ConPosibleBloqueoDeRevalidacion<T>(
-        DateOnly hoy, Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
+        Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
     {
         var evidencia = NoAptoEnConsulta.Parameters[0];
-        Expression<Func<EvidenciaInbound, bool>> sinVencer = e => e.FechaVencimiento == null || e.FechaVencimiento >= hoy;
-        var bloquea = Expression.AndAlso(NoAptoEnConsulta.Body, Expression.AndAlso(
-            Expression.Invoke(EvidenciasInboundProyeccion.AceptadaEnConsulta, evidencia),
-            Expression.Invoke(sinVencer, evidencia)));
+        var bloquea = Expression.AndAlso(NoAptoEnConsulta.Body,
+            Expression.Invoke(EvidenciasInboundProyeccion.AceptadaEnConsulta, evidencia));
         return Expression.Lambda<Func<EvidenciaInbound, T>>(
             Expression.Invoke(proyeccion, evidencia, bloquea), evidencia);
     }
