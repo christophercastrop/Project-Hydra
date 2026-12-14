@@ -79,7 +79,7 @@ public record RequisitoPendienteDto(
 /// solo con el nombre y el DNI parcial de la credencial (el mismo de la proyección de portería, también para el Gestor CAE),
 /// para que la portería compruebe que quien sale es el titular de la entrada que se va a cerrar (decisión del 2026-12-05);
 /// ningún otro dato.</param>
-/// <param name="RequiereReemision">El documento de la credencial ya no coincide. Nunca se muestra el nuevo.</param>
+/// <param name="RequiereReemision">La credencial ya no permite entrar. La portería no recibe el motivo.</param>
 public record ComprobacionCredencialDto(
     ResultadoComprobacionCredencial Resultado,
     bool ProyeccionCompleta,
@@ -140,8 +140,8 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <b>Veredicto.</b> El de <see cref="EvaluadorAptitudInbound"/>, el mismo cálculo que «Aptos hoy», recalculado en cada lectura
 /// (P-3) y leído sin seguimiento. Sin evidencia Aceptada, participación vigente o asignación individual confirmada y vigente del mismo
 /// Trabajador y Tenant TEC de la credencial en un contrato que cuente hoy en el Centro, el veredicto es No autorizado,
-/// sin requisitos. Portería conserva el nombre y documento emitidos. Si el documento ya no coincide con la ficha,
-/// se exige reemitir sin mostrar el nuevo identificador. Se permite cerrar la entrada abierta.
+/// sin requisitos. Portería conserva el nombre y documento emitidos. Si el documento ya no coincide o falta una ficha
+/// vigente del Trabajador, se deniega la entrada sin distinguir ambos casos. Se permite cerrar la entrada abierta.
 /// </para>
 /// <para>
 /// <b>Alcance.</b> La proyección completa evalúa con la cartera del Gestor CAE, como «Aptos hoy». La portería no tiene cartera (su

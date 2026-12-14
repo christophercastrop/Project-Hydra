@@ -22,7 +22,7 @@ public enum EstadoAptitudInbound
     NoApto = 2,
 }
 
-/// <summary>Por qué un requisito que bloquea no se da por acreditado. Nunca lleva contenido clínico.</summary>
+/// <summary>Por qué se impide la entrada. Nunca lleva contenido clínico.</summary>
 public enum CausaNoAptitudInbound
 {
     /// <summary>No hay ninguna evidencia Aceptada de ese tipo de documento para ese sujeto.</summary>
@@ -44,6 +44,7 @@ public enum CausaNoAptitudInbound
     // Solo en las vistas de hoy. El historial conserva SinDocumentoValidado, también durante el relevo de versiones.
     Rechazado = 5,
     PendienteDeSubir = 6,
+    RequiereReemision = 7,
 }
 
 /// <summary>A quién se le pide el requisito que bloquea o vence.</summary>
@@ -60,7 +61,7 @@ public enum SujetoDelRequisitoInbound
 /// <param name="TrabajadorId">El Trabajador en el Tenant de la Empresa contratista (sin FK), tal como lo copió la evidencia.</param>
 /// <param name="Requisito">
 /// Con <see cref="EstadoAptitudInbound.NoApto"/> y <see cref="EstadoAptitudInbound.EnTolerancia"/>, el requisito que bloquea o
-/// que está en tolerancia; nulo con <see cref="EstadoAptitudInbound.Apto"/> o si solo bloquea la discrepancia del documento de identidad de la credencial.
+/// que está en tolerancia. Es nulo con <see cref="EstadoAptitudInbound.Apto"/> o si solo bloquea la credencial de acceso.
 /// </param>
 /// <param name="FechaVencimiento">
 /// El vencimiento del requisito citado; con <see cref="EstadoAptitudInbound.Apto"/>, el próximo vencimiento de lo que bloquea.

@@ -101,23 +101,27 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
             .Select(a =>
             {
                 var fila = new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId);
-                if ((!cotejarIdentidad && evidenciaParaEmitir is null)
-                    || !DocumentosActuales.TryGetValue((tenantTecId, a.TrabajadorId), out var documento))
+                if (!cotejarIdentidad && evidenciaParaEmitir is null)
                     return fila;
 
-                bool Coincide(string? valor) => ValidadorIdentificacion.Normalizar(valor) == ValidadorIdentificacion.Normalizar(documento);
+                var hayFicha = DocumentosActuales.TryGetValue((tenantTecId, a.TrabajadorId), out var documento);
+                var actual = ValidadorIdentificacion.Normalizar(documento);
+                bool Coincide(string? valor) => actual is not null && ValidadorIdentificacion.Normalizar(valor) == actual;
                 var emitida = Credenciales.SingleOrDefault(c => c.TenantOrigenId == tenantTecId && c.TrabajadorOrigenId == a.TrabajadorId
                     && c.Estado == EstadoCredencialAcceso.Emitida && !c.EstaEliminado);
                 var evidencia = Evidencias.Where(e => e.TenantOrigenId == tenantTecId && e.TrabajadorOrigenId == a.TrabajadorId
                         && e.ContratoAccesoId == a.ContratoAccesoId && e.Estado == EstadoEvidenciaInbound.Aceptada && !e.EstaEliminado
-                        && (evidenciaParaEmitir is null || e.Id == evidenciaParaEmitir))
+                        && (evidenciaParaEmitir is null ? Coincide(e.SujetoDocumentoIdentidad) : e.Id == evidenciaParaEmitir))
                     .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault();
+                if (evidenciaParaEmitir.HasValue && (!hayFicha || evidencia is null))
+                    return null;
+
                 return fila with
                 {
                     RequiereReemision = emitida is not null && !Coincide(emitida.SujetoDocumentoIdentidad),
                     FaltaValidarDocumento = !Coincide(evidencia?.SujetoDocumentoIdentidad)
                 };
-            }).ToList());
+            }).OfType<AsignacionIndividualConfirmada>().ToList());
     }
 
     /// <summary>

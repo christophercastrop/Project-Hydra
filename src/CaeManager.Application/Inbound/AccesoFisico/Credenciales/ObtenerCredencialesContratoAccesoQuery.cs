@@ -39,7 +39,7 @@ public record CredencialResumenDto(
 /// La evidencia elegida debe coincidir con el documento de la ficha del Trabajador.
 /// </param>
 /// <param name="PuedeRevocar">Aplica la regla de revocación de <c>SujetoAcreditable.AccionesAsync</c> incluso si cambió el documento.</param>
-/// <param name="RequiereReemision">Solo se indica a quien tiene permiso para regenerar la credencial.</param>
+/// <param name="RequiereReemision">Solo se indica a quien tiene <see cref="CapacidadInbound.GestionarInbound"/>.</param>
 /// <param name="FaltaValidarDocumento">La emisión o regeneración requiere antes validar una evidencia con el documento actual.</param>
 public record TrabajadorCredencialDto(
     Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre, bool TieneDocumentoValidado, EstadoAptitudInbound? AccesoHoy,
@@ -62,7 +62,7 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 ///
 /// <para>
 /// <b>Qué Trabajadores.</b> Los que tienen alguna evidencia de Trabajador en el contrato, uno por Tenant TEC y Trabajador, con
-/// el nombre de su evidencia Aceptada más reciente (la de <c>SujetoAcreditable</c>) o, si no tiene ninguna Aceptada, de la más
+/// el nombre de su evidencia Aceptada más reciente en ese contrato o, si no tiene ninguna Aceptada, de la más
 /// reciente. La credencial es una por Trabajador y Tenant TCE (M8) y vale en todos los Centros de la organización (decisión n.º 6
 /// de Chris del 2026-12-05): esta lectura no devuelve Centros, y no amplía la cartera.
 /// </para>
@@ -73,7 +73,8 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// <see cref="TrabajadorCredencialDto.PuedeRegenerar"/> y
 /// <see cref="TrabajadorCredencialDto.PuedeRevocar"/> no ofrecen nada que el Command rechazaría, con la misma regla
 /// (<c>SujetoAcreditable.AccionesAsync</c>, hallazgo R4-01). <see cref="TrabajadorCredencialDto.PuedeEmitir"/> es algo más estricto que
-/// el Command: además exige una evidencia Aceptada en este contrato, de la que salen el nombre y el documento del diálogo.
+/// el Command: además exige una evidencia Aceptada en este contrato. El carné usa la última Aceptada que coincide
+/// con la ficha entre todos los contratos visibles que permiten emitir.
 /// </para>
 ///
 /// <para>
@@ -183,7 +184,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                 return new TrabajadorCredencialDto(
                     g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, tieneAceptada, accesoHoy,
                     resumen, PuedeEmitir: puedeEmitir && !faltaValidar, PuedeRegenerar: puedeRegenerar && !faltaValidar,
-                    PuedeRevocar: emitida && accionesFila.Revocar, RequiereReemision: puedeRegenerar && accionesFila.RequiereReemision,
+                    PuedeRevocar: emitida && accionesFila.Revocar, RequiereReemision: puedeGestionar && emitida && accionesFila.RequiereReemision,
                     FaltaValidarDocumento: faltaValidar);
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)

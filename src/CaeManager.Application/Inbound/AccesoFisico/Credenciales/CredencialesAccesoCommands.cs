@@ -92,14 +92,11 @@ public class EmitirCredencialCommandHandler(
         if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
 
-        var sujeto = await SujetoAcreditable.LocalizarAsync(
+        var candidatas = await SujetoAcreditable.LocalizarAsync(
             request.TenantOrigenId, request.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance,
             paraRegenerar: false, cancellationToken);
-        if (sujeto is null)
-            return Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
-
-        return await sujeto.ConVigenciaBloqueadaAsync(repositorio, alcanceDatos, invalidadorAlcance,
-            (_, ct) => EmitirAsync(request, sujeto, usuarioId, ct), cancellationToken);
+        return await SujetoAcreditable.ConDocumentoActualAsync(candidatas, repositorio, alcanceDatos, invalidadorAlcance,
+            (sujeto, _, ct) => EmitirAsync(request, sujeto, usuarioId, ct), cancellationToken);
     }
 
     private async Task<Result<Guid>> EmitirAsync(
@@ -156,14 +153,11 @@ public class RegenerarCredencialCommandHandler(
             return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
 
         // A-3. La nueva serie invalida el carné en todos los contratos que lo sostienen.
-        var sujeto = await SujetoAcreditable.LocalizarAsync(
+        var candidatas = await SujetoAcreditable.LocalizarAsync(
             credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance,
             paraRegenerar: true, cancellationToken);
-        if (sujeto is null)
-            return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
-
-        return await sujeto.ConVigenciaBloqueadaAsync(repositorio, alcanceDatos, invalidadorAlcance,
-            (otros, ct) => RegenerarAsync(request, sujeto, otros, usuarioId, ct), cancellationToken);
+        return await SujetoAcreditable.ConDocumentoActualAsync(candidatas, repositorio, alcanceDatos, invalidadorAlcance,
+            (sujeto, otros, ct) => RegenerarAsync(request, sujeto, otros, usuarioId, ct), cancellationToken);
     }
 
     private async Task<Result<int>> RegenerarAsync(
@@ -273,7 +267,7 @@ internal static class SujetoAcreditable
     private const string ViolacionDeUnicidad = "23505";
 
     /// <summary>
-    /// La instantánea de la evidencia Aceptada más reciente de un contrato de acceso activo y visible con asignación individual
+    /// La instantánea de una evidencia Aceptada de un contrato de acceso activo y visible con asignación individual
     /// confirmada y vigente para el Trabajador y el Tenant TEC indicados. Todo en una misma instantánea de lectura (ver la
     /// sobrecarga por lotes de <c>AccionesAsync</c>).
     /// </summary>
@@ -303,7 +297,26 @@ internal static class SujetoAcreditable
                 }, cancellationToken);
     }
 
-    public static Task<Acreditacion?> LocalizarAsync(
+    // El cotejo solo devuelve indicadores. Se prueba el documento de cada candidata en orden de validación,
+    // con el bloqueo y las comprobaciones de su propio contrato. Solo una discrepancia permite probar el
+    // siguiente documento. Un rechazo posterior a la foto, una baja o un conflicto detienen la operación.
+    public static async Task<Result<T>> ConDocumentoActualAsync<T>(
+        IReadOnlyList<Acreditacion> candidatas, ICredencialAccesoRepository repositorio,
+        IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
+        Func<Acreditacion, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> guardar, CancellationToken cancellationToken)
+    {
+        foreach (var candidata in candidatas.DistinctBy(c => ValidadorIdentificacion.Normalizar(c.Datos.DocumentoIdentidad)))
+        {
+            var resultado = await candidata.ConVigenciaBloqueadaAsync(repositorio, alcanceDatos, invalidadorAlcance,
+                (otros, ct) => guardar(candidata, otros, ct), cancellationToken);
+            if (resultado.EsExitoso || !resultado.Error.Equals(CredencialAccesoErrores.FaltaValidarDocumento))
+                return resultado;
+        }
+
+        return Result.Fallo<T>(candidatas.Count == 0 ? CredencialAccesoErrores.NoEncontrada : CredencialAccesoErrores.FaltaValidarDocumento);
+    }
+
+    public static Task<IReadOnlyList<Acreditacion>> LocalizarAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
         bool paraRegenerar, CancellationToken cancellationToken) =>
@@ -311,7 +324,7 @@ internal static class SujetoAcreditable
             ct => LocalizarEnLaFotoAsync(tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, paraRegenerar, ct),
             cancellationToken);
 
-    private static async Task<Acreditacion?> LocalizarEnLaFotoAsync(
+    private static async Task<IReadOnlyList<Acreditacion>> LocalizarEnLaFotoAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
         bool paraRegenerar, CancellationToken cancellationToken)
@@ -319,22 +332,17 @@ internal static class SujetoAcreditable
         var acciones = await AccionesAsync(
             tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (paraRegenerar ? !acciones.Regenerar : !acciones.Emitir)
-            return null;
+            return [];
 
         var contratoIds = acciones.SostenedoresEnLaCartera;
-        var evidencia = await evidenciasContext.EvidenciasInbound
-            // La última Aceptada aporta los datos. Se coteja por su identificador bajo bloqueo antes de guardar.
+        return await evidenciasContext.EvidenciasInbound
             .Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
             .Where(e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId
                         && contratoIds.Contains(e.ContratoAccesoId))
             .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
-            .Select(e => new { e.Id, e.ContratoAccesoId, e.SujetoNombre, e.SujetoDocumentoIdentidad })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return evidencia is null
-            ? null
-            : new Acreditacion(evidencia.ContratoAccesoId, evidencia.Id,
-                new CredencialAcceso.Sujeto(tenantOrigenId, trabajadorOrigenId, evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad));
+            .Select(e => new Acreditacion(e.ContratoAccesoId, e.Id,
+                new CredencialAcceso.Sujeto(tenantOrigenId, trabajadorOrigenId, e.SujetoNombre, e.SujetoDocumentoIdentidad)))
+            .ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -374,7 +382,7 @@ internal static class SujetoAcreditable
 
     /// <summary>
     /// La misma regla que la sobrecarga de un Trabajador, para varios Trabajadores con pocas consultas: una lectura de
-    /// asignaciones por Tenant TEC, una de evidencias y dos de contratos. Devuelve una entrada por cada par pedido.
+    /// asignaciones por Tenant TEC y otra de cotejo en el panel, una de evidencias y dos de contratos. Devuelve una entrada por cada par pedido.
     ///
     /// <para>
     /// <b>Una sola foto.</b> Las lecturas van dentro de <see cref="IContratosAccesoQueryContext.EnInstantaneaDeLecturaAsync{T}"/>
@@ -422,16 +430,24 @@ internal static class SujetoAcreditable
 
         // Asignaciones confirmadas y vigentes en contratos Activo de todo el Tenant TCE: sin la cartera, para saber si la
         // credencial la sostiene también un contrato de otra Asignación de Cartera.
-        var asignadas = new Dictionary<(Guid TenantOrigenId, Guid TrabajadorId, Guid ContratoAccesoId, Guid CentroId), AsignacionIndividualConfirmada>();
+        // El panel y Revocar deciden con la misma lectura. El cotejo incluye también denegaciones informativas
+        // que no pueden sostener el carné ni alterar la revocación subsidiaria.
+        var asignadas = new HashSet<(Guid TenantOrigenId, Guid TrabajadorId, Guid ContratoAccesoId, Guid CentroId)>();
+        var cotejos = new Dictionary<(Guid TenantOrigenId, Guid TrabajadorId, Guid ContratoAccesoId, Guid CentroId), AsignacionIndividualConfirmada>();
         foreach (var tenantId in tenantIds)
-            foreach (var a in await contratosContext.ListarAsignacionesConfirmadasAsync(tenantId, null, trabajadorUnico, cancellationToken, cotejarIdentidad))
-                asignadas[(tenantId, a.TrabajadorId, a.ContratoAccesoId, a.CentroId)] = a;
+        {
+            foreach (var a in await contratosContext.ListarAsignacionesConfirmadasAsync(tenantId, null, trabajadorUnico, cancellationToken))
+                asignadas.Add((tenantId, a.TrabajadorId, a.ContratoAccesoId, a.CentroId));
+            if (cotejarIdentidad)
+                foreach (var a in await contratosContext.ListarAsignacionesConfirmadasAsync(tenantId, null, trabajadorUnico, cancellationToken, cotejarIdentidad: true))
+                    cotejos[(tenantId, a.TrabajadorId, a.ContratoAccesoId, a.CentroId)] = a;
+        }
 
         var aceptadas = (await evidenciasContext.EvidenciasInbound
                 .Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
                 .Where(e => tenantIds.Contains(e.TenantOrigenId) && trabajadorIds.Contains(e.TrabajadorOrigenId))
-                .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
                 .Select(e => new { e.TenantOrigenId, e.TrabajadorOrigenId, e.ContratoAccesoId })
+                .Distinct()
                 .ToListAsync(cancellationToken))
             .Where(e => e.TrabajadorOrigenId is { } t && pares.Contains((e.TenantOrigenId, t)))
             .Select(e => (Par: (e.TenantOrigenId, e.TrabajadorOrigenId!.Value), e.ContratoAccesoId))
@@ -463,7 +479,7 @@ internal static class SujetoAcreditable
             var conAceptada = aceptadas.Where(e => e.Par == par).Select(e => e.ContratoAccesoId).Distinct().ToList();
             var sostenedores = conAceptada
                 .Where(id => contratos.TryGetValue(id, out var c) && c.Vivo
-                             && asignadas.ContainsKey((par.TenantOrigenId, par.TrabajadorOrigenId, id, c.CentroId)))
+                             && asignadas.Contains((par.TenantOrigenId, par.TrabajadorOrigenId, id, c.CentroId)))
                 .ToList();
             var revocar = sostenedores.Count > 0
                 ? sostenedores.Any(enLaCartera.Contains)
@@ -472,12 +488,12 @@ internal static class SujetoAcreditable
             // no basta para emitir ni para regenerar.
             var operativos = sostenedores.Where(id => contratos[id].CentroVigente).ToList();
             var regenerar = operativos.Count > 0 && sostenedores.All(enLaCartera.Contains);
-            // El orden de las Aceptadas es el de LocalizarEnLaFotoAsync. Solo cuenta la última de los contratos visibles.
             var visibles = operativos.Where(enLaCartera.Contains).ToList();
-            var cotejo = visibles.Select(id => asignadas[(par.TenantOrigenId, par.TrabajadorOrigenId, id, contratos[id].CentroId)])
-                .FirstOrDefault();
-            resultado[par] = new AccionesCredencial(visibles, regenerar, revocar,
-                cotejo?.RequiereReemision == true, cotejo?.FaltaValidarDocumento == true);
+            AsignacionIndividualConfirmada? Cotejo(Guid id) =>
+                cotejos.GetValueOrDefault((par.TenantOrigenId, par.TrabajadorOrigenId, id, contratos[id].CentroId));
+            var reemitir = cotejarIdentidad && conAceptada.Any(id => enLaCartera.Contains(id) && Cotejo(id)?.RequiereReemision == true);
+            var faltaValidar = cotejarIdentidad && visibles.Count > 0 && visibles.All(id => Cotejo(id)?.FaltaValidarDocumento != false);
+            resultado[par] = new AccionesCredencial(visibles, regenerar, revocar, reemitir, faltaValidar);
         }
 
         return resultado;
@@ -515,8 +531,8 @@ internal static class SujetoAcreditable
 /// Un contrato de la cartera la sostiene o, si ya no la sostiene ninguno del Tenant TCE, uno de la cartera tiene una evidencia
 /// Aceptada del Trabajador.
 /// </param>
-/// <param name="RequiereReemision">La credencial Emitida no coincide con la ficha actual del Trabajador.</param>
-/// <param name="FaltaValidarDocumento">La evidencia elegida para emitir o regenerar conserva otro documento.</param>
+/// <param name="RequiereReemision">La credencial Emitida ya no permite entrar. Sin ficha vigente del Trabajador solo cabe revocarla.</param>
+/// <param name="FaltaValidarDocumento">Ninguna evidencia Aceptada de los contratos visibles y operativos coincide.</param>
 internal sealed record AccionesCredencial(
     IReadOnlyList<Guid> SostenedoresEnLaCartera, bool Regenerar, bool Revocar,
     bool RequiereReemision = false, bool FaltaValidarDocumento = false)

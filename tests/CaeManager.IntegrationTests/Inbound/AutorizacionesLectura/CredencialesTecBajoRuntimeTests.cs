@@ -223,7 +223,9 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         var filas = await LeerAsignaciones(lectura, _tce.Id, _centroSinFin, cotejar: true, todosLosTrabajadores: true);
         filas.Select(a => a.TrabajadorId).Should().BeEquivalentTo([_conCarne, _revocado, _reemitido, _credencialEliminada, _sinEvidencia]);
-        filas.Should().OnlyContain(a => a.CentroId == _centroSinFin && a.ContratoAccesoId == _contratoSinFin && !a.RequiereReemision);
+        filas.Should().OnlyContain(a => a.CentroId == _centroSinFin && a.ContratoAccesoId == _contratoSinFin);
+        filas.Where(a => a.RequiereReemision).Select(a => a.TrabajadorId).Should().Equal([_sinEvidencia],
+            "también difieren la credencial revocada y la eliminada, pero ninguna cuenta");
         filas.Single(a => !a.FaltaValidarDocumento).TrabajadorId.Should().Be(_conCarne);
     }
 
@@ -604,23 +606,67 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             .OrderBy(r => r.OcurridoEnUtc).Select(r => r.Tipo).ToListAsync()).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
     }
 
-    [Fact]
-    public async Task La_credencial_de_un_Trabajador_anonimizado_o_eliminado_no_sale_y_la_del_vivo_si()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_ficha_vigente_se_conserva_la_denegacion_pero_no_se_emite_ni_se_muestra_el_carne(bool anonimizar)
     {
         var antes = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.TrabajadorOrigenId).ToList();
         antes.Should().Contain([_conCarne, _revocado, _reemitido], "control de partida");
 
         await using (var contexto = Contexto(_tec.Id))
         {
-            (await contexto.Trabajadores.SingleAsync(t => t.Id == _conCarne)).Anonimizar(DateTime.UtcNow);
-            (await contexto.Trabajadores.SingleAsync(t => t.Id == _revocado)).MarcarComoEliminado(_usuarioTec);
+            var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == _conCarne);
+            if (anonimizar)
+                trabajador.Anonimizar(DateTime.UtcNow);
+            else
+                trabajador.MarcarComoEliminado(_usuarioTec);
+            foreach (var id in new[] { _revocado, _credencialEliminada, _sinEvidencia })
+                (await contexto.Trabajadores.SingleAsync(t => t.Id == id)).MarcarComoEliminado(_usuarioTec);
             await contexto.SaveChangesAsync();
         }
 
         var despues = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.TrabajadorOrigenId).ToList();
-        despues.Should().NotContain(_conCarne, "el Trabajador está anonimizado");
+        despues.Should().NotContain(_conCarne);
         despues.Should().NotContain(_revocado, "el Trabajador está eliminado");
         despues.Should().Contain(_reemitido, "control: la credencial de un Trabajador vivo del mismo Tenant TEC sigue saliendo");
+
+        (await LeerAsignaciones(_tce.Id)).Should().BeEmpty("la denegación no autoriza acciones");
+        // El control conserva una credencial Emitida y la asignación confirmada, pero pierde la ficha y su única evidencia Aceptada.
+        await using var destino = Contexto(_tce.Id);
+        var rechazada = await destino.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == _reemitido);
+        rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _gestorTce, Despues);
+        await destino.SaveChangesAsync();
+        await using var tec = Contexto(_tec.Id);
+        (await tec.Trabajadores.SingleAsync(t => t.Id == _reemitido)).MarcarComoEliminado(_usuarioTec);
+        await tec.SaveChangesAsync();
+
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using (var lectura = await conexion.BeginTransactionAsync())
+        {
+            var conCotejo = await LeerAsignaciones(lectura, _tce.Id, cotejar: true, todosLosTrabajadores: true);
+            conCotejo.Should().BeEquivalentTo([
+                new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin, true, true),
+                new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin, true, true)],
+                "sin ficha vigente solo se deniega una credencial Emitida y no eliminada con evidencia Aceptada");
+        }
+        (await LeerAsignaciones(_otroTec.Id, cotejar: true)).Should().BeEmpty();
+
+        var evidencia = await destino.EvidenciasInbound.SingleAsync(e => e.ContratoAccesoId == _contratoSinFin && e.TrabajadorOrigenId == _conCarne);
+        await using var escritura = await conexion.BeginTransactionAsync();
+        (await LeerAsignaciones(escritura, _tce.Id, evidenciaParaEmitir: evidencia.Id)).Should().BeEmpty();
+        await escritura.RollbackAsync();
+
+        var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == _conCarne
+            && a.ContratoAccesoId == _contratoConFin);
+        asignacion.Retirar(_usuarioTec, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        (await LeerAsignaciones(_tce.Id, _centroConFin, cotejar: true)).Should().BeEmpty();
+        await AlterarComoPropietarioAsync(
+            """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @contrato""",
+            _contratoSinFin);
+        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().BeEmpty();
     }
 
     [Fact]

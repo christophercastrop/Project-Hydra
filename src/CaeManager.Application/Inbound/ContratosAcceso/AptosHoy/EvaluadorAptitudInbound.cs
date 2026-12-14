@@ -25,7 +25,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// el orden de la evaluación: primero los de la Empresa contratista. Los que revelan salud ya van con la causa
 /// <see cref="CausaNoAptitudInbound.NoAcreditado"/> y sin fecha, como el requisito citado en <paramref name="Dto"/>.
 /// </param>
-/// <param name="RequiereReemision">La credencial Emitida no coincide con el documento de la ficha del Trabajador.</param>
+/// <param name="RequiereReemision">El documento de la credencial Emitida no coincide o falta una ficha vigente del Trabajador.</param>
 internal sealed record AptitudTrabajadorEvaluada(
     AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente,
     IReadOnlyList<RequisitoPendienteEvaluado> Pendientes, bool RequiereReemision = false);
@@ -265,7 +265,14 @@ internal sealed class EvaluadorAptitudInbound(
             var dto = par.Value.Dto with { EmpresasContratistaIds = empresasPorTrabajador[par.Key] };
             var reemitir = reemisiones.Contains((reciente.Identidad.TenantOrigenId, par.Key, dto.ContratoAccesoId));
             if (reemitir && dto.Estado != EstadoAptitudInbound.NoApto)
-                dto = dto with { Estado = EstadoAptitudInbound.NoApto, Requisito = null, SujetoDelRequisito = null, FechaVencimiento = null };
+                dto = dto with
+                {
+                    Estado = EstadoAptitudInbound.NoApto,
+                    Causa = CausaNoAptitudInbound.RequiereReemision,
+                    Requisito = null,
+                    SujetoDelRequisito = null,
+                    FechaVencimiento = null,
+                };
             return new AptitudTrabajadorEvaluada(dto, par.Value.ContratoOrigenAjenoId, reciente.Contrato, reciente.Identidad,
                 par.Value.Pendientes, reemitir);
         }).ToList();

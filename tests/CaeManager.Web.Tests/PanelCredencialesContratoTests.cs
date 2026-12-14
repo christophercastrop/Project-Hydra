@@ -547,13 +547,18 @@ public class PanelCredencialesContratoTests : BunitContext
             Fila(Ivan, "Iván Sanz", null, null, emitir: false) with { FaltaValidarDocumento = true },
             Fila(Sara, "Sara Lahoz", EstadoAptitudInbound.NoApto, Emitida(CredencialSara, 1), regenerar: false)
                 with { RequiereReemision = true, FaltaValidarDocumento = true },
+            Fila(Jorge, "Jorge Ibáñez", EstadoAptitudInbound.NoApto, Emitida(Guid.NewGuid(), 1), regenerar: false)
+                with { RequiereReemision = true },
         ]);
 
         var cut = Panel();
         FilaDe(cut, Ivan).TextContent.Should().Contain("validar una evidencia").And.NotContain("asignación");
         FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        const string aviso = "La credencial de acceso ya no permite entrar. Emite otra o revócala.";
+        // Sin ficha vigente se muestra el mismo aviso, sin pedir una validación que no permitiría regenerar.
+        FilaDe(cut, Jorge).TextContent.Should().Contain(aviso).And.NotContain("documento").And.NotContain("baja");
         var sara = FilaDe(cut, Sara);
-        sara.TextContent.Should().Contain("Requiere reemisión").And.Contain("documento de identidad actual del Trabajador");
+        sara.TextContent.Should().Contain(aviso).And.Contain("documento de identidad actual del Trabajador");
         await sara.QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
         var acciones = cut.FindAll("[role=menuitem]");
         acciones.Single(i => i.TextContent.Contains("Regenerar")).HasAttribute("disabled").Should().BeTrue();
