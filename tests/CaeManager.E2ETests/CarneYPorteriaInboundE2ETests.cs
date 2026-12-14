@@ -1,11 +1,11 @@
+using System.Globalization;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
 namespace CaeManager.E2ETests;
 
-// La clase tiene su propia base temporal. Corregir la identidad y cambiar de serie en la colección
-// del recorrido de Zaragoza dejaría sin su carné a la Trabajadora que usan las demás pruebas.
-public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixture) : IClassFixture<WebAppFixtureAccesoFisico>
+[Collection("AppCollectionAccesoFisico")]
+public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixture)
 {
     private const string Zaragoza = "Plataforma logística Zaragoza Norte";
     private const string Teruel = "Centro de cross-docking Teruel";
@@ -32,20 +32,39 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         }
     }
 
-    [Fact]
-    public Task El_nombre_conserva_el_carne_y_el_cambio_de_documento_exige_validar_y_regenerar() =>
+    private Task ConIdentidadDeLauraAsync(Func<string, string, string, int, Task> recorrido) =>
         SinDatosSensiblesAsync(async () =>
         {
-            // Solo se localizan las fichas de la siembra inicial. Todas las decisiones se observan en la interfaz.
+            // La otra prueba de regeneración puede haber avanzado ya la serie de Laura.
             var datos = await fixture.LeerValorSqlAsync(
                 """
-                SELECT concat_ws('|', e."ContratoAccesoId", e."TrabajadorOrigenId", e."DocumentoOrigenId")
+                SELECT concat_ws('|', c."Id", e."TrabajadorOrigenId", e."DocumentoOrigenId", e."Id", cr."Id", cr."Serie")
                   FROM "EvidenciasInbound" e JOIN "TiposDocumento" t ON t."Id" = e."TipoDocumentoId"
-                 WHERE e."SujetoNombre" = @nombre AND t."Nombre" = @tipo
-                """, ("nombre", NombreInicial), ("tipo", Formacion));
-            var ids = datos.Split('|');
-            var (contrato, trabajadora, original) = (ids[0], ids[1], ids[2]);
+                  JOIN "ContratosAcceso" c ON c."Id" = e."ContratoAccesoId"
+                  JOIN "Centros" z ON z."Id" = c."CentroId"
+                  JOIN "CredencialesAcceso" cr ON cr."TenantId" = e."TenantId" AND cr."TenantOrigenId" = e."TenantOrigenId"
+                       AND cr."TrabajadorOrigenId" = e."TrabajadorOrigenId" AND cr."Estado" = 'Emitida'
+                 WHERE e."SujetoNombre" = @nombre AND t."Nombre" = @tipo AND z."Nombre" = @centro
+                   AND c."Estado" = 'Activo' AND c."FechaCierreReal" IS NULL AND e."Estado" = 'Aceptada'
+                """, ("nombre", NombreInicial), ("tipo", Formacion), ("centro", Zaragoza));
+            if (datos.Split('|') is not [var contrato, var trabajadora, var original, var evidencia, var credencial, var serie])
+                throw new InvalidOperationException();
+            try
+            {
+                await recorrido(contrato, trabajadora, original, int.Parse(serie, CultureInfo.InvariantCulture));
+            }
+            finally
+            {
+                // La última evidencia aceptada determina la identidad de la próxima regeneración.
+                // Restauramos también su instantánea y la del carné sin reactivar una serie anterior.
+                await RestaurarIdentidadAsync(evidencia, credencial);
+            }
+        });
 
+    [Fact]
+    public Task El_nombre_conserva_el_carne_y_el_cambio_de_documento_exige_validar_y_regenerar() =>
+        ConIdentidadDeLauraAsync(async (contrato, trabajadora, original, serie) =>
+        {
             await using var contextoTec = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
             await using var contextoTce = await fixture.Browser.NewContextAsync();
             await using var contextoPorteria = await fixture.Browser.NewContextAsync();
@@ -78,7 +97,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             var fila = gestora.Locator($"[data-pieza=credenciales-contrato] tr[data-trabajador='{trabajadora}']");
             var estado = fila.Locator("[data-pieza=estado-credencial]");
             await AbrirTrabajadoresAsync(gestora, contrato);
-            await Expect(estado).ToContainTextAsync("Emitida · serie 1", new() { Timeout = EsperaMs });
+            await Expect(estado).ToHaveTextAsync($"Emitida · serie {serie}", new() { Timeout = EsperaMs });
             await Expect(estado).Not.ToContainTextAsync(Reemision);
 
             _paso = "Corregir el documento de identidad en el Tenant TEC";
@@ -117,7 +136,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Expect(estado).ToContainTextAsync(Reemision);
             await Ayudas.PulsarAccionDeMenuAsync(menu, Regenerar);
             await Boton(gestora.GetByRole(AriaRole.Dialog), Regenerar).ClickAsync();
-            await Expect(estado).ToContainTextAsync("Emitida · serie 2", new() { Timeout = EsperaMs });
+            await Expect(estado).ToHaveTextAsync($"Emitida · serie {serie + 1}", new() { Timeout = EsperaMs });
             await Expect(estado).Not.ToContainTextAsync(Reemision);
 
             _paso = "Descargar el nuevo carné y comprobar la entrada en Zaragoza";
@@ -128,10 +147,37 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0);
         });
 
+    private async Task RestaurarIdentidadAsync(string evidenciaInicial, string credencial)
+    {
+        var filas = await fixture.EjecutarSqlAsync(
+            """
+            WITH inicial AS (
+                SELECT * FROM "EvidenciasInbound" WHERE "Id" = CAST(@evidencia AS uuid)
+            ), ficha AS (
+                UPDATE "Trabajadores" t SET "Nombre" = 'Laura', "Dni" = i."SujetoDocumentoIdentidad"
+                  FROM inicial i WHERE t."Id" = i."TrabajadorOrigenId" AND t."TenantId" = i."TenantOrigenId"
+                RETURNING t."Id"
+            ), renovacion AS (
+                UPDATE "EvidenciasInbound" e
+                   SET "SujetoNombre" = i."SujetoNombre", "SujetoDocumentoIdentidad" = i."SujetoDocumentoIdentidad"
+                  FROM inicial i WHERE e."ContratoAccesoId" = i."ContratoAccesoId" AND e."TrabajadorOrigenId" = i."TrabajadorOrigenId"
+                   AND e."TipoDocumentoId" = i."TipoDocumentoId" AND e."SujetoNombre" = @corregido
+            )
+            UPDATE "CredencialesAcceso" cr
+               SET "SujetoNombre" = i."SujetoNombre", "SujetoDocumentoIdentidad" = i."SujetoDocumentoIdentidad"
+              FROM inicial i JOIN ficha f ON f."Id" = i."TrabajadorOrigenId"
+             WHERE cr."Id" = CAST(@credencial AS uuid) AND cr."TrabajadorOrigenId" = f."Id"
+            """, ("evidencia", evidenciaInicial), ("credencial", credencial), ("corregido", NombreCorregido));
+        Assert.Equal(1, filas);
+    }
+
     private async Task<ILocator> CarneAsync(IPage tec, string nombre)
     {
         await AbrirAsync(tec, "inbound/credenciales");
-        var fila = tec.Locator("tr[data-credencial]").Filter(new() { HasText = nombre });
+        var fila = tec.Locator("tr[data-credencial]").Filter(new()
+        {
+            Has = tec.GetByRole(AriaRole.Cell, new() { Name = $"{nombre} Montajes Moncayo S.L.", Exact = true }),
+        });
         await Expect(fila).ToContainTextAsync(Zaragoza, new() { Timeout = EsperaMs });
         return fila;
     }
@@ -199,7 +245,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         var sinAgrupar = gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true });
         await sinAgrupar.ClickAsync();
         var fila = gestora.GetByRole(AriaRole.Row, new() { Name = Formacion })
-            .Filter(new() { HasText = NombreCorregido })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = NombreCorregido, Exact = true }) })
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
@@ -241,14 +287,16 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await porteria.Locator("#password-nueva").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
             await porteria.Locator("#password-confirmar").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
             await porteria.Locator("button[type=submit]").ClickAsync();
-            await Expect(porteria.GetByText("Contraseña actualizada")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Expect(porteria.GetByRole(AriaRole.Heading, new() { Name = "Contraseña actualizada", Exact = true }))
+                .ToBeVisibleAsync(new() { Timeout = EsperaMs });
             await Ayudas.IniciarSesionAsync(porteria, fixture.BaseUrl, correo, Ayudas.ContrasenaUsuariosPrueba);
             await AbrirAsync(porteria, "inbound/control-acceso");
-            var terminos = porteria.GetByRole(AriaRole.Dialog).Filter(new() { HasText = "Términos y Condiciones" });
+            var terminos = porteria.GetByRole(AriaRole.Dialog, new() { Name = "Términos y Condiciones", Exact = true });
             await terminos.GetByRole(AriaRole.Checkbox).CheckAsync();
             await Boton(terminos, "Aceptar y continuar").ClickAsync();
             await Expect(terminos).ToBeHiddenAsync();
-            await Expect(porteria.GetByText("Todavía no tienes ningún Centro asignado")).ToBeVisibleAsync();
+            await Expect(porteria.GetByRole(AriaRole.Heading, new() { Name = "Todavía no tienes ningún Centro asignado", Exact = true }))
+                .ToBeVisibleAsync();
 
             _paso = "Asignar solo el Centro de Trabajo de Teruel";
             var dialogo = administracion.GetByRole(AriaRole.Dialog);
