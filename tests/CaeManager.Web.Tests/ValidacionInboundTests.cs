@@ -36,7 +36,7 @@ public class ValidacionInboundTests : BunitContext
     private static DocumentoPorValidar Fila(Guid id, string requerimiento, string titular, string empresa, ResultadoLectura lectura, int afectados = 0,
         string? exclusion = null, string[]? centros = null) =>
         new(id, requerimiento, EntidadValidable.Trabajador, titular, "12345678Z", empresa, "Contratista", centros ?? ["Planta Norte"],
-            DateTime.UtcNow.AddHours(-30), lectura, afectados, exclusion);
+            DateTime.UtcNow.AddHours(-30), new DateOnly(2026, 1, 10), new DateOnly(2027, 1, 10), lectura, afectados, exclusion);
 
     private static ColaValidacion Cola(params DocumentoPorValidar[] documentos) => new(documentos, HechosHoy: 4, TopeLote: 25, MuestraUnoDeCada: 5);
 
@@ -321,6 +321,58 @@ public class ValidacionInboundTests : BunitContext
         cut.Markup.Should().Contain("Deshacer (10 s)");
         cut.Markup.Should().NotContain("aviso a la Empresa contratista",
             "el aviso diferido es de B-31 y hasta entonces la pantalla no lo promete (DECISION_LOG 2026-12-12)");
+    }
+
+    [Fact]
+    public async Task Sin_avance_al_vencer_Deshacer_se_explica_la_decision_hasta_pasar_al_siguiente_documento()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
+        Services.GetRequiredService<ColaEnCursoValidacion>().Fijar([IdA, IdB]);
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var inicio = navegacion.Uri;
+        var cut = RenderDetalle(IdA);
+        cut.Markup.Should().NotContain("Hoy llevas");
+        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        Pulsar(cut, "Validar");
+        cut.Markup.Should().Contain("Deshacer (10 s)").And.NotContain("Decisión registrada");
+
+        var aviso = cut.FindComponent<AvisoDeshacer>().Instance;
+        await cut.InvokeAsync(() => aviso.OnVencido.InvokeAsync());
+
+        navegacion.Uri.Should().Be(inicio);
+        cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
+        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("Decisión registrada")
+            .And.Contain("se aplicará la próxima vez que se consulte la cola");
+        cut.Find(".vd-acciones a[href='/inbound/validacion']").TextContent.Trim().Should().Be("Volver a Documentos por validar");
+        cut.FindAll(".vd-botones button").Should().HaveCount(3).And.OnlyContain(b => b.HasAttribute("disabled"));
+        cut.Markup.Should().NotContain("Hoy llevas");
+
+        Pulsar(cut, "Siguiente (J)");
+        navegacion.Uri.Should().EndWith(IdB.ToString());
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdB));
+        cut.Render(p => p.Add(x => x.Id, IdB));
+        cut.Markup.Should().NotContain("Decisión registrada");
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Deshacer_sin_avance_rehabilita_la_decision_sin_dejar_el_aviso_de_registro()
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
+        var cut = RenderDetalle(IdA);
+        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        Pulsar(cut, "Validar");
+        await cut.FindComponent<AvisoDeshacer>().Find("button").ClickAsync(new());
+
+        _servicio.Llamadas.Should().ContainSingle(l => l == "deshacer");
+        cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
+        cut.Markup.Should().NotContain("Decisión registrada");
+        cut.FindAll(".vd-botones button").Should().HaveCount(3).And.OnlyContain(b => !b.HasAttribute("disabled"));
     }
 
     [Fact]
@@ -623,7 +675,7 @@ public class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
-    public void Un_veredicto_que_vuelve_estando_ya_en_otro_documento_no_toca_el_estado_de_ese_otro()
+    public async Task Un_veredicto_que_vuelve_estando_ya_en_otro_documento_no_toca_el_estado_de_ese_otro()
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
             Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
@@ -638,7 +690,10 @@ public class ValidacionInboundTests : BunitContext
         cut.Render(p => p.Add(x => x.Id, IdB));
         _servicio.Pendiente.SetResult(RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado)));
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Deshacer (10 s)"));
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Deshacer (10 s)"));
+        var aviso = cut.FindComponent<AvisoDeshacer>().Instance;
+        await cut.InvokeAsync(() => aviso.OnVencido.InvokeAsync());
+        cut.Markup.Should().NotContain("Decisión registrada");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse("B sigue pendiente: el veredicto era de A");
     }
 

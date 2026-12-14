@@ -58,6 +58,7 @@ public partial class ValidacionDocumento : IDisposable
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
+    private bool _plazoDeshacerVencido;
     private bool _enviando;
 
     private ModoVeredicto _modo;
@@ -86,8 +87,6 @@ public partial class ValidacionDocumento : IDisposable
     private Guid? AnteriorId => Vecino(-1);
 
     private Guid? SiguienteId => Vecino(1);
-
-    private int HechosHoy => (_cola?.HechosHoy ?? 0) + _resueltos.Count;
 
     private CancellationTokenSource? _lectura;
     private bool _errorSelector;
@@ -309,6 +308,7 @@ public partial class ValidacionDocumento : IDisposable
         _error = false;
         _terminado = false;
         _resuelto = false;
+        _plazoDeshacerVencido = false;
         _doc = null;
         ReiniciarFormulario();
         try
@@ -637,7 +637,11 @@ public partial class ValidacionDocumento : IDisposable
         }
     }
 
-    private void CerrarAviso() => _veredicto = null;
+    private void CerrarAviso()
+    {
+        _plazoDeshacerVencido = _resuelto && _veredictoDocumentoId == Id;
+        _veredicto = null;
+    }
 
     private async Task ManejarAtajoAsync(string tecla)
     {

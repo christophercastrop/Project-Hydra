@@ -137,6 +137,10 @@
                                         {
                                             <div class="dpv-mut dpv-pequeno">@documento.Requerimiento</div>
                                         }
+                                        <div class="dpv-mut dpv-pequeno">
+                                            @TextosValidacion["Emision"] @LogicaValidacionInbound.TextoFecha(documento.Emision) ·
+                                            @TextosValidacion["Vencimiento"] @(documento.Vencimiento is null ? TextosValidacion["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(documento.Vencimiento))
+                                        </div>
                                         <a class="dpv-titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault>@documento.Titular</a>
                                         <div class="dpv-mut dpv-pequeno">@documento.Identificador</div>
                                         @if (documento.Propio)

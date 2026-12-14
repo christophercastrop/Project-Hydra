@@ -72,6 +72,8 @@ public sealed record DocumentoPorValidar(
     string RolEmpresaContratista,
     IReadOnlyList<string> Centros,
     DateTime SubidoUtc,
+    DateOnly Emision,
+    DateOnly? Vencimiento,
     ResultadoLectura Lectura,
     int DatosAfectados,
     string? ExclusionLote = null,
