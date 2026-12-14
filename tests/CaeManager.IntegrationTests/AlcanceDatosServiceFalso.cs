@@ -44,6 +44,10 @@ public class AlcanceDatosServiceFalso(
     public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(clienteIds);
 
+    public Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+        EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+        ObtenerClienteIdsVisiblesAsync(cancellationToken);
+
     /// <summary>Por defecto true — solo el test que simule a un usuario de portal (rol Cliente) pasa <paramref name="ladoDeGestion"/> en false.</summary>
     public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => Task.FromResult(ladoDeGestion);
 

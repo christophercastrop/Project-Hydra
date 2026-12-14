@@ -38,6 +38,10 @@ public sealed class AlcanceMemoizadoRevocableFalso(IAlcanceDatosService inicial,
     public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Actual.ObtenerClienteIdsVisiblesAsync(cancellationToken);
 
+    public Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+        EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+        Actual.ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(equipo, cancellationToken);
+
     public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) =>
         Actual.OperaDesdeElLadoDeGestionAsync(cancellationToken);
 
