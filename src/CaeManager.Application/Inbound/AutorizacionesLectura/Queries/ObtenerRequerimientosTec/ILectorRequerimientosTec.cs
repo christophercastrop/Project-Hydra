@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 
@@ -99,6 +100,8 @@ public interface ILectorRequerimientosTec
 /// ordenados. Solo texto («también vale», decisión del 2026-12-03): no cuentan para el estado del requerimiento. Vacío en un
 /// nivel incluido.
 /// </param>
+/// <param name="TratamientoReingreso">Tratamiento efectivo, incluido el corte heredado al conservar. Nulo equivale a conservar.</param>
+/// <param name="ReingresoEnUtc">Instante del corte efectivo o, si no hay corte, de la elección de conservar.</param>
 public sealed record RequisitoTecDto(
     Guid ContratoAccesoId,
     string TenantTceNombre,
@@ -121,7 +124,9 @@ public sealed record RequisitoTecDto(
     string? ModoVigenciaAdicional = null,
     int? VigenciaMesesAdicional = null,
     IReadOnlyList<Guid>? NoAplicaSujetoIds = null,
-    IReadOnlyList<string>? TiposEquivalentesNombres = null)
+    IReadOnlyList<string>? TiposEquivalentesNombres = null,
+    TratamientoRequisitosReingreso? TratamientoReingreso = null,
+    DateTime? ReingresoEnUtc = null)
 {
     /// <summary>
     /// La capa con que la base marca el nivel que añade un ajuste «Incluir» del contrato de acceso: la pantalla lo enseña como

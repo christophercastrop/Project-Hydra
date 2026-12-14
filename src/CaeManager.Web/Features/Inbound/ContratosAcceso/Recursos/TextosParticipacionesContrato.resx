@@ -63,6 +63,24 @@
   <data name="MensajeAnadir" xml:space="preserve">
     <value>Elige la Empresa contratista y la fecha de alta. La vinculación del contrato por CIF se mantiene sin cambios.</value>
   </data>
+  <data name="RequisitosAnteriores" xml:space="preserve">
+    <value>Requisitos de la Participación anterior</value>
+  </data>
+  <data name="Conservar" xml:space="preserve">
+    <value>Conservar la vigencia original. La documentación validada mantiene su fecha de vencimiento. Los documentos caducados siguen caducados. Lo rechazado o limpiado en una reincorporación anterior sigue sin contar, salvo que esa reincorporación se anulara.</value>
+  </data>
+  <data name="Rechazar" xml:space="preserve">
+    <value>Rechazar todos los requisitos anteriores. Figurarán como rechazados hasta que se valide la nueva documentación.</value>
+  </data>
+  <data name="Limpiar" xml:space="preserve">
+    <value>Limpiar los requisitos anteriores. La Empresa contratista deberá aportar la documentación desde cero. Los requisitos quedarán pendientes hasta que se valide.</value>
+  </data>
+  <data name="EfectoReingreso" xml:space="preserve">
+    <value>Al rechazar o limpiar, solo cuentan los documentos que se suban y validen después de la reincorporación. Al conservar, sigue sin contar lo que se rechazó o limpió en una reincorporación anterior, salvo que se anulara. Un «No apto» vigente siempre bloquea el acceso.</value>
+  </data>
+  <data name="ElegirTratamiento" xml:space="preserve">
+    <value>Elige qué hacer con los requisitos de la Participación anterior.</value>
+  </data>
   <data name="MensajeRetirar" xml:space="preserve">
     <value>{0} · Alta del {1}. La Participación dejará de contar el mismo día de la retirada.</value>
   </data>

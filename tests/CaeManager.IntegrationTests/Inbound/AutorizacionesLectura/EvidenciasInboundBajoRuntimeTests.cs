@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Domain.AltaAutonoma;
@@ -66,7 +67,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly byte[] ContenidoOriginal = "%PDF formación PRL de Ana"u8.ToArray();
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    public EvidenciasInboundBajoRuntimeTests() : this(BaseDatosPostgresDePruebas.CadenaConexionUnica()) { }
+
+    private EvidenciasInboundBajoRuntimeTests(string cadena) => _cadena = cadena;
+
+    private readonly string _cadena;
     private readonly string _rutaArchivos = Path.Combine(Path.GetTempPath(), $"caemanager-evidencias-{Guid.NewGuid():N}");
     private readonly IDataProtectionProvider _proteccion = new EphemeralDataProtectionProvider();
     private readonly Tenant _lector = new("Tenant del Cliente empresarial");
@@ -230,6 +235,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                      "TenantId", "TenantOrigenId", "DocumentoOrigenId", "AutorizacionId", "ContratoAccesoId", "TipoDocumentoId",
                      "SujetoNombre", "SujetoDocumentoIdentidad", "ArchivoUrl", "HuellaSha256", "SoloConclusionAptitud",
                      "ConclusionAptitud", "FechaEmision", "FechaVencimiento", "EstaEliminado", "EliminadoEnUtc",
+                     "SubidoEnUtc", "EsRevalidacionPorCorte",
                  })
             (await Columna("cae_app_runtime", columna)).Should().BeFalse($"{columna}: la copia y su procedencia no se reescriben");
 
@@ -247,6 +253,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                      "DELETE FROM \"EvidenciasInbound\"",
                      "UPDATE \"EvidenciasInbound\" SET \"SujetoNombre\" = 'Otra persona'",
                      "UPDATE \"EvidenciasInbound\" SET \"ArchivoUrl\" = NULL, \"HuellaSha256\" = NULL",
+                     "UPDATE \"EvidenciasInbound\" SET \"EsRevalidacionPorCorte\" = true",
+                     "UPDATE \"EvidenciasInbound\" SET \"SubidoEnUtc\" = pg_catalog.clock_timestamp()",
                  })
         {
             (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(sentencia)).Should().ThrowAsync<PostgresException>())
@@ -375,6 +383,115 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await EjecutarComoPropietarioAsync(
                 $"UPDATE \"EvidenciasInbound\" SET \"SujetoDocumentoIdentidad\" = 'PAB123456' WHERE \"Id\" = '{medica}'"))
             .Should().BeNull("control: cualquier documento de identidad no vacío, un pasaporte también");
+    }
+
+    [Fact]
+    public async Task La_marca_de_revalidacion_no_permite_duplicar_una_evidencia_ordinaria()
+    {
+        await RegistrarAsync(_formacion, _tipoFormacionX);
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var ahora = DateTime.UtcNow;
+        db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+            new(_contrato.Id, _contratista.Id, _formacion, _autorizacion), _tipoFormacionX,
+            new(_ana, "Ana Pérez", "12345678Z"), Vistas(_formacion).Emision, Vistas(_formacion).Vencimiento,
+            false, null, new($"{_lector.Id:N}/otra.pdf", new string('b', 64)), _usuarioLector, ahora, ahora, ahora.AddDays(-1)));
+
+        var error = (await FluentActions.Awaiting(() => db.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>())
+            .Which.InnerException.Should().BeOfType<PostgresException>().Subject;
+        (error.SqlState, error.ConstraintName).Should().Be(
+            (PostgresErrorCodes.CheckViolation, "TR_EvidenciasInbound_RevalidacionPorCorte"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_evidencia_de_la_version_anterior_solo_se_recupera_si_el_original_supera_el_corte(bool posterior)
+    {
+        DateTime subida;
+        await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
+            subida = await origen.Documentos.Where(d => d.Id == _formacion).Select(d => d.CreadoEnUtc).SingleAsync();
+        var corte = posterior ? subida.AddDays(-2) : subida;
+        var alta = DiaDeNegocio.De(corte);
+        await using (var db = Contexto(_lector.Id, _usuarioLector))
+        {
+            var contrato = await db.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato.Id);
+            var otra = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380228");
+            db.Empresas.Add(otra);
+            contrato.AnadirParticipacion(otra.Id, _hoy.AddDays(-6));
+            await db.SaveChangesAsync();
+            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, alta.AddDays(-1), _usuarioLector, corte.AddDays(-1));
+            await db.SaveChangesAsync();
+            contrato.AnadirParticipacion(contrato.EmpresaContratistaId, alta, TratamientoRequisitosReingreso.Rechazar, _usuarioLector, corte);
+            await db.SaveChangesAsync();
+
+            // Con ambos originales posteriores al corte, solo la conclusión «No apto» impide recuperar el certificado.
+            if (posterior)
+                (await EnCola()).Should().Contain(_aptitudMarcada);
+
+            // La versión anterior registró las validaciones después del corte, sin la fecha del original.
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                new(_contrato.Id, _contratista.Id, _aptitudMarcada, _autorizacion), _tipoAptitudX,
+                new(_ana, "Ana Pérez", "12345678Z"), Vistas(_aptitudMarcada).Emision, Vistas(_aptitudMarcada).Vencimiento,
+                true, ConclusionAptitud.NoApto, null, _usuarioLector, DateTime.UtcNow));
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                new(_contrato.Id, _contratista.Id, _formacion, _autorizacion), _tipoFormacionX,
+                new(_ana, "Ana Pérez", "12345678Z"), Vistas(_formacion).Emision, Vistas(_formacion).Vencimiento,
+                false, null, new($"{_lector.Id:N}/anterior.pdf", Convert.ToHexString(SHA256.HashData(ContenidoOriginal)).ToLowerInvariant()),
+                _usuarioLector, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        async Task<Guid[]> EnCola()
+        {
+            await using var db = Contexto(_lector.Id, _usuarioLector);
+            var cola = new ObtenerColaValidacionInboundQueryHandler(db, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(db),
+                db, db, db, db, new AutorizacionInboundQuePermite(), db);
+            return (await cola.Handle(new(), CancellationToken.None)).Select(p => p.DocumentoOrigenId).ToArray();
+        }
+
+        async Task<int> VeredictosVisibles()
+        {
+            await using var db = Contexto(_contratista.Id, _usuarioContratista);
+            return (await new LectorVeredictosTecEnBase(db).VeredictosAsync()).Count(v => v.DocumentoOrigenId == _formacion);
+        }
+
+        (await VeredictosVisibles()).Should().Be(0);
+        var pendientes = await EnCola();
+        pendientes.Should().NotContain(_aptitudMarcada);
+        pendientes.Contains(_formacion).Should().Be(posterior);
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion));
+        Guid id;
+        await using (var db = Contexto(_lector.Id, _usuarioLector))
+        {
+            var certificado = new RegistrarVeredictoInboundCommand(_contrato.Id, _aptitudMarcada, _tipoAptitudX, Vistas(_aptitudMarcada));
+            (await RegistroPrevio(db, Alcance()).Handle(certificado, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+            var previo = await RegistroPrevio(db, Alcance()).Handle(comando, CancellationToken.None);
+            if (!posterior)
+            {
+                previo.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
+                return;
+            }
+            previo.EsExitoso.Should().BeTrue();
+            id = previo.Valor;
+        }
+
+        (await EnCola()).Should().BeEmpty();
+        (await VeredictosVisibles()).Should().Be(0);
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        await using (var db = Contexto(_lector.Id, _usuarioLector))
+        {
+            var resultado = await CrearRegistro(db, db).Handle(
+                new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), VeredictoId: id), CancellationToken.None);
+            resultado.EsExitoso.Should().BeTrue();
+            var par = await db.EvidenciasInbound.AsNoTracking().Where(e => e.DocumentoOrigenId == _formacion).ToListAsync();
+            par.Should().HaveCount(2);
+            par.Single(e => !e.EsRevalidacionPorCorte).SubidoEnUtc.Should().BeNull();
+            var nueva = par.Single(e => e.EsRevalidacionPorCorte);
+            nueva.SubidoEnUtc.Should().Be(subida);
+            (await db.VeredictosInbound.AsNoTracking().SingleAsync(v => v.Id == id)).EvidenciaId.Should().Be(nueva.Id);
+        }
+        (await VeredictosVisibles()).Should().Be(1);
+        (await EnCola()).Should().BeEmpty();
     }
 
     [Fact]

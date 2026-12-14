@@ -81,7 +81,7 @@ public partial class RegistrarVeredictoInboundCommandHandler
 
                     if (documento.SubidoPorQuienLee || documento.SoloConclusionAptitud)
                         return denegado;
-                    if (await ErrorDelParAsync(request with { ContratoAccesoId = id }, dentro) is { } error)
+                    if (await ErrorDelParAsync(request with { ContratoAccesoId = id }, documento.SubidoUtc, dentro) is { } error)
                         return Result.Fallo<Guid>(error);
 
                     var elemento = new ElementoLoteValidacionInbound(contrato.TenantId, contrato.CentroId, id,

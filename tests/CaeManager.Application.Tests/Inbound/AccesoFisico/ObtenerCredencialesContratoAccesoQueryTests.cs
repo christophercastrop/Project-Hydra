@@ -53,7 +53,8 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     }
 
     private EvidenciaInbound Evidencia(
-        Guid contratoId, Guid? trabajador, string nombre, Guid? tipoId = null, DateOnly? emision = null, DateOnly? vencimiento = null)
+        Guid contratoId, Guid? trabajador, string nombre, Guid? tipoId = null, DateOnly? emision = null, DateOnly? vencimiento = null,
+        DateTime? subida = null)
     {
         if (trabajador is { } trabajadorId)
             _contratos.SembrarAsignacion(_contratos.ListaContratos.Single(c => c.Id == contratoId), _tenantContratista, trabajadorId);
@@ -62,7 +63,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"), emision ?? new DateOnly(2026, 3, 1),
             emision is null ? new DateOnly(2027, 3, 1) : vencimiento,
             soloConclusionAptitud: false, conclusion: null,
-            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime);
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime, subida);
     }
 
     /// <summary>
@@ -115,6 +116,27 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             autorizacion);
         return (await handler.Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None))
             .ToDictionary(f => f.TrabajadorId, f => f.Estado);
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Conservar, EstadoAptitudInbound.Apto)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar, EstadoAptitudInbound.NoApto)]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar, EstadoAptitudInbound.NoApto)]
+    public async Task El_panel_de_credenciales_aplica_la_eleccion_al_acceso_de_hoy(
+        TratamientoRequisitosReingreso tratamiento, EstadoAptitudInbound esperado)
+    {
+        var hoy = new DateOnly(2026, 11, 18);
+        var corte = Ahora.UtcDateTime.AddHours(-1);
+        var formacion = ConFormacionQueBloquea();
+        _contrato.AnadirParticipacion(Guid.NewGuid(), hoy.AddDays(-2));
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, hoy.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_contrato.EmpresaContratistaId, hoy, tratamiento, _usuario, corte);
+        _evidencias.Add(Evidencia(_contrato.Id, _ana, "Ana Pérez", formacion.Id, subida: corte.AddDays(-2)));
+        _evidencias.Add(Evidencia(_contrato.Id, _luis, "Luis Gómez", formacion.Id, subida: corte.AddMinutes(1)));
+
+        var filas = (await Consultar())!.Trabajadores;
+        filas.Single(t => t.TrabajadorOrigenId == _ana).AccesoHoy.Should().Be(esperado);
+        filas.Single(t => t.TrabajadorOrigenId == _luis).AccesoHoy.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     [Fact]

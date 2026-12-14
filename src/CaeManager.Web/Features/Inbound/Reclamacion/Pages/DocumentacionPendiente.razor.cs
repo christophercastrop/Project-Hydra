@@ -135,6 +135,8 @@ public partial class DocumentacionPendiente
             return Textos["ToleranciaEl", fecha].Value;
         return pendiente.Causa switch
         {
+            CausaNoAptitudInbound.Rechazado => Textos["EstadoRechazado"].Value,
+            CausaNoAptitudInbound.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
             CausaNoAptitudInbound.SinDocumentoValidado => Textos["CausaSinDocumento"].Value,
             CausaNoAptitudInbound.Vencido => fecha is null ? Textos["CausaVencido"].Value : Textos["CausaVencidoEl", fecha].Value,
             CausaNoAptitudInbound.SinFechaDeVencimiento => Textos["CausaSinFecha"].Value,
