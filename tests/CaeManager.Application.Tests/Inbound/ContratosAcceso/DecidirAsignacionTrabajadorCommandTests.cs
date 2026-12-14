@@ -422,7 +422,7 @@ public class DecidirAsignacionTrabajadorCommandTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Si_se_retira_la_unica_cartera_y_se_incorpora_un_miembro_sin_cartera_devuelve_conflicto(bool duranteLaFuncion)
+    public async Task Si_se_retira_la_unica_cartera_y_se_incorpora_un_miembro_sin_cartera_devuelve_no_encontrada(bool duranteLaFuncion)
     {
         var anterior = Guid.NewGuid();
         var visibles = new List<Guid> { _clienteEmpresarial };
@@ -443,7 +443,7 @@ public class DecidirAsignacionTrabajadorCommandTests
 
         var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
 
-        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.CambioDeEquipo);
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
         _decisor.Llamadas.Should().HaveCount(duranteLaFuncion ? 1 : 0);
         _transaccion.Deshechas.Should().Be(1);
         _auditoria.Registros.Should().BeEmpty();

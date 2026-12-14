@@ -112,9 +112,9 @@ public static class DecisionAsignacionTrabajadorErrores
 /// <c>EditarUsuarioCommand</c> y <c>app_conceder_administrador_por_plataforma</c>. Ambas vías toman el exclusivo
 /// de cartera antes de escribir la cuenta. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
 /// de sesión. En ambas relecturas solo aportan Asignaciones de Cartera los miembros actuales del equipo
-/// que quedaron bloqueados. Si la relectura deniega la visibilidad y excluye a algún miembro sin bloquear,
-/// se deshace el intento con <c>CambioDeEquipo</c> aunque ese miembro no aporte ninguna Asignación de Cartera.
-/// Sin miembros excluidos, la misma denegación devuelve <c>NoEncontrada</c>.
+/// que quedaron bloqueados. Si se pierde la visibilidad, el intento se deshace. Solo se indica
+/// <c>CambioDeEquipo</c> si una incorporación permitiría decidir al repetir el intento con el equipo actual.
+/// En otro caso se devuelve <c>NoEncontrada</c>.
 /// Hasta el COMMIT aún puede expirar la Asignación de Cartera interna o cerrarse la Asignación de Operación.
 /// Hoy ninguna vía de producción toma el exclusivo para cerrar la Asignación de Cartera interna del Tenant TCE.
 /// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).
@@ -173,9 +173,20 @@ public class DecidirAsignacionTrabajadorCommandHandler(
                 var equipo = new EquipoBloqueado(bloqueados);
                 if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct, equipo))
                     return null;
-                return equipo.HayIncorporaciones
-                    ? DecisionAsignacionTrabajadorErrores.CambioDeEquipo
-                    : DecisionAsignacionTrabajadorErrores.NoEncontrada;
+                if (!equipo.HayIncorporaciones)
+                    return DecisionAsignacionTrabajadorErrores.NoEncontrada;
+
+                // Esta lectura solo distingue el error. Nunca autoriza el intento ni amplía los bloqueos.
+                try
+                {
+                    return await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct)
+                        ? DecisionAsignacionTrabajadorErrores.CambioDeEquipo
+                        : DecisionAsignacionTrabajadorErrores.NoEncontrada;
+                }
+                finally
+                {
+                    invalidadorAlcance.Invalidar();
+                }
             }
 
             // Una retirada de cartera o un cambio de equipo pudo confirmarse durante la espera.
