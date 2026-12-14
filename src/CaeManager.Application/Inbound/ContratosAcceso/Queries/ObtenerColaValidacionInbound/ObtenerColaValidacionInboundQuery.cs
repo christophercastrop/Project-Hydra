@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
@@ -69,6 +70,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
     ICurrentUserService currentUser,
     ILectorDocumentosInbound lector,
     IEvidenciasInboundQueryContext evidenciasContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
     IEmpresasQueryContext empresasContext,
     ICentrosQueryContext centrosContext,
@@ -125,14 +127,19 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // veredicto de su ventana en la misma transacción, así que la sentencia ve uno de los dos. Con dos lecturas, una
         // materialización confirmada entre ellas dejaría el par sin ninguno y lo devolvería a la cola.
         var hoy = DiaDeNegocio.Hoy();
-        var conVeredictoPorContrato = (await evidenciasContext.EvidenciasInbound
+        var registros = await evidenciasContext.EvidenciasInbound
                 .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-                .Select(ValoradorRequisitoInbound.ConBloqueoDeRevalidacion(hoy, (e, bloquea) => new
+                .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion(hoy, (e, bloquea) => new
                 {
                     e.ContratoAccesoId,
                     e.DocumentoOrigenId,
                     e.TenantOrigenId,
-                    RecuperablePorCorte = e.SubidoEnUtc == null && !bloquea
+                    e.TipoDocumentoId,
+                    e.TrabajadorOrigenId,
+                    e.FechaEmision,
+                    e.FechaVencimiento,
+                    PosibleBloqueo = bloquea,
+                    RecuperablePorCorte = e.SubidoEnUtc == null
                 }))
                 .Concat(veredictosContext.VeredictosInbound
                     .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
@@ -141,10 +148,22 @@ public class ObtenerColaValidacionInboundQueryHandler(
                         v.ContratoAccesoId,
                         v.DocumentoOrigenId,
                         v.TenantOrigenId,
+                        TipoDocumentoId = Guid.Empty,
+                        TrabajadorOrigenId = (Guid?)null,
+                        FechaEmision = default(DateOnly),
+                        FechaVencimiento = (DateOnly?)null,
+                        PosibleBloqueo = false,
                         RecuperablePorCorte = false
                     }))
-                .ToListAsync(cancellationToken))
-            .ToLookup(e => e.ContratoAccesoId);
+                .ToListAsync(cancellationToken);
+        var conVeredictoPorContrato = registros.ToLookup(e => e.ContratoAccesoId);
+        var conCorte = contratos.Where(c => c.Participaciones.Any(p => p.VigenteEn(hoy) && p.CorteRequisitosEnUtc != null))
+            .Select(c => c.Id).ToHashSet();
+        var certificados = registros.Where(e => e.RecuperablePorCorte && e.PosibleBloqueo && conCorte.Contains(e.ContratoAccesoId))
+            .Select(e => new ValoradorRequisitoInbound.Certificado(e.ContratoAccesoId, e.DocumentoOrigenId,
+                e.TipoDocumentoId, e.TrabajadorOrigenId, e.FechaEmision, e.FechaVencimiento)).ToList();
+        var bloqueados = await ValoradorRequisitoInbound.BloqueadosPorVigenciaAsync(
+            contratosContext, plantillasContext, tiposContext, certificados, hoy, cancellationToken);
 
         // SQL autoriza por Tenant TEC distinto. Para presentar la Empresa contratista, todas sus Participaciones
         // vigentes (D3) deben identificar la misma Empresa. Sin acuerdo se conserva cada original sin nombrarla.
@@ -184,7 +203,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
             // del original exige además una subida posterior. Una ventana o la revalidación cierran el par.
             var conVeredicto = conVeredictoPorContrato[contrato.Id]
                 .Where(e => !e.RecuperablePorCorte || e.TenantOrigenId != contrato.TenantContratistaId
-                    || vigentes is not [{ CorteRequisitosEnUtc: not null }])
+                    || bloqueados.Contains((contrato.Id, e.DocumentoOrigenId)) || vigentes is not [{ CorteRequisitosEnUtc: not null }])
                 .Select(e => e.DocumentoOrigenId).ToHashSet();
             var empresa = empresaPorContrato[contrato.Id] is { } id ? empresas.GetValueOrDefault(id) : null;
             var centro = centros.GetValueOrDefault(contrato.CentroId);

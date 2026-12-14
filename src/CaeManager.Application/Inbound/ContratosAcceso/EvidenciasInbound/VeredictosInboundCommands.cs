@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Requisitos;
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Security.Cryptography;
@@ -117,6 +118,7 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
 public partial class RegistrarVeredictoInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
     IContratosAccesoQueryContext contratosContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser,
@@ -159,7 +161,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         if (tenantContratista is not { } tenantOrigen)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.NoEncontrada);
 
-        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
             request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (previo.Cerrado)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.YaRegistrada);
@@ -262,7 +264,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
     // La revalidación tampoco puede solaparse con un veredicto en ventana.
     private async Task<Error?> ErrorDelParAsync(RegistrarVeredictoInboundCommand request, DateTime subida, CancellationToken ct)
     {
-        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
             request.ContratoAccesoId, request.DocumentoOrigenId, ct);
         if (previo.ImpideRegistro(subida))
             return EvidenciaInboundErrores.YaRegistrada;

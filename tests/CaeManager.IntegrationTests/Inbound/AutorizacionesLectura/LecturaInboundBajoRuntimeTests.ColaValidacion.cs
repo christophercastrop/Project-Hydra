@@ -405,7 +405,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         await using var db = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
         var handler = new ObtenerColaValidacionInboundQueryHandler(
             new ContratosDeLaMuestra(db, ids), cartera, usuario, new LectorDocumentosInboundEnBase(db),
-            db, db, db, db, new AutorizacionInboundQuePermite(), db);
+            db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
         return await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
     }
 
@@ -440,7 +440,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             var muestra = new ContratosDeLaMuestra(db, contratos);
             var handler = new ObtenerColaValidacionInboundQueryHandler(
                 muestra, new AlcanceDatosServiceFalso(), usuario, new LectorDocumentosInboundEnBase(db),
-                db, db, db, db, new AutorizacionInboundQuePermite(), db);
+                db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
             var consulta = new ObtenerColaValidacionInboundQuery();
             await handler.Handle(consulta, CancellationToken.None); // Calentamiento fuera de la medida.
             trazas.AddRange(contratos);

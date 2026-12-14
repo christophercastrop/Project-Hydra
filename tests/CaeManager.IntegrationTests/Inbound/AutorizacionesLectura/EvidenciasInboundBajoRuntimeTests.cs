@@ -335,7 +335,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         {
             var almacen = Almacen(_lector.Id);
             var otra = await new RegistrarEvidenciaInboundCommandHandler(
-                    contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+                    contexto, contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
                     new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto,
                     NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
@@ -445,7 +445,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         {
             await using var db = Contexto(_lector.Id, _usuarioLector);
             var cola = new ObtenerColaValidacionInboundQueryHandler(db, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(db),
-                db, db, db, db, new AutorizacionInboundQuePermite(), db);
+                db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
             return (await cola.Handle(new(), CancellationToken.None)).Select(p => p.DocumentoOrigenId).ToArray();
         }
 
@@ -1335,7 +1335,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
             var otra = await new RegistrarEvidenciaInboundCommandHandler(
-                    contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+                    contexto, contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
                     Almacen(_lector.Id), new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance,
                     new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
@@ -1515,7 +1515,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null)
     {
         var almacen = Almacen(_lector.Id);
-        return new(contexto, contexto, contexto, alcance ?? Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+        return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
             new EvidenciaInboundRepository(contexto), unidad, TimeProvider.System, contexto,

@@ -41,7 +41,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
     private RegistrarVeredictoInboundCommandHandler RegistroPrevio(
         CaeManagerDbContext db, IAlcanceDatosService? cartera = null, IUnitOfWork? unidad = null, TimeProvider? reloj = null) =>
-        new(new AutorizacionInboundQuePermite(), db, db, cartera ?? AmbasCarteras(), Usuario(),
+        new(new AutorizacionInboundQuePermite(), db, db, db, cartera ?? AmbasCarteras(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), new LectorDocumentosInboundEnBase(db),
             Originales(), db, db, new VeredictoInboundRepository(db), unidad ?? db, reloj ?? TimeProvider.System,
             SerializarFechas(db, cartera as IInvalidadorAlcance), _lecturaCorrecta, new ProteccionLoteInbound(_proteccion));

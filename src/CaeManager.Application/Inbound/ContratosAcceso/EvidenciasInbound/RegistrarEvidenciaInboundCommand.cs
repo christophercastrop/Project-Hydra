@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Autorizacion;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
@@ -24,17 +25,27 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 
     public static async Task<RegistroDelOriginal> LeerAsync(
         IContratosAccesoQueryContext contratos, IEvidenciasInboundQueryContext evidencias,
+        IPlantillasRequisitosQueryContext plantillas, ITiposDocumentoQueryContext tipos,
         Guid contratoId, Guid documentoId, CancellationToken ct)
     {
         var hoy = DiaDeNegocio.Hoy();
         var registros = await evidencias.EvidenciasInbound
             .Where(e => e.ContratoAccesoId == contratoId && e.DocumentoOrigenId == documentoId)
-            .Select(ValoradorRequisitoInbound.ConBloqueoDeRevalidacion(hoy,
-                (e, bloquea) => new { e.TenantOrigenId, e.SubidoEnUtc, Bloquea = bloquea }))
+            .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion(hoy,
+                (e, bloquea) => new
+                {
+                    e.TenantOrigenId,
+                    e.SubidoEnUtc,
+                    e.TipoDocumentoId,
+                    e.TrabajadorOrigenId,
+                    e.FechaEmision,
+                    e.FechaVencimiento,
+                    PosibleBloqueo = bloquea
+                }))
             .ToListAsync(ct);
         if (registros.Count == 0)
             return default;
-        if (registros is not [{ SubidoEnUtc: null, Bloquea: false } anterior])
+        if (registros is not [{ SubidoEnUtc: null } anterior])
             return new(true, null);
 
         var participaciones = await contratos.ContratosAcceso.AsNoTracking()
@@ -42,7 +53,18 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
             .SelectMany(c => c.Participaciones.Where(p => p.TenantContratistaId == anterior.TenantOrigenId))
             .ToListAsync(ct);
         var vigentes = participaciones.Where(p => p.VigenteEn(hoy)).ToList();
-        return new(true, vigentes is [var unica] ? unica.CorteRequisitosEnUtc : null);
+        if (vigentes is not [{ CorteRequisitosEnUtc: { } corte }])
+            return new(true, null);
+        if (anterior.PosibleBloqueo)
+        {
+            var bloqueados = await ValoradorRequisitoInbound.BloqueadosPorVigenciaAsync(contratos, plantillas, tipos,
+                [new(contratoId, documentoId, anterior.TipoDocumentoId, anterior.TrabajadorOrigenId,
+                    anterior.FechaEmision, anterior.FechaVencimiento)], hoy, ct);
+            if (bloqueados.Count > 0)
+                return new(true, null);
+        }
+
+        return new(true, corte);
     }
 }
 
@@ -140,6 +162,7 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// </summary>
 public class RegistrarEvidenciaInboundCommandHandler(
     IContratosAccesoQueryContext contratosContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
@@ -181,7 +204,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (contrato?.TenantContratistaId is not { } tenantContratista)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
 
-        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+        var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
             request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (previo.Cerrado)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
@@ -326,7 +349,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 {
                     if (listado is null || bloqueado is null)
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
-                    var vigente = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext,
+                    var vigente = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
                         request.ContratoAccesoId, request.DocumentoOrigenId, ct);
                     if (vigente.ImpideRegistro(listado.SubidoUtc))
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);

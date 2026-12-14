@@ -683,9 +683,43 @@ internal static class ValoradorRequisitoInbound
 
     public static bool EsNoApto(EvidenciaInbound evidencia) => NoAptoEnMemoria(evidencia);
 
-    // IN-48: solo impide recuperar el original una conclusión aceptada que no haya vencido.
-    // Sin fecha del certificado se conserva el bloqueo. P3 sigue valorando la evidencia histórica por nivel.
-    public static Expression<Func<EvidenciaInbound, T>> ConBloqueoDeRevalidacion<T>(
+    internal readonly record struct Certificado(
+        Guid ContratoId, Guid OriginalId, Guid TipoId, Guid? TrabajadorId, DateOnly Emision, DateOnly? Vencimiento);
+
+    // IN-48: solo para los «No apto» aceptados sin fecha de subida que aún no han vencido según el Documento.
+    // Se resuelven las capas en lote. Si ningún nivel fija su vigencia, se conserva la del Documento.
+    public static async Task<HashSet<(Guid ContratoId, Guid OriginalId)>> BloqueadosPorVigenciaAsync(
+        IContratosAccesoQueryContext contratos, IPlantillasRequisitosQueryContext plantillas,
+        ITiposDocumentoQueryContext tipos, IReadOnlyList<Certificado> candidatos, DateOnly hoy, CancellationToken ct)
+    {
+        if (candidatos.Count == 0)
+            return [];
+
+        var ids = candidatos.Select(c => c.ContratoId).Distinct().ToList();
+        var porId = await contratos.ContratosAcceso.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var exigencias = await ExigidosAsync(contratos, plantillas, tipos, null, porId.Values.ToList(), hoy, false, ct);
+        var bloqueados = new HashSet<(Guid, Guid)>();
+        foreach (var c in candidatos)
+        {
+            if (porId.TryGetValue(c.ContratoId, out var contrato))
+            {
+                var entidad = c.TrabajadorId.HasValue ? EntidadRequisito.Trabajador : EntidadRequisito.Empresa;
+                var vigencias = exigencias.De(contrato, entidad, c.TrabajadorId)
+                    .SelectMany(r => r.Niveles)
+                    .Where(n => n.Tipos.Contains(c.TipoId) || n.TiposSoloBloqueo?.Contains(c.TipoId) == true)
+                    .SelectMany(n => n.Vigencias).ToList();
+                if (vigencias.Count > 0 && vigencias.All(v => VencimientoDe(v, c.Emision, c.Vencimiento) < hoy))
+                    continue;
+            }
+
+            bloqueados.Add((c.ContratoId, c.OriginalId));
+        }
+
+        return bloqueados;
+    }
+
+    // Prefiltro SQL. La vigencia fija se comprueba después con las exigencias efectivas.
+    public static Expression<Func<EvidenciaInbound, T>> ConPosibleBloqueoDeRevalidacion<T>(
         DateOnly hoy, Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
     {
         var evidencia = NoAptoEnConsulta.Parameters[0];

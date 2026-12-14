@@ -31,7 +31,7 @@ public partial class EvidenciasInboundTests
     private UsuarioFijo Gestor(Guid? id = null) => new(id ?? _gestor);
 
     private RegistrarVeredictoInboundCommandHandler RegistrarVeredicto(TimeProvider? reloj = null, ActorAuditoria? actor = null) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, _tipos, Alcance(_cliente), Gestor(), new ActorFijo(actor ?? SinImpersonacion),
+        new(new AutorizacionInboundQuePermite(), _contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, Alcance(_cliente), Gestor(), new ActorFijo(actor ?? SinImpersonacion),
             _lector, _originales, new EvidenciasQueryContextFalso(_repositorio.Agregadas), new VeredictosQueryContextFalso(_veredictos.Lista),
             _veredictos, _unidad, reloj ?? new RelojFijo(Ahora), _serializacionFechas);
 
@@ -566,7 +566,7 @@ public partial class EvidenciasInboundTests
         }
 
         var cola = new ObtenerColaValidacionInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector,
-            new EvidenciasEnInstantanea(_repositorio.Agregadas, MaterializarEnOtraTransaccion), _tipos, _empresas, _centros,
+            new EvidenciasEnInstantanea(_repositorio.Agregadas, MaterializarEnOtraTransaccion), new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, _centros,
             new AutorizacionInboundQuePermite(), new VeredictosEnInstantanea(_veredictos.Lista, MaterializarEnOtraTransaccion));
 
         var pendientes = await cola.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);

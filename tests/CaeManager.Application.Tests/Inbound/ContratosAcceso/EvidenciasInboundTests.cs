@@ -1,3 +1,5 @@
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Inbound.Requisitos;
 using System.Security.Cryptography;
 using System.Transactions;
 using CaeManager.Application.Common;
@@ -33,6 +35,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// </summary>
 public partial class EvidenciasInboundTests
 {
+    private readonly Requisitos.PlantillaRequisitosRepositorioFalso _plantillas = new();
     private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
 
     private readonly Guid _cliente = Guid.NewGuid();
@@ -99,7 +102,7 @@ public partial class EvidenciasInboundTests
             SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
-        new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
             _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
             new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
@@ -1038,9 +1041,21 @@ public partial class EvidenciasInboundTests
     [InlineData(ConclusionAptitud.NoApto, false, -1, true)]
     [InlineData(ConclusionAptitud.NoApto, true, 1, true)]
     [InlineData(ConclusionAptitud.Apto, false, 1, true)]
+    [InlineData(ConclusionAptitud.NoApto, false, null, true, 6)]
+    [InlineData(ConclusionAptitud.NoApto, false, 1, true, 6)]
+    [InlineData(ConclusionAptitud.NoApto, false, null, false, 12)]
     public async Task El_corte_solo_permite_recuperar_una_vez_el_certificado_sin_fecha_si_su_conclusion_pierde_efecto(
-        ConclusionAptitud conclusion, bool rechazada, int? diasHastaVencimiento, bool recuperable)
+        ConclusionAptitud conclusion, bool rechazada, int? diasHastaVencimiento, bool recuperable, int? meses = null)
     {
+        if (meses is not null)
+        {
+            var plantilla = PlantillaRequisitos.ParaCentro(_centro.Id);
+            plantilla.AnadirRequisito(_tipoAptitud, null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, meses, null, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            _plantillas.Agregar(plantilla);
+        }
+
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var corte = Ahora.UtcDateTime.AddMinutes(-5);
         Reincorporar(corte, TratamientoRequisitosReingreso.Rechazar);
@@ -1434,7 +1449,7 @@ public partial class EvidenciasInboundTests
     private ObtenerColaValidacionInboundQueryHandler ColaCon(
         AlcanceDatosServiceFalso alcance, string? rol = "GestorCae", PapelActivo papel = PapelActivo.TenantDeOrigen) =>
         new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol), _lector,
-            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
+            new EvidenciasQueryContextFalso(_repositorio.Agregadas), new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
             new VeredictosQueryContextFalso(_veredictos.Lista));
 
     private ContratoAcceso ContratoDeOtroClienteEmpresarial()
