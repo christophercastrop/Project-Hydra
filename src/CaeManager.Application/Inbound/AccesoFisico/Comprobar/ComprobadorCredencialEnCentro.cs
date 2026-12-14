@@ -154,7 +154,10 @@ internal sealed class ComprobadorCredencialEnCentro(
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
             && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
-        // La participación que ampara la entrada (parte 2c2): la misma que acaba de dar la aptitud.
+        if (aptitud?.RequiereReemision == true)
+            return new CredencialComprobada(credencial, fechaMaxima, null, null, RequiereReemision: true);
+
+        // La Participación que ampara la entrada es la misma que acaba de dar la aptitud.
         var participacionId = aptitud is null
             ? null
             : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
@@ -178,7 +181,7 @@ internal sealed class ComprobadorCredencialEnCentro(
 }
 
 /// <summary>
-/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
+/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia Aceptada en un contrato que cuente hoy allí con una
 /// participación vigente de su Tenant TEC y una asignación individual confirmada y vigente, Centro de baja o <paramref name="SoloSalida"/>)
 /// y, con aptitud, la participación vigente que la da. Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie
 /// antigua o token caducado) solo vale sobre la entrada abierta de esa misma credencial. Sin aptitud, su resultado es No
@@ -186,7 +189,7 @@ internal sealed class ComprobadorCredencialEnCentro(
 /// </summary>
 internal sealed record CredencialComprobada(
     CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
-    bool SoloSalida = false)
+    bool SoloSalida = false, bool RequiereReemision = false)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {

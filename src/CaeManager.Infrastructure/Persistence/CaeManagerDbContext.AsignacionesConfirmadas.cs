@@ -25,12 +25,31 @@ public partial class CaeManagerDbContext
     }
 
     async Task<IReadOnlyList<AsignacionIndividualConfirmada>> IContratosAccesoQueryContext.ListarAsignacionesConfirmadasAsync(
-        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        bool cotejarIdentidad, Guid? evidenciaParaEmitir)
     {
         var centro = new NpgsqlParameter("centro", NpgsqlDbType.Uuid) { Value = (object?)centroId ?? DBNull.Value };
         var trabajador = new NpgsqlParameter("trabajador", NpgsqlDbType.Uuid) { Value = (object?)trabajadorId ?? DBNull.Value };
+        FormattableString consulta;
+        if (cotejarIdentidad || evidenciaParaEmitir.HasValue)
+        {
+            if (evidenciaParaEmitir.HasValue && Database.CurrentTransaction is null)
+                throw new InvalidOperationException("El cotejo para emitir la credencial requiere una transacción de escritura.");
+
+            var evidencia = new NpgsqlParameter("evidencia", NpgsqlDbType.Uuid) { Value = (object?)evidenciaParaEmitir ?? DBNull.Value };
+            consulta = $"""
+                SELECT * FROM public.app_inbound_tce_coteja_identidad({tenantTecId}, {centro}, {trabajador}, {evidencia})
+                """;
+        }
+        else
+        {
+            consulta = $"""
+                SELECT a.*, false AS "RequiereReemision", false AS "FaltaValidarDocumento"
+                  FROM public.app_inbound_tce_asignaciones_confirmadas({tenantTecId}, {centro}, {trabajador}) a
+                """;
+        }
+
         return await Database.SqlQuery<AsignacionIndividualConfirmada>(
-            $"SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas({tenantTecId}, {centro}, {trabajador})")
-            .ToListAsync(cancellationToken);
+            consulta).ToListAsync(cancellationToken);
     }
 }
