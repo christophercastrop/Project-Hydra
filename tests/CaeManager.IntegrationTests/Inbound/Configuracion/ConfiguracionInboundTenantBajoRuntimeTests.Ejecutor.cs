@@ -477,8 +477,10 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         aviso.Entregas.Should().HaveCount(2);
     }
 
-    [Fact]
-    public async Task Activar_C1_al_dia_siguiente_no_recupera_el_vencimiento_de_ayer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reactivar_C1_en_la_medianoche_de_Madrid_no_recupera_ayer_aunque_cambien_las_reglas(bool cambiarReglas)
     {
         var local = await CrearGestorCaeAsync(_tceX.Id);
         await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
@@ -486,14 +488,45 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await GuardarCambioAsync(_tceX.Id, _usuarioX,
             c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Apagada, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
         (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
-        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos).AddDays(1);
+        _relojAvisos.Ahora = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(hoy));
         await GuardarCambioAsync(_tceX.Id, _usuarioX,
             c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+        if (cambiarReglas)
+        {
+            await using var escritura = Contexto(_tceX.Id, _usuarioX);
+            escritura.ReglasAvisoInbound.Add(ReglaAvisoTenantInbound.Propia("Otra", PautaAvisoInbound.Vencimiento(3), hoy, true));
+            await escritura.SaveChangesAsync();
+        }
 
         (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
         canal.Canales.Should().BeEmpty();
         await using var lectura = Contexto(_tceX.Id, _usuarioX);
         (await lectura.AvisosProgramados.AnyAsync()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_huella_anterior_al_despliegue_no_recorta_la_recuperacion_de_C1(bool conHistorial)
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        var inicio = DiaDeNegocio.Hoy(_relojAvisos);
+        var regla = ReglaAvisoTenantInbound.Propia("Vence", PautaAvisoInbound.Vencimiento(7), inicio, true);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla, diasParaVencer: 8,
+            conHistorialC1: conHistorial);
+        var canal = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        (await datos.CambiosConfiguracionInbound.AnyAsync()).Should().Be(conHistorial);
+        var version = FormattableString.Invariant($"{regla.Id:N}/{regla.RevisionProgramacion}");
+        var antigua = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(version)));
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).CompletarPasada(inicio, antigua);
+        await datos.SaveChangesAsync();
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(3);
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(1);
+        (await datos.AvisosProgramados.SingleAsync()).DiaPrevisto.Should().Be(inicio.AddDays(1));
     }
 
     [Fact]
@@ -1206,7 +1239,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
     private async Task PrepararEjecucionAsync(Guid tenantId, Guid usuarioId, Guid tenantTecId,
         Guid[] locales, Guid? parcial = null, Guid? externo = null, ReglaAvisoTenantInbound? regla = null, int diasParaVencer = 7,
-        bool sinReglas = false)
+        bool sinReglas = false, bool conHistorialC1 = true)
     {
         using var calendario = DiaDeNegocio.FijarRelojEnEsteFlujo(_relojAvisos);
         var ahora = _relojAvisos.Ahora.UtcDateTime;
@@ -1238,7 +1271,14 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         contrato.VincularTenantContratista(tenantTecId);
         datos.ContratosAcceso.Add(contrato);
         var configuracion = ConfiguracionInboundTenant.PorOmision();
-        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, usuarioId, ahora);
+        if (conHistorialC1)
+            configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, usuarioId, ahora.AddMonths(-3));
+        else
+        {
+            // Fila anterior al historial. Se reproducen sus valores sin fabricar una fecha de activación.
+            datos.Entry(configuracion).Property(c => c.NumeroVersion).CurrentValue = 1;
+            datos.Entry(configuracion).Property(c => c.ModoDocumentoCaducado).CurrentValue = ModoCadena.Activa;
+        }
         datos.ConfiguracionesInboundTenant.Add(configuracion);
 
         var desde = ahora.AddDays(-1);

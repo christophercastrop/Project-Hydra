@@ -9,8 +9,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql("""
-                CREATE FUNCTION public.app_inbound_evidencia_confirmada_para_caducidades(p_evidencia uuid)
-                    RETURNS boolean
+                CREATE FUNCTION public.app_inbound_evidencias_confirmadas_para_caducidades(p_evidencias uuid[], p_dia date)
+                    RETURNS uuid[]
                     LANGUAGE plpgsql STABLE SECURITY DEFINER
                     SET search_path TO 'pg_catalog', 'pg_temp'
                     AS $$
@@ -32,22 +32,27 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         RAISE EXCEPTION 'Se requiere un ámbito firmado sin usuario y con Tenant TCE explícito.' USING ERRCODE = '42501';
                     END IF;
 
-                    RETURN EXISTS (
-                        SELECT 1
+                    IF p_dia IS NULL OR p_dia NOT BETWEEN v_hoy - 1 AND v_hoy THEN
+                        RAISE EXCEPTION 'Día de caducidades fuera del margen de Madrid.' USING ERRCODE = '22023';
+                    END IF;
+
+                    RETURN ARRAY(
+                        WITH candidatas AS MATERIALIZED (
+                        SELECT DISTINCT e."Id", e."TenantOrigenId", e."TrabajadorOrigenId", c."Id" AS contrato, c."CentroId"
                           FROM public."EvidenciasInbound" e
                           JOIN public."ContratosAcceso" c ON c."TenantId" = e."TenantId" AND c."Id" = e."ContratoAccesoId"
                           JOIN public."Centros" ce ON ce."TenantId" = c."TenantId" AND ce."Id" = c."CentroId"
                           JOIN public."ParticipacionesContratoAcceso" pa
                             ON pa."TenantId" = c."TenantId" AND pa."ContratoAccesoId" = c."Id"
                            AND pa."TenantContratistaId" = e."TenantOrigenId"
-                         WHERE e."TenantId" = v_tce AND e."Id" = p_evidencia AND NOT e."EstaEliminado"
+                         WHERE e."TenantId" = v_tce AND e."Id" = ANY(p_evidencias) AND NOT e."EstaEliminado"
                            AND e."TrabajadorOrigenId" IS NOT NULL
                            AND NOT c."EstaEliminado" AND c."Estado" = 'Activo' AND NOT ce."EstaEliminado"
-                           AND c."FechaInicio" <= v_hoy
-                           AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")
-                           AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")
-                           AND NOT pa."EstaEliminado" AND pa."FechaAlta" <= v_hoy
-                           AND (pa."Estado" = 'Activa' OR (pa."Estado" = 'Retirada' AND v_hoy < pa."FechaRetirada"))
+                           AND c."FechaInicio" <= p_dia
+                           AND (c."FechaFin" IS NULL OR p_dia <= c."FechaFin")
+                           AND (c."FechaCierreReal" IS NULL OR p_dia <= c."FechaCierreReal")
+                           AND NOT pa."EstaEliminado" AND pa."FechaAlta" <= p_dia
+                           AND (pa."Estado" = 'Activa' OR (pa."Estado" = 'Retirada' AND p_dia < pa."FechaRetirada"))
                            AND EXISTS (SELECT 1 FROM public."ConfiguracionesInboundTenant" cfg
                                         WHERE cfg."TenantId" = v_tce AND NOT cfg."EstaEliminado"
                                           AND cfg."ModoDocumentoCaducado" IN ('Activa', 'SoloProponer'))
@@ -55,19 +60,28 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                         WHERE pc."TenantId" = v_tce AND pc."Linea" = 'Inbound'
                                           AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
                                           AND pc."VigenteDesdeUtc" <= v_ahora)
-                           AND e."TrabajadorOrigenId" IN (
-                               SELECT a.id FROM public.app_inbound_trabajadores_del_contrato(
-                                   e."TenantOrigenId", v_tce, c."Id", c."CentroId") a(id)));
+                        ), contratos AS (
+                            SELECT DISTINCT contrato, "CentroId", "TenantOrigenId" FROM candidatas
+                        ), confirmados AS MATERIALIZED (
+                            -- Expandir una sola vez por contrato y Tenant TEC, antes de cruzar con los documentos.
+                            SELECT c.contrato, c."TenantOrigenId", a.id
+                              FROM contratos c
+                             CROSS JOIN LATERAL public.app_inbound_trabajadores_del_contrato(
+                                 c."TenantOrigenId", v_tce, c.contrato, c."CentroId") a(id)
+                        )
+                        SELECT e."Id" FROM candidatas e
+                         WHERE (e.contrato, e."TenantOrigenId", e."TrabajadorOrigenId") IN
+                               (SELECT contrato, "TenantOrigenId", id FROM confirmados));
                 END;
                 $$;
-                REVOKE ALL ON FUNCTION public.app_inbound_evidencia_confirmada_para_caducidades(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-                GRANT EXECUTE ON FUNCTION public.app_inbound_evidencia_confirmada_para_caducidades(uuid) TO cae_app_runtime;
+                REVOKE ALL ON FUNCTION public.app_inbound_evidencias_confirmadas_para_caducidades(uuid[], date) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+                GRANT EXECUTE ON FUNCTION public.app_inbound_evidencias_confirmadas_para_caducidades(uuid[], date) TO cae_app_runtime;
                 """);
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.app_inbound_evidencia_confirmada_para_caducidades(uuid);");
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.app_inbound_evidencias_confirmadas_para_caducidades(uuid[], date);");
         }
     }
 }

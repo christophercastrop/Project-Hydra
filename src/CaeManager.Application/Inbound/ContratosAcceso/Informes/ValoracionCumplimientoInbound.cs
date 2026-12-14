@@ -41,7 +41,7 @@ internal sealed record ParticipacionValoradaInbound(
 
 /// <summary>
 /// Recorrido por Centro que comparten el informe de cumplimiento (IN-53a), el selector de reclamación (IN-52a) y las
-/// caducidades (IN-42). El Actor Sistema aporta la consulta de confirmaciones de caducidades.
+/// caducidades (IN-42). El Actor Sistema aporta la lectura por lote para el día de la pasada de Madrid.
 /// El recorrido resuelve el universo de
 /// Centros, el recorte por Asignación de Cartera y, por cada contrato visible, el valor de cada requisito por sujeto. Es una capa
 /// fina sobre <see cref="ValoradorRequisitoInbound"/>: no decide qué se exige ni qué está al día (eso lo hacen
@@ -93,7 +93,7 @@ internal static class ValoracionCumplimientoInbound
     public static async Task<List<ContratoValoradoInbound>> ValorarCentroAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
-        Guid centroId, DateOnly hoy, IQueryable<Guid> confirmadas, CancellationToken cancellationToken)
+        Guid centroId, DateOnly hoy, ConfirmarLoteCaducidades confirmadas, CancellationToken cancellationToken)
     {
         var centros = await CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, [centroId], hoy,
@@ -137,7 +137,7 @@ internal static class ValoracionCumplimientoInbound
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
-        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, IQueryable<Guid>? confirmadasDeProceso = null)
+        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null)
     {
         if (centroIds.Count == 0)
             return [];
@@ -189,9 +189,8 @@ internal static class ValoracionCumplimientoInbound
         else
         {
             // Una sola consulta de confirmaciones por lote. Un error debe llegar al servicio antes de emitir ningún hecho.
-            var ids = delLote.Where(e => e.TrabajadorOrigenId != null).Select(e => e.Id).ToList();
-            var confirmadas = ids.Count == 0 ? [] : await confirmadasDeProceso.Where(id => ids.Contains(id))
-                .ToHashSetAsync(cancellationToken);
+            var ids = delLote.Where(e => e.TrabajadorOrigenId != null).Select(e => e.Id).ToArray();
+            HashSet<Guid> confirmadas = ids.Length == 0 ? [] : (await confirmadasDeProceso(ids, cancellationToken)).ToHashSet();
             evidencias = delLote.Where(e => e.TrabajadorOrigenId == null || confirmadas.Contains(e.Id)).ToList();
         }
         var porContrato = evidencias.ToLookup(e => e.ContratoAccesoId);

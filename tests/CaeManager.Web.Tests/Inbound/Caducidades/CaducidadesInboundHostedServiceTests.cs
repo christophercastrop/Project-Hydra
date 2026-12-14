@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tenants;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
@@ -89,7 +90,7 @@ public class CaducidadesInboundHostedServiceTests
         CaducidadesInboundHostedService.EsperaTrasFallos(fallos).Should().Be(TimeSpan.FromMinutes(minutos));
 
     [Fact]
-    public async Task Solo_la_pasada_encendida_cierra_el_dia_hasta_la_medianoche_de_Madrid()
+    public async Task Con_linea_vigente_solo_la_pasada_encendida_cierra_el_dia_hasta_la_medianoche_de_Madrid()
     {
         var reloj = new RelojManual(Utc(2026, 12, 5, 22, 58));
         var tenant = new Tenant("Tenant TCE de prueba");
@@ -97,8 +98,12 @@ public class CaducidadesInboundHostedServiceTests
         ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenant];
         var configuracion = ConfiguracionInboundTenant.PorOmision();
         var contratos = DispatchProxy.Create<IContratosAccesoQueryContext, ContratosVacios>();
+        var linea = ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorPrueba",
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, reloj.GetUtcNow().UtcDateTime.AddDays(-1), reloj.GetUtcNow().UtcDateTime);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(linea, tenant.Id);
         var datos = new DatosDeCaducidades(configuracion);
         using var servicios = new ServiceCollection().AddSingleton(contexto)
+            .AddSingleton<ILineaInboundQueryContext>(new LineasInbound(linea))
             .AddSingleton(new EmisorCaducidadesInbound(datos, contratos, datos, null!, null!, null!, null!, null!))
             .BuildServiceProvider();
         var servicio = new CaducidadesInboundHostedService(servicios.GetRequiredService<IServiceScopeFactory>(),
@@ -205,7 +210,7 @@ public class CaducidadesInboundHostedServiceTests
                     reloj.VencerPlazo();
                     throw new OperationCanceledException();
                 }
-                return new SinLineaInbound();
+                return new LineasInbound();
             }).BuildServiceProvider();
         using var servicio = new CaducidadesInboundHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
             eleccionLider: null!, reloj, new RegistroDeErrores(),
@@ -328,13 +333,14 @@ public class CaducidadesInboundHostedServiceTests
         public IQueryable<CambioConfiguracionInbound> CambiosConfiguracionInbound => throw new NotSupportedException();
         public IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound =>
             throw new NotSupportedException();
-        public IQueryable<Guid> EvidenciasDeTrabajadoresParaCaducidades() => Array.Empty<Guid>().AsQueryable();
+        public ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia) =>
+            (_, _) => Task.FromResult(Array.Empty<Guid>());
     }
 
-    private sealed class SinLineaInbound : ILineaInboundQueryContext
+    private sealed class LineasInbound(params ProductoContratado[] lineas) : ILineaInboundQueryContext
     {
         public IQueryable<ProductoContratado> ProductosContratados { get; } =
-            new ConsultaAsincrona<ProductoContratado>(Array.Empty<ProductoContratado>().AsQueryable());
+            new ConsultaAsincrona<ProductoContratado>(lineas.AsQueryable());
     }
 
     private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>

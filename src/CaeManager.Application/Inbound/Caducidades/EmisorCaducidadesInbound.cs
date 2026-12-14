@@ -117,7 +117,7 @@ public sealed class EmisorCaducidadesInbound(
     private async Task<List<IEventoDominio>> CalcularAsync(DateOnly hoy, CancellationToken cancellationToken)
     {
         var alcance = new AlcanceTenantEnteroDeProceso();
-        var confirmadas = evidenciasContext.EvidenciasDeTrabajadoresParaCaducidades();
+        var confirmadas = evidenciasContext.EvidenciasDeTrabajadoresParaCaducidades(hoy);
         var eventos = new List<IEventoDominio>();
         foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcance, hoy, cancellationToken))
         {

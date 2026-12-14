@@ -244,6 +244,27 @@ public class CaducidadesInboundTests
     }
 
     [Fact]
+    public async Task El_Centro_envia_en_una_sola_llamada_todas_y_solo_las_evidencias_de_Trabajador()
+    {
+        var curso = Tipo("Curso", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(curso, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Dar(_seguro, venc: Hoy.AddDays(-1));
+        for (var i = 0; i < 128; i++)
+            Dar(curso, venc: Hoy.AddDays(-1), trabajador: Guid.NewGuid());
+
+        var lotes = new List<Guid[]>();
+        await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
+            (ids, _) =>
+            {
+                lotes.Add(ids);
+                return Task.FromResult(ids);
+            }, CancellationToken.None);
+
+        lotes.Should().ContainSingle().Which.Should().BeEquivalentTo(_confirmadas);
+    }
+
+    [Fact]
     public async Task Repetir_la_pasada_el_mismo_dia_no_duplica_los_hechos()
     {
         Encender(ModoCadena.Activa);
@@ -574,7 +595,7 @@ public class CaducidadesInboundTests
 
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
             _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
-            new TestAsyncQueryable<Guid>(_evidencias.Select(e => e.Id).AsQueryable()), CancellationToken.None))
+            (ids, _) => Task.FromResult(ids), CancellationToken.None))
             .Single().Requisitos;
         alVuelo.Should().HaveCount(2).And.OnlyContain(r => r.Valorado.Resultado.Estado == EstadoAptitudInbound.Apto);
         contexto.Actuales.Should().HaveCount(4);
@@ -817,8 +838,8 @@ public class CaducidadesInboundTests
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias, HashSet<Guid>? confirmadas = null)
         : IEvidenciasInboundQueryContext
     {
-        public IQueryable<Guid> EvidenciasDeTrabajadoresParaCaducidades() =>
-            new TestAsyncQueryable<Guid>((confirmadas ?? throw new InvalidOperationException()).AsQueryable());
+        public ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia) =>
+            (ids, _) => Task.FromResult(ids.Intersect(confirmadas ?? throw new InvalidOperationException()).ToArray());
 
         public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
     }

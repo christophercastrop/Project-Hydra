@@ -427,17 +427,30 @@ public partial class CaeManagerDbContext(
     // Inbound M1, PR 4: copia de evidencia validada, en el Tenant del Cliente empresarial.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
-    // B-22: veredicto previo a la copia, con su ventana de Deshacer; la evidencia nace al materializarse.
-    IQueryable<Guid> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasDeTrabajadoresParaCaducidades()
+    CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ConfirmarLoteCaducidades
+        CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia)
     {
-        if (AmbitoActorAuditoria.TipoActorActual != TipoActor.Sistema
-            || AmbitoTenantExplicito.TenantIdActual is not { } id || id == Guid.Empty || tenantActual.TenantId != id)
-            throw new InvalidOperationException("La lectura de caducidades requiere el Actor Sistema y un Tenant TCE explícito.");
+        var id = ExigirTenantDeProceso();
+        return (evidencias, ct) =>
+        {
+            if (ExigirTenantDeProceso() != id)
+                throw new InvalidOperationException("El Tenant TCE de la pasada ha cambiado antes de consultar el lote.");
 
-        return EvidenciasInbound.Where(e => e.TenantId == id && e.TrabajadorOrigenId != null
-            && EvidenciaConfirmadaParaCaducidades(e.Id)).Select(e => e.Id);
+            // Una sola fila del catálogo por lote. PostgreSQL toma el Tenant TCE exclusivamente de la firma.
+            return Tenants.Where(t => t.Id == id)
+                .Select(t => EvidenciasConfirmadasParaCaducidades(evidencias, dia)).SingleAsync(ct);
+        };
+
+        Guid ExigirTenantDeProceso()
+        {
+            if (AmbitoActorAuditoria.TipoActorActual != TipoActor.Sistema
+                || AmbitoTenantExplicito.TenantIdActual is not { } tenant || tenant == Guid.Empty || tenantActual.TenantId != tenant)
+                throw new InvalidOperationException("La lectura de caducidades requiere el Actor Sistema y un Tenant TCE explícito.");
+            return tenant;
+        }
     }
 
+    // B-22: veredicto previo a la copia, con su ventana de Deshacer; la evidencia nace al materializarse.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> VeredictosInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
     // Traza y contador compartidos por el cotejo y el vínculo por CIF (B-07). El runtime solo tiene SELECT.
@@ -1043,7 +1056,7 @@ public partial class CaeManagerDbContext(
         }
     }
 
-    internal static bool EvidenciaConfirmadaParaCaducidades(Guid evidenciaId) =>
+    internal static Guid[] EvidenciasConfirmadasParaCaducidades(Guid[] evidencias, DateOnly dia) =>
         throw new InvalidOperationException("La confirmación para caducidades solo se comprueba en PostgreSQL.");
 
     internal static bool TrabajadorAsignadoAlContrato(Guid contratoId, Guid trabajadorId) =>
@@ -1058,8 +1071,8 @@ public partial class CaeManagerDbContext(
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
         FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
-        builder.HasDbFunction(() => EvidenciaConfirmadaParaCaducidades(default))
-            .HasSchema("public").HasName("app_inbound_evidencia_confirmada_para_caducidades");
+        builder.HasDbFunction(() => EvidenciasConfirmadasParaCaducidades(default!, default))
+            .HasSchema("public").HasName("app_inbound_evidencias_confirmadas_para_caducidades");
         builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
             .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
 

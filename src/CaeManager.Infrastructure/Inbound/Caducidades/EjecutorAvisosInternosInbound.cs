@@ -237,17 +237,26 @@ internal sealed class EjecutorAvisosInternosInbound(
         if (reglas.Count == 0)
             return;
 
-        // Solo Activa entrega vencimientos. El cambio de C-1 puede reabrir hoy sin editar las reglas.
-        var activas = reglas.Values.Any(r => r.Disparador == DisparadorAvisoInbound.Vencimiento)
-            && await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
+        // La huella reabre el día. Solo el historial de C-1 fecha la activación, incluso si cambiaron reglas.
+        var ajuste = CambioConfiguracionInbound.CodigoDe(CadenaInbound.DocumentoCaducado);
+        var activa = reglas.Values.Any(r => r.Disparador == DisparadorAvisoInbound.Vencimiento)
+            ? await db.ConfiguracionesInboundTenant
+                .Where(c => c.TenantId == tenantId && c.ModoDocumentoCaducado == ModoCadena.Activa)
+                .Select(c => new
+                {
+                    DesdeUtc = c.Historial.Where(h => h.Ajuste == ajuste && h.ValorNuevo == nameof(ModoCadena.Activa))
+                        .OrderByDescending(h => h.VersionNueva).Select(h => (DateTime?)h.CambiadoEnUtc).FirstOrDefault()
+                }).SingleOrDefaultAsync(ct)
+            : null;
+        var activas = activa is not null;
+        // Sin historial se conserva la ventana de recuperación completa.
+        DateOnly? inicioActivacion = activa?.DesdeUtc is { } instante ? DiaDeNegocio.De(instante) : null;
         var versiones = string.Join(",", reglas.Values.OrderBy(r => r.Id)
             .Select(r => FormattableString.Invariant($"{r.Id:N}/{r.RevisionProgramacion}")));
         static string Huella(string valor) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(valor)));
-        var sinVencimientos = Huella(versiones);
-        var huella = activas ? Huella(versiones + "/C-1") : sinVencimientos;
+        var huella = Huella(activas ? versiones + "/C-1" : versiones);
         if (grupo.UltimaPasadaCompletada >= hoy && grupo.HuellaReglasCompletadas == huella)
             return;
-        var seActivanVencimientos = activas && grupo.HuellaReglasCompletadas == sinVencimientos;
         var desde = grupo.UltimaPasadaCompletada ?? grupo.PrimeraPasadaIntentada!.Value;
         var anteriores = db.AvisosProgramados.AsNoTracking().Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto <= hoy);
         var anulados = anteriores.Where(a => a.MotivoDescarte == MotivoDescarteAvisoInbound.RevisionCambiada);
@@ -295,7 +304,7 @@ internal sealed class EjecutorAvisosInternosInbound(
                     foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, inicio, grupo.Id, motor, hecho, activas))
                     {
                         var clave = aviso.Clave;
-                        if (seActivanVencimientos && clave.DiaPrevisto < hoy
+                        if (clave.DiaPrevisto < inicioActivacion
                             && reglas[clave.ReglaId].Disparador == DisparadorAvisoInbound.Vencimiento)
                             continue;
                         if (existentes.Contains(clave) || (clave.DiaPrevisto < desde && !recuperar.Contains(clave)))
