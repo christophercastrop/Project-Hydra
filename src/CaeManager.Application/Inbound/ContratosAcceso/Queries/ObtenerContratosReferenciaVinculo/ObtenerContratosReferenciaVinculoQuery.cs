@@ -44,7 +44,7 @@ public class ObtenerContratosReferenciaVinculoQueryHandler(
             return null;
 
         var referencia = await ReferenciaVinculo.MasRecienteAsync(
-            contratosContext.ContratosAcceso, contrato.Id, contrato.EmpresaContratistaId, alcanceDatos, cancellationToken);
+            contratosContext.ContratosAcceso.AsNoTracking(), contrato.Id, contrato.EmpresaContratistaId, alcanceDatos, cancellationToken);
         return referencia is null ? null : new ContratoReferenciaVinculoDto(referencia.Id, referencia.CentroId, referencia.FechaInicio, referencia.FechaFin);
     }
 }
