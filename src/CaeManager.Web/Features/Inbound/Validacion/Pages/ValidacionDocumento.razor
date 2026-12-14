@@ -77,7 +77,6 @@
             <Badge Tono="TonoBadge.Exito">@TextosValidacion["Correctos", Recuento(ResultadoLectura.Correcto)]</Badge>
             <Badge Tono="TonoBadge.Advertencia">@TextosValidacion["SinDetectar", Recuento(ResultadoLectura.SinDetectar)]</Badge>
             <Badge Tono="TonoBadge.Peligro">@TextosValidacion["ConErrores", Recuento(ResultadoLectura.ConError)]</Badge>
-            <span class="vd-mut">@TextosValidacion["HechosHoy", HechosHoy]</span>
             <div class="vd-pendientes">
                 <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
@@ -360,7 +359,18 @@
                 }
 
                 <section class="vd-acciones">
-                    <p class="@($"vd-ayuda vd-ayuda-{ClaseAyuda}")">@TextoAyuda</p>
+                    @if (_plazoDeshacerVencido)
+                    {
+                        <div class="vd-frontera" role="status">
+                            <strong>@TextosValidacion["DecisionRegistrada"]</strong>
+                            <p>@TextosValidacion["AplicacionDecision"]</p>
+                        </div>
+                        <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
+                    }
+                    else
+                    {
+                        <p class="@($"vd-ayuda vd-ayuda-{ClaseAyuda}")">@TextoAyuda</p>
+                    }
 
                     @if (doc.Propuesta is { } propuesta)
                     {

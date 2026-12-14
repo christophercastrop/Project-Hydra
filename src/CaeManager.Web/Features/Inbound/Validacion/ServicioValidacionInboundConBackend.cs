@@ -311,8 +311,8 @@ public sealed class ServicioValidacionInboundConBackend(
     private DocumentoPorValidar AFila(Guid id, DocumentoPendienteInboundDto fila) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
             fila.EmpresaContratista ?? EmpresaNoDisponible,
-            RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, ResultadoLectura.SinDetectar, DatosAfectados: 0,
-            Propio: fila.SubidoPorQuienValida);
+            RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, fila.FechaEmision, fila.FechaVencimiento,
+            ResultadoLectura.SinDetectar, DatosAfectados: 0, Propio: fila.SubidoPorQuienValida);
 
     private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",

@@ -156,8 +156,11 @@
   <data name="ConErrores" xml:space="preserve">
     <value>{0} amb errors</value>
   </data>
-  <data name="HechosHoy" xml:space="preserve">
-    <value>Avui en portes {0}</value>
+  <data name="DecisionRegistrada" xml:space="preserve">
+    <value>Decisió registrada</value>
+  </data>
+  <data name="AplicacionDecision" xml:space="preserve">
+    <value>La decisió s'aplicarà la pròxima vegada que es consulti la cua de Documents per validar.</value>
   </data>
   <data name="Pendientes" xml:space="preserve">
     <value>Pendents</value>
