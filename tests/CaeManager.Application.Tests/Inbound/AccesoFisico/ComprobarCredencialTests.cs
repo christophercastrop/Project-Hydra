@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;

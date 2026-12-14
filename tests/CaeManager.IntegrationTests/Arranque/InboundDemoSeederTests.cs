@@ -194,8 +194,9 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
             seguro.Accion.Should().Be(AccionRequerimientoTec.Subir);
             seguro.Criterio.Should().Be("Cobertura mínima de 600.000 € por siniestro.");
             var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(ambito.ServiceProvider);
-            using var pdf = new MemoryStream(InboundDemoPdf.Generar("Seguro RC de prueba: 600.000 EUR por siniestro"));
-            var respuesta = await subida.SubirAsync(new(seguro.Id, "seguro-rc.pdf", "application/pdf", pdf.Length, pdf, hoy, vence, null));
+            var pdf = InboundDemoPdf.Generar("Seguro RC de prueba: 600.000 EUR por siniestro");
+            var respuesta = await subida.SubirAsync(new(seguro.Id,
+                [new ArchivoSubidaTec("seguro-rc.pdf", pdf.Length, _ => new MemoryStream(pdf))], hoy, vence, null));
             respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
         }
 
