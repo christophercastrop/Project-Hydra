@@ -61,16 +61,55 @@ public sealed class ServicioValidacionInboundConBackend(
         };
 
     private Dictionary<Guid, DocumentoPendienteInboundDto> _filas = [];
+    private TaskCompletionSource? _operacionEnCurso;
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
 
-    public async Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(CancellationToken cancellationToken = default)
+    public async Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default)
     {
         // Apagada, ni se lee: cada listado deja traza en el Tenant de la Empresa contratista, y sin veredicto posible esa
         // lectura entre Tenants no tendría para qué.
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<ColaValidacion>.NoDisponible;
+        return await EnContextoAsync(async () =>
+        {
+            try
+            {
+                return await LeerPaginaAsync(consulta ?? new(), cancellationToken);
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _filas = consulta?.DocumentoAbierto is { } abierto && _filas.TryGetValue(abierto, out var fila)
+                    ? new() { [abierto] = fila }
+                    : [];
+                throw;
+            }
+        }, cancellationToken);
+    }
+
+    // El circuito comparte el contexto de EF. Un veredicto conserva la fila que se vio, espera
+    // a la lectura en curso y deja que el Command vuelva a decidir la autorización.
+    private async Task<T> EnContextoAsync<T>(Func<Task<T>> ejecutar, CancellationToken cancellationToken)
+    {
+        while (_operacionEnCurso is { } anterior)
+            await anterior.Task.WaitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var operacion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _operacionEnCurso = operacion;
+        try
+        {
+            return await ejecutar();
+        }
+        finally
+        {
+            _operacionEnCurso = null;
+            operacion.SetResult();
+        }
+    }
+
+    private async Task<RespuestaValidacion<ColaValidacion>> LeerPaginaAsync(ConsultaCola consulta, CancellationToken cancellationToken)
+    {
         // B-22: antes de listar, se aplican los veredictos cuya ventana de Deshacer ya pasó de los contratos de la cartera de
         // este Gestor CAE, suyos o de otro (DECISION_LOG 2026-12-12, opción A), en su contexto.
         // Un fallo al aplicarlos no impide ver la cola: el veredicto sigue en ventana y se reintenta en la siguiente lectura.
@@ -83,10 +122,17 @@ public sealed class ServicioValidacionInboundConBackend(
             logger.LogError(error, "No se pudieron aplicar los veredictos Inbound vencidos antes de leer la cola de validación.");
         }
         var pendientes = await mediator.Send(new ObtenerColaValidacionInboundQuery(), cancellationToken);
-        _filas = pendientes.ToDictionary(p => IdDeFila(p.ContratoAccesoId, p.DocumentoOrigenId));
-        var documentos = _filas.Select(f => AFila(f.Key, f.Value)).ToList();
-        // Sin lote (B-27) ni recuento del día: el tope y la muestra no se usan, porque ninguna fila sin lectura con IA entra en lote.
-        return RespuestaValidacion<ColaValidacion>.Correcta(new ColaValidacion(documentos, HechosHoy: 0, TopeLote: 0, MuestraUnoDeCada: 1));
+        var documentos = pendientes.Select(p => AFila(IdDeFila(p.ContratoAccesoId, p.DocumentoOrigenId), p)).ToList();
+        // Sin lote (B-27) ni recuento del día.
+        var pagina = LogicaValidacionInbound.Paginar(new ColaValidacion(documentos,
+            HechosHoy: 0, TopeLote: 0, MuestraUnoDeCada: 1), consulta, TimeProvider.System.GetUtcNow());
+        var conservar = pagina.Documentos.Select(d => d.Id).ToHashSet();
+        if (consulta.DocumentoAbierto is { } abierto)
+            conservar.Add(abierto);
+        cancellationToken.ThrowIfCancellationRequested();
+        _filas = pendientes.Zip(documentos).Where(par => conservar.Contains(par.Second.Id))
+            .ToDictionary(par => par.Second.Id, par => par.First);
+        return RespuestaValidacion<ColaValidacion>.Correcta(pagina);
     }
 
     public async Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default)
@@ -94,7 +140,7 @@ public sealed class ServicioValidacionInboundConBackend(
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<DocumentoAValidar>.NoDisponible;
         if (!_filas.ContainsKey(id))
-            await ObtenerColaAsync(cancellationToken);
+            await ObtenerColaAsync(new(Localizar: id), cancellationToken);
         return _filas.TryGetValue(id, out var fila)
             ? RespuestaValidacion<DocumentoAValidar>.Correcta(ADocumento(id, fila))
             : RespuestaValidacion<DocumentoAValidar>.Rechazada(textos["NoEncontrado"]);
@@ -187,9 +233,8 @@ public sealed class ServicioValidacionInboundConBackend(
         Result<Guid> resultado;
         try
         {
-            resultado = await mediator.Send(
-                new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo),
-                cancellationToken);
+            var comando = new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo);
+            resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
         catch (ValidationException ex)
         {

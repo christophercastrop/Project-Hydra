@@ -183,6 +183,7 @@ public class DetectorEstadoMaterializadoTests
             "DespachadorBandejaSalida.cs",             // reclama un lote de la bandeja de salida (IN-41b); no toca entradas. Cada suscriptor va por ITransaccionDeComando
             "TransicionLineaBaseCompactada.cs",        // migraciones, conexión propia
             "ReparacionAdjuntosTemporales.cs",         // modo manual: solo cambia rutas de adjuntos, ninguna entrada del cálculo
+            "LectorDocumentosInboundEnBase.cs",        // confirma juntos los lotes de una lectura entre Tenants: solo escribe su traza (AccesosLecturaInbound), ninguna entrada del cálculo
         };
 
         var fuera = FicherosDeSrc()

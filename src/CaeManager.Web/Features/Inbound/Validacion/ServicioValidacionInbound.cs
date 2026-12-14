@@ -13,8 +13,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// </summary>
 public interface IServicioValidacionInbound
 {
-    /// <summary>La cola pendiente del Gestor CAE, con los datos que la pantalla filtra y agrupa en memoria.</summary>
-    Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(CancellationToken cancellationToken = default);
+    /// <summary>La cola pendiente del Gestor CAE, filtrada, agrupada y paginada en el servidor.</summary>
+    Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default);
 
     /// <summary>El documento abierto con su lectura previa, su historial y su propuesta.</summary>
     Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default);
@@ -46,14 +46,13 @@ public sealed class ColaEnCursoValidacion
 
     public void Fijar(IEnumerable<Guid> ids) => _ids = [.. ids];
 
-    public bool AbrirPrimero(IReadOnlyList<DocumentoPorValidar> documentos, NavigationManager navegacion)
+    public bool AbrirPrimero(IReadOnlyList<Guid> ids, NavigationManager navegacion)
     {
-        if (documentos.Count == 0)
+        if (ids.Count == 0)
             return false;
 
-        var ordenados = LogicaValidacionInbound.Ordenar(documentos);
-        Fijar(ordenados.Select(d => d.Id));
-        navegacion.NavigateTo($"/inbound/validacion/{ordenados[0].Id}");
+        Fijar(ids);
+        navegacion.NavigateTo($"/inbound/validacion/{ids[0]}");
         return true;
     }
 

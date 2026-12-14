@@ -61,7 +61,7 @@
                 return;
 
             // Solo al pulsar: leer la cola materializa veredictos y registra lecturas entre Tenants.
-            var respuesta = await Validacion.ObtenerColaAsync(token);
+            var respuesta = await Validacion.ObtenerColaAsync(cancellationToken: token);
             if (token.IsCancellationRequested)
                 return;
 
@@ -71,7 +71,7 @@
                 return;
             }
 
-            if (!ColaEnCurso.AbrirPrimero(respuesta.Valor!.Documentos, Navegacion))
+            if (!ColaEnCurso.AbrirPrimero(respuesta.Valor!.Ids, Navegacion))
                 _mensaje = TextosValidacion["ColaVacia"];
         }
         catch (Exception error) when (!token.IsCancellationRequested)

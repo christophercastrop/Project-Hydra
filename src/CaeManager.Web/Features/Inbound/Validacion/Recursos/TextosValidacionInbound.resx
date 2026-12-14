@@ -96,6 +96,15 @@
   <data name="ColaTerminadaDetalle" xml:space="preserve">
     <value>Has terminado la cola. Si las Empresas contratistas suben más documentos de tu cartera, aparecerán en Documentos por validar.</value>
   </data>
+  <data name="RecorridoTerminado" xml:space="preserve">
+    <value>Has terminado este recorrido.</value>
+  </data>
+  <data name="QuedaUnDocumento" xml:space="preserve">
+    <value>Queda 1 documento por validar en la cola.</value>
+  </data>
+  <data name="QuedanDocumentos" xml:space="preserve">
+    <value>Quedan {0} documentos por validar en la cola.</value>
+  </data>
   <data name="VolverACola" xml:space="preserve">
     <value>Volver a Documentos por validar</value>
   </data>
@@ -125,6 +134,9 @@
   </data>
   <data name="Buscar" xml:space="preserve">
     <value>Buscar</value>
+  </data>
+  <data name="ErrorCargaPendientes" xml:space="preserve">
+    <value>No se pudieron cargar los documentos pendientes.</value>
   </data>
   <data name="BuscarPendientes" xml:space="preserve">
     <value>Buscar entre los pendientes</value>
@@ -488,6 +500,9 @@
   </data>
   <data name="SinAgrupar" xml:space="preserve">
     <value>Sin agrupar</value>
+  </data>
+  <data name="PaginadorEtiqueta" xml:space="preserve">
+    <value>Páginas de documentos por validar</value>
   </data>
   <data name="OrdenRequerimiento" xml:space="preserve">
     <value>Por requerimiento, después por Empresa contratista y por orden de subida</value>
