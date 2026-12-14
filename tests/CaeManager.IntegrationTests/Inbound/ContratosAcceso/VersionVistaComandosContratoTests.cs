@@ -175,6 +175,42 @@ public partial class ContratosAccesoBajoRuntimeTests
         resultado.EsExitoso.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Con_dos_participaciones_precargadas_si_otro_contexto_retira_una_no_se_puede_retirar_la_ultima()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using var pantalla = Contexto(_propietario.Id, _administrador);
+        var seguido = await pantalla.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+        var ultima = seguido.AnadirParticipacion(_segundaContratista, hoy.AddDays(-1));
+        await pantalla.SaveChangesAsync();
+
+        await using (var otro = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await otro.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.RetirarParticipacion(_contratista, hoy, _administrador, DateTime.UtcNow);
+            await otro.SaveChangesAsync();
+        }
+
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var cartera = new AlcanceDatosService(pantalla, usuario, tenant, new SesionPrivilegiadaAusente());
+        var permiso = new AutorizacionInbound(usuario);
+        var ficha = new ObtenerContratoAccesoPorIdQueryHandler(pantalla, cartera, PoliticaNotaInternaPruebas.Con(Roles.Administrador), permiso);
+        var actual = (await ficha.Handle(new(_contratoVigente), default))!;
+        actual.Version.Should().NotBe(seguido.Version);
+        actual.Participaciones.Single(p => p.Estado == EstadoParticipacionContrato.Activa).Id.Should().Be(ultima.Id);
+        pantalla.ParticipacionesContratoAcceso.Local.Count(p => p.ContratoAccesoId == _contratoVigente && p.EstaActiva).Should().Be(2);
+
+        var retirar = new RetirarParticipacionContratoAccesoCommandHandler(new ContratoAccesoRepository(pantalla),
+            cartera, pantalla, usuario, tenant, TimeProvider.System, permiso);
+        var resultado = await retirar.Handle(new(_contratoVigente, ultima.Id, hoy, actual.Version), default);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+        resultado.Error.Mensaje.Should().Contain("conserva al menos una Empresa contratista");
+        pantalla.ChangeTracker.HasChanges().Should().BeFalse();
+        (await ficha.Handle(new(_contratoVigente), default))!.Version.Should().Be(actual.Version);
+    }
+
     [Theory]
     [InlineData("condiciones")]
     [InlineData("cancelar")]
@@ -209,9 +245,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         await using var pantalla = Contexto(_propietario.Id, _administrador);
         var inicial = await pantalla.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == id);
         inicial.Version.Should().NotBeEmpty();
-        // Fuera de TransaccionDeComando puede quedar seguido el contrato de un comando anterior.
-        if (accion != "vincular como en contrato")
-            await pantalla.ContratosAcceso.Include(c => c.Participaciones).Where(c => c.Id == id).LoadAsync();
+        // TransaccionDeComando conserva el seguimiento tras confirmar un comando anterior.
+        await pantalla.ContratosAcceso.Include(c => c.Participaciones).Where(c => c.Id == id).LoadAsync();
         await using var otro = Contexto(_propietario.Id, _administrador);
         var editado = await otro.ContratosAcceso.SingleAsync(c => c.Id == id);
         editado.Actualizar(editado.FechaFin, CambioNotasContrato.Fijar("Cambio concurrente"), _administrador, DateTime.UtcNow);

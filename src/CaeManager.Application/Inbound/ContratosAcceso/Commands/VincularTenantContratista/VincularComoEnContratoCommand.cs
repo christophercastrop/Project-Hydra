@@ -108,7 +108,7 @@ public class VincularComoEnContratoCommandHandler(
         // Tras la espera del bloqueo se recalcula el ámbito efectivo para comprobar la visibilidad del contrato (issue #2118).
         invalidadorAlcance.Invalidar();
 
-        var contrato = await repositorio.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        var contrato = await repositorio.ReleerPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || contrato.EmpresaContratistaId != empresaContratistaId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
