@@ -12,7 +12,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     private const string NombreInicial = "Laura Gimeno Royo";
     private const string NombreCorregido = "Elena Gimeno Royo";
     private const string Formacion = "Formación PRL del puesto";
-    private const string Reemision = "Requiere reemisión.";
+    private const string Reemision = "La credencial de acceso ya no permite entrar. Emite otra o revócala.";
     private const string Regenerar = "Regenerar credencial";
     private const int EsperaMs = 30_000;
 
@@ -122,7 +122,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Expect(Boton(carne, "Descargar carné")).ToHaveCountAsync(0);
             var rojo = await LeerEnPorteriaAsync(porteria, centro, anterior);
             await Expect(rojo).ToHaveAttributeAsync("data-estado", "rojo");
-            await Expect(rojo).ToContainTextAsync("El documento de identidad del Trabajador ha cambiado");
+            await Expect(rojo).ToContainTextAsync("La credencial de acceso ya no permite entrar.");
             await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0);
 
             _paso = "Renovar el original de formación en el Tenant TEC";
