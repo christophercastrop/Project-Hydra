@@ -296,6 +296,21 @@ WHERE ""Id"" = (SELECT ""ConcesionPrivilegioId"" FROM ""SesionesPrivilegiadas"" 
     }
 
     [Fact]
+    public async Task Una_cuenta_de_otro_Tenant_se_descarta_sin_esperar_el_candado_de_su_cartera()
+    {
+        var sesion = await AbrirSesionConCapacidadAsync();
+        await using var contextoB = CrearContexto(_tenantB, actor: _gestoraDeB, tenantOrigen: _tenantB);
+        await using var retenedor = await contextoB.Database.BeginTransactionAsync();
+        await new BloqueoCarteraUsuario(contextoB).BloquearCompartidoAsync([_gestoraDeB]);
+
+        await using var contextoA = CrearContexto(_tenantA, sesionPrivilegiadaId: sesion);
+        await using var transaccion = await contextoA.Database.BeginTransactionAsync();
+        await contextoA.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'");
+
+        (await LlamarFuncionAsync(contextoA, sesion, _gestoraDeB, Motivo)).Should().Be("cuenta_no_encontrada");
+    }
+
+    [Fact]
     public async Task Una_sesion_sobre_otro_Tenant_no_ampara_el_contexto_de_A()
     {
         var sesionSobreB = await AbrirSesionConCapacidadAsync(tenantObjetivo: _tenantB);
@@ -437,11 +452,17 @@ WHERE ""Id"" = (SELECT ""ConcesionPrivilegioId"" FROM ""SesionesPrivilegiadas"" 
         }
 
         var vigente = await CatalogoAsync();
+        var pertenencia = vigente.Definicion.IndexOf("destino.\"Id\" = p_usuario AND destino.\"TenantId\" = v_tenant", StringComparison.Ordinal);
+        var rechazo = vigente.Definicion.IndexOf("RETURN 'cuenta_no_encontrada'", StringComparison.Ordinal);
         var administradores = vigente.Definicion.IndexOf("PERFORM public.app_bloquear_administradores_de_tenant(", StringComparison.Ordinal);
         var cartera = vigente.Definicion.IndexOf("PERFORM pg_advisory_xact_lock(hashtextextended('app.cartera_de_usuario:'", StringComparison.Ordinal);
-        administradores.Should().BePositive();
+        var relectura = vigente.Definicion.IndexOf("u.\"Id\" = p_usuario", StringComparison.Ordinal);
+        pertenencia.Should().BePositive();
+        rechazo.Should().BeGreaterThan(pertenencia);
+        administradores.Should().BeGreaterThan(rechazo);
         cartera.Should().BeGreaterThan(administradores);
-        vigente.Definicion.IndexOf("u.\"Id\" = p_usuario", StringComparison.Ordinal).Should().BeGreaterThan(cartera);
+        relectura.Should().BeGreaterThan(cartera);
+        vigente.Definicion.IndexOf("FOR UPDATE", StringComparison.Ordinal).Should().BeGreaterThan(relectura);
         await using var revertir = new NpgsqlCommand(down, conexion, transaccion);
         await revertir.ExecuteNonQueryAsync();
         var anterior = await CatalogoAsync();

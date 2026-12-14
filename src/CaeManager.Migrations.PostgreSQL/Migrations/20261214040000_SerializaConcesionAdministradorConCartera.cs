@@ -11,8 +11,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 /// toma los candados de Administradores del Tenant y de cartera antes de la fila. El trigger
 /// de alta vuelve a pedir el primero en la misma transacción. La decisión del Tenant TCE
 /// solo comparte el de cartera y nunca pide el de Administradores del Tenant. En la misma
-/// cuenta aún cabe 40P01 con el restablecimiento del segundo factor, la reactivación y la
-/// asignación de rol, que pueden tomar la fila antes del candado de Administradores del Tenant.
+/// cuenta aún cabe 40P01 con el restablecimiento del segundo factor y la asignación de rol,
+/// que pueden tomar la fila antes del candado de Administradores del Tenant. Al reactivar una
+/// cuenta desactivada, el umbral de 365 días excluye la versión confirmada del FOR UPDATE.
 /// </summary>
 public partial class SerializaConcesionAdministradorConCartera : Migration
 {
@@ -41,7 +42,14 @@ public partial class SerializaConcesionAdministradorConCartera : Migration
             """;
         const string cuenta = "  -- La cuenta: del Tenant del contexto";
         const string candados = """
-              -- Tras autorizar al Actor de Plataforma TALVEG y antes de leer la cuenta de destino.
+              -- No bloquear la cartera de una cuenta ajena al Tenant del contexto.
+              IF NOT EXISTS (
+                  SELECT 1 FROM public."AspNetUsers" destino
+                  WHERE destino."Id" = p_usuario AND destino."TenantId" = v_tenant)
+              THEN
+                RETURN 'cuenta_no_encontrada';
+              END IF;
+
               PERFORM public.app_bloquear_administradores_de_tenant(v_tenant);
               PERFORM pg_advisory_xact_lock(hashtextextended('app.cartera_de_usuario:' || p_usuario::text, 0));
 
