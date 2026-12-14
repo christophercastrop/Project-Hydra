@@ -77,7 +77,8 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
         if (!request.IncluirNombresDeParticipaciones && !request.IncluirEmpresasParaBusqueda)
             return await filas.Select(f => f.Datos).ToListAsync(cancellationToken);
 
-        // La ficha y la búsqueda comparten todo el historial visible, incluidas las retiradas y anuladas.
+        // La ficha y la búsqueda comparten las razones sociales visibles, incluidas las retiradas y anuladas.
+        // Solo la Empresa contratista principal aporta el CIF que muestra la ficha.
         var conHistorial = await (
             from fila in filas
             select new
@@ -85,7 +86,12 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
                 fila.Datos,
                 Historial = (from participacion in fila.contrato.Participaciones
                              join empresa in empresasContratistas on participacion.EmpresaContratistaId equals empresa.Id
-                             select new { participacion.Id, empresa.RazonSocial, empresa.Cif }).ToList()
+                             select new
+                             {
+                                 participacion.Id,
+                                 empresa.RazonSocial,
+                                 EsPrincipal = empresa.Id == fila.contrato.EmpresaContratistaId
+                             }).ToList()
             }).ToListAsync(cancellationToken);
 
         return conHistorial.Select(f => f.Datos with
@@ -93,7 +99,8 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
             NombresPorParticipacion = request.IncluirNombresDeParticipaciones
                 ? f.Historial.ToDictionary(p => p.Id, p => p.RazonSocial) : null,
             EmpresasParaBusqueda = request.IncluirEmpresasParaBusqueda
-                ? f.Historial.Select(p => new EmpresaParaBusquedaDto(p.RazonSocial, p.Cif)).Distinct().ToList() : []
+                ? f.Historial.Select(p => new EmpresaParaBusquedaDto(p.RazonSocial, p.EsPrincipal ? f.Datos.EmpresaCif : null))
+                    .Distinct().ToList() : []
         }).ToList();
     }
 }

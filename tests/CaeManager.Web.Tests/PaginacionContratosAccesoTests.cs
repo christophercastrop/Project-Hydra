@@ -36,8 +36,8 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
         this.ConRolDeEscritura();
         var nombres = contratos.Select((c, i) =>
         {
-            var inicial = new EmpresaParaBusquedaDto($"Montajes {contratos.Count - i:D4}", null);
-            return new DatosFilaContratoAccesoDto(c.Id, inicial.RazonSocial, null, "Planta norte", null)
+            var inicial = new EmpresaParaBusquedaDto($"Montajes {contratos.Count - i:D4}", i == 0 ? "B10380194" : null);
+            return new DatosFilaContratoAccesoDto(c.Id, inicial.RazonSocial, inicial.Cif, "Planta norte", null)
             {
                 EmpresasParaBusqueda = i == 0 && segundaDelPrimero is not null ? [inicial, segundaDelPrimero] : [inicial]
             };
@@ -66,12 +66,12 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
     }
 
     [Theory]
-    [InlineData(" b10380210 ")]
+    [InlineData(" b10380194 ")]
     [InlineData("servicios del EBRO")]
-    public async Task La_segunda_Empresa_contratista_encuentra_el_contrato_fuera_de_pagina_sin_cambiar_la_fila(string texto)
+    public async Task El_CIF_principal_o_la_segunda_razon_social_encuentran_el_contrato_fuera_de_pagina(string texto)
     {
         var contratos = CrearContratos(21);
-        var segunda = new EmpresaParaBusquedaDto("Servicios del Ebro S.L.", "B10380210");
+        var segunda = new EmpresaParaBusquedaDto("Servicios del Ebro S.L.", null);
         var (pantalla, mediador, _) = Abrir(contratos, segundaDelPrimero: segunda);
         pantalla.FindAll("tbody tr").Should().NotContain(f => f.GetAttribute("data-contrato") == contratos[0].Id.ToString());
 
@@ -80,7 +80,7 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
 
         var fila = pantalla.FindAll("tbody tr").Should().ContainSingle().Which;
         fila.GetAttribute("data-contrato").Should().Be(contratos[0].Id.ToString());
-        fila.TextContent.Should().Contain("Montajes 0021").And.NotContain(segunda.RazonSocial).And.NotContain(segunda.Cif!);
+        fila.TextContent.Should().Contain("Montajes 0021").And.Contain("B10380194").And.NotContain(segunda.RazonSocial);
         mediador.Enviadas.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should().ContainSingle();
     }
 

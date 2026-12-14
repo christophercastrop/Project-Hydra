@@ -1005,6 +1005,9 @@
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No se han podido cargar los contratos de acceso</value>
   </data>
+  <data name="McErrorCargaContratoTitulo" xml:space="preserve">
+    <value>No se ha podido cargar el contrato de acceso</value>
+  </data>
   <data name="McErrorCargaTexto" xml:space="preserve">
     <value>No hemos perdido nada. Vuelve a intentarlo en unos segundos.</value>
   </data>

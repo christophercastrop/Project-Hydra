@@ -23,7 +23,7 @@
 <PageTitle>@TituloPagina — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{TituloPagina} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina lista-design">
+<div class="contenedor-pagina lista-design ct-ficha">
     <Breadcrumb Elementos="Migas" ElementoSeleccionadoChanged="_ => Navegacion.NavigateTo(RutaLista)" />
 
     @if (_cargando && (_detalle is null || _errorCarga))
@@ -33,7 +33,7 @@
     else if (_errorCarga)
     {
         <div class="ct-error">
-            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
+            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaContratoTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" OnClick="RecargarAsync">@Textos["McRecargarContrato"]</Boton>
         </div>
     }
@@ -51,7 +51,7 @@
                 <Badge Tono="TonoBadge.Neutro">@TextoEstado(d.Estado)</Badge>
             </Descripcion>
             <Acciones>
-                <div class="inbound-vinculo-cabecera">
+                <div class="ct-acciones-cabecera">
                     <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" Cargando="_cargando"
                            OnClick="RecargarAsync">@Textos["McRecargarContrato"]</Boton>
                     @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo) o con un contrato

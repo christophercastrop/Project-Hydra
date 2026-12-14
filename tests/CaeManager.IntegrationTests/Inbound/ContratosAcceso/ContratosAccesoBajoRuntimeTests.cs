@@ -425,7 +425,10 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         }
 
         var completa = await LeerAsync(_administrador, _contratista, _segundaContratista);
-        completa.EmpresasParaBusqueda.Should().Contain(new EmpresaParaBusquedaDto("Segunda Empresa contratista", "B10380210"));
+        completa.EmpresasParaBusqueda.Should().BeEquivalentTo([
+            new EmpresaParaBusquedaDto("Empresa contratista", "B10380194"),
+            new EmpresaParaBusquedaDto("Segunda Empresa contratista", null)
+        ]);
         var acotada = await LeerAsync(otraPersona, _contratista);
         acotada.EmpresasParaBusqueda.Should().Equal(new EmpresaParaBusquedaDto("Empresa contratista", "B10380194"));
     }

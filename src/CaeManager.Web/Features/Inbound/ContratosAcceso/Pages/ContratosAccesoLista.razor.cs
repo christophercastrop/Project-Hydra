@@ -11,7 +11,7 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
-/// El índice incluye la razón social y el CIF de las Empresas contratistas visibles para filtrar antes de paginar.
+/// El índice incluye las razones sociales visibles y solo el CIF de la Empresa contratista principal visible.
 /// Solo se piden los contratos completos y la actividad de la página resultante.
 /// </summary>
 public partial class ContratosAccesoLista

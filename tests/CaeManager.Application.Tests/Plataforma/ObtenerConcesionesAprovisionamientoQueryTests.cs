@@ -83,14 +83,23 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         (await ConsultarAsync(new Contexto(), normal with { UsuarioSimuladoId = Guid.NewGuid() })).Should().BeNull();
         (await ConsultarAsync(new Contexto(), normal with { Via = TipoViaAcceso.OperacionDelegada })).Should().BeNull();
         (await ConsultarAsync(new Contexto(), normal with { Via = TipoViaAcceso.SesionPrivilegiada })).Should().BeNull();
-        (await ConsultarAsync(new Contexto(), normal, new ConSesionActiva())).Should().BeNull();
+        (await ConsultarAsync(new Contexto(), normal, new ConSesionActiva(enCache: false))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Con_workspace_operativo_derivado_seleccionado_no_lista_concesiones_aunque_la_via_sea_normal()
+    {
+        var resultado = await ConsultarAsync(new Contexto(), ActorAuditoria.Normal(_usuario), tenant: _objetivo);
+
+        resultado.Should().BeNull();
     }
 
     private Task<IReadOnlyList<ConcesionAprovisionamientoDto>?> ConsultarAsync(
         Contexto contexto, ActorAuditoria actor, ISesionPrivilegiadaActual? sesion = null,
-        ICurrentUserService? usuario = null) =>
+        ICurrentUserService? usuario = null, Guid? tenant = null) =>
         new ObtenerConcesionesAprovisionamientoQueryHandler(contexto, new ActorFijo(actor),
-            usuario ?? new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origen), sesion ?? new SesionPrivilegiadaAusente())
+            usuario ?? new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origen),
+            new TenantFijo(tenant ?? _origen), sesion ?? new SesionPrivilegiadaAusente())
             .Handle(new ObtenerConcesionesAprovisionamientoQuery(), CancellationToken.None);
 
     [Fact]

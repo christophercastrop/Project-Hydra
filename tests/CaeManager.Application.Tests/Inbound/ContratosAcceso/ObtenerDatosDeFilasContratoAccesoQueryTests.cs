@@ -82,7 +82,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     [InlineData(EstadoParticipacionContrato.Activa)]
     [InlineData(EstadoParticipacionContrato.Retirada)]
     [InlineData(EstadoParticipacionContrato.Anulada)]
-    public async Task El_indice_y_la_ficha_incluyen_las_dos_Empresas_contratistas_con_papel_Inbound(EstadoParticipacionContrato estado)
+    public async Task Con_papel_Inbound_se_buscan_ambas_razones_sociales_y_solo_el_CIF_de_la_principal(EstadoParticipacionContrato estado)
     {
         var contrato = CrearContrato(_tenant, _clienteEmpresarial.Id);
         var primera = contrato.Participaciones.Single();
@@ -106,7 +106,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         fila.NombresPorParticipacion.Should().BeNull();
         fila.EmpresasParaBusqueda.Should().BeEquivalentTo([
             new EmpresaParaBusquedaDto(_empresaContratista.RazonSocial, _empresaContratista.Cif),
-            new EmpresaParaBusquedaDto(_empresaQueTrabajaEnElCentro.RazonSocial, _empresaQueTrabajaEnElCentro.Cif)
+            new EmpresaParaBusquedaDto(_empresaQueTrabajaEnElCentro.RazonSocial, null)
         ]);
         ficha.Single().EmpresasParaBusqueda.Should().BeEmpty();
         ficha.Should().ContainSingle().Which.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
@@ -131,7 +131,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         var indice = (await LeerIndiceAsync(PapelActivo.TenantDeOrigen, cartera, contrato.Id)).Single();
         var ficha = (await LeerFichaAsync(PapelActivo.TenantDeOrigen, cartera, contrato.Id)).Single();
 
-        indice.EmpresasParaBusqueda.Should().Equal(new EmpresaParaBusquedaDto(empresa.RazonSocial, empresa.Cif));
+        indice.EmpresasParaBusqueda.Should().Equal(new EmpresaParaBusquedaDto(empresa.RazonSocial, ficha.EmpresaCif));
         ficha.EmpresaNombre.Should().Be(visibleLaInicial ? _empresaContratista.RazonSocial : null);
         ficha.EmpresaCif.Should().Be(visibleLaInicial ? _empresaContratista.Cif : null);
         ficha.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
@@ -156,7 +156,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         var indice = (await LeerIndiceAsync(PapelActivo.Inbound, cartera, contrato.Id)).Single();
 
         indice.EmpresasParaBusqueda.Should().Equal(
-            new EmpresaParaBusquedaDto(_empresaQueTrabajaEnElCentro.RazonSocial, _empresaQueTrabajaEnElCentro.Cif));
+            new EmpresaParaBusquedaDto(_empresaQueTrabajaEnElCentro.RazonSocial, null));
         ficha.NombresPorParticipacion.Should().BeEquivalentTo(new Dictionary<Guid, string>
         {
             [retirada.Id] = _empresaQueTrabajaEnElCentro.RazonSocial,
