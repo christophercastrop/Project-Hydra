@@ -84,15 +84,15 @@ public class AbrirAprovisionamientoTests : BunitContext
 
     [Theory]
     [InlineData("es-ES", "Hasta el")]
-    [InlineData("ca-ES", "Fins al")]
+    [InlineData("ca-ES", "Fins al dia")]
     public void El_fin_de_la_concesion_se_muestra_en_hora_peninsular_del_dia_siguiente(string idioma, string hasta)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
-            var finUtc = new DateTime(DateTime.UtcNow.Year + 1, 12, 13, 23, 30, 0, DateTimeKind.Utc);
-            var finPeninsular = new DateTime(finUtc.Year, 12, 14, 0, 30, 0);
+            var finUtc = new DateTime(DateTime.UtcNow.Year + 1, 12, 10, 23, 30, 0, DateTimeKind.Utc);
+            var finPeninsular = new DateTime(finUtc.Year, 12, 11, 0, 30, 0);
 
             var cut = Mostrar(Vigente("Delta") with { HastaUtc = finUtc });
 

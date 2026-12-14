@@ -409,7 +409,7 @@
     <value>Data d&apos;assignació (hora de Madrid)</value>
   </data>
   <data name="RaRetirarConFecha" xml:space="preserve">
-    <value>Retirar assignació de {0} del {1} (hora de Madrid)</value>
+    <value>Retirar l’assignació de «{0}» del dia {1} (hora de Madrid)</value>
   </data>
   <data name="QlLecturaRevocada" xml:space="preserve">
     <value>S'ha revocat la lectura</value>
@@ -424,16 +424,16 @@
     <value>Client sense nom disponible</value>
   </data>
   <data name="QlAutorizacionEl" xml:space="preserve">
-    <value>Autorització única del {0}</value>
+    <value>Autorització única del dia {0}</value>
   </data>
   <data name="QlConfirmadoEl" xml:space="preserve">
-    <value>Confirmat el {0}</value>
+    <value>Confirmat el dia {0}</value>
   </data>
   <data name="QlLecturaOrdinal" xml:space="preserve">
     <value>{0} · núm. {1}</value>
   </data>
   <data name="QlRestablecerTitulo" xml:space="preserve">
-    <value>Restableix la lectura de {0}</value>
+    <value>Restableix la lectura per a {0}</value>
   </data>
   <data name="QlRestablecerIntro" xml:space="preserve">
     <value>Si tornes a autoritzar aquest Client, podrà llegir els teus documents quan es compleixin les altres condicions d’accés.</value>
@@ -754,7 +754,7 @@
     <value>S’ha tret {0}.</value>
   </data>
   <data name="SbPosicion" xml:space="preserve">
-    <value>{0} ocupa la posició {1} de {2}.</value>
+    <value>{0} ocupa la posició {1}/{2}.</value>
   </data>
   <data name="SbNoAnadidos" xml:space="preserve">
     <value>No s’ha afegit cap arxiu. Pots triar fins a {0} arxius en total.</value>
@@ -856,7 +856,7 @@
     <value>Per a</value>
   </data>
   <data name="SbIncompleto" xml:space="preserve">
-    <value>Marcat com a incomplet el {0}. Motiu: {1}</value>
+    <value>Marcat com a incomplet el dia {0}. Motiu: {1}</value>
   </data>
   <data name="SbRechazado" xml:space="preserve">
     <value>Rebutjat el {0}. Motiu: {1}</value>
@@ -1354,13 +1354,13 @@
     <value>Encara no s’ha declarat el perfil del treballador.</value>
   </data>
   <data name="PerfilVigente" xml:space="preserve">
-    <value>Vigent des del {0}</value>
+    <value>Vigent des del dia {0}</value>
   </data>
   <data name="PerfilProxima" xml:space="preserve">
-    <value>Amb efecte des del {0}</value>
+    <value>Amb efecte des del dia {0}</value>
   </data>
   <data name="PerfilActualizada" xml:space="preserve">
-    <value>Última declaració desada, amb efecte des del {0}</value>
+    <value>Última declaració desada, amb efecte des del dia {0}</value>
   </data>
   <data name="PerfilDesdeHoy" xml:space="preserve">
     <value>La primera declaració entra en vigor avui.</value>

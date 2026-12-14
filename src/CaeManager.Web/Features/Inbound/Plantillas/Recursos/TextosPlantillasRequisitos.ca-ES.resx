@@ -445,7 +445,7 @@
     <value>Retira l’equivalència</value>
   </data>
   <data name="RetirarEquivalenciaAria" xml:space="preserve">
-    <value>Retira l’equivalència de {0}</value>
+    <value>Retira l’equivalència ({0})</value>
   </data>
   <data name="RecargarEquivalencias" xml:space="preserve">
     <value>Torna a carregar les equivalències</value>

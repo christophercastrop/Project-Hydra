@@ -40,7 +40,7 @@
     <value>{0} i {1} més</value>
   </data>
   <data name="FilaInicio" xml:space="preserve">
-    <value>{0} · {1} · Avís del {2:dd/MM/yyyy}</value>
+    <value>{0} · {1} · Avís del dia {2:dd/MM/yyyy}</value>
   </data>
   <data name="FilaVencimiento" xml:space="preserve">
     <value>{0} · {1} · {2:dd/MM/yyyy}</value>
@@ -217,13 +217,13 @@
     <value>Dies abans del venciment</value>
   </data>
   <data name="Repetir" xml:space="preserve">
-    <value>Repeteix cada</value>
+    <value>Interval de repetició</value>
   </data>
   <data name="Frecuencia" xml:space="preserve">
     <value>Repeteix cada quants dies</value>
   </data>
   <data name="Hasta" xml:space="preserve">
-    <value>dies fins que venç</value>
+    <value>(en dies) fins al venciment</value>
   </data>
   <data name="Cero" xml:space="preserve">
     <value>Amb un llindar de 0 dies, l’avís correspon al dia del venciment. Amb una repetició de 0, només es genera un cop.</value>
@@ -244,7 +244,7 @@
     <value>Vençut en tolerància</value>
   </data>
   <data name="Dias" xml:space="preserve">
-    <value>dies</value>
+    <value>(en dies)</value>
   </data>
   <data name="Inmediato" xml:space="preserve">
     <value>Amb Rebutjat i Incomplet, indica 0 per avisar un cop per rebuig a la revisió diària.</value>
@@ -418,7 +418,7 @@
     <value>Resum setmanal els {0}</value>
   </data>
   <data name="AsuntoVencimiento" xml:space="preserve">
-    <value>{requerimiento} venç el {fecha de vencimiento}</value>
+    <value>{requerimiento} venç el dia {fecha de vencimiento}</value>
   </data>
   <data name="CuerpoVencimiento" xml:space="preserve">
     <value>Revisa el venciment de «{requerimiento}» a {Centro}.</value>
@@ -430,16 +430,16 @@
     <value>Revisa l’estat de «{requerimiento}» a {Centro}.</value>
   </data>
   <data name="AsuntoDocumentoNuevo" xml:space="preserve">
-    <value>Document nou de {requerimiento}</value>
+    <value>Document nou: {requerimiento}</value>
   </data>
   <data name="CuerpoDocumentoNuevo" xml:space="preserve">
     <value>Valida el document de «{requerimiento}» a {Centro}.</value>
   </data>
   <data name="AsuntoResumenPeriodico" xml:space="preserve">
-    <value>Resum setmanal de {Centro}</value>
+    <value>Resum setmanal: {Centro}</value>
   </data>
   <data name="CuerpoResumenPeriodico" xml:space="preserve">
-    <value>Revisa els requeriments de {Centro}.</value>
+    <value>Revisa els requeriments del Centre «{Centro}».</value>
   </data>
   <data name="Historial" xml:space="preserve">
     <value>Historial de canvis</value>
@@ -472,7 +472,7 @@
     <value>S’ha eliminat la regla «{0}».</value>
   </data>
   <data name="MasAvisos" xml:space="preserve">
-    <value>Es mostren {0} de {1} avisos.</value>
+    <value>Avisos mostrats: {0}/{1}</value>
   </data>
   <data name="ErrorInicio" xml:space="preserve">
     <value>No s’han pogut consultar els avisos interns.</value>

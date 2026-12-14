@@ -34,10 +34,10 @@
     <value>Ajust previst</value>
   </data>
   <data name="Hasta" xml:space="preserve">
-    <value>fins al {0}</value>
+    <value>fins al dia {0}</value>
   </data>
   <data name="Condiciones" xml:space="preserve">
-    <value>{0} · {1} dies de tolerància · {2}</value>
+    <value>{0} · Dies de tolerància: {1} · {2}</value>
   </data>
   <data name="ExcluidoPorPais" xml:space="preserve">
     <value>En aquest nivell no s’exigeix pel país de l’empresa contractista</value>
@@ -49,7 +49,7 @@
     <value>En conjunt, {0} nivells · {1}</value>
   </data>
   <data name="Dias" xml:space="preserve">
-    <value>{0} dies de tolerància</value>
+    <value>Dies de tolerància: {0}</value>
   </data>
   <data name="Bloquea" xml:space="preserve">
     <value>Bloqueja l’accés</value>
@@ -64,7 +64,7 @@
     <value>L’ajust s’aplica fins al dia indicat, inclòs. Deixa la data en blanc per treure la fi.</value>
   </data>
   <data name="ConfirmarAnulacion" xml:space="preserve">
-    <value>L’ajust previst per al {0} quedarà anul·lat i no s’arribarà a aplicar.</value>
+    <value>L’ajust previst per al dia {0} quedarà anul·lat i no s’arribarà a aplicar.</value>
   </data>
   <data name="MotivoAnulacion" xml:space="preserve">
     <value>Motiu de l’anul·lació</value>
@@ -79,7 +79,7 @@
     <value>No hi ha tipus de document disponibles per a aquest contracte.</value>
   </data>
   <data name="Sustituye" xml:space="preserve">
-    <value>L’ajust vigent acaba avui. El canvi s’aplicarà a partir del {0}.</value>
+    <value>L’ajust vigent acaba avui. El canvi s’aplicarà a partir del dia {0}.</value>
   </data>
   <data name="Desde" xml:space="preserve">
     <value>Primer dia de l’ajust</value>
@@ -88,7 +88,7 @@
     <value>Darrer dia de l’ajust (opcional)</value>
   </data>
   <data name="Plantilla" xml:space="preserve">
-    <value>A la plantilla, {0} · {1} dies de tolerància · {2}</value>
+    <value>A la plantilla, {0} · Dies de tolerància: {1} · {2}</value>
   </data>
   <data name="Legal" xml:space="preserve">
     <value>Un requisit legal només admet condicions igual d’exigents o més estrictes.</value>
@@ -139,7 +139,7 @@
     <value>Tria una data de fi diferent de l’actual.</value>
   </data>
   <data name="InicioInvalido" xml:space="preserve">
-    <value>Tria una data a partir del {0} dins del contracte.</value>
+    <value>Tria una data a partir del dia {0} dins del contracte.</value>
   </data>
   <data name="DiasInvalidos" xml:space="preserve">
     <value>Revisa els dies de tolerància permesos per a aquest document.</value>
