@@ -36,8 +36,10 @@ namespace CaeManager.Infrastructure.Inbound.Caducidades;
 /// </para>
 ///
 /// <para>
-/// <b>Una pasada por Tenant y día.</b> Con C-1 apagada se vuelve a consultar la configuración en el siguiente
-/// ciclo solo si hay línea Inbound vigente. Sin línea se vuelve a comprobar al cabo de una hora. Tras un fallo se reintenta en el primer ciclo
+/// <b>Una pasada por Tenant propietario y día.</b> La primera pasada de cada día de Madrid emite los hechos de Empresa
+/// con C-1 activa incluso si falta la línea Inbound o falla su consulta. Sin línea se comprueba cada hora si se ha
+/// recontratado para recuperar los hechos de Trabajadores. Con línea y C-1 apagada se vuelve a consultar la configuración
+/// en el siguiente ciclo. Tras un fallo se reintenta en el primer ciclo
 /// que caiga pasada la espera del Tenant (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
 /// líder o se reinicia el proceso, la pasada de ese día se repite entera, y es inocua: los hechos llevan clave determinista y
 /// no se registran dos veces.
@@ -71,7 +73,7 @@ public sealed class CaducidadesInboundHostedService(
     private Guid? _ultimoTenantDeAvisos;
 
     // Solo una pasada correcta con C-1 encendida y línea Inbound vigente cierra el día.
-    private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
+    private readonly Dictionary<Guid, (DateOnly Dia, bool Cerrado)> _ultimaPasada = [];
     private readonly Dictionary<Guid, DateTimeOffset> _sinLineaHasta = [];
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaDeRecalculoPublicado = [];
 
@@ -199,7 +201,9 @@ public sealed class CaducidadesInboundHostedService(
         {
             await PublicarRecalculoAsync(tenantId, hoy, stoppingToken);
 
-            if ((_ultimoDiaHecho.TryGetValue(tenantId, out var hecho) && hecho >= hoy) || SinLinea(tenantId))
+            // La espera horaria de ayer no puede retrasar la primera emisión de hoy.
+            var pasadaHoy = _ultimaPasada.TryGetValue(tenantId, out var pasada) && pasada.Dia >= hoy;
+            if (pasadaHoy && (pasada.Cerrado || SinLinea(tenantId)))
                 return;
 
             // Tras un fallo, el Tenant espera 5, 10, 20… minutos (como mucho una hora) antes del reintento: un fallo que se
@@ -211,24 +215,39 @@ public sealed class CaducidadesInboundHostedService(
             {
                 using var ambito = ambitoFactory.CreateScope();
                 var emisor = ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>();
-                var reconsultarLinea = _sinLineaHasta.ContainsKey(tenantId);
                 // Una recontratación durante la emisión no debe cerrar el día sin los hechos de Trabajadores.
-                var lineaVigente = await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken);
-                if (reconsultarLinea && !lineaVigente)
-                    return;
-
-                // La primera pasada emite los hechos de Empresa incluso sin línea.
-                var resultado = await emisor.EmitirAsync(hoy, stoppingToken);
-                if (!resultado.CadenaApagada && lineaVigente)
-                    _ultimoDiaHecho[tenantId] = hoy;
-                resultados[tenantId] = resultado;
-                _fallos.Remove(tenantId);
-                if (resultado.Caducados + resultado.PorVencer > 0)
+                bool? lineaVigente = null;
+                try
                 {
-                    logger.LogInformation(
-                        "Caducidades de Inbound del Tenant propietario {TenantId}: {Caducados} caducados y {PorVencer} por vencer emitidos ({YaEmitidos} ya estaban).",
-                        tenantId, resultado.Caducados, resultado.PorVencer, resultado.YaEmitidos);
+                    lineaVigente = await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken);
                 }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(
+                        "Falló la consulta de la línea Inbound del Tenant propietario {TenantId}. {Diagnostico}",
+                        tenantId, DiagnosticoExcepcion.Describir(ex));
+                }
+
+                if (!pasadaHoy || lineaVigente == true)
+                {
+                    var resultado = await emisor.EmitirAsync(hoy, stoppingToken);
+                    if (lineaVigente != true)
+                        _ultimaPasada[tenantId] = (hoy, false);
+                    else if (!resultado.CadenaApagada)
+                        _ultimaPasada[tenantId] = (hoy, true);
+                    resultados[tenantId] = resultado;
+                    if (resultado.Caducados + resultado.PorVencer > 0)
+                    {
+                        logger.LogInformation(
+                            "Caducidades de Inbound del Tenant propietario {TenantId}: {Caducados} caducados y {PorVencer} por vencer emitidos ({YaEmitidos} ya estaban).",
+                            tenantId, resultado.Caducados, resultado.PorVencer, resultado.YaEmitidos);
+                    }
+                }
+
+                if (lineaVigente is null)
+                    RegistrarFallo();
+                else
+                    _fallos.Remove(tenantId);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -236,11 +255,17 @@ public sealed class CaducidadesInboundHostedService(
             }
             catch (Exception ex)
             {
-                var fallos = (_fallos.TryGetValue(tenantId, out var previo) ? previo.Fallos : 0) + 1;
-                _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
+                var fallos = RegistrarFallo();
                 logger.LogError(
                     "Falló el servicio de caducidades de Inbound del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto y se reintenta pasada la espera. {Diagnostico}",
                     tenantId, fallos, DiagnosticoExcepcion.Describir(ex));
+            }
+
+            int RegistrarFallo()
+            {
+                var fallos = fallo.Fallos + 1;
+                _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
+                return fallos;
             }
         }
     }
@@ -257,7 +282,8 @@ public sealed class CaducidadesInboundHostedService(
             _sinLineaHasta.Remove(tenantId);
         else
         {
-            _ultimoDiaHecho.Remove(tenantId);
+            if (_ultimaPasada.TryGetValue(tenantId, out var pasada) && pasada.Cerrado)
+                _ultimaPasada[tenantId] = (pasada.Dia, false);
             _sinLineaHasta[tenantId] = ahora.AddHours(1);
         }
         return vigente;
