@@ -109,7 +109,9 @@ public class HechosAvisosInboundTests
         var pendiente = Pendiente(null);
         Hechos([Evidencia(Hoy, Ahora)], pendientes: [pendiente], salud: true).Should().BeEmpty();
         var trabajador = Guid.NewGuid();
-        Hechos([Evidencia(Hoy, Ahora, trabajador)], pendientes: [Pendiente(trabajador)]).Should().BeEmpty();
+        Hechos([Evidencia(Hoy, Ahora, trabajador)]).Should().BeEmpty();
+        Hechos([], pendientes: [Pendiente(trabajador)]).Should().BeEmpty();
+        Hechos([Evidencia(Hoy, Ahora), Evidencia(Hoy, Ahora, trabajador)]).Should().ContainSingle();
         var hecho = Hechos([], pendientes: [pendiente]).Single();
         hecho.Desde.Should().Be(Hoy);
         hecho.Estado.Should().Be(EstadoParaAvisoInbound.PendienteDeValidar);

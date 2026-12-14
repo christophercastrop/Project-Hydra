@@ -44,6 +44,7 @@ public class CaducidadesInboundTests
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
     private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly List<EvidenciaInbound> _evidencias = [];
+    private readonly HashSet<Guid> _confirmadas = [];
     private readonly List<ConfiguracionInboundTenant> _configuraciones = [];
     private readonly BandejaSalidaFalsa _bandeja = new();
     private readonly UnitOfWorkFalso _unidad = new();
@@ -219,6 +220,27 @@ public class CaducidadesInboundTests
         evento.TipoDocumentoId.Should().Be(_seguro.Id);
         evento.Sujeto.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
         evento.Tipo.Should().Be("Inbound.DocumentoPorVencer");
+    }
+
+    [Fact]
+    public async Task Solo_emiten_la_Empresa_y_la_evidencia_confirmada_del_contrato_aun_exigible()
+    {
+        Encender(ModoCadena.SoloProponer);
+        var curso = Tipo("Curso", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(curso, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var confirmado = Guid.NewGuid();
+        Dar(_seguro, venc: Hoy.AddDays(-120));
+        Dar(curso, venc: Hoy.AddDays(-100), trabajador: confirmado);
+        // Una renovación sin confirmación no sustituye al vencido que aún cuenta.
+        Dar(curso, venc: Hoy.AddDays(10), trabajador: confirmado, confirmada: false);
+        Dar(curso, venc: Hoy.AddDays(-2), trabajador: Guid.NewGuid(), confirmada: false);
+        Dar(curso, venc: Hoy.AddDays(7), trabajador: Guid.NewGuid(), confirmada: false);
+
+        (await Emitir()).Should().Be(new ResultadoEmisionCaducidades(false, 2, 0, 0));
+        (await Emitir(Hoy.AddDays(1))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 2));
+        var hechos = _bandeja.Registrados.Select(e => e.Evento).OfType<DocumentoCaducado>().ToList();
+        hechos.Should().ContainSingle(e => e.TrabajadorOrigenId == null && e.TipoDocumentoId == _seguro.Id);
+        hechos.Should().ContainSingle(e => e.TrabajadorOrigenId == confirmado && e.Vencimiento == Hoy.AddDays(-100));
     }
 
     [Fact]
@@ -552,7 +574,7 @@ public class CaducidadesInboundTests
 
         var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
             _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
-            soloTrabajadoresConfirmados: false, CancellationToken.None))
+            new TestAsyncQueryable<Guid>(_evidencias.Select(e => e.Id).AsQueryable()), CancellationToken.None))
             .Single().Requisitos;
         alVuelo.Should().HaveCount(2).And.OnlyContain(r => r.Valorado.Resultado.Estado == EstadoAptitudInbound.Apto);
         contexto.Actuales.Should().HaveCount(4);
@@ -742,7 +764,7 @@ public class CaducidadesInboundTests
 
     private Task<ResultadoEmisionCaducidades> Emitir(DateOnly? dia = null) =>
         new EmisorCaducidadesInbound(
-            new ConfiguracionQueryContextFalso(_configuraciones), _contratos, new EvidenciasQueryContextFalso(_evidencias),
+            new ConfiguracionQueryContextFalso(_configuraciones), _contratos, new EvidenciasQueryContextFalso(_evidencias, _confirmadas),
             _plantillasConsulta, _tipos, new ClavesDeBandejaFalsas(_bandeja), _bandeja, _unidad)
             .EmitirAsync(dia ?? Hoy, CancellationToken.None);
 
@@ -770,7 +792,8 @@ public class CaducidadesInboundTests
 
     private void Dar(
         TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
-        Guid? trabajador = null, ContratoAcceso? contrato = null) =>
+        Guid? trabajador = null, ContratoAcceso? contrato = null, bool confirmada = true)
+    {
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
@@ -778,6 +801,9 @@ public class CaducidadesInboundTests
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, AhoraUtc));
+        if (trabajador is not null && confirmada)
+            _confirmadas.Add(_evidencias[^1].Id);
+    }
 
     private sealed class ConfiguracionQueryContextFalso(List<ConfiguracionInboundTenant> configuraciones) : IConfiguracionInboundQueryContext
     {
@@ -788,8 +814,12 @@ public class CaducidadesInboundTests
             new TestAsyncQueryable<CambioConfiguracionInbound>(new List<CambioConfiguracionInbound>().AsQueryable());
     }
 
-    private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
+    private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias, HashSet<Guid>? confirmadas = null)
+        : IEvidenciasInboundQueryContext
     {
+        public IQueryable<Guid> EvidenciasDeTrabajadoresParaCaducidades() =>
+            new TestAsyncQueryable<Guid>((confirmadas ?? throw new InvalidOperationException()).AsQueryable());
+
         public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
     }
 

@@ -119,7 +119,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
         var datos = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
-            soloTrabajadoresConfirmados: true, cancellationToken);
+            cancellationToken);
 
         var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa)>();
         foreach (var centro in datos)

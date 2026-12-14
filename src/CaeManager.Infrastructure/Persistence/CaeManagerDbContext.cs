@@ -428,6 +428,16 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
     // B-22: veredicto previo a la copia, con su ventana de Deshacer; la evidencia nace al materializarse.
+    IQueryable<Guid> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasDeTrabajadoresParaCaducidades()
+    {
+        if (AmbitoActorAuditoria.TipoActorActual != TipoActor.Sistema
+            || AmbitoTenantExplicito.TenantIdActual is not { } id || id == Guid.Empty || tenantActual.TenantId != id)
+            throw new InvalidOperationException("La lectura de caducidades requiere el Actor Sistema y un Tenant TCE explícito.");
+
+        return EvidenciasInbound.Where(e => e.TenantId == id && e.TrabajadorOrigenId != null
+            && EvidenciaConfirmadaParaCaducidades(e.Id)).Select(e => e.Id);
+    }
+
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> VeredictosInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
     // Traza y contador compartidos por el cotejo y el vínculo por CIF (B-07). El runtime solo tiene SELECT.
@@ -1033,6 +1043,9 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    internal static bool EvidenciaConfirmadaParaCaducidades(Guid evidenciaId) =>
+        throw new InvalidOperationException("La confirmación para caducidades solo se comprueba en PostgreSQL.");
+
     internal static bool TrabajadorAsignadoAlContrato(Guid contratoId, Guid trabajadorId) =>
         throw new InvalidOperationException("La asignación del Trabajador solo se comprueba en PostgreSQL.");
 
@@ -1045,6 +1058,8 @@ public partial class CaeManagerDbContext(
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
         FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
+        builder.HasDbFunction(() => EvidenciaConfirmadaParaCaducidades(default))
+            .HasSchema("public").HasName("app_inbound_evidencia_confirmada_para_caducidades");
         builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
             .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
 

@@ -237,12 +237,17 @@ internal sealed class EjecutorAvisosInternosInbound(
         if (reglas.Count == 0)
             return;
 
-        // Solo una edición que afecta a la programación vuelve a abrir un día completado.
+        // Solo Activa entrega vencimientos. El cambio de C-1 puede reabrir hoy sin editar las reglas.
+        var activas = reglas.Values.Any(r => r.Disparador == DisparadorAvisoInbound.Vencimiento)
+            && await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
         var versiones = string.Join(",", reglas.Values.OrderBy(r => r.Id)
             .Select(r => FormattableString.Invariant($"{r.Id:N}/{r.RevisionProgramacion}")));
-        var huella = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(versiones)));
+        static string Huella(string valor) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(valor)));
+        var sinVencimientos = Huella(versiones);
+        var huella = activas ? Huella(versiones + "/C-1") : sinVencimientos;
         if (grupo.UltimaPasadaCompletada >= hoy && grupo.HuellaReglasCompletadas == huella)
             return;
+        var seActivanVencimientos = activas && grupo.HuellaReglasCompletadas == sinVencimientos;
         var desde = grupo.UltimaPasadaCompletada ?? grupo.PrimeraPasadaIntentada!.Value;
         var anteriores = db.AvisosProgramados.AsNoTracking().Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto <= hoy);
         var anulados = anteriores.Where(a => a.MotivoDescarte == MotivoDescarteAvisoInbound.RevisionCambiada);
@@ -258,7 +263,6 @@ internal sealed class EjecutorAvisosInternosInbound(
         var existentes = (await validos.Where(a => a.DiaPrevisto >= desde)
             .Select(a => new ClaveAvisoInbound(a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto))
             .ToListAsync(ct)).ToHashSet();
-        var activas = await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
         var motor = reglas.Values.Select(r => r.ParaMotor()).ToArray();
         pasada.Excluir("PendienteDeSubirSinFecha", motor.Count(r => r.Pauta.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)));
         var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, ahora, null, ct);
@@ -291,6 +295,9 @@ internal sealed class EjecutorAvisosInternosInbound(
                     foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, inicio, grupo.Id, motor, hecho, activas))
                     {
                         var clave = aviso.Clave;
+                        if (seActivanVencimientos && clave.DiaPrevisto < hoy
+                            && reglas[clave.ReglaId].Disparador == DisparadorAvisoInbound.Vencimiento)
+                            continue;
                         if (existentes.Contains(clave) || (clave.DiaPrevisto < desde && !recuperar.Contains(clave)))
                             continue;
                         if (!resumenes.TryGetValue(clave, out var candidato))

@@ -36,9 +36,9 @@ namespace CaeManager.Infrastructure.Inbound.Caducidades;
 /// </para>
 ///
 /// <para>
-/// <b>Una pasada por Tenant y día.</b> Tras una pasada correcta el servicio apunta, en memoria, el día en que la hizo y no la
-/// repite hasta el día siguiente; un fallo la deja para el primer ciclo (cada <see cref="IntervaloMaximo"/>) que caiga pasada
-/// la espera progresiva de ese Tenant (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
+/// <b>Una pasada por Tenant y día.</b> Solo una pasada correcta con C-1 encendida cierra el día en memoria.
+/// Con C-1 apagada se consulta la configuración en el siguiente ciclo. Tras un fallo se reintenta en el primer ciclo
+/// que caiga pasada la espera del Tenant (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
 /// líder o se reinicia el proceso, la pasada de ese día se repite entera, y es inocua: los hechos llevan clave determinista y
 /// no se registran dos veces.
 /// </para>
@@ -70,7 +70,7 @@ public sealed class CaducidadesInboundHostedService(
     private readonly EsperaCentrosAvisos _esperaCentros = new();
     private Guid? _ultimoTenantDeAvisos;
 
-    // Último día de negocio con pasada correcta, por Tenant (memoria de esta ranura: si cambia el líder, la otra repite una vez).
+    // Último día de negocio con pasada correcta y C-1 encendida, por Tenant. Si cambia el líder, la otra ranura repite una vez.
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaDeRecalculoPublicado = [];
 
@@ -212,7 +212,8 @@ public sealed class CaducidadesInboundHostedService(
                 var resultado = await ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>()
                     .EmitirAsync(hoy, stoppingToken);
                 resultados[tenantId] = resultado;
-                _ultimoDiaHecho[tenantId] = hoy;
+                if (!resultado.CadenaApagada)
+                    _ultimoDiaHecho[tenantId] = hoy;
                 _fallos.Remove(tenantId);
                 if (resultado.Caducados + resultado.PorVencer > 0)
                 {

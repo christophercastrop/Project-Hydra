@@ -1,10 +1,16 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Web.Tests.Email;
@@ -81,6 +87,31 @@ public class CaducidadesInboundHostedServiceTests
     [InlineData(50, 60)]
     public void Tras_fallos_seguidos_la_espera_se_dobla_hasta_una_hora(int fallos, int minutos) =>
         CaducidadesInboundHostedService.EsperaTrasFallos(fallos).Should().Be(TimeSpan.FromMinutes(minutos));
+
+    [Fact]
+    public async Task Solo_la_pasada_encendida_cierra_el_dia_hasta_la_medianoche_de_Madrid()
+    {
+        var reloj = new RelojManual(Utc(2026, 12, 5, 22, 58));
+        var tenant = new Tenant("Tenant TCE de prueba");
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenant];
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var contratos = DispatchProxy.Create<IContratosAccesoQueryContext, ContratosVacios>();
+        var datos = new DatosDeCaducidades(configuracion);
+        using var servicios = new ServiceCollection().AddSingleton(contexto)
+            .AddSingleton(new EmisorCaducidadesInbound(datos, contratos, datos, null!, null!, null!, null!, null!))
+            .BuildServiceProvider();
+        var servicio = new CaducidadesInboundHostedService(servicios.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, reloj, new RegistroDeErrores());
+
+        (await servicio.ProcesarAsync(default))[tenant.Id].CadenaApagada.Should().BeTrue();
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        (await servicio.ProcesarAsync(default))[tenant.Id].CadenaApagada.Should().BeFalse();
+        reloj.Avanzar(TimeSpan.FromMinutes(1));
+        (await servicio.ProcesarAsync(default)).Should().BeEmpty();
+        reloj.Avanzar(TimeSpan.FromMinutes(1));
+        (await servicio.ProcesarAsync(default))[tenant.Id].CadenaApagada.Should().BeFalse();
+    }
 
     [Fact]
     public async Task Un_Tenant_que_falla_espera_5_10_y_20_minutos_antes_de_reintentarse()
@@ -281,6 +312,25 @@ public class CaducidadesInboundHostedServiceTests
                 : throw new NotSupportedException($"El servicio de caducidades no debería pedir {targetMethod?.Name}.");
     }
 
+    public class ContratosVacios : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == "get_ContratosAcceso"
+                ? new ConsultaAsincrona<ContratoAcceso>(Array.Empty<ContratoAcceso>().AsQueryable())
+                : throw new NotSupportedException();
+    }
+
+    private sealed class DatosDeCaducidades(ConfiguracionInboundTenant configuracion)
+        : IConfiguracionInboundQueryContext, IEvidenciasInboundQueryContext
+    {
+        public IQueryable<ConfiguracionInboundTenant> ConfiguracionesInboundTenant =>
+            new ConsultaAsincrona<ConfiguracionInboundTenant>(new[] { configuracion }.AsQueryable());
+        public IQueryable<CambioConfiguracionInbound> CambiosConfiguracionInbound => throw new NotSupportedException();
+        public IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound =>
+            throw new NotSupportedException();
+        public IQueryable<Guid> EvidenciasDeTrabajadoresParaCaducidades() => Array.Empty<Guid>().AsQueryable();
+    }
+
     private sealed class SinLineaInbound : ILineaInboundQueryContext
     {
         public IQueryable<ProductoContratado> ProductosContratados { get; } =
@@ -317,7 +367,9 @@ public class CaducidadesInboundHostedServiceTests
             public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default) =>
                 typeof(TResult) == typeof(Task<bool>)
                     ? (TResult)(object)Task.FromResult(interno.Execute<bool>(expression))
-                    : throw new NotSupportedException("Estos tests solo enumeran o consultan la existencia.");
+                    : typeof(TResult) == typeof(Task<ConfiguracionInboundTenant>)
+                        ? (TResult)(object)Task.FromResult(interno.Execute<ConfiguracionInboundTenant>(expression))
+                        : throw new NotSupportedException();
         }
     }
 }

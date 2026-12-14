@@ -635,6 +635,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_senalar"] = "p_tipo text, p_id uuid",
             // #184: el despachador de Sistema solo presenta el evento pendiente del Tenant TEC.
             ["app_inbound_recuperar_senal"] = "p_evento uuid",
+            // IN-42 solo comprueba una evidencia del Tenant TCE firmado sin usuario.
+            ["app_inbound_evidencia_confirmada_para_caducidades"] = "p_evidencia uuid",
             // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): el contrato y su Version; el Tenant TCE, el
             // Usuario y el CIF los toma la función.
             ["app_inbound_vincular_contrato_por_cif"] = "p_contrato uuid, p_version uuid",
@@ -722,7 +724,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
-            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" ? 's' : 'v', nombre);
+            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas"
+                or "app_inbound_evidencia_confirmada_para_caducidades" ? 's' : 'v', nombre);
         }
 
         foreach (var nombre in auxiliares)
@@ -806,6 +809,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
     [InlineData("app_inbound_recuperar_senal(uuid)", "SELECT public.app_inbound_recuperar_senal(NULL)")]
+    [InlineData("app_inbound_evidencia_confirmada_para_caducidades(uuid)", "SELECT public.app_inbound_evidencia_confirmada_para_caducidades(NULL)")]
     [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
     [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
     [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]

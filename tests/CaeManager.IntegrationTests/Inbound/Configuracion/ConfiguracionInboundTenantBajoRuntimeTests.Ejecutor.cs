@@ -452,6 +452,50 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         canal.Usuarios.Should().Equal(local, local);
     }
 
+    [Theory]
+    [InlineData(ModoCadena.Apagada)]
+    [InlineData(ModoCadena.SoloProponer)]
+    public async Task Activar_C1_reabre_hoy_sin_editar_reglas_ni_duplicar_canales(ModoCadena inicial)
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var canal = new CanalDePrueba();
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarModo(CadenaInbound.DocumentoCaducado, inicial, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy);
+
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(1);
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        canal.Canales.Should().BeEquivalentTo([CanalAvisoInbound.InicioSesion, CanalAvisoInbound.Correo]);
+        var aviso = await datos.AvisosProgramados.Include(a => a.Entregas).SingleAsync();
+        aviso.DiaPrevisto.Should().Be(hoy);
+        aviso.Entregas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Activar_C1_al_dia_siguiente_no_recupera_el_vencimiento_de_ayer()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var canal = new CanalDePrueba();
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Apagada, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(1);
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        canal.Canales.Should().BeEmpty();
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.AvisosProgramados.AnyAsync()).Should().BeFalse();
+    }
+
     [Fact]
     public async Task La_programacion_completa_no_vuelve_a_valorar_los_Centros_hasta_el_dia_siguiente()
     {

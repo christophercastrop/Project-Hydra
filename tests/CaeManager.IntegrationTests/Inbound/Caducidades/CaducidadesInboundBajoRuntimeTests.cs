@@ -9,12 +9,15 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -27,7 +30,9 @@ using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.ContextoRls;
 using CaeManager.IntegrationTests.Arranque;
+using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -43,7 +48,7 @@ namespace CaeManager.IntegrationTests.Inbound.Caducidades;
 /// Servicio diario de caducidades de Inbound (IN-42) sobre <see cref="ArnesDeArranqueRuntime"/>: conecta como
 /// <c>cae_app_runtime</c> con la RLS forzada y los interceptores reales. Los servicios se componen a mano en
 /// <see cref="CrearArnesAsync"/>. Dos Tenants TCE con la cadena C-1 encendida (X e Y), cada uno con sus datos, y un tercero (Z)
-/// con documentos vencidos pero la cadena apagada. Lo que se comprueba se lee como propietario, sin la RLS.
+/// con documentos vencidos pero la cadena apagada. Los hechos se verifican como propietario y la confirmación como runtime.
 /// <b>Solo corre en CI</b> (suite de integración).
 /// </summary>
 public class CaducidadesInboundBajoRuntimeTests
@@ -59,6 +64,7 @@ public class CaducidadesInboundBajoRuntimeTests
     private readonly RelojFijo _reloj = new(Ahora);
 
     private readonly Dictionary<Guid, Guid> _contratoPorTenant = [];
+    private Guid _evidenciaX;
 
     [Fact]
     public async Task Cada_Tenant_emite_solo_los_hechos_de_sus_propios_contratos_y_el_apagado_no_emite_nada()
@@ -87,16 +93,195 @@ public class CaducidadesInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Sin_usuario_se_emite_la_caducidad_del_Trabajador_aunque_no_haya_asignacion()
+    public async Task Sin_asignacion_solo_se_emiten_las_caducidades_de_Empresa()
     {
         var trabajador = Guid.NewGuid();
         await using var arnes = await CrearArnesAsync(trabajadorDeX: trabajador);
 
         var resultados = await Servicio(arnes).ProcesarAsync(CancellationToken.None);
 
-        resultados.Should().ContainKey(_tenantX.Id).WhoseValue.Should().Be(new ResultadoEmisionCaducidades(false, 2, 1, 0));
-        var caducados = await EventosAsync(arnes, _tenantX.Id, DocumentoCaducado.TipoEstable);
-        caducados.Should().ContainSingle(e => e.Payload.Contains(trabajador.ToString()));
+        resultados.Should().ContainKey(_tenantX.Id).WhoseValue.Should().Be(new ResultadoEmisionCaducidades(false, 1, 1, 0));
+        (await EventosAsync(arnes, _tenantX.Id)).Should().NotContain(e => e.Payload.Contains(trabajador.ToString()));
+    }
+
+    [Fact]
+    public async Task La_lectura_fallida_no_emite_ni_la_parte_de_Empresa_y_el_reintento_incluye_la_confirmada()
+    {
+        var empresa = new Empresa("Montajes", "B10380194");
+        var trabajador = Trabajador.DeEmpresa(empresa.Id, "Pilar", "Gil", "12345678Z");
+        var fallar = true;
+        await using var arnes = await CrearArnesAsync(trabajadorDeX: trabajador.Id, configurar: s =>
+            s.AddScoped<IEvidenciasInboundQueryContext>(sp =>
+            {
+                var db = sp.GetRequiredService<CaeManagerDbContext>();
+                return fallar && AmbitoTenantExplicito.TenantIdActual == _tenantX.Id ? new LecturaFallida(db) : db;
+            }));
+        await AsignarAsync(arnes, trabajador, empresa);
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(arnes.CadenaPropietario, _tec.Id)).Should().Be(1);
+        var servicio = Servicio(arnes);
+
+        var primera = await servicio.ProcesarAsync(default);
+        primera.Should().NotContainKey(_tenantX.Id).And.ContainKey(_tenantY.Id);
+        (await EventosAsync(arnes, _tenantX.Id)).Should().BeEmpty();
+        fallar = false;
+        _reloj.Avanzar(TimeSpan.FromMinutes(4));
+        (await servicio.ProcesarAsync(default)).Should().NotContainKey(_tenantX.Id);
+        _reloj.Avanzar(TimeSpan.FromMinutes(1));
+        (await servicio.ProcesarAsync(default))[_tenantX.Id].Should().Be(new ResultadoEmisionCaducidades(false, 2, 1, 0));
+        (await EventosAsync(arnes, _tenantX.Id, DocumentoCaducado.TipoEstable))
+            .Should().ContainSingle(e => e.Payload.Contains(trabajador.Id.ToString()));
+        (await servicio.ProcesarAsync(default)).Should().NotContainKey(_tenantX.Id);
+    }
+
+    private sealed class LecturaFallida(IEvidenciasInboundQueryContext datos) : IEvidenciasInboundQueryContext
+    {
+        public IQueryable<EvidenciaInbound> EvidenciasInbound => datos.EvidenciasInbound;
+
+        public IQueryable<Guid> EvidenciasDeTrabajadoresParaCaducidades() =>
+            throw new InvalidOperationException("Fallo simulado de la lectura de confirmaciones.");
+    }
+
+    [Fact]
+    public async Task Solo_cuenta_la_confirmacion_vigente_del_Trabajador_del_contrato_y_del_Tenant_TCE_firmado()
+    {
+        var empresa = new Empresa("Montajes", "B10380194");
+        var trabajador = Trabajador.DeEmpresa(empresa.Id, "Pilar", "Gil", "12345678Z");
+        await using var arnes = await CrearArnesAsync(trabajadorDeX: trabajador.Id);
+        await AsignarAsync(arnes, trabajador, empresa);
+        var firmado = new ContextoSesionRls(_tenantX.Id, null, null, OrigenContextoRls.Ambito);
+        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(arnes.CadenaPropietario));
+        await runtime.OpenAsync();
+        (await ConsultarAsync(runtime, _evidenciaX, firmado)).Should().BeFalse("la asignación está pendiente");
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(arnes.CadenaPropietario, _tec.Id)).Should().Be(1);
+        (await ConsultarAsync(runtime, _evidenciaX, firmado)).Should().BeTrue();
+        (await ConsultarAsync(runtime, _evidenciaX, firmado with { TenantId = _tenantY.Id })).Should().BeFalse();
+        (await ConsultarAsync(runtime, Guid.NewGuid(), firmado)).Should().BeFalse();
+
+        // Cada cambio parte de la misma confirmación válida. Solo la siembra usa la identidad propietaria.
+        await using var tce = DatosDePrueba(arnes, _tenantX.Id);
+        await using var tec = DatosDePrueba(arnes, _tec.Id);
+        var ahora = DateTime.UtcNow;
+        var hoy = DiaDeNegocio.De(ahora);
+        var ayer = hoy.AddDays(-1);
+        var manana = hoy.AddDays(1);
+        var evidencia = tce.EvidenciasInbound.Where(e => e.Id == _evidenciaX);
+        var contrato = tce.ContratosAcceso;
+        var participacion = tce.ParticipacionesContratoAcceso;
+        var linea = tce.ProductosContratados;
+        var asignacion = tec.AsignacionesTrabajadorContratoAcceso;
+        await ComprobarAsync(tec, "asignación rechazada", () => asignacion.ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Rechazada).SetProperty(a => a.DecididaEnUtc, ahora)));
+        await ComprobarAsync(tec, "asignación retirada", () => asignacion.ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.RetiradaPorUsuarioId, _usuario).SetProperty(a => a.RetiradaEnUtc, ahora)));
+        await ComprobarAsync(tec, "Trabajador de baja", () => tec.Trabajadores.ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.EstaEliminado, true)));
+        await ComprobarAsync(tec, "Trabajador anonimizado", () => tec.Trabajadores.ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.AnonimizadoEnUtc, ahora)));
+        await ComprobarAsync(tce, "evidencia de baja", () => evidencia.ExecuteUpdateAsync(s => s.SetProperty(e => e.EstaEliminado, true)));
+        await ComprobarAsync(tce, "otro Trabajador", () => evidencia.ExecuteUpdateAsync(s => s.SetProperty(e => e.TrabajadorOrigenId, _usuario)));
+        // La confirmación por sí sola no acredita la Participación del Tenant TEC de procedencia.
+        await using var otroTec = DatosDePrueba(arnes, _tenantY.Id);
+        var empresaAjena = (await otroTec.ContratosAcceso.SingleAsync()).EmpresaContratistaId;
+        var otro = Trabajador.DeEmpresa(empresaAjena, "Ana", "Gil", "00000000T");
+        otroTec.Trabajadores.Add(otro);
+        await otroTec.SaveChangesAsync();
+        var deX = await contrato.SingleAsync();
+        otroTec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tenantX.Id, deX.Id, deX.CentroId, otro.Id, _usuario, ahora));
+        await otroTec.SaveChangesAsync();
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(arnes.CadenaPropietario, _tenantY.Id)).Should().Be(1);
+        await ComprobarAsync(tce, "otro Tenant TEC sin Participación", () => evidencia.ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.TenantOrigenId, _tenantY.Id).SetProperty(e => e.TrabajadorOrigenId, otro.Id)));
+        await ComprobarAsync(tce, "Centro de baja", () => tce.Centros.ExecuteUpdateAsync(s => s.SetProperty(c => c.EstaEliminado, true)));
+        await ComprobarAsync(tce, "contrato de baja", () => contrato.ExecuteUpdateAsync(s => s.SetProperty(c => c.EstaEliminado, true)));
+        await ComprobarAsync(tce, "contrato suspendido", () => contrato.ExecuteUpdateAsync(s => s.SetProperty(c => c.Estado, EstadoContratoAcceso.Suspendido)));
+        await ComprobarAsync(tce, "inicio futuro", () => contrato.ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaInicio, manana)));
+        await ComprobarAsync(tce, "fin pasado", () => contrato.ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaFin, ayer)));
+        await ComprobarAsync(tce, "cierre pasado", () => contrato.ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaCierreReal, ayer)));
+        await ComprobarAsync(tce, "último día incluido", () => contrato.ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.FechaInicio, hoy).SetProperty(c => c.FechaFin, hoy).SetProperty(c => c.FechaCierreReal, hoy)), true);
+        await ComprobarAsync(tce, "Participación de baja", () => participacion.ExecuteUpdateAsync(s => s.SetProperty(p => p.EstaEliminado, true)));
+        await ComprobarAsync(tce, "alta futura", () => participacion.ExecuteUpdateAsync(s => s.SetProperty(p => p.FechaAlta, manana)));
+        foreach (var retirada in new[] { hoy, manana })
+            await ComprobarAsync(tce, $"retirada de la Participación el {retirada}", () => participacion.ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Estado, EstadoParticipacionContrato.Retirada).SetProperty(p => p.FechaRetirada, retirada)
+                .SetProperty(p => p.RetiradaPorUsuarioId, _usuario).SetProperty(p => p.RetiradaEnUtc, ahora)), retirada == manana);
+        await ComprobarAsync(tce, "línea de baja", () => linea.ExecuteUpdateAsync(s => s.SetProperty(p => p.EstaEliminado, true)));
+        await ComprobarAsync(tce, "línea futura", () => linea.ExecuteUpdateAsync(s => s.SetProperty(p => p.VigenteDesdeUtc, ahora.AddDays(1))));
+        await ComprobarAsync(tce, "línea Outbound", () => linea.ExecuteUpdateAsync(s => s.SetProperty(p => p.Linea, LineaProductoContratado.OutboundGestionPropia)));
+        await ComprobarAsync(tce, "línea finalizada", () => linea.ExecuteUpdateAsync(s => s
+            .SetProperty(p => p.Estado, EstadoProductoContratado.Finalizado).SetProperty(p => p.VigenteHastaUtc, ahora)));
+        await ComprobarAsync(tce, "configuración de baja", () => tce.ConfiguracionesInboundTenant.ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.EstaEliminado, true)));
+        foreach (var modo in new[] { ModoCadena.SoloProponer, ModoCadena.Apagada })
+            await ComprobarAsync(tce, $"C-1 en {modo}", () => tce.ConfiguracionesInboundTenant.ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.ModoDocumentoCaducado, modo)), modo == ModoCadena.SoloProponer);
+        (await ConsultarAsync(runtime, _evidenciaX, firmado)).Should().BeTrue();
+
+        async Task ComprobarAsync(CaeManagerDbContext db, string caso, Func<Task<int>> cambiar, bool esperada = false)
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync();
+            (await cambiar()).Should().Be(1, caso);
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL ROLE cae_app_runtime");
+            var conexion = (NpgsqlConnection)db.Database.GetDbConnection();
+            (await ConsultarAsync(conexion, _evidenciaX, firmado)).Should().Be(esperada, caso);
+            await transaccion.RollbackAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Solo_el_ambito_firmado_sin_usuario_puede_consultar_y_el_adaptador_exige_el_Actor_Sistema()
+    {
+        await using var arnes = await CrearArnesAsync();
+        using var ambito = arnes.Servicios.CreateScope();
+        var datos = ambito.ServiceProvider.GetRequiredService<IEvidenciasInboundQueryContext>();
+        using (AmbitoActorAuditoria.EstablecerSistema())
+            FluentActions.Invoking(() => datos.EvidenciasDeTrabajadoresParaCaducidades()).Should().Throw<InvalidOperationException>();
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenantX.Id);
+        using (AmbitoActorAuditoria.EstablecerIntegracionExterna())
+            FluentActions.Invoking(() => datos.EvidenciasDeTrabajadoresParaCaducidades()).Should().Throw<InvalidOperationException>();
+        using (AmbitoActorAuditoria.EstablecerSistema())
+            (await datos.EvidenciasDeTrabajadoresParaCaducidades().ToListAsync()).Should().BeEmpty();
+
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(arnes.CadenaPropietario));
+        await conexion.OpenAsync();
+        await using var sinFirma = new NpgsqlCommand("SELECT public.app_inbound_evidencia_confirmada_para_caducidades(NULL)", conexion);
+        var ausente = await Assert.ThrowsAsync<PostgresException>(() => sinFirma.ExecuteScalarAsync());
+        ausente.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+
+        var valido = new ContextoSesionRls(_tenantX.Id, null, null, OrigenContextoRls.Ambito);
+        var id = Guid.NewGuid();
+        (await ConsultarAsync(conexion, id, valido)).Should().BeFalse();
+        foreach (var contexto in new[]
+        {
+            valido with { UsuarioId = _usuario, Origen = OrigenContextoRls.Peticion },
+            valido with { UsuarioId = _usuario },
+            valido with { TenantId = null },
+            valido with { Origen = OrigenContextoRls.Sellado },
+            valido with { Origen = OrigenContextoRls.Anonimo }
+        })
+        {
+            var error = await FluentActions.Awaiting(() => ConsultarAsync(conexion, id, contexto)).Should().ThrowAsync<PostgresException>();
+            error.Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        }
+        var manipulada = await FluentActions.Awaiting(() => ConsultarAsync(conexion, id, valido, manipular: true))
+            .Should().ThrowAsync<PostgresException>();
+        manipulada.Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    private static async Task<bool> ConsultarAsync(NpgsqlConnection conexion, Guid evidencia, ContextoSesionRls contexto,
+        bool manipular = false)
+    {
+        var token = (await BaseDatosPostgresDePruebas.FirmanteContextoRls.FirmarAsync(conexion, contexto, default)).Token;
+        token.Should().NotBeNullOrEmpty();
+        if (manipular)
+            token = token[..^1] + (token[^1] == '0' ? "1" : "0");
+        await using var preparar = new NpgsqlCommand("SELECT set_config('app.contexto', @token, false)", conexion);
+        preparar.Parameters.AddWithValue("token", token);
+        await preparar.ExecuteNonQueryAsync();
+        await using var leer = new NpgsqlCommand("SELECT public.app_inbound_evidencia_confirmada_para_caducidades(@id)", conexion);
+        leer.Parameters.AddWithValue("id", evidencia);
+        return (bool)(await leer.ExecuteScalarAsync())!;
     }
 
     [Fact]
@@ -160,13 +345,13 @@ public class CaducidadesInboundBajoRuntimeTests
         (await ContarAsync(arnes, _tenantY.Id, null)).Should().Be(2);
 
         _reloj.Avanzar(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
-        (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty();
+        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().BeEquivalentTo([_tenantZ.Id, _tec.Id]);
         guardadosDeX.Should().Be(2, "todavía no se cumplieron los cinco minutos");
         _reloj.Avanzar(TimeSpan.FromSeconds(1));
 
         var reintento = await servicio.ProcesarAsync(CancellationToken.None);
 
-        reintento.Keys.Should().Equal(_tenantX.Id);
+        reintento.Keys.Should().BeEquivalentTo([_tenantX.Id, _tenantZ.Id, _tec.Id]);
         var resultado = reintento[_tenantX.Id];
         (resultado.Caducados + resultado.PorVencer).Should().Be(1);
         resultado.YaEmitidos.Should().Be(lote);
@@ -274,13 +459,13 @@ public class CaducidadesInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Una_pasada_del_mismo_servicio_en_el_mismo_dia_no_vuelve_a_leer_el_Tenant()
+    public async Task La_marca_del_dia_solo_excluye_los_Tenants_con_C1_encendida()
     {
         await using var arnes = await CrearArnesAsync();
         var servicio = Servicio(arnes);
 
         (await servicio.ProcesarAsync(CancellationToken.None)).Should().NotBeEmpty();
-        (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty("la marca del día evita repetir la pasada");
+        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().BeEquivalentTo([_tenantZ.Id, _tec.Id]);
     }
 
     [Fact]
@@ -297,7 +482,7 @@ public class CaducidadesInboundBajoRuntimeTests
         (await ContarAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(0);
 
         fallar = false;
-        (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty("la pasada de caducidades ya terminó");
+        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().BeEquivalentTo([_tenantZ.Id, _tec.Id]);
         (await ContarAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(1);
         (await ContarAsync(arnes, _tenantX.Id, DocumentoCaducado.TipoEstable)).Should().Be(1);
     }
@@ -335,6 +520,17 @@ public class CaducidadesInboundBajoRuntimeTests
             await propietario.SaveChangesAsync();
         }
 
+        if (trabajadorDeX is not null)
+        {
+            foreach (var tenant in new[] { _tenantX, _tenantY })
+            {
+                await using var datos = DatosDePrueba(arnes, tenant.Id);
+                var ahora = DateTime.UtcNow;
+                datos.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorPrueba",
+                    TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-1), ahora));
+                await datos.SaveChangesAsync();
+            }
+        }
         await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa, conDocumentoQueVenceHoy, requisitosExtraDeX, trabajadorDeX);
         await SembrarAsync(arnes, _tenantY.Id, ModoCadena.SoloProponer, conDocumentoQueVenceHoy);
         await SembrarAsync(arnes, _tenantZ.Id, ModoCadena.Apagada, conDocumentoQueVenceHoy);
@@ -395,7 +591,8 @@ public class CaducidadesInboundBajoRuntimeTests
         }
         contexto.PlantillasRequisitos.Add(plantilla);
 
-        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Hoy.AddDays(-10), null, null);
+        var inicio = trabajador is null ? Hoy.AddDays(-10) : new DateOnly(2020, 1, 1);
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, inicio, null, null);
         contrato.VincularTenantContratista(_tec.Id);
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
@@ -427,6 +624,30 @@ public class CaducidadesInboundBajoRuntimeTests
         await contexto.SaveChangesAsync();
 
         _contratoPorTenant[tenantId] = contrato.Id;
+        if (trabajador is not null)
+            _evidenciaX = await contexto.EvidenciasInbound.Where(e => e.TrabajadorOrigenId == trabajador).Select(e => e.Id).SingleAsync();
+    }
+
+    private static CaeManagerDbContext DatosDePrueba(ArnesDeArranqueRuntime arnes, Guid tenantId)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario)
+            .AddInterceptors(new TenantSelladoInterceptor(tenant)).Options;
+        return new(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private async Task AsignarAsync(ArnesDeArranqueRuntime arnes, Trabajador trabajador, Empresa empresa)
+    {
+        await using var tce = DatosDePrueba(arnes, _tenantX.Id);
+        var contrato = await tce.ContratosAcceso.SingleAsync();
+        await using var tec = DatosDePrueba(arnes, _tec.Id);
+        tec.Empresas.Add(empresa);
+        await tec.SaveChangesAsync();
+        tec.Trabajadores.Add(trabajador);
+        await tec.SaveChangesAsync();
+        tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tenantX.Id, contrato.Id, contrato.CentroId, trabajador.Id, _usuario, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
     }
 
     private static TipoDocumento TipoSinSalud(string nombre, int orden)

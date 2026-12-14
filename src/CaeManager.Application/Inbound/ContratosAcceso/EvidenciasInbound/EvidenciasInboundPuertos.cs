@@ -7,6 +7,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 public interface IEvidenciasInboundQueryContext
 {
     IQueryable<EvidenciaInbound> EvidenciasInbound { get; }
+
+    /// <summary>Solo para el Actor Sistema en un ámbito explícito del Tenant TCE. Una lectura fallida aborta la pasada.</summary>
+    IQueryable<Guid> EvidenciasDeTrabajadoresParaCaducidades() =>
+        throw new NotSupportedException("Este contexto no admite la lectura de caducidades de Inbound.");
 }
 
 /// <summary>Lectura sin seguimiento de los veredictos previos (B-22) del Tenant del contexto; la RLS repite el filtro.</summary>
