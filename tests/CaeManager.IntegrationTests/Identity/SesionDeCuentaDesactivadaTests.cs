@@ -6,6 +6,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Domain.Seguridad;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Seguridad;
 using FluentAssertions;
@@ -68,7 +69,8 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
 
         servicios.AddDbContext<CaeManagerDbContext>((sp, opciones) => opciones
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(sp.GetRequiredService<ContadorDeConsultas>()));
+            .AddInterceptors(sp.GetRequiredService<ContadorDeConsultas>(),
+                new TenantSelladoInterceptor(sp.GetRequiredService<ITenantActual>())));
         servicios.AddScoped<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
 
         // Los tipos REALES que registra InfrastructureServiceCollectionExtensions
@@ -440,10 +442,20 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
             using var ambito = _servicios.CreateScope();
             (await ambito.ServiceProvider.GetRequiredService<IRegistroSesionesUsuario>()
                 .RevocarAsync(usuario.Id, sid)).Should().BeTrue();
+
+            using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+            var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var sesion = await contexto.SesionesUsuario.AsNoTracking()
+                .SingleAsync(s => s.UsuarioId == usuario.Id && s.Sid == sid);
+            sesion.RevocadaEnUtc.Should().NotBeNull();
         }
 
+        _consultas.Reiniciar();
         var senal = await EnviarSenalAsync(cookie.Split(';')[0]);
 
+        if (!desactivar)
+            _consultas.Textos.Should().Contain(t => t.Contains("app_sesion_vigente"),
+                "la señal solo consulta la sesión tras superar la caducidad y validar el sello");
         senal.Autenticada.Should().BeFalse();
         senal.Cookies.Should().BeEmpty();
         _servicios.GetRequiredService<ActividadSesiones>().Leer(sid).Should().BeNull();
@@ -925,9 +937,6 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
                 var parametros = new CaeManager.Domain.Configuracion.ParametroSistema(30, 15);
                 parametros.ActualizarSeguridadAcceso(30, exigeSegundoFactorTodosLosPerfiles: true);
                 contexto.ParametrosSistema.Add(parametros);
-                // Este contexto no lleva TenantSelladoInterceptor: sin sellar a mano, la fila quedaría
-                // con TenantId vacío, la fábrica no la vería y regirían los valores por defecto.
-                contexto.Entry(parametros).Property(p => p.TenantId).CurrentValue = _tenant;
                 await contexto.SaveChangesAsync();
             }
 
