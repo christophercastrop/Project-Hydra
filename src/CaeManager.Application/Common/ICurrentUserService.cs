@@ -120,4 +120,8 @@ public interface ICurrentUserService
     /// <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/>.
     /// </summary>
     Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.SinPapel);
+
+    /// <summary>Lectura cancelable para los componentes que pueden cerrarse durante la consulta.</summary>
+    Task<PapelActivo> ObtenerPapelActivoConCancelacionAsync(CancellationToken ct) =>
+        ObtenerPapelActivoAsync().WaitAsync(ct);
 }
