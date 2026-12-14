@@ -19,11 +19,14 @@ namespace CaeManager.Architecture.Tests;
 /// THEN RAISE EXCEPTION</c>) (B-09a2, AnadeAsignacionYCorteLecturaInbound).
 /// Solo se omite el cuerpo delimitado por dólares de un CREATE OR REPLACE FUNCTION si la sentencia completa
 /// coincide con la de un Up estrictamente anterior, salvo finales de línea y CREATE frente a CREATE OR REPLACE.
-/// El Down la restaura sin ejecutarla. Las demás funciones y las guardas contiguas siguen bajo el trinquete.
+/// Se sigue contando si la cabecera menciona trigger o event_trigger, o si cualquier operación SQL del Down
+/// menciona el nombre fuera de esa sentencia, con o sin esquema o comillas. Se ignoran las mayúsculas y se
+/// cuentan incluso las menciones en comentarios y literales. Una etiqueta de dólar como $f$ no nombra a f.
 /// El reconocimiento es léxico y estricto: una variante equivalente de (B) que no siga esa forma se rechaza, y quien la
 /// escriba la ajusta a la forma o amplía el trinquete con su control. Límites conocidos: no ve un cambio de rol entre
-/// (B) y el conteo, ni un manejador EXCEPTION del bloque detrás del conteo que se trague el RAISE. Las guardas
-/// anteriores a la regla que no cumplen ninguna de las dos quedan en una lista cerrada que solo puede encoger.
+/// (B) y el conteo, un manejador EXCEPTION que se trague el RAISE ni llamadas indirectas o con el nombre construido
+/// dinámicamente. Tampoco ve el SQL de operaciones que no son SqlOperation ni los identificadores U&amp;"...".
+/// Las guardas anteriores sin ninguna de las dos formas quedan en una lista cerrada que solo encoge.
 /// </summary>
 public partial class GuardasDelDownVenTodasLasFilasTests
 {
@@ -68,7 +71,8 @@ public partial class GuardasDelDownVenTodasLasFilasTests
     // El cierre es la primera repetición de la etiqueta, aunque detrás no venga el punto y coma.
     [GeneratedRegex(
         """--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|""" +
-        @"\bCREATE (?<reemplaza>OR REPLACE )?(?<definicion>FUNCTION\b[^;$]+?\bAS\s+" +
+        @"\bCREATE (?<reemplaza>OR REPLACE )?(?<definicion>FUNCTION\s+" +
+        """(?:(?:"\w+"|\w+)\s*\.\s*)?(?<nombre>"\w+"|\w+)\s*\((?<cabecera>[^;$]+?)\bAS\s+""" +
         @"(?<etiqueta>\$\w*\$)(?<cuerpo>(?:(?!\k<etiqueta>).)*)\k<etiqueta>\s*;)|(?<otra>\$\w*\$).*?\k<otra>",
         RegexOptions.Singleline)]
     private static partial Regex FuncionOBloqueSql();
@@ -205,6 +209,54 @@ public partial class GuardasDelDownVenTodasLasFilasTests
             .Should().ContainSingle().Which.Valida.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("DO $d$ BEGIN IF false THEN {0} END IF; END $d$;")]
+    [InlineData("SELECT '{0}';")]
+    public void Un_CREATE_dentro_de_un_bloque_o_un_literal_no_cuenta_como_creacion(string formato)
+    {
+        var funcion = Funcion.Replace("RAISE EXCEPTION 'x'", "NULL");
+        var restauracion = funcion.Replace("CREATE ", "CREATE OR REPLACE ");
+        GuardasDeLosDown([("01", [string.Format(formato, funcion)], []), ("02", [], [restauracion])])
+            .Should().Equal(new Guarda("02:T", false, false));
+    }
+
+    [Fact]
+    public void Un_identificador_entre_comillas_no_crea_una_funcion()
+    {
+        const string sql = """SELECT 1 AS "CREATE FUNCTION f() RETURNS int AS $f$SELECT 1$f$;";""";
+        FuncionOBloqueSql().Matches(sql).Should().NotContain(m => m.Groups["definicion"].Success);
+    }
+
+    [Theory]
+    [InlineData("{0}\nSELECT public.f();")]
+    [InlineData("{0}", "DO $d$ BEGIN PERFORM public.f(); END $d$;")]
+    [InlineData("SELECT f();", "{0}")]
+    [InlineData("{0}", "SELECT 'F';")]
+    [InlineData("SELECT \"PUBLIC\".\"F\"();\n{0}")]
+    public void Una_mencion_en_cualquier_operacion_del_Down_conserva_el_conteo(params string[] operaciones)
+    {
+        var down = operaciones.Select(sql => string.Format(sql, Restauracion));
+        GuardasDeLosDown([("01", [Funcion], []), ("02", [], down)]).Should().Equal(new Guarda("02:T", false, false));
+    }
+
+    [Fact]
+    public void Una_llamada_sin_comillas_a_una_funcion_restaurada_con_comillas_conserva_el_conteo()
+    {
+        var funcion = Funcion.Replace("public.f", "public.\"f\"");
+        var restauracion = Restauracion.Replace("public.f", "public.\"f\"");
+        GuardasDeLosDown([("01", [funcion], []), ("02", [], [restauracion, "SELECT public.f();"])])
+            .Should().Equal(new Guarda("02:T", false, false));
+    }
+
+    [Theory]
+    [InlineData("trigger")]
+    [InlineData("event_trigger")]
+    public void Una_funcion_de_trigger_restaurada_siempre_conserva_el_conteo(string retorno)
+    {
+        GuardasDeLosDown([("01", [Funcion.Replace("void", retorno)], []),
+            ("02", [], [Restauracion.Replace("void", retorno)])]).Should().Equal(new Guarda("02:T", false, false));
+    }
+
     [Fact]
     public void La_guarda_del_Down_junto_a_la_funcion_restaurada_sigue_contando()
     {
@@ -252,9 +304,18 @@ public partial class GuardasDelDownVenTodasLasFilasTests
 
         static string Definicion(Match m) => m.Groups["definicion"].Value.ReplaceLineEndings("\n");
 
-        string OmitirCuerpoRestaurado(Match m)
+        string OmitirCuerpoRestaurado(Match m, string[] operaciones, int indice)
         {
-            if (!m.Groups["reemplaza"].Success || !anteriores.Contains(Definicion(m)))
+            const RegexOptions opciones = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            if (!m.Groups["reemplaza"].Success || !anteriores.Contains(Definicion(m))
+                || Regex.IsMatch(m.Groups["cabecera"].Value, @"\b(?:event_)?trigger\b", opciones))
+            {
+                return m.Value;
+            }
+
+            var nombre = m.Groups["nombre"].Value.Trim('"');
+            var resto = operaciones.Where((_, i) => i != indice).Append(operaciones[indice].Remove(m.Index, m.Length));
+            if (resto.Any(sql => Regex.IsMatch(sql, $@"(?<![\w$]){nombre}(?![\w$])", opciones)))
             {
                 return m.Value;
             }
@@ -265,7 +326,9 @@ public partial class GuardasDelDownVenTodasLasFilasTests
 
         foreach (var (id, up, down) in migraciones.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
-            guardas.AddRange(GuardasDe(id, down.Select(sql => FuncionOBloqueSql().Replace(sql, OmitirCuerpoRestaurado))));
+            var operaciones = down.ToArray();
+            guardas.AddRange(GuardasDe(id, operaciones.Select((sql, i) =>
+                FuncionOBloqueSql().Replace(sql, m => OmitirCuerpoRestaurado(m, operaciones, i)))));
             anteriores.UnionWith(up.SelectMany(sql => FuncionOBloqueSql().Matches(sql))
                 .Where(m => m.Groups["definicion"].Success).Select(Definicion));
         }

@@ -222,9 +222,14 @@ public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
         var correo = "soporte@concesion-tce.test";
         db.Users.Add(new ApplicationUser
         {
-            Id = actorId, TenantId = TenantSeedData.IdPorDefecto, NombreCompleto = "Soporte TALVEG",
-            Email = correo, UserName = correo, NormalizedEmail = correo.ToUpperInvariant(),
-            NormalizedUserName = correo.ToUpperInvariant(), TwoFactorEnabled = true,
+            Id = actorId,
+            TenantId = TenantSeedData.IdPorDefecto,
+            NombreCompleto = "Soporte TALVEG",
+            Email = correo,
+            UserName = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            NormalizedUserName = correo.ToUpperInvariant(),
+            TwoFactorEnabled = true,
         });
         var ahora = DateTime.UtcNow;
         var concesion = ConcesionPrivilegio.SobreTenants(actorId, CapacidadPrivilegio.ConcesionAdministrador,

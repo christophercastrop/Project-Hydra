@@ -452,12 +452,17 @@ WHERE ""Id"" = (SELECT ""ConcesionPrivilegioId"" FROM ""SesionesPrivilegiadas"" 
         }
 
         var vigente = await CatalogoAsync();
+        var sesionPrivilegiada = vigente.Definicion.IndexOf("s.\"TenantObjetivoId\" = v_tenant", StringComparison.Ordinal);
+        var autorizacionActor = vigente.Definicion.IndexOf("tp.\"EsPlataforma\"", StringComparison.Ordinal);
         var pertenencia = vigente.Definicion.IndexOf("destino.\"Id\" = p_usuario AND destino.\"TenantId\" = v_tenant", StringComparison.Ordinal);
         var rechazo = vigente.Definicion.IndexOf("RETURN 'cuenta_no_encontrada'", StringComparison.Ordinal);
         var administradores = vigente.Definicion.IndexOf("PERFORM public.app_bloquear_administradores_de_tenant(", StringComparison.Ordinal);
         var cartera = vigente.Definicion.IndexOf("PERFORM pg_advisory_xact_lock(hashtextextended('app.cartera_de_usuario:'", StringComparison.Ordinal);
         var relectura = vigente.Definicion.IndexOf("u.\"Id\" = p_usuario", StringComparison.Ordinal);
-        pertenencia.Should().BePositive();
+        sesionPrivilegiada.Should().BePositive();
+        autorizacionActor.Should().BePositive();
+        pertenencia.Should().BeGreaterThan(sesionPrivilegiada);
+        pertenencia.Should().BeGreaterThan(autorizacionActor);
         rechazo.Should().BeGreaterThan(pertenencia);
         administradores.Should().BeGreaterThan(rechazo);
         cartera.Should().BeGreaterThan(administradores);
