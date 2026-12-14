@@ -112,7 +112,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var cartera = new CarteraMemoizada(inicial.ClienteEmpresarialId);
         var vincular = new VincularTenantContratistaCommandHandler(repositorio, cartera, new PuertaQuePermite(),
             new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)), cartera);
-        (await vincular.Handle(new(_contrato, inicial.Version), default)).EsExitoso.Should().BeTrue();
+        (await vincular.Handle(new(_contrato, inicial.Version, CifTec), default)).EsExitoso.Should().BeTrue();
 
         var actual = (await ficha.Handle(new(_contrato), default))!;
         actual.Vinculado.Should().BeTrue();
@@ -149,7 +149,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var cartera = new CarteraMemoizada(actual.ClienteEmpresarialId);
         var vincular = new VincularTenantContratistaCommandHandler(new ContratoAccesoRepository(contexto),
             cartera, new PuertaQuePermite(), new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)), cartera);
-        (await vincular.Handle(new(_contrato, actual.Version), default)).EsExitoso.Should().BeTrue();
+        (await vincular.Handle(new(_contrato, actual.Version, CifTec), default)).EsExitoso.Should().BeTrue();
 
         var vinculado = (await ficha.Handle(new(_contrato), default))!;
         vinculado.Vinculado.Should().BeTrue();
@@ -172,7 +172,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         await using var otro = ContextoRuntime(_tce.Id);
         if (vincular)
             (await new VinculoContratoPorCifEnBase(otro, new ActorFijo(_gestora))
-                .VincularAsync(_contrato, inicial.Version, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.Vinculado);
+                .VincularAsync(_contrato, inicial.Version, CifTec, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.Vinculado);
         else
             await EditarNotasAsync(otro, inicial.Version);
 
@@ -181,7 +181,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         actual.Version.Should().NotBe(inicial.Version);
         actual.Vinculado.Should().Be(vincular);
         var adaptador = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
-        (await adaptador.VincularAsync(_contrato, seguido.Version, CarteraVigente)).Should().Be(esperado);
+        (await adaptador.VincularAsync(_contrato, seguido.Version, CifTec, CarteraVigente)).Should().Be(esperado);
         var releido = (await repositorio.ObtenerConParticipacionesPorIdAsync(_contrato))!;
         releido.Version.Should().Be(actual.Version);
         releido.Participaciones.Single().TenantContratistaId.HasValue.Should().Be(vincular);
@@ -282,7 +282,7 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         await releerConParticipaciones.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cambios sin guardar*");
 
         var adaptador = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
-        var vincular = () => adaptador.VincularAsync(_contrato, version, CarteraVigente);
+        var vincular = () => adaptador.VincularAsync(_contrato, version, CifTec, CarteraVigente);
         await vincular.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cambios sin guardar*");
         (await ContarTrazaAsync(_tce.Id)).Should().Be(0);
     }
