@@ -1,7 +1,9 @@
 using System.Text;
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
+using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
@@ -21,6 +23,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Tenants;
@@ -267,7 +270,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
     // ── Atomicidad ───────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Un_correo_que_ya_usa_una_cuenta_de_otro_Tenant_falla_con_el_mensaje_neutro_y_no_deja_ni_el_Tenant()
+    public async Task El_correo_en_uso_impide_el_alta_del_Operador_CAE_externo_sin_identificar_el_Tenant_de_la_cuenta()
     {
         var actor = await SembrarActorDePlataformaAsync();
         var otroTenant = await SembrarTenantAsync("Tenant beneficiario con esa cuenta");
@@ -283,7 +286,9 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         resultado.Error.Should().Be(CrearOperadorCaeExternoCommandHandler.PrimerAdministradorNoCreado);
         resultado.Error.Mensaje.Should().Be(
             "No pudimos crear la cuenta del primer Administrador. Revisa el correo. No se ha creado el Operador CAE externo.",
-            "el mismo texto para cualquier fallo de la cuenta: no dice que ese correo existe en otro Tenant");
+            "el mismo texto para cualquier fallo de la cuenta, sin identificar el Tenant");
+        _registro.Errores.Should().Contain(e => e.Mensaje.Contains("paso Cuenta")
+            && e.Mensaje.Contains(IGestionCuentasUsuario.CodigoCorreoDuplicado));
         (await FotoAsync(contexto)).Should().Be(antes, "ni el Tenant, ni su ParametroSistema, ni su operación raíz, ni ninguna cuenta");
         (await contexto.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == EmailAdministrador.ToUpperInvariant()))
             .TenantId.Should().Be(otroTenant, "la cuenta que ya existía sigue siendo de su Tenant");
@@ -321,7 +326,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         resultado.Error.Should().Be(CrearOperadorCaeExternoCommandHandler.PrimerAdministradorNoCreado);
         (await FotoAsync(contexto)).Should().Be(antes);
 
-        // El mensaje a quien da el alta es neutro; la causa real queda en el registro, con
+        // El mensaje no identifica el Tenant de la cuenta. La causa real queda en el registro, con
         // la excepción de la base y sin el correo (revisión puente: sin esto, un rechazo de
         // RLS se leería como «revisa el correo» y nadie lo vería).
         var registrado = _registro.Errores.Should().ContainSingle().Subject;
@@ -355,6 +360,132 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task El_correo_con_tilde_pide_revision_y_registra_los_codigos_sin_el_correo()
+    {
+        const string correo = "josé.núñez@friosur.test";
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var handler = CrearHandler(ambito.ServiceProvider, actor);
+        var alta = AltaPropietario() with { EmailPrimerAdministrador = correo };
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Error.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
+        resultado.Error.Mensaje.Should().Contain("Revisa el correo").And.NotContain("equipo técnico");
+        var mensajes = _registro.Errores.Select(e => e.Mensaje).ToList();
+        mensajes.Should().Contain(m => m.Contains("paso Cuenta") && m.Contains(IGestionCuentasUsuario.CodigoCorreoNoValido));
+        mensajes.Should().Contain(m => m.Contains(nameof(IdentityErrorDescriber.InvalidUserName)));
+
+        // El alta del Operador CAE externo conserva el código habitual de CrearAsync.
+        await handler.Handle(Alta(email: correo), CancellationToken.None);
+        _registro.Errores.Should().Contain(e => e.Mensaje.Contains("paso Cuenta") && e.Mensaje.Contains("Usuarios.FalloAlCrear"));
+        _registro.Errores.Should().OnlyContain(e => !e.Mensaje.Contains(correo) && !e.Mensaje.Contains(NombreAdministrador));
+    }
+
+    [Fact]
+    public async Task El_alta_del_Tenant_propietario_revierte_la_Empresa_y_toda_la_raiz_si_falla_la_cuenta_el_rol_o_el_token()
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var antes = await FotoAsync(contexto);
+        foreach (var paso in Enum.GetValues<PasoDeLaCuenta>())
+        {
+            var cuentas = new CuentasQueFallanEn(paso);
+            var handler = CrearHandler(ambito.ServiceProvider, actor, cuentas.Sobre);
+            var resultado = await handler.Handle(AltaPropietario(), CancellationToken.None);
+
+            cuentas.LlegoAlPaso.Should().BeTrue($"el fallo debe ocurrir en {paso}");
+            resultado.Error.Should().Be(ErroresCrearTenantPropietario.FalloTecnico);
+            resultado.Error.Mensaje.Should().Contain("Avisa al equipo técnico").And.NotContain("Revisa el correo");
+            if (paso is PasoDeLaCuenta.Cuenta or PasoDeLaCuenta.Rol or PasoDeLaCuenta.Token)
+                _registro.Errores.Should().ContainSingle(e => e.Mensaje.Contains($"paso {paso}") && e.Mensaje.Contains($"Prueba.{paso}"));
+            (await FotoAsync(contexto)).Should().Be(antes);
+            contexto.ChangeTracker.Entries().Should().BeEmpty();
+        }
+        _registro.Errores.Should().OnlyContain(e => !e.Mensaje.Contains(EmailAdministrador) && !e.Mensaje.Contains(NombreAdministrador));
+        _registro.Errores.Select(e => e.Excepcion).Should().ContainSingle(e => e is DbUpdateException)
+            .Which!.InnerException.Should().BeOfType<PostgresException>();
+        _registro.Errores.Select(e => e.Excepcion).Should().ContainSingle(e => e is InvalidOperationException)
+            .Which!.Message.Should().Be("Falló el proveedor del token.");
+    }
+
+    [Fact]
+    public async Task Perder_la_respuesta_del_commit_no_es_un_rechazo_de_la_cuenta_del_Tenant_propietario()
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var handler = CrearHandler(ambito.ServiceProvider, actor,
+            transaccion: new TransaccionSinRespuesta(new TransaccionDeComando(contexto)));
+        var alta = AltaPropietario() with { Cif = " x-1234567-l " };
+
+        Func<Task> crear = () => handler.Handle(alta, CancellationToken.None);
+        await crear.Should().ThrowAsync<TimeoutException>().WithMessage("Se perdió la respuesta del COMMIT.");
+        (await contexto.Empresas.IgnoreQueryFilters().AnyAsync(e => e.EsPropia && e.Cif == "X1234567L")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_alta_del_Operador_CAE_externo_sigue_propagando_la_excepcion_del_proveedor_del_token()
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var antes = await FotoAsync(contexto);
+        var cuentas = new CuentasQueFallanEn(PasoDeLaCuenta.ExcepcionDelToken);
+        var handler = CrearHandler(ambito.ServiceProvider, actor, cuentas.Sobre);
+
+        Func<Task> crear = () => handler.Handle(Alta(), CancellationToken.None);
+        await crear.Should().ThrowAsync<InvalidOperationException>().WithMessage("Falló el proveedor del token.");
+        (await FotoAsync(contexto)).Should().Be(antes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_fallo_tras_guardar_la_raiz_o_la_Empresa_propia_deshace_todo_el_alta(bool trasEmpresa)
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var antes = await FotoAsync(contexto);
+        var handler = CrearHandler(ambito.ServiceProvider, actor);
+        var fallo = trasEmpresa ? "Fallo tras escribir la Empresa propia." : "Fallo tras escribir la operación raíz.";
+        contexto.SavedChanges += (_, _) =>
+        {
+            if (contexto.AsignacionesOperacion.Local.Any(o => o.EsRaiz)
+                && contexto.Empresas.Local.Any(e => e.EsPropia) == trasEmpresa)
+                throw new InvalidOperationException(fallo);
+        };
+
+        Func<Task> crear = () => handler.Handle(AltaPropietario(), CancellationToken.None);
+        await crear.Should().ThrowAsync<InvalidOperationException>().WithMessage(fallo);
+        (await FotoAsync(contexto)).Should().Be(antes);
+        contexto.ChangeTracker.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_indice_de_cuentas_rechaza_el_correo_en_uso_sin_identificar_el_Tenant_y_revierte_la_Empresa_propia()
+    {
+        var actor = await SembrarActorDePlataformaAsync();
+        await SembrarCuentaAsync(EmailAdministrador, await SembrarTenantAsync("Otra organización"), Roles.GestorCae);
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var antes = await FotoAsync(contexto);
+        var handler = CrearHandler(ambito.ServiceProvider, actor, reales => new CuentasSinValidadorDeUnicidad(reales, contexto));
+
+        var resultado = await handler.Handle(AltaPropietario(), CancellationToken.None);
+        resultado.Error.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
+        var registrado = _registro.Errores.Should().ContainSingle().Which;
+        registrado.Mensaje.Should().NotContain(EmailAdministrador);
+        registrado.Excepcion.Should().BeOfType<DbUpdateException>().Which.InnerException.Should().NotBeNull();
+        (await FotoAsync(contexto)).Should().Be(antes);
+    }
+
+    private static CrearTenantPropietarioCommand AltaPropietario() =>
+        new("Frío Sur", "Frío Sur SL", "B12345674", EmailAdministrador, NombreAdministrador);
+
     // ── Montaje ──────────────────────────────────────────────────────────────
 
     private static CrearOperadorCaeExternoCommand Alta(
@@ -362,7 +493,8 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         new(nombreOperador ?? $"Operador Sur {Guid.NewGuid():N}", email, nombre);
 
     private CrearOperadorCaeExternoCommandHandler CrearHandler(
-        IServiceProvider servicios, ApplicationUser actor, Func<IGestionCuentasUsuario, IGestionCuentasUsuario>? sustituirCuentas = null)
+        IServiceProvider servicios, ApplicationUser actor, Func<IGestionCuentasUsuario, IGestionCuentasUsuario>? sustituirCuentas = null,
+        ITransaccionDeComando? transaccion = null)
     {
         var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
         var usuarioActual = new CurrentUserServiceFalso(actor.Id, tenantOrigenId: actor.TenantId);
@@ -370,7 +502,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             servicios.GetRequiredService<UserManager<ApplicationUser>>(),
             servicios.GetRequiredService<PuertaAccesoDatos>(),
             servicios.GetRequiredService<DirectorioUsuariosTenant>(),
-            contexto);
+            contexto, _registro);
 
         return new(
             new TenantRepository(contexto),
@@ -379,15 +511,29 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             usuarioActual,
             new AsignacionesOperativasWriter(contexto, _tenantActual, usuarioActual),
             contexto,
+            new AltaEmpresaPropiaDeTenant(
+                new LimiteEmpresaPropia(contexto, _tenantActual, new AlertaOperativaInerte(),
+                    new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), _tenantActual)),
+                new EmpresaRepository(contexto), contexto),
             sustituirCuentas?.Invoke(cuentas) ?? cuentas,
-            new TransaccionDeComando(contexto),
+            transaccion ?? new TransaccionDeComando(contexto),
             _registro);
+    }
+
+    private sealed class TransaccionSinRespuesta(ITransaccionDeComando real) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await real.EjecutarAsync(operacion, cancellationToken);
+            if (resultado.EsFallido) return resultado;
+            throw new TimeoutException("Se perdió la respuesta del COMMIT.");
+        }
     }
 
     private readonly RegistroDeErrores _registro = new();
 
-    /// <summary>Guarda las excepciones registradas con nivel Error y el texto de cada mensaje.</summary>
-    private sealed class RegistroDeErrores : ILogger<CrearOperadorCaeExternoCommandHandler>
+    /// <summary>Guarda los mensajes y las excepciones registrados con nivel Error.</summary>
+    private sealed class RegistroDeErrores : ILogger<CrearOperadorCaeExternoCommandHandler>, ILogger<GestionCuentasUsuarioIdentity>
     {
         public List<(Exception? Excepcion, string Mensaje)> Errores { get; } = [];
 
@@ -469,14 +615,19 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             await contexto.ParametrosSistema.IgnoreQueryFilters().CountAsync(),
             await contexto.AsignacionesOperacion.IgnoreQueryFilters().CountAsync(),
             await contexto.Users.CountAsync(),
-            await contexto.UserRoles.CountAsync());
+            await contexto.UserRoles.CountAsync(),
+            await contexto.Empresas.IgnoreQueryFilters().CountAsync(),
+            await contexto.MacrosRespuesta.IgnoreQueryFilters().CountAsync());
 
-    private sealed record Foto(int Tenants, int ParametrosSistema, int Operaciones, int Cuentas, int AfiliacionesDeRol);
+    private sealed record Foto(int Tenants, int ParametrosSistema, int Operaciones, int Cuentas, int AfiliacionesDeRol, int Empresas, int Plantillas);
 
     private enum PasoDeLaCuenta
     {
+        Cuenta,
+        OtroIndiceUnico,
         Rol,
         Token,
+        ExcepcionDelToken,
     }
 
     /// <summary>
@@ -492,18 +643,37 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         private sealed class Decorador(IGestionCuentasUsuario reales, CuentasQueFallanEn dueno) : CuentasDelegadas(reales)
         {
+            public override Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default)
+            {
+                if (dueno.PasoQueFalla == PasoDeLaCuenta.OtroIndiceUnico)
+                {
+                    dueno.LlegoAlPaso = true;
+                    throw new DbUpdateException("Falló la escritura de la cuenta.",
+                        new PostgresException("Clave repetida", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation,
+                            constraintName: "PK_AspNetUsers"));
+                }
+                if (dueno.PasoQueFalla != PasoDeLaCuenta.Cuenta) return base.CrearAsync(cuenta, cancellationToken);
+                dueno.LlegoAlPaso = true;
+                return Task.FromResult(Result.Fallo<Guid>(Error.Crear("Prueba.Cuenta", $"Falló el alta de {cuenta.Email}.")));
+            }
+
             public override Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default)
             {
                 if (dueno.PasoQueFalla != PasoDeLaCuenta.Rol) return base.AsignarRolAsync(usuarioId, rol, cancellationToken);
                 dueno.LlegoAlPaso = true;
-                return Task.FromResult(Result.Fallo(Error.Crear("Prueba.Rol", "El rol no se pudo asignar.")));
+                return Task.FromResult(Result.Fallo(Error.Crear("Prueba.Rol", $"Falló el rol de {EmailAdministrador}.")));
             }
 
             public override Task<Result<string>> GenerarTokenActivacionAsync(Guid usuarioId, CancellationToken cancellationToken = default)
             {
+                if (dueno.PasoQueFalla == PasoDeLaCuenta.ExcepcionDelToken)
+                {
+                    dueno.LlegoAlPaso = true;
+                    throw new InvalidOperationException("Falló el proveedor del token.");
+                }
                 if (dueno.PasoQueFalla != PasoDeLaCuenta.Token) return base.GenerarTokenActivacionAsync(usuarioId, cancellationToken);
                 dueno.LlegoAlPaso = true;
-                return Task.FromResult(Result.Fallo<string>(Error.Crear("Prueba.Token", "El token no se pudo generar.")));
+                return Task.FromResult(Result.Fallo<string>(Error.Crear("Prueba.Token", $"Falló el token de {EmailAdministrador}.")));
             }
         }
 
@@ -548,6 +718,8 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         public virtual Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default) =>
             reales.CrearAsync(cuenta, cancellationToken);
+
+        public bool EsConflictoDeCorreo(Exception excepcion) => reales.EsConflictoDeCorreo(excepcion);
 
         public virtual Task<Result> AsignarRolAsync(Guid usuarioId, string rol, CancellationToken cancellationToken = default) =>
             reales.AsignarRolAsync(usuarioId, rol, cancellationToken);

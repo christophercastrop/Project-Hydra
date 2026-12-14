@@ -1,5 +1,6 @@
 using System.Text;
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
@@ -42,7 +43,7 @@ namespace CaeManager.IntegrationTests.Tenants;
 /// abre dentro el ámbito del Tenant que crea.
 /// </para>
 /// </summary>
-public class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
+public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
 {
     private const string EmailAdministrador = "marta@operador-sur.test";
 
@@ -63,6 +64,7 @@ public class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
             currentUserServicePersonalizado: _sesion,
             serviciosAdicionales: servicios =>
             {
+                servicios.AddSingleton<IClienteActivoSeleccionado>(_seleccion);
                 servicios.AddScoped<PuertaAccesoDatos>();
                 servicios.AddScoped<DirectorioUsuariosTenant>();
                 // El directorio exige la sesión (Ámbito efectivo); el arnés que no la registra recibe la de por defecto.
@@ -104,6 +106,9 @@ public class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
         {
             var tenant = await propietarioDeLaBase.Tenants.SingleAsync(t => t.Id == creado.TenantId);
             tenant.PuedeActuarComoOperadorCaeExterno.Should().BeTrue();
+            tenant.PerfilVocabulario.Should().Be(PerfilVocabularioTenant.Consultora);
+            (await propietarioDeLaBase.Empresas.IgnoreQueryFilters().AnyAsync(e => e.TenantId == creado.TenantId))
+                .Should().BeFalse();
             (await propietarioDeLaBase.ParametrosSistema.IgnoreQueryFilters().CountAsync(p => p.TenantId == creado.TenantId))
                 .Should().Be(1);
             (await propietarioDeLaBase.AsignacionesOperacion.IgnoreQueryFilters()
@@ -183,20 +188,32 @@ public class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
     private async Task<Result<OperadorCaeExternoCreado>> EjecutarAsync(ApplicationUser actor, string emailAdministrador)
     {
         using var ambito = _arnes.Servicios.CreateScope();
-        var servicios = ambito.ServiceProvider;
+        var handler = CrearHandler(ambito.ServiceProvider, actor);
+        using (AmbitoTenantExplicito.Establecer(actor.TenantId))
+            return await handler.Handle(
+                new CrearOperadorCaeExternoCommand($"Operador Sur {Guid.NewGuid():N}", emailAdministrador, "Marta Ruiz"),
+                CancellationToken.None);
+    }
+
+    private CrearOperadorCaeExternoCommandHandler CrearHandler(IServiceProvider servicios, ApplicationUser actor)
+    {
         var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
         var usuarioActual = new CurrentUserServiceFalso(actor.Id, tenantOrigenId: actor.TenantId);
         _actorAuditoria.Actual = actor.Id;
         _sesion.UsuarioId = actor.Id;
         _sesion.TenantOrigenId = actor.TenantId;
 
-        var handler = new CrearOperadorCaeExternoCommandHandler(
+        return new CrearOperadorCaeExternoCommandHandler(
             new TenantRepository(contexto),
             new ParametroSistemaRepository(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             usuarioActual,
             new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuarioActual),
             contexto,
+            new AltaEmpresaPropiaDeTenant(
+                new LimiteEmpresaPropia(contexto, servicios.GetRequiredService<ITenantActual>(), new AlertaOperativaInerte(),
+                    new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), servicios.GetRequiredService<ITenantActual>())),
+                new EmpresaRepository(contexto), contexto),
             new GestionCuentasUsuarioIdentity(
                 servicios.GetRequiredService<UserManager<ApplicationUser>>(),
                 servicios.GetRequiredService<PuertaAccesoDatos>(),
@@ -204,12 +221,6 @@ public class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
                 contexto),
             new TransaccionDeComando(contexto),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<CrearOperadorCaeExternoCommandHandler>.Instance);
-
-        // Tenant activo = el de quien da el alta, como en producción.
-        using (AmbitoTenantExplicito.Establecer(actor.TenantId))
-            return await handler.Handle(
-                new CrearOperadorCaeExternoCommand($"Operador Sur {Guid.NewGuid():N}", emailAdministrador, "Marta Ruiz"),
-                CancellationToken.None);
     }
 
     private async Task<(int Tenants, int Cuentas)> ContarAsync()
@@ -261,7 +272,10 @@ public class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
     private sealed class ActorMutable : IActorAuditoria
     {
         public Guid? Actual { get; set; }
-        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(ActorAuditoria.Normal(Actual));
-        public ActorAuditoria? ObtenerSiYaEstaResuelto() => ActorAuditoria.Normal(Actual);
+        public Guid? Sesion { get; set; }
+        private ActorAuditoria Actor => Sesion is null ? ActorAuditoria.Normal(Actual)
+            : new ActorAuditoria(Actual, null, TipoViaAcceso.SesionPrivilegiada, Sesion);
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(Actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => Actor;
     }
 }
