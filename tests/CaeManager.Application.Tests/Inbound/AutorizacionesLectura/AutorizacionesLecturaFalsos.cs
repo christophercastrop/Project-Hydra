@@ -67,6 +67,7 @@ public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLectu
 {
     public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
 
+    public IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro => throw new NotSupportedException();
     public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => throw new NotSupportedException();
 
     // En producción la decisión del Tenant TCE la escribe la función de la base.
