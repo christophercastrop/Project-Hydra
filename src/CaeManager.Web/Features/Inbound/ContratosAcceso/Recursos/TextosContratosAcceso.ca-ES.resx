@@ -567,6 +567,9 @@
   <data name="AptosNotaRequisito" xml:space="preserve">
     <value>Mostra el requisit que bloqueja o venç, mai el seu motiu.</value>
   </data>
+  <data name="AptosRequiereReemision" xml:space="preserve">
+    <value>La credencial d’accés ja no permet entrar. Emet-ne una altra o revoca-la.</value>
+  </data>
   <data name="AptosSinDocumento" xml:space="preserve">
     <value>Sense document validat</value>
   </data>
@@ -1141,7 +1144,16 @@
     <value>{0} · {1}</value>
   </data>
   <data name="CredSinDocumentos" xml:space="preserve">
-    <value>Encara sense documents validats</value>
+    <value>Per emetre el carnet cal una evidència acceptada del Treballador en aquest contracte.</value>
+  </data>
+  <data name="CredSinAsignacionVigente" xml:space="preserve">
+    <value>Comprova que l’assignació del Treballador estigui confirmada i que el contracte i el Centre de Treball continuïn vigents.</value>
+  </data>
+  <data name="CredRequiereReemision" xml:space="preserve">
+    <value>La credencial d’accés ja no permet entrar. Emet-ne una altra o revoca-la.</value>
+  </data>
+  <data name="CredFaltaValidarDocumento" xml:space="preserve">
+    <value>Primer cal validar una evidència amb el document d’identitat actual del Treballador.</value>
   </data>
   <data name="CredMasAcciones" xml:space="preserve">
     <value>Més accions de la credencial de {0}</value>
@@ -1234,10 +1246,10 @@
     <value>El carnet que el Treballador ja tingui no obrirà cap Centre. {0} haurà de descarregar el nou.</value>
   </data>
   <data name="CredRegenerarNotaSerie" xml:space="preserve">
-    <value>Passa a la sèrie {0}, amb el nom i el document actualitzats.</value>
+    <value>Passa a la sèrie {0} amb les dades de l’evidència acceptada més recent.</value>
   </data>
   <data name="CredRegenerarNotaCuando" xml:space="preserve">
-    <value>Serveix per a un carnet filtrat, o si s&apos;ha corregit una dada del Treballador.</value>
+    <value>Si ha canviat el DNI, el NIE o el passaport, primer cal validar una evidència amb el document corregit del Treballador.</value>
   </data>
   <data name="CredToastRegenerada" xml:space="preserve">
     <value>Credencial regenerada: sèrie {0}. La sèrie {1} ja no val.</value>

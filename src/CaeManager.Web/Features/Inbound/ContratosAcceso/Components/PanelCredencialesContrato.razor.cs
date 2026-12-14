@@ -27,9 +27,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 ///
 /// <para>
 /// <b>Huecos declarados frente a la maqueta.</b> La lectura no da el puesto ni el documento del Trabajador ni los Centros
-/// donde valdrá la credencial (la cartera del actor no se amplía para listarlos), ni quién emitió: el diálogo no los enseña. Tampoco dice por qué
-/// «Emitir credencial» sale deshabilitado cuando el Trabajador tiene documento validado pero la consulta no deja emitir (sin asignación
-/// individual vigente o con el contrato acabado): no hay texto para ese motivo.
+/// donde valdrá la credencial (la cartera del actor no se amplía para listarlos), ni quién emitió: el diálogo no los enseña.
 /// </para>
 /// </summary>
 public partial class PanelCredencialesContrato : IDisposable
@@ -60,6 +58,7 @@ public partial class PanelCredencialesContrato : IDisposable
         [CredencialAccesoErrores.NoEncontrada.Codigo] = "CredErrorNoEncontrada",
         [CredencialAccesoErrores.EstadoNoAdmite.Codigo] = "CredErrorEstadoNoAdmite",
         [CredencialAccesoErrores.Conflicto.Codigo] = "CredErrorConflicto",
+        [CredencialAccesoErrores.FaltaValidarDocumento.Codigo] = "CredFaltaValidarDocumento",
         [AutorizacionInboundErrores.SinCapacidad.Codigo] = "CredErrorSinPermiso",
     };
 
@@ -215,13 +214,13 @@ public partial class PanelCredencialesContrato : IDisposable
         _ => "CredMotivoOtro",
     };
 
-    /// <summary>La línea bajo el estado de una credencial no vigente: fecha y motivo de la revocación, o por qué no se emite.</summary>
+    /// <summary>Fecha y motivo de la revocación, si la hubo.</summary>
     private string? DetalleNoVigente(TrabajadorCredencialDto fila)
     {
         if (fila.Credencial is { Estado: EstadoCredencialAcceso.Revocada, RevocadaEnUtc: { } revocada, Motivo: { } motivo })
             return Textos["CredRevocadaDetalle", ContratoAccesoUi.Fecha(DiaDeNegocio.De(revocada)),
                 Textos[ClaveMotivo(motivo)].Value.ToLowerInvariant()];
-        return fila.TieneDocumentoValidado ? null : Textos["CredSinDocumentos"].Value;
+        return null;
     }
 
     // La serie de la emisión siguiente es la siguiente a la más alta que tuvo el Trabajador (EmitirCredencialCommand): la

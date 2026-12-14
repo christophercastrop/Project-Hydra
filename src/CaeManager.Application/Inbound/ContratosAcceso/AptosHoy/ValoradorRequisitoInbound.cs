@@ -166,12 +166,14 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     public static Task<IReadOnlyList<EvidenciaInbound>> FiltrarTrabajadoresConfirmadosAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
-        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken) =>
-        FiltrarConfirmadosDelLoteAsync(contratosContext, evidencias, trabajadorId, _ => centroId, cancellationToken);
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null) =>
+        FiltrarConfirmadosDelLoteAsync(contratosContext, evidencias, trabajadorId, _ => centroId, cancellationToken, reemisiones);
 
     internal static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarConfirmadosDelLoteAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
-        Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken)
+        Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken,
+        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
     {
         var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
         foreach (var lote in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TenantOrigenId))
@@ -180,11 +182,15 @@ internal static class ValoradorRequisitoInbound
             var contratos = lote.Select(e => e.ContratoAccesoId).ToHashSet();
             var centros = contratos.Select(centroDelContrato).Distinct().Take(2).ToList();
             var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
-                lote.Key, centros.Count == 1 ? centros[0] : null, trabajadorId, cancellationToken);
+                lote.Key, centros.Count == 1 ? centros[0] : null, trabajadorId, cancellationToken, cotejarIdentidad: reemisiones is not null);
             foreach (var asignacion in asignaciones)
             {
                 if (contratos.Contains(asignacion.ContratoAccesoId))
+                {
                     asignacionesConfirmadas.Add((lote.Key, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
+                    if (asignacion.RequiereReemision)
+                        reemisiones?.Add((lote.Key, asignacion.TrabajadorId, asignacion.ContratoAccesoId));
+                }
             }
         }
 
