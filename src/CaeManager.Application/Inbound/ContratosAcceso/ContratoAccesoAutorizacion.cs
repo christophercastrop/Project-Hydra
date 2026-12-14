@@ -24,9 +24,12 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 public static class ContratoAccesoAutorizacion
 {
     public static async Task<bool> VisibleAsync(
-        Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
+        Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken,
+        EquipoBloqueado? equipo = null)
     {
-        var clienteIdsVisibles = await CarteraAsync(alcanceDatos, cancellationToken);
+        var clienteIdsVisibles = equipo is null
+            ? await CarteraAsync(alcanceDatos, cancellationToken)
+            : await alcanceDatos.ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(equipo, cancellationToken);
         return clienteIdsVisibles is null || clienteIdsVisibles.Contains(clienteEmpresarialId);
     }
 

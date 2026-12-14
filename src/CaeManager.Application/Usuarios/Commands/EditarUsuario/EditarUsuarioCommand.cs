@@ -184,9 +184,9 @@ public class EditarUsuarioCommandHandler(
             else if (concedeRol && tenantActual.TenantId is { } tenantId)
             {
                 // Al conceder Administrador del Tenant, el trigger de alta pedirá este mismo
-                // bloqueo. Lo anticipamos para no invertir el orden con la desactivación. A cambio se
-                // invierte con app_conceder_administrador_por_plataforma y con AsignarRolACuentaCommand,
-                // que escriben antes la fila: si coinciden en la misma cuenta, PostgreSQL puede abortar
+                // bloqueo. Lo anticipamos como la desactivación y app_conceder_administrador_por_plataforma.
+                // El orden se invierte con AsignarRolACuentaCommand, que escribe antes la fila:
+                // si coinciden en la misma cuenta, PostgreSQL puede abortar
                 // una de las dos (40P01) y la estrategia de ejecución la repite.
                 await administradores.BloquearAsync(tenantId, ct);
             }
