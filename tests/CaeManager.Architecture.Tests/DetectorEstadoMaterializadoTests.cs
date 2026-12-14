@@ -102,6 +102,7 @@ public class DetectorEstadoMaterializadoTests
         // estado documental no las lee. El acuse no bloquea todavía nada (CA-8 e IN-24 quedan fuera de B-29).
         "CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro",
+        "CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound", // B-31: delimita avisos, sin efecto en el estado documental.
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",
@@ -181,6 +182,7 @@ public class DetectorEstadoMaterializadoTests
             "GeneradorExportacionCompletaHostedService.cs", // reclama una solicitud de exportación (#2008) y abre la foto de solo lectura del núcleo; no toca entradas
             "EventoWebhookRepository.cs",              // registra un webhook; no toca entradas
             "DespachadorBandejaSalida.cs",             // reclama un lote de la bandeja de salida (IN-41b); no toca entradas. Cada suscriptor va por ITransaccionDeComando
+            "EjecutorAvisosInternosInbound.cs",        // programa y entrega avisos internos (B-31), con un contexto nuevo por reintento; solo escribe reglas de serie, grupos de destino y avisos, no toca entradas
             "TransicionLineaBaseCompactada.cs",        // migraciones, conexión propia
             "ReparacionAdjuntosTemporales.cs",         // modo manual: solo cambia rutas de adjuntos, ninguna entrada del cálculo
             "LectorDocumentosInboundEnBase.cs",        // confirma juntos los lotes de una lectura entre Tenants: solo escribe su traza (AccesosLecturaInbound), ninguna entrada del cálculo

@@ -8,13 +8,18 @@
 
 /* Mismo borde que la tarjeta de un listado de diseño (.lista-design .tarjeta-listado). */
 .ra-tarjeta { border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); overflow-x: auto; margin-top: var(--space-2); }
-.ra-tabla { width: 100%; table-layout: fixed; }
+.ra-historial { padding: var(--space-4); overflow-wrap: anywhere; }
+.ra-historial h2 { margin: 0 0 var(--space-3); font: var(--font-body-md); font-weight: 600; }
+.ra-historial p { margin: var(--space-2) 0; font: var(--font-body-sm); }
+.ra-tabla { width: 100%; min-width: 1080px; table-layout: fixed; }
+.ra-configuracion { display: flex; flex-direction: column; gap: var(--space-4); border: 0; padding: 0; margin: 0; min-width: 0; }
+.ra-tabla td { overflow-wrap: anywhere; }
 .ra-tabla th:nth-child(2) { width: 150px; }
 .ra-tabla th:nth-child(3) { width: 210px; }
 .ra-tabla th:nth-child(4) { width: 120px; }
 .ra-tabla th:nth-child(5) { width: 110px; }
 .ra-tabla th:nth-child(6) { width: 104px; }
-.ra-tabla th:nth-child(7) { width: 136px; }
+.ra-tabla th:nth-child(7) { width: 240px; }
 .ra-pausada { opacity: .72; }
 .ra-nombre { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ra-serie { display: block; width: fit-content; margin-top: var(--space-1); border-radius: var(--radius-full); padding: 1px var(--space-2); background: var(--color-primary-50); color: var(--color-primary-700); font: var(--font-body-sm); font-weight: 600; }
@@ -25,7 +30,7 @@
 .ra-sw { display: inline-flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0; cursor: pointer; font: var(--font-body-sm); color: var(--color-text-muted); }
 .ra-sw-pista { flex: none; position: relative; width: 34px; height: 20px; border-radius: var(--radius-full); background: var(--color-border-control); transition: background .15s; }
 .ra-sw-pista::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--color-neutral-0); box-shadow: var(--shadow-tarjeta-lista); transition: left .15s; }
-.ra-sw[aria-checked="true"] .ra-sw-pista { background: var(--color-success-700); }
+.ra-sw[aria-checked="true"]:not(.ra-sin-avisos) .ra-sw-pista { background: var(--color-success-700); }
 .ra-sw[aria-checked="true"] .ra-sw-pista::after { left: 16px; }
 .ra-sw:focus-visible { outline: var(--border-focus); outline-offset: 2px; border-radius: var(--radius-full); }
 
@@ -39,7 +44,7 @@
 .ra-segmentos button { height: 36px; padding: 0 var(--space-4); border: 0; border-right: 1px solid var(--color-border-control); background: var(--color-surface); color: var(--color-text); font: var(--font-body-md); font-weight: 500; cursor: pointer; }
 .ra-segmentos button:last-child { border-right: 0; }
 .ra-segmentos button:disabled { cursor: default; color: var(--color-text-muted); }
-.ra-segmentos button[aria-pressed="true"] { background: var(--color-primary-50); color: var(--color-primary-700); font-weight: 600; }
+.ra-segmentos button[aria-pressed="true"], .ra-segmentos button[aria-checked="true"] { background: var(--color-primary-50); color: var(--color-primary-700); font-weight: 600; }
 
 .ra-opciones { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .ra-opcion { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }

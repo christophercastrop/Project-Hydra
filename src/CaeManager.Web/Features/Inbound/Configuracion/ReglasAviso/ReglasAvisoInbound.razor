@@ -1,36 +1,37 @@
 @page "/inbound/reglas-aviso"
-@* Pantalla 18 de la maqueta de Inbound, «Reglas de aviso» (CA-19): cuándo y con qué texto avisa el Tenant TCE a sus Empresas contratistas de lo que
-   vence o no está al día, y qué le llega al Gestor CAE. Las de serie las pone TALVEG: se pausan o se editan, no se eliminan. Sin backend
-   fusionado (no hay un B-xx propio de CA-19 en el plan de backend: las Commands y Queries de la tarjeta 18 cuelgan de B-31): el servicio
-   responde «no disponible» y la pantalla no pinta ninguna regla. La línea Inbound activa (gate B-01) la impone el menú y la base.
-   Es una vista previa: lo que se cambia no se guarda. Se puede leer cada regla (Editar abre su contenido), pero Añadir, Eliminar,
-   el interruptor de estado y Guardar quedan deshabilitados con el aviso de la cabecera. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
-@using CaeManager.Web.Features.Inbound.Components
+@using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Application.Inbound.ConfiguracionTenant
+@using CaeManager.Application.Inbound.ReglasAviso
+@using CaeManager.Domain.Inbound.Configuracion
 @using CaeManager.Web.Features.Inbound.Configuracion
-@using CaeManager.Web.Features.Inbound.Recursos
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using Microsoft.Extensions.Localization
-@inject IStringLocalizer<TextosInboundVistaPrevia> TextosVistaPrevia
+@inject IStringLocalizer<TextosReglasAviso> T
+@inject IStringLocalizer<TextosCadenasInbound> Cadenas
+@implements IDisposable
+@inject ITenantActual Tenant
 @inject IServicioReglasAviso Servicio
 @inject ToastService ToastService
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>Reglas de aviso — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"Reglas de aviso — {Marca.Nombre}")" />
+<PageTitle>@T["Titulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{T["Titulo"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design ra">
-    <CabeceraListado Titulo="Reglas de aviso" Contador="@(_datos is null ? null : _datos.Reglas.Count)">
+    <CabeceraListado Titulo="@T["Titulo"]" Contador="@(_datos is null ? null : _datos.Reglas.Count)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null || VistaPrevia)" title="@MotivoVistaPrevia" OnClick="Anadir">Añadir</Boton></SoloConEscritura>
+            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null || _guardando || _conflicto)" OnClick="Anadir">@T["Anadir"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
-    @if (VistaPrevia)
+    <p class="ra-subtitulo">@(Servicio.AvisosInternosHabilitados ? T["NotaActivos"] : T["Nota"])</p>
+
+    @if (_datos is { DocumentoCaducadoActivo: false })
     {
-        <AvisoVistaPrevia />
+        <p class="ra-nota" role="status">@AvisoVencimientos</p>
     }
-    <p class="ra-subtitulo">Cuándo y con qué texto avisa TALVEG a las Empresas contratistas de @(_datos?.TenantTce ?? "esta organización") de lo que vence o no está al día, y qué le llega al Gestor CAE. Las reglas de serie las pone TALVEG: se pausan o se editan, no se eliminan.</p>
 
     @if (_cargando)
     {
@@ -38,83 +39,110 @@
     }
     else if (_error)
     {
-        <EstadoVacio Titulo="No se pudieron cargar las reglas" Descripcion="@(_errorCarga ?? "Inténtalo de nuevo en unos segundos.")">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton></Accion>
+        <EstadoVacio Titulo="@T["ErrorCarga"]" Descripcion="@_mensajeError">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@T["Reintentar"]</Boton></Accion>
         </EstadoVacio>
     }
-    else if (_datos is null)
-    {
-        <EstadoVacio NombreIcono="vacio" Titulo="Las reglas de aviso no están disponibles"
-                     Descripcion="Todavía no se pueden consultar las reglas de aviso. Cuando estén disponibles, aparecerán aquí." />
-    }
-    else
+    else if (_datos is not null)
     {
         <div class="ra-notas">
-            <p class="ra-nota" data-pieza="nota-firma"><b>Quién firma los avisos.</b> La Empresa contratista recibe siempre el aviso de «@_datos.TenantTce vía TALVEG». Nunca ve el nombre del Gestor CAE que valida sus documentos.</p>
-            <p class="ra-nota ra-nota-tol" data-pieza="nota-tolerancia"><b>Tolerancia del vencimiento.</b> Pasada la fecha, el documento sigue valiendo durante la tolerancia y el aviso lo dice, por ejemplo: <span class="ra-tol">Vencido · en tolerancia hasta 05/12</span></p>
+            <p class="ra-nota">@T["Cobertura"]</p>
+            <p class="ra-nota">@T["SerieAyuda"]</p>
+            <p class="ra-nota">@T["NotaCentro"]</p>
         </div>
+        @if (_mensajeError is not null && _borrador is null)
+        {
+            <p role="alert">@_mensajeError</p>
+            @if (_conflicto)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@T["Recargar"]</Boton>
+            }
+        }
 
-        @* Mismo marcado que ContratosAccesoLista (barra-filtros-pastillas de list-page.css), sin «Filtros guardados»: la maqueta de Reglas de
-           aviso no los trae (shortcut: cablear con las vistas recordadas cuando el listado crezca). *@
-        <section class="barra-filtros-pastillas" aria-label="Filtrar las reglas de aviso">
+        <section class="barra-filtros-pastillas" aria-label="@T["Filtrar"]">
             <div class="barra-filtros-pastillas-fila">
                 <div class="barra-filtros-buscador-pantalla">
                     <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
-                    <CampoTexto Placeholder="Filtrar: regla, Centro o destinatario" Valor="@_busqueda" ValorChanged="v => { _busqueda = v; return Task.CompletedTask; }"
-                                aria-label="Filtrar: regla, Centro o destinatario" data-filtro-pantalla="" />
+                    <CampoTexto Placeholder="@T["Buscar"]" Valor="@_busqueda" ValorChanged="v => { _busqueda = v; return Task.CompletedTask; }"
+                                aria-label="@T["Buscar"]" data-filtro-pantalla="" />
                 </div>
             </div>
-            <FranjaEstado Opciones="_opcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
-                          TotalTodos="@BaseFiltrada.Count" TextoTodos="Todas" EtiquetaAccesible="Filtrar por estado" />
+            <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
+                          TotalTodos="@BaseFiltrada.Count" TextoTodos="@T["Todas"]" EtiquetaAccesible="@T["PorEstado"]" />
             @if (HayFiltrosActivos)
             {
-                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="LimpiarFiltros">Quitar los filtros</Boton>
+                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="LimpiarFiltros">@T["Limpiar"]</Boton>
             }
         </section>
 
         <div class="ra-tarjeta">
-            <table class="tabla-datos ra-tabla" aria-label="Reglas de aviso">
+            <table class="tabla-datos ra-tabla" aria-label="@T["Titulo"]">
                 <thead><tr>
-                    <th scope="col">Regla</th><th scope="col">Se envía a</th><th scope="col">Cuándo</th><th scope="col">Canal</th>
-                    <th scope="col">Ámbito</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acciones</span></th>
+                    <th scope="col">@T["Regla"]</th><th scope="col">@T["Destino"]</th><th scope="col">@T["Cuando"]</th><th scope="col">@T["Canal"]</th>
+                    <th scope="col">@T["Ambito"]</th><th scope="col">@T["Estado"]</th><th scope="col"><span class="sr-only">@T["Acciones"]</span></th>
                 </tr></thead>
                 <tbody>
+                @{ var claves = new ClavesDeHermanos(); }
                 @foreach (var r in Visibles)
                 {
-                    <tr @key="r.Id" class="@(r.Activa ? null : "ra-pausada")" data-regla="@r.Id">
+                    var a = r.Ajustes;
+                    var nombre = Logica.Nombre(a.Nombre, a.DeSerie);
+                    var bloqueada = r.SoloLectura || _guardando || _conflicto;
+                    var sinCaducidades = a.Disparador == DisparadorAvisoInbound.Vencimiento && !_datos.DocumentoCaducadoActivo;
+                    var estadoFila = !r.Activa ? T["Pausada"] : sinCaducidades ? T["SinAvisos"] : T["Activa"];
+                    <tr @key="claves.De(r.Referencia)" class="@(r.Activa ? null : "ra-pausada")" data-regla="@r.Referencia.Id">
                         <td>
-                            <span class="ra-nombre" title="@r.Nombre">@r.Nombre</span>
-                            <div class="inbound-secundario">@LogicaReglasAviso.Nombre(r.Disparador)</div>
-                            @if (r.DeSerie)
+                            <span class="ra-nombre" title="@nombre">@nombre</span>
+                            <div class="inbound-secundario">@T[a.Disparador.ToString()]</div>
+                            @if (a.DeSerie)
                             {
-                                <span class="ra-serie" title="La pone TALVEG: se pausa o se edita, no se elimina">De serie</span>
+                                <span class="ra-serie" title="@T["SerieAyuda"]">@T["Serie"]</span>
                             }
                         </td>
-                        <td>@LogicaReglasAviso.Destino(r)</td>
-                        <td>@LogicaReglasAviso.Cuando(r)</td>
-                        <td>@LogicaReglasAviso.Canal(r)</td>
-                        <td>@LogicaReglasAviso.Ambito(r)</td>
+                        <td>@Destinatarios(a)</td>
+                        <td>
+                            @Logica.Cuando(a)
+                            @if (sinCaducidades)
+                            {
+                                <div class="inbound-secundario">@T["MotivoSinAvisos"]</div>
+                            }
+                        </td>
+                        <td>@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</td>
+                        <td>
+                            @Ambito(a)
+                            @if (r.SoloLectura)
+                            {
+                                <div class="inbound-secundario">@T["SoloLectura"]</div>
+                            }
+                        </td>
                         <td>
                             @* Quien no puede escribir ve el estado como texto, no un interruptor que fallaría al pulsarlo. *@
                             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
                                 <Authorized>
-                                    <button type="button" class="ra-sw" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
-                                            aria-label="@((r.Activa ? "Pausar la regla " : "Reanudar la regla ") + r.Nombre)" disabled="@VistaPrevia" title="@MotivoVistaPrevia"
+                                    <button type="button" class="ra-sw @(sinCaducidades ? "ra-sin-avisos" : null)" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
+                                            aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])" disabled="@bloqueada"
                                             @onclick="() => CambiarEstadoAsync(r)">
-                                        <span class="ra-sw-pista"></span>@EstadoTexto(r)
+                                        <span class="ra-sw-pista"></span>@estadoFila
                                     </button>
                                 </Authorized>
-                                <NotAuthorized>@EstadoTexto(r)</NotAuthorized>
+                                <NotAuthorized>@estadoFila</NotAuthorized>
                             </AuthorizeView>
                         </td>
                         <td class="ra-acciones">
-                            <SoloConEscritura>
-                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@("Editar la regla " + r.Nombre)" OnClick="() => Editar(r)">Editar</Boton>
-                                @if (!r.DeSerie)
-                                {
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@("Eliminar la regla " + r.Nombre)" Deshabilitado="VistaPrevia" title="@MotivoVistaPrevia" OnClick="() => _aEliminar = r">Eliminar</Boton>
-                                }
-                            </SoloConEscritura>
+                            @if (r.SoloLectura)
+                            {
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["VerNombre", nombre]" Deshabilitado="@(_guardando || _conflicto)" OnClick="() => Editar(r)">@T["Ver"]</Boton>
+                            }
+                            else
+                            {
+                                <SoloConEscritura>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EditarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => Editar(r)">@T["Editar"]</Boton>
+                                    @if (!a.DeSerie)
+                                    {
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EliminarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => _aEliminar = r">@T["Eliminar"]</Boton>
+                                    }
+                                </SoloConEscritura>
+                            }
                         </td>
                     </tr>
                 }
@@ -122,196 +150,226 @@
             </table>
             @if (Visibles.Count == 0)
             {
-                @if (HayFiltrosActivos)
+                @if (HayFiltrosActivos && _datos.Reglas.Count != 0)
                 {
-                    <div data-pieza="sin-coincidencias"><EstadoVacio NombreIcono="vacio" Titulo="Ninguna regla coincide con el filtro" Descripcion="Prueba con otro texto o quita los filtros." /></div>
+                    <div data-pieza="sin-coincidencias"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinResultados"]" /></div>
                 }
                 else
                 {
-                    <p class="ra-vacio" data-pieza="sin-reglas">Esta organización todavía no tiene reglas de aviso.</p>
+                    <p class="ra-vacio" data-pieza="sin-reglas">@T["SinReglas"]</p>
                 }
             }
         </div>
+        <section class="ra-tarjeta ra-historial" aria-label="@T["Historial"]">
+            <h2>@T["Historial"]</h2>
+            @if (_datos.Historial.Count == 0)
+            {
+                <p>@T["SinCambios"]</p>
+            }
+            @foreach (var cambio in _datos.Historial)
+            {
+                <p @key="cambio.Id">@DescripcionCambio(cambio)</p>
+            }
+            @if (_datos.Siguiente is not null)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_guardando || _conflicto)" OnClick="AnterioresAsync">@T["Mas"]</Boton>
+            }
+        </section>
     }
 
-    <DialogoConfirmacion Visible="_aEliminar is not null" VisibleChanged="v => { if (!v) _aEliminar = null; }" Titulo="Eliminar la regla"
-                         Mensaje="@($"Se eliminará la regla «{_aEliminar?.Nombre}». No se puede deshacer.")"
-                         TextoBotonConfirmar="Eliminar" TextoBotonDescartar="Cancelar" VarianteConfirmar="VarianteBoton.Destructivo"
+    <DialogoConfirmacion Visible="_aEliminar is not null" VisibleChanged="v => { if (!v) _aEliminar = null; }" Titulo="@T["Eliminar"]"
+                         Mensaje="@T["Confirmar", _aEliminar?.Ajustes.Nombre ?? string.Empty]"
+                         TextoBotonConfirmar="@T["Eliminar"]" TextoBotonDescartar="@T["Cancelar"]" VarianteConfirmar="VarianteBoton.Destructivo"
                          OnConfirmar="ConfirmarEliminarAsync" />
+
+    <DialogoConfirmacion Visible="_confirmarRecarga" VisibleChanged="v => _confirmarRecarga = v" Titulo="@T["Recargar"]"
+                         Mensaje="@T["PerderCambios"]" TextoBotonConfirmar="@T["DescartarYRecargar"]"
+                         TextoBotonDescartar="@T["SeguirEditando"]" OnConfirmar="CargarAsync" />
 
     @if (_borrador is { } d)
     {
-        var faltas = LogicaReglasAviso.Faltas(d);
+        var motivo = Logica.Motivo(d);
         <DrawerFormulario Visible="true" VisibleChanged="CerrarEditor" Ancho="AnchoDrawer.Ancho"
-                          Titulo="@(d.Nueva ? "Añadir regla de aviso" : "Editar regla de aviso")"
-                          Subtitulo="@(d.DeSerie ? "Regla de serie" : $"Regla propia de {_datos?.TenantTce}")"
-                          TextoGuardar="Guardar" TextoCancelar="Cancelar" HayCambios="() => _sucio" Guardando="_guardando"
-                          MensajeError="@_mensajeError" MotivoGuardarDeshabilitado="@(MotivoVistaPrevia ?? (faltas.Count > 0 ? "Para guardar falta: " + string.Join(", ", faltas) + "." : null))"
+                          Titulo="@(_soloLectura ? T["Ver"] : d.Nueva ? T["Nueva"] : T["Editar"])"
+                          Subtitulo="@(d.DeSerie ? T["Serie"] : T["Propia"])"
+                          MostrarGuardar="@(!_soloLectura)" TextoGuardar="@T["Guardar"]" TextoCancelar="@(_soloLectura ? T["Cerrar"] : T["Cancelar"])" HayCambios="() => _sucio" Guardando="_guardando"
+                          MensajeError="@_mensajeError" MotivoGuardarDeshabilitado="@(_conflicto ? _mensajeError : motivo)"
                           OnGuardar="GuardarAsync">
-            @if (VistaPrevia)
+            @if (_conflicto)
             {
-                <AvisoVistaPrevia />
+                <Boton Variante="VarianteBoton.Secundario" OnClick="SolicitarRecargaAsync">@T["Recargar"]</Boton>
             }
-            <CampoTexto Etiqueta="Nombre de la regla" Valor="@d.Nombre" ValorChanged="v => Editado(() => d.Nombre = v)" Deshabilitado="d.DeSerie" />
+            @if (_soloLectura)
+            {
+                <p class="ra-ayuda">@T["SoloLectura"]</p>
+            }
+            <fieldset class="ra-configuracion" disabled="@_soloLectura">
+            <CampoTexto Etiqueta="@T["Nombre"]" Valor="@Logica.Nombre(d.Nombre, d.DeSerie)" ValorChanged="v => Editado(() => d.Nombre = v)" Deshabilitado="d.DeSerie" />
             @if (d.DeSerie)
             {
-                <p class="ra-ayuda">Es una regla de serie: el nombre y el disparador los fija TALVEG. Puedes cambiar el umbral, los destinatarios, el ámbito y el contenido.</p>
+                <p class="ra-ayuda">@T["SerieAyuda"]</p>
             }
 
             <div class="ra-campo" role="radiogroup" aria-labelledby="ra-disp">
-                <span class="ra-etiqueta" id="ra-disp">Disparador</span>
+                <span class="ra-etiqueta" id="ra-disp">@T["Disparador"]</span>
                 <div class="ra-segmentos">
-                    @foreach (var o in Enum.GetValues<DisparadorAviso>())
+                    @foreach (var o in Disparadores)
                     {
-                        <button type="button" role="radio" aria-checked="@(d.Disparador == o ? "true" : "false")" aria-pressed="@(d.Disparador == o)"
-                                disabled="@(d.DeSerie && d.Disparador != o)" @onclick="() => ElegirDisparador(d, o)">@LogicaReglasAviso.Nombre(o)</button>
+                        <button type="button" role="radio" aria-checked="@(d.Disparador == o ? "true" : "false")"
+                                disabled="@(d.DeSerie && d.Disparador != o)" @onclick="() => ElegirDisparador(d, o)">@T[o.ToString()]</button>
                     }
                 </div>
-                <p class="ra-ayuda">@LogicaReglasAviso.Ayuda(d.Disparador)</p>
+                <p class="ra-ayuda">@T["Cobertura"]</p>
+                <p class="ra-ayuda">@T["Ayuda" + d.Disparador]</p>
+                @if (d.Disparador == DisparadorAvisoInbound.Vencimiento && _datos?.DocumentoCaducadoActivo == false)
+                {
+                    <p class="ra-ayuda">@AvisoVencimientos</p>
+                }
             </div>
 
-            @if (d.Disparador == DisparadorAviso.Vencimiento)
+            @if (d.Disparador == DisparadorAvisoInbound.Vencimiento)
             {
                 <div class="ra-campo">
-                    <span class="ra-etiqueta">Umbral y repetición</span>
+                    <span class="ra-etiqueta">@T["Umbral"]</span>
                     <div class="ra-fila">
-                        <CampoTexto Type="number" Valor="@d.TextoDias" ValorChanged="v => Editado(() => d.TextoDias = v)" aria-label="Días antes del vencimiento" />
-                        <span>días antes del vencimiento</span>
+                        <CampoTexto Type="number" Valor="@d.TextoDias" ValorChanged="v => Editado(() => d.TextoDias = v)" aria-label="@T["Antes"]" />
+                        <span>@T["Antes"]</span>
                     </div>
                     <div class="ra-fila">
-                        <span>Repetir cada</span>
-                        <CampoTexto Type="number" Valor="@d.TextoRepeticion" ValorChanged="v => Editado(() => d.TextoRepeticion = v)" aria-label="Repetir cada cuántos días" />
-                        <span>días hasta que vence</span>
+                        <span>@T["Repetir"]</span>
+                        <CampoTexto Type="number" Valor="@d.TextoRepeticion" ValorChanged="v => Editado(() => d.TextoRepeticion = v)" aria-label="@T["Frecuencia"]" />
+                        <span>@T["Hasta"]</span>
                     </div>
-                    <p class="ra-ayuda">Con 0 días el aviso sale el día que vence. Con 0 en la repetición, sale una sola vez. El vencimiento tiene tolerancia: pasada la fecha, el aviso dice «Vencido · en tolerancia hasta» y la fecha en que acaba.</p>
+                    <p class="ra-ayuda">@T["Cero"]</p>
                 </div>
             }
-            else if (d.Disparador == DisparadorAviso.EstadoDelRequerimiento)
+            else if (d.Disparador == DisparadorAvisoInbound.EstadoDelRequerimiento)
             {
                 <div class="ra-campo" role="group" aria-labelledby="ra-est">
-                    <span class="ra-etiqueta" id="ra-est">Mientras el requerimiento esté</span>
+                    <span class="ra-etiqueta" id="ra-est">@T["Estados"]</span>
                     <div class="ra-opciones">
                         @foreach (var e in LogicaReglasAviso.EstadosElegibles)
                         {
                             var estado = e;
-                            <button type="button" class="ra-opcion" aria-pressed="@d.Estados.Contains(estado)" @onclick="() => Editado(() => Alternar(d.Estados, estado))">
-                                <span class="ra-caja">@(d.Estados.Contains(estado) ? "✓" : "")</span><span class="ra-opcion-t">@estado</span>
+                            <button type="button" class="ra-opcion" disabled="@(estado == EstadoParaAvisoInbound.PendienteDeSubir)"
+                                    aria-pressed="@(d.Estados.Contains(estado) ? "true" : "false")" @onclick="() => Editado(() => Alternar(d.Estados, estado))">
+                                <span class="ra-caja">@(d.Estados.Contains(estado) ? "✓" : "")</span><span class="ra-opcion-t">@T[estado.ToString()]</span>
                             </button>
                         }
                     </div>
                     <div class="ra-fila">
-                        <span>Repetir cada</span>
-                        <CampoTexto Type="number" Valor="@d.TextoRepeticion" ValorChanged="v => Editado(() => d.TextoRepeticion = v)" aria-label="Repetir cada cuántos días" />
-                        <span>días</span>
+                        <span>@T["Repetir"]</span>
+                        <CampoTexto Type="number" Valor="@d.TextoRepeticion" ValorChanged="v => Editado(() => d.TextoRepeticion = v)" aria-label="@T["Frecuencia"]" />
+                        <span>@T["Dias"]</span>
                     </div>
+                    @if (d.DeSerie)
+                    {
+                        <p class="ra-ayuda">@T["Inmediato"]</p>
+                    }
                 </div>
             }
-            else if (d.Disparador == DisparadorAviso.DocumentoNuevo)
+            else if (d.Disparador == DisparadorAvisoInbound.ResumenPeriodico)
             {
-                <div class="ra-campo">
-                    <span class="ra-etiqueta">Umbral</span>
-                    <p class="ra-ayuda">Sin umbral: el aviso sale en cuanto una Empresa contratista sube un documento que queda como Pendiente de validar, una sola vez por documento.</p>
-                </div>
-            }
-            else
-            {
-                <CampoSelect Etiqueta="Día del resumen semanal" Valor="@d.DiaResumen" ValorChanged="v => Editado(() => d.DiaResumen = v)">
+                <CampoSelect Etiqueta="@T["DiaResumen"]" Valor="@d.DiaResumen.ToString()" ValorChanged="v => ElegirDia(d, v)">
                     @foreach (var dia in LogicaReglasAviso.Dias)
                     {
-                        <option value="@dia">@(char.ToUpperInvariant(dia[0]) + dia[1..])</option>
+                        <option value="@dia">@T["Dia" + dia]</option>
                     }
                 </CampoSelect>
-                <p class="ra-ayuda">Reúne lo que vence en los próximos 14 días, lo rechazado y lo pendiente de validar de los Centros del ámbito.</p>
             }
 
-            @{ var soloGestor = d.Disparador is DisparadorAviso.DocumentoNuevo or DisparadorAviso.ResumenPeriodico; }
             <div class="ra-campo" role="group" aria-labelledby="ra-dest">
-                <span class="ra-etiqueta" id="ra-dest">Destinatarios</span>
-                <div class="ra-opciones">
-                    <button type="button" class="ra-opcion" aria-pressed="@d.ParaEmpresa" disabled="@soloGestor" @onclick="() => Editado(() => d.ParaEmpresa = !d.ParaEmpresa)">
-                        <span class="ra-caja">@(d.ParaEmpresa ? "✓" : "")</span>
-                        <span><span class="ra-opcion-t">Empresa contratista</span><span class="ra-opcion-d">@(soloGestor ? "Esta regla es solo para el Gestor CAE" : $"Recibe el aviso de {_datos?.TenantTce} vía TALVEG")</span></span>
-                    </button>
-                    <button type="button" class="ra-opcion" aria-pressed="@d.ParaGestor" @onclick="() => Editado(() => d.ParaGestor = !d.ParaGestor)">
-                        <span class="ra-caja">@(d.ParaGestor ? "✓" : "")</span>
-                        <span><span class="ra-opcion-t">Gestor CAE</span><span class="ra-opcion-d">@(soloGestor ? "Recibe el aviso directamente" : "Lo recibe dentro de su resumen")</span></span>
-                    </button>
-                </div>
+                <span class="ra-etiqueta" id="ra-dest">@T["Destino"]</span>
+                <p>@T["Internos"]</p>
+                <p class="ra-ayuda">@T["SoloInternos"]</p>
+                @if (d.ParaEmpresa)
+                {
+                    <p>@T["EmpresaPendiente"]</p>
+                }
             </div>
 
             <div class="ra-campo" role="group" aria-labelledby="ra-canal">
-                <span class="ra-etiqueta" id="ra-canal">Canal</span>
+                <span class="ra-etiqueta" id="ra-canal">@T["Canal"]</span>
                 <div class="ra-opciones">
-                    <button type="button" class="ra-opcion" aria-pressed="@d.PorCorreo" @onclick="() => Editado(() => d.PorCorreo = !d.PorCorreo)">
+                    <button type="button" class="ra-opcion" aria-pressed="@(d.PorCorreo ? "true" : "false")" @onclick="() => Editado(() => d.PorCorreo = !d.PorCorreo)">
                         <span class="ra-caja">@(d.PorCorreo ? "✓" : "")</span>
-                        <span><span class="ra-opcion-t">Correo</span><span class="ra-opcion-d">Al correo del Administrador de la Empresa contratista</span></span>
+                        <span class="ra-opcion-t">@T["Correo"]</span>
                     </button>
-                    <button type="button" class="ra-opcion" aria-pressed="@d.AlIniciarSesion" @onclick="() => Editado(() => d.AlIniciarSesion = !d.AlIniciarSesion)">
+                    <button type="button" class="ra-opcion" aria-pressed="@(d.AlIniciarSesion ? "true" : "false")" @onclick="() => Editado(() => d.AlIniciarSesion = !d.AlIniciarSesion)">
                         <span class="ra-caja">@(d.AlIniciarSesion ? "✓" : "")</span>
-                        <span><span class="ra-opcion-t">Aviso al iniciar sesión</span><span class="ra-opcion-d">Una franja al entrar en TALVEG</span></span>
+                        <span class="ra-opcion-t">@T["Inicio"]</span>
                     </button>
                 </div>
             </div>
 
             <div class="ra-campo" role="radiogroup" aria-labelledby="ra-amb">
-                <span class="ra-etiqueta" id="ra-amb">Ámbito</span>
+                <span class="ra-etiqueta" id="ra-amb">@T["Ambito"]</span>
                 <div class="ra-segmentos">
-                    <button type="button" role="radio" aria-checked="@(!d.SoloAlgunosCentros ? "true" : "false")" aria-pressed="@(!d.SoloAlgunosCentros)"
-                            @onclick="() => Editado(() => { d.SoloAlgunosCentros = false; d.Centros.Clear(); })">Todos los Centros</button>
-                    <button type="button" role="radio" aria-checked="@(d.SoloAlgunosCentros ? "true" : "false")" aria-pressed="@d.SoloAlgunosCentros"
-                            @onclick="() => Editado(() => d.SoloAlgunosCentros = true)">Solo algunos Centros</button>
+                    <button type="button" role="radio" aria-checked="@(d.TodosLosCentros ? "true" : "false")"
+                            disabled="@(_datos?.PuedeElegirTodos != true)" @onclick="() => Editado(() => d.TodosLosCentros = true)">@T["Todos"]</button>
+                    <button type="button" role="radio" aria-checked="@(!d.TodosLosCentros ? "true" : "false")"
+                            @onclick="() => Editado(() => d.TodosLosCentros = false)">@T["Algunos"]</button>
                 </div>
-                @if (d.SoloAlgunosCentros)
+                <p class="ra-ayuda">@T["NotaCentro"]</p>
+                @if (_datos?.PuedeElegirTodos != true)
+                {
+                    <p class="ra-ayuda">@T["SoloAlgunos"]</p>
+                }
+                @if (!d.TodosLosCentros)
                 {
                     <div class="ra-catalogo">
-                        <input class="ra-busca" type="search" placeholder="Buscar Centro" aria-label="Buscar Centro" value="@_buscaCentro" @oninput="e => _buscaCentro = e.Value?.ToString() ?? string.Empty" />
+                        <input class="ra-busca" type="search" placeholder="@T["BuscarCentro"]" aria-label="@T["BuscarCentro"]" value="@_buscaCentro" @oninput="e => _buscaCentro = e.Value?.ToString() ?? string.Empty" />
                         @foreach (var c in CentrosVisibles)
                         {
-                            var centro = c;
-                            <button type="button" class="ra-centro" aria-pressed="@d.Centros.Contains(centro)" @onclick="() => Editado(() => Alternar(d.Centros, centro))">
-                                <span class="ra-caja">@(d.Centros.Contains(centro) ? "✓" : "")</span>@centro
+                            <button type="button" class="ra-centro" @key="c.Id" aria-pressed="@(d.Centros.Contains(c.Id) ? "true" : "false")" @onclick="() => Editado(() => Alternar(d.Centros, c.Id))">
+                                <span class="ra-caja">@(d.Centros.Contains(c.Id) ? "✓" : "")</span>@_nombresCentro[c.Id]
                             </button>
                         }
                         @if (CentrosVisibles.Count == 0)
                         {
-                            <p class="ra-sin-centros">Ningún Centro coincide con la búsqueda.</p>
+                            <p class="ra-sin-centros">@T["SinCentros"]</p>
                         }
                     </div>
                 }
             </div>
 
             <div class="ra-campo">
-                <CampoTexto Etiqueta="Asunto" Valor="@d.Asunto" ValorChanged="v => Editado(() => d.Asunto = v)" />
-                <CampoTextarea Etiqueta="Cuerpo" Valor="@d.Cuerpo" ValorChanged="v => Editado(() => d.Cuerpo = v)" Filas="6" />
-                <div class="ra-variables"><span class="ra-ayuda">Variables:</span>
+                <p class="ra-ayuda">@T["CorreoFijo"]</p>
+                @if (d.PorCorreo && !d.AlIniciarSesion)
+                {
+                    <p class="ra-ayuda" role="status">@T["SoloCorreo"]</p>
+                }
+                <CampoTexto Etiqueta="@T["Asunto"]" Valor="@d.Asunto" ValorChanged="v => Editado(() => d.Asunto = v)" />
+                <CampoTextarea Etiqueta="@T["Cuerpo"]" Valor="@d.Cuerpo" ValorChanged="v => Editado(() => d.Cuerpo = v)" Filas="6" />
+                <div class="ra-variables"><span class="ra-ayuda">@T["Variables"]</span>
                     @foreach (var v in LogicaReglasAviso.Variables)
                     {
                         var variable = v;
-                        <button type="button" class="ra-variable" aria-label="@($"Insertar {variable}")"
+                        <button type="button" class="ra-variable" aria-label="@T["Insertar", variable]"
                                 @onclick="() => InsertarVariable(d, variable)">@variable</button>
                     }
                 </div>
-                <p class="ra-ayuda">Los avisos a la Empresa contratista nunca llevan el nombre del Gestor CAE: sale «@_datos?.TenantTce vía TALVEG».</p>
             </div>
 
-            @{ var tolerancia = d.Disparador == DisparadorAviso.Vencimiento && _momentoTolerancia
-                   || (d.Disparador == DisparadorAviso.EstadoDelRequerimiento && d.Estados.Count == 1 && d.Estados[0] == LogicaReglasAviso.EstadoTolerancia); }
-            <section class="ra-previa" aria-label="Vista previa del correo" data-pieza="vista-previa">
-                <h3>Vista previa con datos ficticios</h3>
-                @if (d.Disparador == DisparadorAviso.Vencimiento)
+            </fieldset>
+
+            <section class="ra-previa" aria-label="@T["Vista"]" data-pieza="vista-previa">
+                <h3>@T["Vista"]</h3>
+                @if (d.Disparador == DisparadorAvisoInbound.Vencimiento)
                 {
-                    <div class="ra-segmentos" role="group" aria-label="Momento del aviso">
-                        <button type="button" aria-pressed="@(!_momentoTolerancia)" @onclick="() => _momentoTolerancia = false">Antes de vencer</button>
-                        <button type="button" aria-pressed="@_momentoTolerancia" @onclick="() => _momentoTolerancia = true">En tolerancia</button>
+                    <div class="ra-segmentos" role="group" aria-label="@T["Momento"]">
+                        <button type="button" aria-pressed="@(!_momentoTolerancia ? "true" : "false")" @onclick="() => _momentoTolerancia = false">@T["AntesVencer"]</button>
+                        <button type="button" aria-pressed="@(_momentoTolerancia ? "true" : "false")" @onclick="() => _momentoTolerancia = true">@T["Tolerancia"]</button>
                     </div>
                 }
                 <div class="ra-correo">
-                    <div class="ra-correo-c"><b>De:</b> @_datos?.TenantTce vía TALVEG</div>
-                    <div class="ra-correo-c"><b>Para:</b> @(!d.ParaEmpresa && d.ParaGestor ? "Gestores CAE de esta organización" : "Montajes Moncayo S.L.")</div>
-                    <div class="ra-correo-a">@(Vacio(LogicaReglasAviso.Sustituir(d.Asunto, "Montajes Moncayo S.L.", "Planta Zaragoza Norte"), "SinAsunto"))</div>
-                    <div><span class="@(tolerancia ? "ra-tol" : "ra-situacion")">@Situacion(d, tolerancia)</span></div>
-                    <p class="ra-correo-t">@(Vacio(LogicaReglasAviso.Sustituir(d.Cuerpo, "Montajes Moncayo S.L.", "Planta Zaragoza Norte"), "SinCuerpo"))</p>
-                    <div class="ra-correo-s">Este aviso lo envía @_datos?.TenantTce a través de TALVEG. Entra en TALVEG para resolverlo.</div>
+                    <div class="ra-correo-c">@T["Internos"]</div>
+                    <div class="ra-correo-a">@(string.IsNullOrWhiteSpace(d.Asunto) ? T["SinAsunto"].Value : Logica.Sustituir(d.Asunto))</div>
+                    @if (d.Disparador == DisparadorAvisoInbound.Vencimiento && _momentoTolerancia)
+                    {
+                        <span class="ra-tol">@T["EjemploTolerancia"]</span>
+                    }
+                    <p class="ra-correo-t">@(string.IsNullOrWhiteSpace(d.Cuerpo) ? T["SinCuerpo"].Value : Logica.Sustituir(d.Cuerpo))</p>
                 </div>
             </section>
         </DrawerFormulario>
@@ -320,89 +378,169 @@
 </LimiteDeErrores>
 
 @code {
-    /// <summary>
-    /// Mientras el servicio no persista (B-31), la pantalla es una vista previa: avisa en la cabecera y deja deshabilitado lo que
-    /// fingiría guardar. Solo los tests de los flujos de guardado lo apagan; al llegar el backend se borra el parámetro con el aviso.
-    /// </summary>
-    [Parameter] public bool VistaPrevia { get; set; } = true;
-
-    private string? MotivoVistaPrevia => VistaPrevia ? TextosVistaPrevia["AvisoVistaPrevia"].Value : null;
-
-    private ReglasDeAviso? _datos;
+    private static readonly DisparadorAvisoInbound[] Disparadores = Enum.GetValues<DisparadorAvisoInbound>();
+    private LogicaReglasAviso Logica { get; set; } = null!;
+    private ReglasAvisoDto? _datos;
+    private bool _conflicto;
     private bool _cargando = true;
     private bool _error;
+    private bool _soloLectura;
+    private bool _confirmarRecarga;
+    private Guid? _tenantId;
+    private readonly CancellationTokenSource _cancelacion = new();
+    private string AvisoVencimientos => T["VencimientosInactivos", Cadenas["DocumentoCaducado"].Value];
+    private bool SeleccionVigente => _tenantId is { } id && Tenant.TenantId == id;
     private string _busqueda = string.Empty;
     private string? _estado;
     private BorradorRegla? _borrador;
-    private ReglaAviso? _aEliminar;
-    private string? _errorCarga;
+    private ReglaAvisoDto? _aEliminar;
     private bool _sucio;
     private bool _guardando;
     private string? _mensajeError;
     private string _buscaCentro = string.Empty;
     private bool _momentoTolerancia;
 
-    private static readonly IReadOnlyList<OpcionFranjaEstado> _opcionesEstado =
+    private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
     [
-        new("Activas", TonoBadge.Exito, "activa"),
-        new("Pausadas", TonoBadge.Neutro, "pausada"),
+        new(T["TodasActivas"], TonoBadge.Exito, "activa"),
+        new(T["TodasPausadas"], TonoBadge.Neutro, "pausada"),
     ];
 
-    private bool HayFiltrosActivos => _busqueda.Trim().Length > 0 || _estado is not null;
+    private string Destinatarios(AjustesReglaAviso ajustes) =>
+        ajustes.ParaEmpresa ? T["EmpresaPendiente"] : T["Internos"];
 
-    private IReadOnlyList<ReglaAviso> BaseFiltrada
+    private string DescripcionCambio(CambioReglaAvisoDto cambio)
     {
-        get
+        var regla = _datos!.Reglas.FirstOrDefault(r => r.Referencia.Id == cambio.ReglaId)?.Ajustes;
+        var accion = cambio.Accion switch
         {
-            if (_datos is null) return [];
-            var q = _busqueda.Trim();
-            return _datos.Reglas.Where(r => q.Length == 0 || string.Join(' ', r.Nombre, LogicaReglasAviso.Ambito(r), LogicaReglasAviso.Destino(r), LogicaReglasAviso.Cuando(r))
-                .Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
-        }
+            AccionReglaAviso.Crear => T["Alta"],
+            AccionReglaAviso.Pausar => T["CambioPausa"],
+            AccionReglaAviso.Reanudar => T["CambioReanudacion"],
+            AccionReglaAviso.Retirar => T["Retirada"],
+            _ => T["Cambio"],
+        };
+        var fecha = cambio.FechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm");
+        var nombre = regla is null ? cambio.NombreRetirada : Logica.Nombre(regla.Nombre, regla.DeSerie);
+        return nombre is null ? $"{fecha} · {accion}" : $"{fecha} · {accion} · {nombre}";
     }
 
-    private IReadOnlyList<ReglaAviso> Visibles =>
-        BaseFiltrada.Where(r => _estado is null || (_estado == "activa") == r.Activa).ToList();
-
-    private IReadOnlyDictionary<string, int> Recuentos => new Dictionary<string, int>
+    protected override Task OnInitializedAsync()
     {
-        ["activa"] = BaseFiltrada.Count(r => r.Activa),
-        ["pausada"] = BaseFiltrada.Count(r => !r.Activa),
-    };
+        Logica = new(T);
+        _tenantId = Tenant.TenantId;
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+        return CargarAsync();
+    }
 
-    private IReadOnlyList<string> CentrosVisibles =>
-        (_datos?.Centros ?? []).Where(c => c.Contains(_buscaCentro.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
-
-    protected override Task OnInitializedAsync() => CargarAsync();
-
-    private async Task CargarAsync()
+    private void AlRetirarSeleccion(Guid tenantId)
     {
-        _cargando = true;
+        if (_tenantId != tenantId) return;
+        _tenantId = null;
+        _cancelacion.Cancel();
+        _ = InvokeAsync(() =>
+        {
+            LimpiarFiltros();
+            _buscaCentro = string.Empty;
+            Vaciar();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
+        _tenantId = null;
+        _cancelacion.Cancel();
+        _cancelacion.Dispose();
+    }
+
+    private Task SolicitarRecargaAsync()
+    {
+        if (!_sucio) return CargarAsync();
+        _confirmarRecarga = true;
+        return Task.CompletedTask;
+    }
+
+    private void Vaciar()
+    {
+        _datos = null;
+        _soloLectura = false;
+        _nombresCentro.Clear();
+        _borrador = null;
+        _aEliminar = null;
+        _confirmarRecarga = false;
+        _sucio = false;
+        _cargando = false;
+        _conflicto = false;
         _error = false;
-        _errorCarga = null;
+        _mensajeError = null;
+    }
+
+    private Task CargarAsync() => LeerAsync(null);
+
+    private Task AnterioresAsync() =>
+        _guardando || _conflicto || _datos?.Siguiente is null ? Task.CompletedTask : LeerAsync(_datos);
+
+    private async Task LeerAsync(ReglasAvisoDto? anteriores)
+    {
+        if (!SeleccionVigente)
+        {
+            _cargando = false;
+            _error = true;
+            _mensajeError = T["SinAcceso"];
+            return;
+        }
+        if (anteriores is null)
+        {
+            Vaciar();
+            _cargando = true;
+        }
+        else
+            _guardando = true;
+
         try
         {
-            var respuesta = await Servicio.ObtenerAsync();
-            _datos = respuesta.Aceptada ? respuesta.Valor : null;
-            // «No disponible» es la pantalla sin backend; un rechazo del servidor es otro estado y dice su motivo.
-            if (respuesta.Disponible && respuesta.Mensaje is not null) { _error = true; _errorCarga = respuesta.Mensaje; }
+            var lectura = await Servicio.ObtenerAsync(anteriores?.Siguiente, _cancelacion.Token);
+            if (!SeleccionVigente) return;
+            if (lectura.EsFallido)
+            {
+                Vaciar();
+                _error = true;
+                _mensajeError = lectura.Error.Equals(ConfiguracionInboundErrores.SinLineaInbound)
+                    ? T["SinLinea"] : lectura.Error.Equals(AutorizacionInboundErrores.SinCapacidad)
+                    ? T["SinAcceso"] : T["FalloTecnico"];
+                return;
+            }
+
+            var pagina = lectura.Valor;
+            PrepararCentros(pagina.Centros);
+            _datos = anteriores is null ? pagina : pagina with { Historial = [.. anteriores.Historial, .. pagina.Historial] };
         }
         catch (Exception)
         {
-            _error = true;
+            if (!SeleccionVigente) return;
+            if (anteriores is null)
+            {
+                _error = true;
+                _mensajeError = T["FalloTecnico"];
+            }
+            else
+                ToastService.Mostrar(T["ErrorCarga"], TonoToast.Error);
         }
-        _cargando = false;
+        finally
+        {
+            _cargando = false;
+            _guardando = false;
+        }
     }
 
     private void InsertarVariable(BorradorRegla d, string variable) =>
         Editado(() => d.Cuerpo += (d.Cuerpo.Length > 0 && !char.IsWhiteSpace(d.Cuerpo[d.Cuerpo.Length - 1]) ? " " : string.Empty) + variable);
 
-    private static string EstadoTexto(ReglaAviso r) => r.Activa ? "Activa" : "Pausada";
-
-    private string Vacio(string texto, string claveAlternativa) =>
-        string.IsNullOrWhiteSpace(texto) ? TextosVistaPrevia[claveAlternativa].Value : texto;
-
-    private static void Alternar(List<string> lista, string valor)
+    private static void Alternar<TValor>(List<TValor> lista, TValor valor)
     {
         if (!lista.Remove(valor)) lista.Add(valor);
     }
@@ -413,12 +551,24 @@
         _estado = null;
     }
 
-    private void Anadir() => Abrir(BorradorRegla.Nuevo());
-
-    private void Editar(ReglaAviso regla) => Abrir(BorradorRegla.De(regla));
-
-    private void Abrir(BorradorRegla borrador)
+    private void Anadir()
     {
+        if (_datos is null || !SeleccionVigente) return;
+        var plantilla = Logica.Plantilla(DisparadorAvisoInbound.Vencimiento);
+        Abrir(new BorradorRegla
+        {
+            TodosLosCentros = _datos?.PuedeElegirTodos == true,
+            Asunto = plantilla.Asunto,
+            Cuerpo = plantilla.Cuerpo,
+        });
+    }
+
+    private void Editar(ReglaAvisoDto regla) => Abrir(BorradorRegla.De(regla), regla.SoloLectura);
+
+    private void Abrir(BorradorRegla borrador, bool soloLectura = false)
+    {
+        if (!SeleccionVigente || _datos is null || _guardando || _conflicto) return;
+        _soloLectura = soloLectura;
         _borrador = borrador;
         _sucio = false;
         _mensajeError = null;
@@ -428,125 +578,98 @@
 
     private void CerrarEditor(bool visible)
     {
-        if (!visible) _borrador = null;
+        if (visible) return;
+        _borrador = null;
+        if (!_conflicto) _mensajeError = null;
     }
 
     private void Editado(Action cambio)
     {
+        if (_soloLectura || _conflicto || _guardando || !SeleccionVigente) return;
         cambio();
         _sucio = true;
         _mensajeError = null;
     }
 
-    private void ElegirDisparador(BorradorRegla d, DisparadorAviso nuevo)
+    private void ElegirDia(BorradorRegla d, string valor)
+    {
+        if (Enum.TryParse<DayOfWeek>(valor, out var dia) && LogicaReglasAviso.Dias.Contains(dia))
+            Editado(() => d.DiaResumen = dia);
+    }
+
+    private void ElegirDisparador(BorradorRegla d, DisparadorAvisoInbound nuevo)
     {
         if (d.DeSerie || d.Disparador == nuevo) return;
         Editado(() =>
         {
             // Asunto y cuerpo siguen al disparador mientras sean los de la plantilla; si se editaron, se respetan.
-            var anterior = LogicaReglasAviso.Plantilla(d.Disparador);
+            var anterior = Logica.Plantilla(d.Disparador);
             if (d.Asunto == anterior.Asunto && d.Cuerpo == anterior.Cuerpo)
             {
-                (d.Asunto, d.Cuerpo) = LogicaReglasAviso.Plantilla(nuevo);
+                (d.Asunto, d.Cuerpo) = Logica.Plantilla(nuevo);
             }
-            if (nuevo == DisparadorAviso.Vencimiento) { d.Dias ??= 15; if (d.Disparador == DisparadorAviso.EstadoDelRequerimiento) d.Repeticion = 0; }
-            if (nuevo == DisparadorAviso.EstadoDelRequerimiento)
+            if (nuevo == DisparadorAvisoInbound.Vencimiento)
             {
-                if (d.Estados.Count == 0) d.Estados.Add("Rechazado");
+                d.Dias ??= 15;
+                if (d.Disparador == DisparadorAvisoInbound.EstadoDelRequerimiento) d.Repeticion = 0;
+            }
+            if (nuevo == DisparadorAvisoInbound.EstadoDelRequerimiento)
+            {
+                if (d.Estados.Count == 0) d.Estados.Add(EstadoParaAvisoInbound.Rechazado);
                 if (d.Repeticion is not >= 1) d.Repeticion = 3;
             }
-            if (nuevo is DisparadorAviso.DocumentoNuevo or DisparadorAviso.ResumenPeriodico) { d.ParaEmpresa = false; d.ParaGestor = true; }
             d.Disparador = nuevo;
         });
     }
 
-    private static string Situacion(BorradorRegla d, bool tolerancia) =>
-        tolerancia ? "Vencido · en tolerancia hasta 05/12"
-        : d.Disparador switch
-        {
-            DisparadorAviso.Vencimiento => d.Dias == 0 ? "Vence hoy" : "Vence el 25/11/2026",
-            DisparadorAviso.EstadoDelRequerimiento => d.Estados.FirstOrDefault() ?? "Sin estado elegido",
-            DisparadorAviso.DocumentoNuevo => "Pendiente de validar",
-            _ => "Resumen de la semana",
-        };
-
     private async Task GuardarAsync()
     {
-        if (_borrador is not { } d || LogicaReglasAviso.Faltas(d).Count > 0) return;
-        _guardando = true;
-        try
-        {
-            var respuesta = d.Nueva ? await Servicio.CrearAsync(d.APublica()) : await Servicio.EditarAsync(d.APublica());
-            if (!respuesta.Disponible)
-            {
-                _mensajeError = "No se puede guardar todavía: las reglas de aviso aún no están disponibles.";
-                return;
-            }
-            if (!respuesta.Aceptada)
-            {
-                _mensajeError = respuesta.Mensaje ?? "No se pudo guardar. Inténtalo de nuevo.";
-                return;
-            }
-            var nombre = d.Nombre.Trim();
-            var nueva = d.Nueva;
-            _borrador = null;
-            _sucio = false;
-            await CargarAsync();
-            ToastService.Mostrar($"{(nueva ? "Regla añadida" : "Regla guardada")}: «{nombre}».", TonoToast.Exito);
-        }
-        catch (Exception)
-        {
-            _mensajeError = "No se pudo guardar. Inténtalo de nuevo.";
-        }
-        finally
-        {
-            _guardando = false;
-        }
+        if (_soloLectura || _borrador is not { } d || Logica.Motivo(d) is not null) return;
+        var accion = d.Nueva ? AccionReglaAviso.Crear : AccionReglaAviso.Editar;
+        await AplicarAsync(new(accion, d.Referencia, d.APublica()), T["Guardada", Logica.Nombre(d.Nombre.Trim(), d.DeSerie)]);
     }
 
-    private async Task CambiarEstadoAsync(ReglaAviso regla)
+    private Task CambiarEstadoAsync(ReglaAvisoDto regla)
     {
-        // El interruptor es un <button> plano: su `disabled` es del cliente y en Blazor Server se puede quitar (CWE-602).
-        if (VistaPrevia) return;
-        var activa = !regla.Activa;
-        try
-        {
-            var respuesta = await Servicio.CambiarEstadoAsync(regla.Id, activa);
-            if (respuesta.Aceptada)
-            {
-                await CargarAsync();
-                ToastService.Mostrar($"{(activa ? "Regla reanudada" : "Regla pausada")}: «{regla.Nombre}».", TonoToast.Exito);
-                return;
-            }
-
-            ToastService.Mostrar(respuesta.Mensaje ?? "No se pudo cambiar el estado de la regla.", TonoToast.Error);
-        }
-        catch (Exception)
-        {
-            ToastService.Mostrar("No se pudo cambiar el estado de la regla. Inténtalo de nuevo.", TonoToast.Error);
-        }
+        if (regla.SoloLectura) return Task.CompletedTask;
+        var nombre = Logica.Nombre(regla.Ajustes.Nombre, regla.Ajustes.DeSerie);
+        return AplicarAsync(new(regla.Activa ? AccionReglaAviso.Pausar : AccionReglaAviso.Reanudar, regla.Referencia),
+            regla.Activa ? T["Pausa", nombre] : T["Reanudacion", nombre]);
     }
 
     private async Task ConfirmarEliminarAsync()
     {
         var regla = _aEliminar;
         _aEliminar = null;
-        if (regla is null || regla.DeSerie) return;
+        if (regla is null || regla.SoloLectura || regla.Ajustes.DeSerie) return;
+        await AplicarAsync(new(AccionReglaAviso.Retirar, regla.Referencia), T["Eliminada", regla.Ajustes.Nombre]);
+    }
+
+    private async Task AplicarAsync(GuardarReglaAvisoInboundCommand comando, string exito)
+    {
+        if (!SeleccionVigente || _guardando || _conflicto) return;
+        _guardando = true;
         try
         {
-            var respuesta = await Servicio.EliminarAsync(regla.Id);
-            if (respuesta.Aceptada)
+            var resultado = await Servicio.GuardarAsync(comando, _cancelacion.Token);
+            if (!SeleccionVigente) return;
+            if (resultado.Error is not null)
             {
-                await CargarAsync();
-                ToastService.Mostrar($"Regla eliminada: «{regla.Nombre}».", TonoToast.Exito);
+                _mensajeError = resultado.Error;
+                _conflicto = resultado.Conflicto;
                 return;
             }
 
-            ToastService.Mostrar(respuesta.Mensaje ?? "No se pudo eliminar la regla.", TonoToast.Error);
+            await CargarAsync();
+            if (SeleccionVigente && !_error) ToastService.Mostrar(exito, TonoToast.Exito);
         }
         catch (Exception)
         {
-            ToastService.Mostrar("No se pudo eliminar la regla. Inténtalo de nuevo.", TonoToast.Error);
+            if (SeleccionVigente) _mensajeError = T["ErrorGuardar"];
+        }
+        finally
+        {
+            _guardando = false;
         }
     }
 }
