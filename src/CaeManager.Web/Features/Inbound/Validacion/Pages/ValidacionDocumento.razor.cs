@@ -464,7 +464,6 @@ public partial class ValidacionDocumento : IDisposable
         await Registrar(
             () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion)),
             confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
-        _confirmandoValidar = false;
     }
 
     // Rechazar y Marcar incompleto piden doble pulsación: la primera abre el formulario; la segunda confirma.
@@ -528,6 +527,7 @@ public partial class ValidacionDocumento : IDisposable
         if (_enviando || _cargando || _desechada) return;
         _enviando = true;
         var recargar = false;
+        bool pasarAlSiguiente;
         // El documento del veredicto se fija antes del await: si el Gestor CAE navega mientras la petición vuela, el veredicto
         // es de este documento y no del que tenga delante cuando vuelva.
         var documentoId = Id;
@@ -561,18 +561,16 @@ public partial class ValidacionDocumento : IDisposable
                 Toast.Mostrar(texto);
             }
             _resueltos.Add(documentoId);
-            _modo = ModoVeredicto.Ninguno;
 
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
             if (_desechada || documentoId != Id) return;
 
+            _modo = ModoVeredicto.Ninguno;
             _conclusion = null;
             _resuelto = true;
             _selectorAbierto = false;
-            _confirmandoValidar = false;
-            StateHasChanged();
 
-            var pasarAlSiguiente = _pasarAlSiguiente;
+            pasarAlSiguiente = _pasarAlSiguiente;
             if (pasarAlSiguiente)
             {
                 // Desde un enlace a la última fila pueden quedar pendientes anteriores.
@@ -584,14 +582,11 @@ public partial class ValidacionDocumento : IDisposable
                     return;
                 }
             }
-
-            await CambiarPaginaAsync(_cola?.Numero ?? 1);
-            if (_desechada || documentoId != Id || !_resuelto) return;
-            if (pasarAlSiguiente) _terminado = true;
         }
         finally
         {
             _enviando = false;
+            if (!_desechada && documentoId == Id) _confirmandoValidar = false;
             if (recargar && !_desechada && documentoId == Id)
             {
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
@@ -603,6 +598,12 @@ public partial class ValidacionDocumento : IDisposable
                 });
             }
         }
+
+        // Durante la recarga ya se puede navegar y registrar otra decisión.
+        StateHasChanged();
+        await CambiarPaginaAsync(_cola?.Numero ?? 1);
+        if (_desechada || documentoId != Id || !_resuelto) return;
+        if (pasarAlSiguiente) _terminado = true;
     }
 
     private async Task DeshacerAsync()
