@@ -218,7 +218,8 @@ public sealed class ServicioValidacionInboundConBackend(
     {
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
-        var resultado = await mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken);
+        var resultado = await EnContextoAsync(
+            () => mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken), cancellationToken);
         // El documento vuelve a la cola: la pantalla la relee al reabrirlo.
         return resultado.EsFallido
             ? RespuestaValidacion<VeredictoRegistrado>.Rechazada(resultado.Error.Mensaje)

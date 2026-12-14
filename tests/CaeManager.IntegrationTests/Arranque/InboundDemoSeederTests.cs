@@ -15,6 +15,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Infrastructure.HerramientasPdf;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -159,6 +160,10 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
                 new AlcanceDatosServiceFalso(), servicios =>
                 {
                     servicios.AddLocalization();
+                    servicios.AddSingleton(new OpcionesProcesoHerramientasPdf
+                    {
+                        RutaEnsamblado = typeof(SubidaDocumentoTenantTecConBackend).Assembly.Location,
+                    });
                     servicios.AddSingleton<IFileStorageService>(fixture.Almacen);
                     servicios.AddSingleton<IAlmacenOriginalesInbound>(new Originales(fixture.Almacen));
                 });
@@ -194,8 +199,9 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
             seguro.Accion.Should().Be(AccionRequerimientoTec.Subir);
             seguro.Criterio.Should().Be("Cobertura mínima de 600.000 € por siniestro.");
             var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(ambito.ServiceProvider);
-            using var pdf = new MemoryStream(InboundDemoPdf.Generar("Seguro RC de prueba: 600.000 EUR por siniestro"));
-            var respuesta = await subida.SubirAsync(new(seguro.Id, "seguro-rc.pdf", "application/pdf", pdf.Length, pdf, hoy, vence, null));
+            var pdf = InboundDemoPdf.Generar("Seguro RC de prueba: 600.000 EUR por siniestro");
+            var respuesta = await subida.SubirAsync(new(seguro.Id,
+                [new ArchivoSubidaTec("seguro-rc.pdf", pdf.Length, _ => new MemoryStream(pdf))], hoy, vence, null));
             respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
         }
 

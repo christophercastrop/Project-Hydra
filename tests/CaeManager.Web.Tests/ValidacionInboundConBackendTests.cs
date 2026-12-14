@@ -320,6 +320,30 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Deshacer_espera_a_que_termine_la_lectura_de_la_cola_en_curso()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var veredicto = Guid.NewGuid();
+        var espera = _mediador.RetenerLectura();
+        var lectura = servicio.ObtenerColaAsync();
+        await _mediador.InicioLectura;
+
+        var deshacer = servicio.DeshacerAsync(veredicto);
+        try
+        {
+            _mediador.Deshechos.Should().BeEmpty();
+            deshacer.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            espera.TrySetResult();
+        }
+        await lectura;
+        (await deshacer.WaitAsync(TimeSpan.FromSeconds(5))).Aceptada.Should().BeTrue();
+        _mediador.Deshechos.Should().ContainSingle().Which.VeredictoId.Should().Be(veredicto);
+    }
+
+    [Fact]
     public async Task Una_lectura_superada_y_la_salida_de_la_cola_cancelan_las_consultas()
     {
         PrepararEmpate(43);
@@ -626,16 +650,19 @@ public class ValidacionInboundConBackendTests : BunitContext
         var destino = Microsoft.AspNetCore.Components.ParameterView.FromDictionary(
             new Dictionary<string, object?> { [nameof(ValidacionDocumento.Id)] = ids[1] });
         var carga = cut.InvokeAsync(() => cut.Instance.SetParametersAsync(destino));
-        await _mediador.InicioLectura;
+        var lectura = await _mediador.InicioLectura;
+        var cancelada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registro = lectura.Register(() => cancelada.TrySetResult());
         await cut.WaitForAssertionAsync(() => cut.FindComponents<EstadoCargando>().Should().ContainSingle());
         _mediador.Espera = null;
         var respuesta = _mediador.EsperaDeshacer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var deshacer = cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
         try
         {
-            (await _mediador.LecturaCanceladaAlDeshacer).Should().BeTrue();
-            // La lectura cancelada termina mientras Deshacer sigue sin respuesta.
+            // Deshacer cancela la lectura y espera a que libere el contexto antes de enviar el comando.
+            await cancelada.Task.WaitAsync(TimeSpan.FromSeconds(5));
             espera.SetResult();
+            (await _mediador.LecturaCanceladaAlDeshacer).Should().BeTrue();
             await carga.WaitAsync(TimeSpan.FromSeconds(5));
             cut.FindComponents<EstadoCargando>().Should().ContainSingle();
             cut.Markup.Should().NotContain("El documento no está disponible");
