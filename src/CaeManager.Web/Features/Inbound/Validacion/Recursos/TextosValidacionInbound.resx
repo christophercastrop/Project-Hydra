@@ -7,7 +7,34 @@
     <value>2.0</value>
   </resheader>
   <data name="AptitudConConclusion" xml:space="preserve">
-    <value>Un certificado de aptitud se registra con su conclusión, que esta pantalla todavía no recoge.</value>
+    <value>Selecciona la conclusión del certificado</value>
+  </data>
+  <data name="ConclusionCertificado" xml:space="preserve">
+    <value>Conclusión de aptitud</value>
+  </data>
+  <data name="Apto" xml:space="preserve">
+    <value>Apto</value>
+  </data>
+  <data name="AptoConRestricciones" xml:space="preserve">
+    <value>Apto con restricciones</value>
+  </data>
+  <data name="NoApto" xml:space="preserve">
+    <value>No apto</value>
+  </data>
+  <data name="AyudaTranscripcion" xml:space="preserve">
+    <value>Al validar, la conclusión se registra al instante y la validación no se puede deshacer.</value>
+  </data>
+  <data name="AyudaValidarCertificado" xml:space="preserve">
+    <value>Para validar, confirma la conclusión del certificado.</value>
+  </data>
+  <data name="ValidarConConclusion" xml:space="preserve">
+    <value>Validar con la conclusión «{0}»</value>
+  </data>
+  <data name="RechazoNoDisponibleSoloConclusion" xml:space="preserve">
+    <value>No se puede rechazar este certificado porque el rechazo exigiría registrar una conclusión de aptitud.</value>
+  </data>
+  <data name="TranscripcionBajoImpersonacion" xml:space="preserve">
+    <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
     <value>Descargar</value>
@@ -33,11 +60,14 @@
   <data name="ExplicaCorreccion" xml:space="preserve">
     <value>Explica qué tiene que corregir la Empresa contratista.</value>
   </data>
+  <data name="ContadorExplicacion" xml:space="preserve">
+    <value>{0} de {1} caracteres.</value>
+  </data>
   <data name="ExplicacionLarga" xml:space="preserve">
     <value>La explicación no puede superar {0} caracteres.</value>
   </data>
-  <data name="FechasNoDisponibles" xml:space="preserve">
-    <value>Corregir las fechas al validar no está disponible todavía: deja las del documento original.</value>
+  <data name="ConflictoOriginal" xml:space="preserve">
+    <value>No se pudo registrar la decisión sobre el documento. Vuelve a abrirlo y revisa su estado.</value>
   </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No encontramos este documento entre tus pendientes.</value>
@@ -210,6 +240,18 @@
   <data name="Fechas" xml:space="preserve">
     <value>Fechas</value>
   </data>
+  <data name="FechasOriginal" xml:space="preserve">
+    <value>Son las fechas del original. Si son incorrectas, elige «Rechazar» o «Marcar incompleto» y explica el motivo.</value>
+  </data>
+  <data name="FechasInvertidas" xml:space="preserve">
+    <value>No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.</value>
+  </data>
+  <data name="FechasCertificado" xml:space="preserve">
+    <value>Son las fechas del certificado original. Si son incorrectas, no lo valides.</value>
+  </data>
+  <data name="SinFechaIndicada" xml:space="preserve">
+    <value>Sin fecha indicada</value>
+  </data>
   <data name="Emision" xml:space="preserve">
     <value>Emisión</value>
   </data>
@@ -230,6 +272,12 @@
   </data>
   <data name="QueCorregir" xml:space="preserve">
     <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
+  </data>
+  <data name="IncompletoSoloConclusion" xml:space="preserve">
+    <value>En estos certificados solo se registra la conclusión de aptitud. Por eso no se pueden marcar como incompletos.</value>
+  </data>
+  <data name="EligeFalta" xml:space="preserve">
+    <value>Elige qué falta en la lista.</value>
   </data>
   <data name="QueFalta" xml:space="preserve">
     <value>Qué falta</value>
@@ -296,9 +344,6 @@
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar incompleto (otra vez I para confirmar)</value>
-  </data>
-  <data name="AtajoEmision" xml:space="preserve">
-    <value>Ir a la fecha de emisión</value>
   </data>
   <data name="AtajoNavegar" xml:space="preserve">
     <value>Siguiente y anterior</value>
@@ -378,9 +423,6 @@
   <data name="DatosSinDetectar" xml:space="preserve">
     <value>Hay datos sin detectar en el documento</value>
   </data>
-  <data name="FormatoFecha" xml:space="preserve">
-    <value>Escribe la fecha como dd/mm/aaaa.</value>
-  </data>
   <data name="EmisionFutura" xml:space="preserve">
     <value>La fecha de emisión no puede ser futura.</value>
   </data>
@@ -394,7 +436,7 @@
     <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
   </data>
   <data name="AyudaFecha" xml:space="preserve">
-    <value>Corrige la fecha para poder validar.</value>
+    <value>No se puede validar con las fechas del original.</value>
   </data>
   <data name="AyudaCorrecto" xml:space="preserve">
     <value>Todo correcto: pulsa Espacio para validar.</value>

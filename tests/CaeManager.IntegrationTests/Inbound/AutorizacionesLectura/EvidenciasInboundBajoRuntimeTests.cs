@@ -449,6 +449,35 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Incompleto_se_materializa_bajo_runtime_con_la_misma_causa_y_el_mismo_motivo()
+    {
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.");
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), rechazo);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance()).Handle(comando, CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+
+        // El disparador contrasta también el alta real de la evidencia con el fin de la ventana.
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        await using var cola = AbrirContexto();
+        var materializar = new MaterializarVeredictosInboundCommandHandler(
+            new AutorizacionInboundQuePermite(), cola, Alcance(), Usuario(),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), cola, new VeredictoInboundRepository(cola),
+            CrearRegistro(cola, cola), cola, TimeProvider.System, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+        var resultado = await materializar.Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        resultado.Valor.Should().Be(1);
+
+        await using var lectura = AbrirContexto();
+        var veredicto = await lectura.VeredictosInbound.SingleAsync(v => v.Id == alta.Valor);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        (veredicto.CausaRechazo, veredicto.MotivoRechazo).Should().Be((rechazo.Causa, rechazo.Motivo));
+        var evidencia = await lectura.EvidenciasInbound.SingleAsync(e => e.Id == veredicto.EvidenciaId);
+        (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(
+            (EstadoEvidenciaInbound.Rechazada, rechazo.Causa, rechazo.Motivo));
+    }
+
+    [Fact]
     public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
     {
         var falloDeCierre = new InvalidOperationException("Fallo de prueba después del COMMIT.");

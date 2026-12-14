@@ -221,7 +221,4 @@ public static class LogicaValidacionInbound
         { } n when n % 12 == 0 => textos["VigenciaAnios", n / 12],
         { } n => textos["VigenciaMeses", n]
     };
-
-    /// <summary>Suma meses sin salirse del mes (31 de enero más un mes, 28 o 29 de febrero).</summary>
-    public static DateOnly SumarMeses(DateOnly fecha, int meses) => fecha.AddMonths(meses);
 }

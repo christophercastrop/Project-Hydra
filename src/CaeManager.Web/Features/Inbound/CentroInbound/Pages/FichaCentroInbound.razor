@@ -228,7 +228,7 @@
                                         </td>
                                         @if (conRequisito)
                                         {
-                                            <td>@(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["TodoValidado"].Value : fila.RequisitoQueBloquea)<div class="inbound-secundario">@fila.Detalle</div></td>
+                                            <td>@(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["SinRequisitosQueImpidanLaEntrada"].Value : fila.RequisitoQueBloquea)<div class="inbound-secundario">@fila.Detalle</div></td>
                                         }
                                     </tr>
                                 }
