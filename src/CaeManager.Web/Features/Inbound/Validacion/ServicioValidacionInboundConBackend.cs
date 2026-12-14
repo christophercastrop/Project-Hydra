@@ -48,6 +48,9 @@ public sealed class ServicioValidacionInboundConBackend(
     /// <summary>La del motivo literal de la evidencia: más largo, el Command lo rechazaría.</summary>
     public const int LongitudMaximaExplicacion = EvidenciaInbound.LongitudMaximaMotivoRechazo;
 
+    internal static string PrefijoFalta(string? etiqueta, IStringLocalizer textos) =>
+        etiqueta is null or "Otro" ? string.Empty : $"{textos[etiqueta]}. ";
+
     // Mismo orden y mismos textos que la lista de motivos de la pantalla de validación.
     private static readonly IReadOnlyDictionary<string, CausaRechazoEvidenciaInbound> Causas =
         new Dictionary<string, CausaRechazoEvidenciaInbound>
@@ -145,7 +148,7 @@ public sealed class ServicioValidacionInboundConBackend(
             if (etiqueta is null)
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["EligeFalta"]);
             causa = CausaRechazoEvidenciaInbound.Incompleto;
-            prefijo = $"{textos[etiqueta]}. ";
+            prefijo = PrefijoFalta(etiqueta, textos);
         }
         else if (!Causas.TryGetValue(opcion, out causa))
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["EligeMotivo"]);

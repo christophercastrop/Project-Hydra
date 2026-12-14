@@ -296,8 +296,8 @@
                 {
                     <section class="vd-bloque">
                         <label class="vd-etiqueta" for="vd-conclusion">@TextosValidacion["ConclusionCertificado"]</label>
-                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" disabled="@(!PuedeActuar)" autocomplete="off">
-                            <option value="">@TextosValidacion["AptitudConConclusion"]</option>
+                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" disabled="@(!PuedeIniciarValidacion)" autocomplete="off">
+                            <option value="">@(PuedeIniciarValidacion ? TextosValidacion["AptitudConConclusion"].Value : "—")</option>
                             <option value="@ConclusionAptitud.Apto">@TextosValidacion["Apto"]</option>
                             <option value="@ConclusionAptitud.AptoConRestricciones">@TextosValidacion["AptoConRestricciones"]</option>
                             <option value="@ConclusionAptitud.NoApto">@TextosValidacion["NoApto"]</option>
@@ -322,6 +322,9 @@
                 }
                 else if (_modo == ModoVeredicto.Incompleto)
                 {
+                    var prefijo = ServicioValidacionInboundConBackend.PrefijoFalta(SolicitudMarcarIncompleto.EtiquetaDe(_falta), TextosValidacion);
+                    var limite = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion - prefijo.Length;
+                    var usados = _explicacion.Trim().Length;
                     <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["QueFalta"]">
                         <h3 class="vd-h3">@TextosValidacion["QueFalta"]</h3>
                         <select class="vd-campo" aria-label="@TextosValidacion["QueFalta"]" value="@_falta" @onchange="e => _falta = e.Value?.ToString() ?? string.Empty">
@@ -331,7 +334,15 @@
                             }
                         </select>
                         <label class="vd-etiqueta" for="vd-explicacion-incompleto">@TextosValidacion["QueCompletar"]</label>
-                        <textarea id="vd-explicacion-incompleto" class="vd-campo vd-area" rows="3" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <textarea id="vd-explicacion-incompleto" class="vd-campo vd-area" rows="3" aria-describedby="vd-limite-incompleto"
+                                  aria-invalid="@(usados > limite ? "true" : "false")" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <p id="vd-limite-incompleto" class="@(usados > limite ? "vd-error" : "vd-mut")" aria-live="polite">
+                            @TextosValidacion["ContadorExplicacion", usados, limite]
+                            @if (usados > limite)
+                            {
+                                <span>@TextosValidacion["ExplicacionLarga", limite]</span>
+                            }
+                        </p>
                         <p class="vd-mut">@TextosValidacion["AvisoIncompleto"]</p>
                     </section>
                 }
@@ -356,7 +367,7 @@
                     }
 
                     <div class="vd-botones">
-                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar || FechaMala || _enviando)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
+                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
                         <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
                                aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : null)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"

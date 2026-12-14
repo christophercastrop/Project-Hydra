@@ -95,7 +95,8 @@ public partial class ValidacionDocumento
 
     // D-12: quien subió la versión no la valida. El servidor lo vuelve a decidir
     // al registrar la evidencia o el veredicto previo.
-    private bool PuedeValidar => PuedeActuar && _doc is { Propio: false } && !FaltaConclusion;
+    private bool PuedeIniciarValidacion => PuedeActuar && _doc is { Propio: false } && !FechaMala;
+    private bool PuedeValidar => PuedeIniciarValidacion && !FaltaConclusion;
     private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false };
     private bool FaltaConclusion => _doc is { SoloConclusionAptitud: true } && _conclusion is null;
 
@@ -166,9 +167,9 @@ public partial class ValidacionDocumento
         {
             if (_modo == ModoVeredicto.Rechazando) return TextosValidacion["AyudaRechazar"];
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
-            if (!_resuelto && FaltaConclusion) return TextosValidacion["AptitudConConclusion"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
+            if (PuedeIniciarValidacion && FaltaConclusion) return TextosValidacion["AptitudConConclusion"];
             if (_doc is { SoloConclusionAptitud: true }) return TextosValidacion["AyudaValidarCertificado"];
             return Lectura switch
             {
@@ -314,7 +315,7 @@ public partial class ValidacionDocumento
     // La transcripción es firme y siempre se confirma.
     private async Task ValidarPulsado()
     {
-        if (!PuedeValidar || FechaMala || _enviando) return;
+        if (!PuedeValidar) return;
         if (_doc is { SoloConclusionAptitud: true } || Lectura != ResultadoLectura.Correcto)
         {
             _confirmandoValidar = true;
@@ -324,7 +325,7 @@ public partial class ValidacionDocumento
         await EnviarValidarAsync(confirmado: false);
     }
 
-    private Task ConfirmarValidarAsync() => PuedeValidar && !FechaMala ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
+    private Task ConfirmarValidarAsync() => PuedeValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
 
     private async Task EnviarValidarAsync(bool confirmado)
     {
