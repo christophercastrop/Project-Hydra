@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -10,6 +11,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Xunit;
@@ -69,7 +71,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             }
             Consultas++;
             AvisaSinPermiso = request is ObtenerRequerimientosTecQuery { AvisarSinPermiso: true };
-            return request is ObtenerRequerimientosTecQuery
+            return request is ObtenerRequerimientosTecQuery { ConVeredictos: true }
                 ? fallo is null ? (TResponse)(object)filas : throw fallo
                 : throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
         }
@@ -410,7 +412,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         await Assert.ThrowsAsync<InvalidOperationException>(() => Adaptador(fallo).ListarAsync(refresco: true));
         fallo.SoloEntrega.Should().BeTrue();
         var denegado = new MediadorDePrueba([fila]) { Panorama = null };
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Adaptador(denegado).ListarAsync(refresco: true));
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync(refresco: true));
     }
 
     [Fact]
@@ -548,7 +550,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public void La_pantalla_con_el_adaptador_real_pinta_pestanas_por_Cliente_empresarial_estados_sin_veredicto_y_Subir_solo_sin_documento()
+    public async Task La_pantalla_con_el_adaptador_real_pinta_pestanas_por_Cliente_empresarial_estados_sin_veredicto_y_Subir_solo_sin_documento()
     {
         var mediador = new MediadorDePrueba(
         [
@@ -563,9 +565,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = Render<Requerimientos>();
 
-        cut.WaitForAssertion(() => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L."));
-        cut.Find("tbody").TextContent.Should().Contain("Alta en la Seguridad Social");
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L."));
+        cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Alta en la Seguridad Social");
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).ClickAsync(new MouseEventArgs());
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Logística Delta Sur S.A.");
         cut.FindAll("tbody tr").Should().HaveCount(2);
         mediador.Consultas.Should().Be(1);
         cut.Markup.Should().NotContain("Los requerimientos todavía no están disponibles");

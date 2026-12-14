@@ -121,7 +121,7 @@ public sealed record QuienLeeDto(
 /// panorama. El registro de aperturas y las acciones requieren cuenta administradora del propio Tenant TEC.
 /// Los comandos comprueban su propia autoridad.
 /// Con SoloEntrega solo se consultan los datos necesarios para determinar la lectura vigente por contrato.
-/// No se proyectan acciones, nombres de usuarios, recuentos de Trabajadores ni últimas lecturas.
+/// No se proyectan acciones, nombres de usuarios, recuentos de Trabajadores, últimas lecturas ni aperturas.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record ObtenerQuienLeeQuery(bool SoloEntrega = false) : IRequest<QuienLeeDto?>
@@ -153,6 +153,13 @@ public class ObtenerQuienLeeQueryHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return null;
 
+        var consultaConsentimiento = contexto.ConsentimientosLecturaDocumental
+            .Where(c => c.RevocadoEnUtc == null)
+            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId });
+        var consentimiento = request.SoloEntrega ? await consultaConsentimiento.FirstOrDefaultAsync(cancellationToken) : null;
+        if (request.SoloEntrega && request.Registro is null && consentimiento is null)
+            return new QuienLeeDto(null, [], false);
+
         var contratos = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
         var revocaciones = await contexto.RevocacionesLecturaTenantTce
             .Where(r => r.RestablecidaEnUtc == null)
@@ -180,13 +187,7 @@ public class ObtenerQuienLeeQueryHandler(
                 return new QuienLeeDto(null, [], tieneCuentaPropiaAdministradora) { Registro = registro };
         }
 
-        var consentimiento = await contexto.ConsentimientosLecturaDocumental
-            .Where(c => c.RevocadoEnUtc == null)
-            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (request.SoloEntrega && consentimiento is null)
-            return new QuienLeeDto(null, [], false);
+        consentimiento ??= await consultaConsentimiento.FirstOrDefaultAsync(cancellationToken);
 
         // La lista incluye Participaciones futuras. La segunda consulta exige que tanto la Participación como
         // el contrato estén en vigor para la lectura efectiva del Tenant TCE.

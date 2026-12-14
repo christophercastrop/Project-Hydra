@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
@@ -19,8 +20,10 @@ internal sealed class RefrescoListado<T>(
     private Task _finLectura = Task.CompletedTask;
     private int _intervalo;
     private int _minutosPorSaltar;
+    private bool _huboLecturaCorrecta;
 
     public bool SinAcceso { get; private set; }
+    public bool AnunciarRetirada => SinAcceso && _huboLecturaCorrecta;
 
     public void Iniciar(Func<Func<Task>, Task> invocar)
     {
@@ -47,19 +50,13 @@ internal sealed class RefrescoListado<T>(
             var filas = await (lectura ?? leer)(ct);
             ct.ThrowIfCancellationRequested();
             if (CambioDeTenant) throw new OperationCanceledException();
+            _huboLecturaCorrecta = true;
             _intervalo = _minutosPorSaltar = 0;
             return filas;
         }
-        catch (Exception ex) when (EsDenegacion(ex))
+        catch (Exception ex) when (EsDenegacion(ex) || CambioDeTenant)
         {
-            // Una denegación también invalida los datos si se abrió un detalle mientras se leía.
-            SinAcceso = true;
-            _ciclo.Detener();
-            if (!ct.IsCancellationRequested)
-            {
-                retirar();
-                registro.LogWarning(ex, "Se retiró el listado por falta de permiso.");
-            }
+            RetirarListado(ex);
             return [];
         }
         finally
@@ -69,7 +66,18 @@ internal sealed class RefrescoListado<T>(
     }
 
     internal static bool EsDenegacion(Exception ex) =>
-        ex is ActoExcluidoDelEncargoException or UnauthorizedAccessException;
+        ex is ActoExcluidoDelEncargoException or AccesoListadoDenegadoException;
+
+    // También se retira si se abrió un detalle mientras se leía.
+    private void RetirarListado(Exception? denegacion = null)
+    {
+        if (SinAcceso || _ciclo.Token.IsCancellationRequested) return;
+        SinAcceso = true;
+        _ciclo.Detener();
+        retirar();
+        if (denegacion is not null && EsDenegacion(denegacion))
+            registro.LogWarning(denegacion, "Se retiró el listado por falta de permiso.");
+    }
 
     // Una sola entrada por racha, incluso si empezó en la carga inicial. El reloj sigue contando
     // minutos y solo se espacian las lecturas automáticas (1, 2, 4 y 8 minutos).
@@ -84,22 +92,27 @@ internal sealed class RefrescoListado<T>(
         _minutosPorSaltar = _intervalo - 1;
     }
 
-    private bool Libre(CancellationToken ct) =>
-        !SinAcceso && !ct.IsCancellationRequested && _tenantInicial.HasValue && !CambioDeTenant && !ocupado()
-        && _panel?.EstaAbierto != true && !AvisoCambiosSinGuardar.HayCambiosEnCircuito(_navegacion);
+    private bool Libre(CancellationToken ct)
+    {
+        if (CambioDeTenant) RetirarListado();
+        return !SinAcceso && !ct.IsCancellationRequested && _tenantInicial.HasValue && !ocupado()
+            && _panel?.EstaAbierto != true && !AvisoCambiosSinGuardar.HayCambiosEnCircuito(_navegacion);
+    }
 
     private async Task RefrescarAsync()
     {
+        var ct = _ciclo.Token;
+        if (!Libre(ct)) return;
         if (_minutosPorSaltar > 0)
         {
             _minutosPorSaltar--;
             return;
         }
 
-        var ct = _ciclo.Token;
         var turno = _finLectura;
-        if (!turno.IsCompleted || !Libre(ct) || !await _ciclo.PuedeRefrescarAsync(esListado: true)
-            || !Libre(ct) || turno != _finLectura) return;
+        if (!turno.IsCompleted) return;
+        var visible = await _ciclo.PuedeRefrescarAsync(esListado: true);
+        if (!Libre(ct) || !visible || turno != _finLectura) return;
 
         var lectura = LeerAsync();
         turno = _finLectura;
@@ -111,12 +124,13 @@ internal sealed class RefrescoListado<T>(
         catch (Exception ex)
         {
             // Una excepción del lector no acredita la desconexión del circuito de Blazor.
-            if (ct.IsCancellationRequested || CambioDeTenant) return;
+            if (ct.IsCancellationRequested) return;
             RegistrarFallo(ex, automatico: true);
             return;
         }
-        if (Libre(ct) && await _ciclo.PuedeRefrescarAsync(esListado: true)
-            && Libre(ct) && turno == _finLectura)
+        if (!Libre(ct)) return;
+        visible = await _ciclo.PuedeRefrescarAsync(esListado: true);
+        if (Libre(ct) && visible && turno == _finLectura)
             aplicar(filas);
     }
 

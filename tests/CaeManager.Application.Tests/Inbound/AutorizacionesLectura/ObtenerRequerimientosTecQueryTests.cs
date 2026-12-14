@@ -1055,9 +1055,11 @@ public class ObtenerRequerimientosTecQueryTests
         var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
 
         (await Leer(Handler(lector, puerta: new PuertaQueNiega()))).Should().BeEmpty();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, puerta: new PuertaQueNiega())
-            .Handle(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), default));
+        var consulta = new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true);
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Handler(lector, puerta: new PuertaQueNiega())
+            .Handle(consulta, default));
         lector.Llamadas.Should().Be(0);
+        (await Handler(lector).Handle(consulta, default)).Should().ContainSingle().Which.SujetoId.Should().Be(_asignado.Id);
     }
 
     [Theory]
@@ -1071,7 +1073,7 @@ public class ObtenerRequerimientosTecQueryTests
         var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
 
         (await Leer(Handler(lector, rol: rol))).Should().BeEmpty();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, rol: rol)
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Handler(lector, rol: rol)
             .Handle(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), default));
         lector.Llamadas.Should().Be(0);
     }

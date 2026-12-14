@@ -23,10 +23,12 @@
 <PageTitle>@Textos["CrTitulo"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["CrTitulo"]} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina lista-design">
+<div class="contenedor-pagina lista-design" role="region" tabindex="-1" aria-label="@Textos["CrTitulo"]"
+     data-listado-refrescable="@(_refresco.SinAcceso ? "retirado" : "activo")">
     <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_refresco.SinAcceso ? null : _carnes?.Count)" />
     <p class="det-sub">@Textos["CrAvisoPresencia"]</p>
 
+    <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
     {
         <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
@@ -115,7 +117,8 @@
         _refresco.Iniciar(InvokeAsync);
         try
         {
-            _carnes = await _refresco.LeerAsync();
+            var filas = await _refresco.LeerAsync();
+            if (!_refresco.SinAcceso) _carnes = filas;
         }
         catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
@@ -175,7 +178,9 @@
         _errorDescarga = false;
         try
         {
-            _carnes = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
+            var filas = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
+            if (_refresco.SinAcceso) return;
+            _carnes = filas;
             var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
             if (carne is not { Disponible: true, ValidoHasta: not null })
             {

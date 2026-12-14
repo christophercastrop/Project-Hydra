@@ -80,7 +80,11 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
                 ? await InvocarListadoAsync(token => _modulo.InvokeAsync<bool>("puedeRefrescarListado", token))
                 : !await _modulo.InvokeAsync<bool>("estaOculta");
         }
-        catch (Exception ex) when (esListado && (ex is JSDisconnectedException or OperationCanceledException || EsFalloDeCarga(ex)))
+        catch (Exception ex) when (esListado && (ex is JSDisconnectedException || ExcepcionDeCircuitoDesconectado.Es(ex)))
+        {
+            return false;
+        }
+        catch (Exception ex) when (esListado && (ex is OperationCanceledException || EsFalloDeCarga(ex)))
         {
             if (!ct.IsCancellationRequested && !_falloVisibilidadRegistrado)
             {
