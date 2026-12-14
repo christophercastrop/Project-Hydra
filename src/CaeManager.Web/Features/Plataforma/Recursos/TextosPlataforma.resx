@@ -334,6 +334,9 @@
   <data name="AltaDatosInvalidos" xml:space="preserve">
     <value>No se ha creado nada. Revisa los nombres y el correo electrónico.</value>
   </data>
+  <data name="AltaVuelveAOrigen" xml:space="preserve">
+    <value>Para dar de alta organizaciones, vuelve primero a tu organización.</value>
+  </data>
   <data name="AltaFueraDeOrigen" xml:space="preserve">
     <value>No se ha creado nada. Vuelve a tu organización para completar el alta.</value>
   </data>

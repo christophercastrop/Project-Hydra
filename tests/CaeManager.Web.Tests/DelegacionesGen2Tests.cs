@@ -649,7 +649,8 @@ public partial class DelegacionesGen2Tests : BunitContext
     {
         _tenantSeleccionado = Guid.NewGuid();
         var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
-        cut.Find("[role=alert]").TextContent.Should().Contain("Vuelve a tu organización");
+        cut.Find("[role=alert]").TextContent.Should().Be(
+            "Para dar de alta organizaciones, vuelve primero a tu organización.");
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Nueva delegación");
         cut.FindComponents<OperadoresCaeExternosPanel>().Should().BeEmpty();
     }

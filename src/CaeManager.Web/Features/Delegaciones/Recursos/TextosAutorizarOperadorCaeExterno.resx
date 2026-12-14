@@ -84,6 +84,9 @@
   <data name="SinPersonasPropietario" xml:space="preserve">
     <value>«{0}» todavía no ha puesto a nadie de su equipo. Las personas las decide «{0}» desde su organización; cuando lo haga aparecerán aquí y podrás retirarlas.</value>
   </data>
+  <data name="AltaVuelveAOrigen" xml:space="preserve">
+    <value>Para dar de alta organizaciones, vuelve primero a tu organización.</value>
+  </data>
   <data name="AltaFueraDeOrigen" xml:space="preserve">
     <value>No se ha creado nada. Vuelve a tu organización para completar el alta.</value>
   </data>

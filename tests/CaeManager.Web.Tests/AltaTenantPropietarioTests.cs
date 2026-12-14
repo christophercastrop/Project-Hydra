@@ -54,7 +54,8 @@ public class AltaTenantPropietarioTests : BunitContext
     {
         Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
         var pagina = Render<AltaTenantPropietario>();
-        pagina.Find("[role=alert]").TextContent.Should().Contain("Vuelve a tu organización");
+        pagina.Find("[role=alert]").TextContent.Should().Be(
+            "Para dar de alta organizaciones, vuelve primero a tu organización.");
         pagina.FindAll("input").Should().BeEmpty();
     }
 

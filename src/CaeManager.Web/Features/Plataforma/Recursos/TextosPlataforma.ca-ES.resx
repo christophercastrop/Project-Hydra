@@ -334,6 +334,9 @@
   <data name="AltaDatosInvalidos" xml:space="preserve">
     <value>No s’ha creat res. Revisa els noms i el correu electrònic.</value>
   </data>
+  <data name="AltaVuelveAOrigen" xml:space="preserve">
+    <value>Per donar d’alta organitzacions, torna primer a la teva organització.</value>
+  </data>
   <data name="AltaFueraDeOrigen" xml:space="preserve">
     <value>No s’ha creat res. Torna a la teva organització per completar l’alta.</value>
   </data>

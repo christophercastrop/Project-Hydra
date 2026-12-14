@@ -84,6 +84,9 @@
   <data name="SinPersonasPropietario" xml:space="preserve">
     <value>«{0}» encara no hi ha posat ningú del seu equip. Les persones les decideix «{0}» des de la seva organització; quan ho faci apareixeran aquí i les podràs retirar.</value>
   </data>
+  <data name="AltaVuelveAOrigen" xml:space="preserve">
+    <value>Per donar d’alta organitzacions, torna primer a la teva organització.</value>
+  </data>
   <data name="AltaFueraDeOrigen" xml:space="preserve">
     <value>No s’ha creat res. Torna a la teva organització per completar l’alta.</value>
   </data>
