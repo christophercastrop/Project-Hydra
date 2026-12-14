@@ -18,10 +18,10 @@ public interface IDecisorAsignacionTrabajadorTce
 {
     /// <summary>
     /// Toma el bloqueo compartido de cartera de la cuenta indicada y de las cuentas de su equipo
-    /// identificadas antes de bloquear. No cubre las cuentas que se incorporen después de esa consulta.
-    /// Dura hasta el final de la transacción. Quien llama debe releer el ámbito efectivo tras la espera.
+    /// identificadas antes de bloquear. Devuelve las cuentas bloqueadas hasta el final de la transacción.
+    /// Quien llama debe limitar a ellas el equipo en cada relectura del ámbito efectivo.
     /// </summary>
-    Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<IReadOnlySet<Guid>> BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
     /// <param name="contratoAccesoId">El contrato cuya visibilidad ya comprobó quien llama: la asignación tiene que ser suya.</param>
     /// <param name="superarCupo">La confirmación explícita de superar el cupo (D4); sin ella, superarlo no escribe.</param>

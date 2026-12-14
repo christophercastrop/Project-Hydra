@@ -840,6 +840,9 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
 
         public Task<bool> TieneAccesoTotalAsync(CancellationToken cancellationToken = default) => Actual.TieneAccesoTotalAsync(cancellationToken);
         public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+            EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+            Actual.ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(equipo, cancellationToken);
         public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => Actual.OperaDesdeElLadoDeGestionAsync(cancellationToken);
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsVisiblesAsync(cancellationToken);
         public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsParaGestionAsync(cancellationToken);
@@ -858,7 +861,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     private sealed class DecisorQueRetiraLaCartera(IDecisorAsignacionTrabajadorTce real, CarteraQueSeRetiraAlDecidir cartera)
         : IDecisorAsignacionTrabajadorTce
     {
-        public Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlySet<Guid>> BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             real.BloquearCarteraAsync(usuarioId, cancellationToken);
 
         public async Task<RespuestaDecisionAsignacion> DecidirAsync(

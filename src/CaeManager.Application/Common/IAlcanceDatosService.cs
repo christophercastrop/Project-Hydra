@@ -132,6 +132,15 @@ public interface IAlcanceDatosService
     Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Recalcula la visibilidad sin reutilizar ni poblar la caché general. Si depende del equipo del
+    /// Coordinador CAE, solo cuentan los miembros actuales cuya cartera se bloqueó en este intento.
+    /// Sin soporte para esta comprobación no se concede visibilidad.
+    /// </summary>
+    Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+        EquipoBloqueado equipo, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>?>([]);
+
+    /// <summary>
     /// ¿Quien mira opera <b>desde el lado de gestión CAE</b>? Falso para el rol
     /// Cliente (usuario de portal). Es la misma frontera que trazan
     /// <see cref="ObtenerEmpresaIdsParaGestionAsync"/> y sus gemelos, para un
