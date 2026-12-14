@@ -100,13 +100,24 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        // PostgreSQL valida todas las filas, incluidas las ocultas por RLS, y conserva el bloqueo de
+        // cada tabla hasta el fin de la transacción. Al quitar las columnas se eliminan también estos CHECK.
+        migrationBuilder.AddCheckConstraint(
+            name: "CK_Reversion_SinReingreso", table: "ParticipacionesContratoAcceso",
+            sql: """
+            "TratamientoReingreso" IS NULL AND "ReingresoEnUtc" IS NULL AND "ReingresoPorUsuarioId" IS NULL
+            AND "CorteRequisitosEnUtc" IS NULL AND "TratamientoCorte" IS NULL
+            """.ReplaceLineEndings("\n"));
+        migrationBuilder.AddCheckConstraint(
+            name: "CK_Reversion_SinFechaNiRevalidacion", table: "EvidenciasInbound",
+            sql: "\"SubidoEnUtc\" IS NULL AND NOT \"EsRevalidacionPorCorte\"");
+
         migrationBuilder.Sql(VeredictosAnteriores);
         migrationBuilder.Sql(Requerimientos(conReingreso: false));
         migrationBuilder.Sql("""
             DROP TRIGGER "TR_EvidenciasInbound_RevalidacionPorCorte" ON public."EvidenciasInbound";
             DROP FUNCTION public.evidencia_inbound_revalidacion_por_corte();
             """.ReplaceLineEndings("\n"));
-        // Si ya hay revalidaciones, el índice anterior impide revertir sin perder evidencia.
         migrationBuilder.DropIndex(IndiceOriginal, "EvidenciasInbound");
         migrationBuilder.CreateIndex(IndiceOriginal, "EvidenciasInbound",
             new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId" }, unique: true);
