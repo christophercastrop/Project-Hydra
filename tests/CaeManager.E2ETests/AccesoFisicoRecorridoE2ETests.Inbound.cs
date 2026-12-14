@@ -215,7 +215,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         var detalle = gestora.GetByRole(AriaRole.Complementary, new() { Name = "Detalle del documento" });
         await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = titulo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(detalle).ToContainTextAsync(centro);
-        await Expect(detalle).ToContainTextAsync("Sin firmar");
+        var acuse = detalle.Locator(".icn-it").Filter(new() { Has = gestora.GetByText(EmpresaContratista, new() { Exact = true }) });
+        await Expect(acuse).ToContainTextAsync("Sin firmar");
 
         await AbrirAsync(moncayo, "informacion-centro-tec");
         await moncayo.GetByRole(AriaRole.Tab, new() { Name = $"{tipo} · versión 1" }).ClickAsync();
@@ -234,8 +235,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(gestora, "informacion-centro");
         await gestora.GetByRole(AriaRole.Button, new() { Name = titulo, Exact = true }).ClickAsync();
         await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = titulo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        await Expect(detalle).ToContainTextAsync(EmpresaContratista);
-        await Expect(detalle).ToContainTextAsync("Firmó Ana Montes, Gerente");
+        await Expect(acuse).ToContainTextAsync("Firmó Ana Montes, Gerente");
     }
 
     private async Task ExigirTrabajosEnAlturaAsync(IPage gestora)
