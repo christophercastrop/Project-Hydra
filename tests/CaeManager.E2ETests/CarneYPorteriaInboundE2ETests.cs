@@ -17,20 +17,10 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     private const int EsperaMs = 30_000;
 
     private string _paso = "Preparar los datos del recorrido";
+    private readonly List<Func<Task>> _limpiezas = [];
 
-    // Contextos sin grabación ni capturas. Playwright puede incluir el DOM, la dirección o el valor
-    // de un campo en cualquier excepción, incluso al fallar una espera posterior al envío.
-    private async Task SinDatosSensiblesAsync(Func<Task> recorrido)
-    {
-        try
-        {
-            await recorrido();
-        }
-        catch (Exception error)
-        {
-            throw new InvalidOperationException($"Falló el paso «{_paso}» ({error.GetType().Name}).");
-        }
-    }
+    private Task SinDatosSensiblesAsync(Func<Task> recorrido) =>
+        RecorridoInbound.EjecutarAsync(recorrido, () => _paso, _limpiezas);
 
     private Task ConIdentidadDeLauraAsync(Func<string, string, string, int, Task> recorrido) =>
         SinDatosSensiblesAsync(async () =>
@@ -38,27 +28,25 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             // La otra prueba de regeneración puede haber avanzado ya la serie de Laura.
             var datos = await fixture.LeerValorSqlAsync(
                 """
-                SELECT concat_ws('|', c."Id", e."TrabajadorOrigenId", e."DocumentoOrigenId", e."Id", cr."Id", cr."Serie")
+                SELECT concat_ws('|', count(*) OVER (), c."Id", e."TrabajadorOrigenId", e."DocumentoOrigenId",
+                                 e."Id", cr."Serie", coalesce(f."MarcaExtranjeroCobrable"::text, ''))
                   FROM "EvidenciasInbound" e JOIN "TiposDocumento" t ON t."Id" = e."TipoDocumentoId"
                   JOIN "ContratosAcceso" c ON c."Id" = e."ContratoAccesoId"
                   JOIN "Centros" z ON z."Id" = c."CentroId"
+                  JOIN "Trabajadores" f ON f."TenantId" = e."TenantOrigenId" AND f."Id" = e."TrabajadorOrigenId"
+                  JOIN "Documentos" d ON d."TenantId" = f."TenantId" AND d."TrabajadorId" = f."Id" AND d."Id" = e."DocumentoOrigenId"
                   JOIN "CredencialesAcceso" cr ON cr."TenantId" = e."TenantId" AND cr."TenantOrigenId" = e."TenantOrigenId"
                        AND cr."TrabajadorOrigenId" = e."TrabajadorOrigenId" AND cr."Estado" = 'Emitida'
                  WHERE e."SujetoNombre" = @nombre AND t."Nombre" = @tipo AND z."Nombre" = @centro
+                   AND NOT e."EstaEliminado" AND NOT cr."EstaEliminado" AND NOT d."EstaEliminado" AND d."SustituidoEnUtc" IS NULL
+                   AND f."Nombre" = 'Laura' AND f."Nombre" || ' ' || f."Apellidos" = e."SujetoNombre"
+                   AND f."Dni" = e."SujetoDocumentoIdentidad" AND NOT f."EstaEliminado" AND f."AnonimizadoEnUtc" IS NULL
                    AND c."Estado" = 'Activo' AND c."FechaCierreReal" IS NULL AND e."Estado" = 'Aceptada'
                 """, ("nombre", NombreInicial), ("tipo", Formacion), ("centro", Zaragoza));
-            if (datos.Split('|') is not [var contrato, var trabajadora, var original, var evidencia, var credencial, var serie])
+            if (datos.Split('|') is not ["1", var contrato, var trabajadora, var original, var evidencia, var serie, var marca])
                 throw new InvalidOperationException();
-            try
-            {
-                await recorrido(contrato, trabajadora, original, int.Parse(serie, CultureInfo.InvariantCulture));
-            }
-            finally
-            {
-                // La última evidencia aceptada determina la identidad de la próxima regeneración.
-                // Restauramos también su instantánea y la del carné sin reactivar una serie anterior.
-                await RestaurarIdentidadAsync(evidencia, credencial);
-            }
+            _limpiezas.Add(() => RestaurarIdentidadAsync(evidencia, marca));
+            await recorrido(contrato, trabajadora, original, int.Parse(serie, CultureInfo.InvariantCulture));
         });
 
     [Fact]
@@ -82,7 +70,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             _paso = "Cambiar solo el nombre y comprobar que el carné sigue disponible";
             await AbrirAsync(tec, $"trabajadores/{trabajadora}");
             var cabecera = tec.Locator("[data-pieza=cabecera-identidad]");
-            await tec.GetByRole(AriaRole.Tab, new() { Name = "Ficha", Exact = true }).ClickAsync();
+            await Ayudas.SeleccionarPestanaAsync(tec, tec.GetByRole(AriaRole.Tab, new() { Name = "Ficha", Exact = true }), "Ficha");
             await Boton(tec.Locator("[data-caja=altas-plataforma]"), "Editar →").ClickAsync();
             var panel = tec.GetByRole(AriaRole.Dialog);
             var nombre = panel.GetByLabel("Nombre", new() { Exact = true });
@@ -147,28 +135,61 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0);
         });
 
-    private async Task RestaurarIdentidadAsync(string evidenciaInicial, string credencial)
+    private async Task RestaurarIdentidadAsync(string evidenciaInicial, string marca)
     {
-        var filas = await fixture.EjecutarSqlAsync(
+        _paso = "Restaurar la identidad de Laura y la formación inicial sin retroceder la serie";
+        // La evidencia sembrada conserva el documento inicial. La renovación puede haber llegado
+        // solo al Tenant TEC, estar pendiente de validación o haber servido ya para regenerar.
+        await fixture.EjecutarSqlAsync(
             """
             WITH inicial AS (
-                SELECT * FROM "EvidenciasInbound" WHERE "Id" = CAST(@evidencia AS uuid)
+                SELECT e.*, d."SustituidoPorDocumentoId" AS nuevo
+                  FROM "EvidenciasInbound" e JOIN "Documentos" d ON d."TenantId" = e."TenantOrigenId"
+                   AND d."Id" = e."DocumentoOrigenId" AND d."TrabajadorId" = e."TrabajadorOrigenId"
+                 WHERE e."Id" = CAST(@evidencia AS uuid)
             ), ficha AS (
-                UPDATE "Trabajadores" t SET "Nombre" = 'Laura', "Dni" = i."SujetoDocumentoIdentidad"
+                UPDATE "Trabajadores" t SET "Nombre" = 'Laura', "Dni" = i."SujetoDocumentoIdentidad",
+                       "MarcaExtranjeroCobrable" = nullif(@marca, '')::boolean
                   FROM inicial i WHERE t."Id" = i."TrabajadorOrigenId" AND t."TenantId" = i."TenantOrigenId"
-                RETURNING t."Id"
+                RETURNING t."Id", t."TenantId", t."Nombre", t."Apellidos", t."Dni"
+            ), original AS (
+                UPDATE "Documentos" d SET "SustituidoPorDocumentoId" = NULL, "SustituidoEnUtc" = NULL, "MotivoSustitucion" = NULL
+                  FROM inicial i WHERE d."TenantId" = i."TenantOrigenId" AND d."Id" = i."DocumentoOrigenId" AND i.nuevo IS NOT NULL
             ), renovacion AS (
+                UPDATE "Documentos" d SET "EstaEliminado" = true, "EliminadoEnUtc" = now()
+                  FROM inicial i WHERE d."TenantId" = i."TenantOrigenId" AND d."Id" = i.nuevo AND d."TrabajadorId" = i."TrabajadorOrigenId"
+            ), evidenciaRenovada AS (
                 UPDATE "EvidenciasInbound" e
-                   SET "SujetoNombre" = i."SujetoNombre", "SujetoDocumentoIdentidad" = i."SujetoDocumentoIdentidad"
-                  FROM inicial i WHERE e."ContratoAccesoId" = i."ContratoAccesoId" AND e."TrabajadorOrigenId" = i."TrabajadorOrigenId"
-                   AND e."TipoDocumentoId" = i."TipoDocumentoId" AND e."SujetoNombre" = @corregido
+                   SET "EstaEliminado" = true, "EliminadoEnUtc" = now(),
+                       "SujetoNombre" = i."SujetoNombre", "SujetoDocumentoIdentidad" = i."SujetoDocumentoIdentidad"
+                  FROM inicial i WHERE e."TenantId" = i."TenantId" AND e."TenantOrigenId" = i."TenantOrigenId"
+                   AND e."ContratoAccesoId" = i."ContratoAccesoId" AND e."TrabajadorOrigenId" = i."TrabajadorOrigenId"
+                   AND e."DocumentoOrigenId" = i.nuevo
             )
             UPDATE "CredencialesAcceso" cr
-               SET "SujetoNombre" = i."SujetoNombre", "SujetoDocumentoIdentidad" = i."SujetoDocumentoIdentidad"
-              FROM inicial i JOIN ficha f ON f."Id" = i."TrabajadorOrigenId"
-             WHERE cr."Id" = CAST(@credencial AS uuid) AND cr."TrabajadorOrigenId" = f."Id"
-            """, ("evidencia", evidenciaInicial), ("credencial", credencial), ("corregido", NombreCorregido));
-        Assert.Equal(1, filas);
+               SET "SujetoNombre" = f."Nombre" || ' ' || f."Apellidos", "SujetoDocumentoIdentidad" = f."Dni"
+              FROM inicial i JOIN ficha f ON f."Id" = i."TrabajadorOrigenId" AND f."TenantId" = i."TenantOrigenId"
+             WHERE cr."TenantId" = i."TenantId" AND cr."TenantOrigenId" = f."TenantId" AND cr."TrabajadorOrigenId" = f."Id"
+               AND cr."Estado" = 'Emitida' AND NOT cr."EstaEliminado"
+            """, ("evidencia", evidenciaInicial), ("marca", marca));
+
+        _paso = "Comprobar la ficha del Tenant TEC y la única credencial emitida de Laura";
+        var coincide = await fixture.LeerValorSqlAsync(
+            """
+            SELECT count(*) = 1 AND bool_and(
+                   NOT cr."EstaEliminado" AND NOT f."EstaEliminado" AND f."AnonimizadoEnUtc" IS NULL
+                   AND f."MarcaExtranjeroCobrable" IS NOT DISTINCT FROM nullif(@marca, '')::boolean
+                   AND f."Dni" = e."SujetoDocumentoIdentidad" AND cr."SujetoDocumentoIdentidad" = f."Dni"
+                   AND cr."SujetoNombre" = f."Nombre" || ' ' || f."Apellidos" AND cr."SujetoNombre" = @nombre
+                   AND NOT e."EstaEliminado" AND e."Estado" = 'Aceptada' AND NOT d."EstaEliminado" AND d."SustituidoEnUtc" IS NULL)
+              FROM "EvidenciasInbound" e
+              JOIN "Trabajadores" f ON f."TenantId" = e."TenantOrigenId" AND f."Id" = e."TrabajadorOrigenId"
+              JOIN "Documentos" d ON d."TenantId" = f."TenantId" AND d."Id" = e."DocumentoOrigenId"
+              JOIN "CredencialesAcceso" cr ON cr."TenantId" = e."TenantId" AND cr."TenantOrigenId" = f."TenantId"
+               AND cr."TrabajadorOrigenId" = f."Id" AND cr."Estado" = 'Emitida'
+             WHERE e."Id" = CAST(@evidencia AS uuid)
+            """, ("evidencia", evidenciaInicial), ("marca", marca), ("nombre", NombreInicial));
+        Assert.Equal(bool.TrueString, coincide);
     }
 
     private async Task<ILocator> CarneAsync(IPage tec, string nombre)
@@ -214,7 +235,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     private async Task AbrirTrabajadoresAsync(IPage gestora, string contrato)
     {
         await AbrirAsync(gestora, $"inbound/contratos/{contrato}");
-        await gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }).ClickAsync();
+        await Ayudas.SeleccionarPestanaAsync(gestora, gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }), "Trabajadores");
     }
 
     private async Task RenovarFormacionAsync(IPage tec, string original)
@@ -224,19 +245,18 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await tec.GetByRole(AriaRole.Button, new() { Name = "Renovar", Exact = true }).ClickAsync();
         var panel = tec.GetByRole(AriaRole.Dialog);
         var pdf = Ayudas.GenerarPdfDePruebaEnDisco("formacion.pdf");
-        try
+        _limpiezas.Add(() =>
         {
-            await panel.Locator(".zona-soltar-archivo-input").SetInputFilesAsync(pdf);
-            await Expect(panel.Locator(".zona-soltar-archivo-fila-nombre")).ToHaveTextAsync(Path.GetFileName(pdf), new() { Timeout = EsperaMs });
-            // Adjuntar el archivo borra la fecha anterior. El tipo calcula su propio vencimiento.
-            await Ayudas.RellenarFechaAsync(panel.GetByLabel("Fecha de emisión", new() { Exact = true }), Ayudas.HoyDeNegocio().AddDays(-1));
-            await Boton(panel, "Guardar").ClickAsync();
-            await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-        }
-        finally
-        {
+            _paso = "Eliminar el PDF temporal de formación";
             File.Delete(pdf);
-        }
+            return Task.CompletedTask;
+        });
+        await panel.Locator(".zona-soltar-archivo-input").SetInputFilesAsync(pdf);
+        await Expect(panel.Locator(".zona-soltar-archivo-fila-nombre")).ToHaveTextAsync(Path.GetFileName(pdf), new() { Timeout = EsperaMs });
+        // Adjuntar el archivo borra la fecha anterior. El tipo calcula su propio vencimiento.
+        await Ayudas.RellenarFechaAsync(panel.GetByLabel("Fecha de emisión", new() { Exact = true }), Ayudas.HoyDeNegocio().AddDays(-1));
+        await Boton(panel, "Guardar").ClickAsync();
+        await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
     }
 
     private async Task ValidarFormacionAsync(IPage gestora)
@@ -269,6 +289,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await using var contextoPorteria = await fixture.Browser.NewContextAsync();
             var administracion = await EntrarAsync(contextoTce, "admin.deltasur.inbound@caemanager.local");
             var correo = $"porteria.{Guid.NewGuid():N}@caemanager.local";
+            _limpiezas.Add(() => EliminarCuentaPorteriaAsync(correo));
             await AbrirAsync(administracion, "usuarios");
             await Boton(administracion.Locator(".cabecera-listado-primaria"), "+ Nuevo usuario").ClickAsync();
             var panel = administracion.Locator(".drawer-panel");
@@ -309,17 +330,45 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Boton(dialogo, "Guardar").ClickAsync();
             await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
 
-            _paso = "Cancelar al encontrar Teruel ya asignado";
+            _paso = "Cambiar Teruel por Zaragoza y cancelar";
             await AbrirAsignacionAsync(administracion, correo);
             await Expect(teruel).ToBeCheckedAsync();
             await Expect(zaragoza).Not.ToBeCheckedAsync();
+            await teruel.UncheckAsync();
+            await zaragoza.CheckAsync();
+            await Expect(teruel).Not.ToBeCheckedAsync();
+            await Expect(zaragoza).ToBeCheckedAsync();
             await Boton(dialogo, "Cancelar").ClickAsync();
             await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
 
             _paso = "Comprobar que Mis Centros conserva únicamente Teruel";
             await AbrirAsync(porteria, "inbound/control-acceso");
             await Expect(porteria.Locator("[data-pieza=mis-centros] li")).ToHaveTextAsync(new[] { Teruel }, new() { Timeout = EsperaMs });
+
+            _paso = "Denegar la apertura directa de la portería de Zaragoza";
+            var centro = await fixture.LeerValorSqlAsync(
+                """
+                SELECT min(z."Id"::text) FROM "Centros" z JOIN "AspNetUsers" u ON u."TenantId" = z."TenantId"
+                 WHERE u."NormalizedEmail" = upper(@correo) AND z."Nombre" = @centro AND NOT z."EstaEliminado"
+                HAVING count(*) = 1
+                """, ("correo", correo), ("centro", Zaragoza));
+            await AbrirAsync(porteria, $"inbound/porteria/{centro}");
+            await Expect(porteria.Locator("[data-pieza=porteria-no-asignado]")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Expect(porteria.Locator("[data-pieza=porteria-lectura]")).ToHaveCountAsync(0);
         });
+
+    private async Task EliminarCuentaPorteriaAsync(string correo)
+    {
+        _paso = "Eliminar la cuenta de portería de prueba y sus Centros asignados";
+        await fixture.EjecutarSqlAsync(
+            """
+            WITH cuenta AS (
+                DELETE FROM "AspNetUsers" WHERE "NormalizedEmail" = upper(@correo) RETURNING "TenantId", "Id"
+            )
+            DELETE FROM "UsuariosControlAccesoCentro" a USING cuenta c
+             WHERE a."TenantId" = c."TenantId" AND a."UsuarioId" = c."Id"
+            """, ("correo", correo));
+    }
 
     private async Task AbrirAsignacionAsync(IPage administracion, string correo)
     {
@@ -342,4 +391,36 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
 
     private static ILocator Boton(ILocator contenedor, string nombre) =>
         contenedor.GetByRole(AriaRole.Button, new() { Name = nombre, Exact = true });
+}
+
+// Los contextos no graban trazas. Los mensajes de Playwright pueden incluir el DOM, la URL o valores de campos.
+internal static class RecorridoInbound
+{
+    internal static async Task EjecutarAsync(Func<Task> recorrido, Func<string> paso, IEnumerable<Func<Task>> limpiezas)
+    {
+        var fallos = new List<string>();
+        try
+        {
+            await IntentarAsync(recorrido);
+        }
+        finally
+        {
+            foreach (var limpieza in limpiezas)
+                await IntentarAsync(limpieza);
+        }
+        if (fallos.Count > 0)
+            throw new InvalidOperationException(string.Join(" ", fallos));
+
+        async Task IntentarAsync(Func<Task> accion)
+        {
+            try
+            {
+                await accion();
+            }
+            catch (Exception error)
+            {
+                fallos.Add($"Falló el paso «{paso()}» ({error.GetType().Name}).");
+            }
+        }
+    }
 }
