@@ -16,6 +16,7 @@ using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
 using CaeManager.Application.Usuarios.Commands.RestablecerSegundoFactor;
 using CaeManager.Application.Usuarios.Queries.ObtenerCarteraDeGestorCae;
 using CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera;
+using CaeManager.Application.Usuarios.Queries.ObtenerResponsabilidadesDeGestorCae;
 using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
 using CaeManager.Application.Usuarios.Queries.ObtenerEmpresasAsignablesEnAlta;
 using CaeManager.Application.Usuarios.Queries.ObtenerRolesNoAsignables;
@@ -1747,6 +1748,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private async Task AbrirAsignarEmpresasAsync(UsuarioListaDto usuario)
     {
         _usuarioAAsignarEmpresas = usuario;
+        _responsabilidades = [];
+        _retiradaPendiente = null;
         _empresasDelGestor = [];
         _empresasMarcadasDelGestor.Clear();
         _carterasPorEmpresa = new Dictionary<Guid, CarterasDeOperacion>();
@@ -1766,6 +1769,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 .ToDictionary(g => g.Key, g => g.FirstOrDefault(c => TieneCartera(c, usuario.Id)) ?? g.First());
             foreach (var e in empresas.Where(e => e.EnCartera))
                 _empresasMarcadasDelGestor.Add(e.TenantId);
+
+            await CargarResponsabilidadesAsync(usuario.Id);
         }
         catch (OperationCanceledException)
         {
@@ -1834,7 +1839,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     /// </summary>
     private async Task DesignarPrincipalAsync(EmpresaDeCarteraDeGestor empresa)
     {
-        if (_usuarioAAsignarEmpresas is not { } usuario || _designandoPrincipalEn is not null
+        if (_usuarioAAsignarEmpresas is not { } usuario || _designandoPrincipalEn is not null || _cambiandoResponsabilidad is not null
             || !_carterasPorEmpresa.TryGetValue(empresa.TenantId, out var operacion))
             return;
 
@@ -1876,6 +1881,68 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             _empresasMarcadasDelGestor.Remove(tenantId);
     }
 
+    private IReadOnlyList<ResponsabilidadDeGestorCae> _responsabilidades = [];
+    private ResponsabilidadDeGestorCae? _retiradaPendiente;
+    private Guid? _cambiandoResponsabilidad;
+
+    private async Task CargarResponsabilidadesAsync(Guid usuarioId)
+    {
+        var filas = await Mediator.Send(new ObtenerResponsabilidadesDeGestorCaeQuery(usuarioId), _ciclo.Token);
+        if (_usuarioAAsignarEmpresas?.Id == usuarioId)
+            _responsabilidades = filas;
+    }
+
+    private async Task CambiarResponsabilidadAsync(ResponsabilidadDeGestorCae? fila, bool confirmar = false)
+    {
+        if (_usuarioAAsignarEmpresas is not { } usuario || fila is null || !_responsabilidades.Contains(fila)
+            || _cambiandoResponsabilidad is not null || _guardandoEmpresasDelGestor || _designandoPrincipalEn is not null)
+            return;
+
+        if (fila.EsResponsable && !confirmar)
+        {
+            _retiradaPendiente = fila;
+            return;
+        }
+
+        _cambiandoResponsabilidad = fila.TenantId;
+        _errorEmpresasDelGestor = null;
+        try
+        {
+            var resultado = fila.EsResponsable
+                ? await Mediator.Send(new RetirarResponsabilidadInboundCommand(usuario.Id, fila.TenantId), _ciclo.Token)
+                : await Mediator.Send(new AsignarResponsabilidadInboundCommand(usuario.Id, fila.TenantId), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                var mensaje = TextosUsuarios[resultado.Error.Codigo];
+                _errorEmpresasDelGestor = mensaje.ResourceNotFound ? resultado.Error.Mensaje : mensaje.Value;
+            }
+            else
+            {
+                ToastService.Mostrar(fila.EsResponsable
+                    ? TextosUsuarios["ResponsabilidadRetirada", usuario.NombreCompleto, fila.Nombre]
+                    : TextosUsuarios["ResponsabilidadAsignada", usuario.NombreCompleto, fila.Nombre], TonoToast.Exito);
+            }
+
+            // Releer también tras un rechazo: la operación o la autoridad pueden haber cambiado.
+            _responsabilidades = [];
+            await CargarResponsabilidadesAsync(usuario.Id);
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception)
+        {
+            _responsabilidades = [];
+            _errorEmpresasDelGestor ??= TextosUsuarios["ResponsabilidadError"];
+        }
+        finally
+        {
+            _retiradaPendiente = null;
+            _cambiandoResponsabilidad = null;
+        }
+    }
+
     private bool HayCambiosEnEmpresasDelGestor =>
         _empresasDelGestor.Any(e => e.EnCartera != _empresasMarcadasDelGestor.Contains(e.TenantId));
 
@@ -1897,13 +1964,16 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
     private void CerrarAsignarEmpresas()
     {
-        if (!_guardandoEmpresasDelGestor)
+        if (!_guardandoEmpresasDelGestor && _cambiandoResponsabilidad is null)
+        {
+            _retiradaPendiente = null;
             _usuarioAAsignarEmpresas = null;
+        }
     }
 
     private async Task GuardarEmpresasDelGestorAsync()
     {
-        if (_usuarioAAsignarEmpresas is not { } usuario || _guardandoEmpresasDelGestor)
+        if (_usuarioAAsignarEmpresas is not { } usuario || _guardandoEmpresasDelGestor || _cambiandoResponsabilidad is not null)
             return;
 
         var aAsignar = _empresasDelGestor
