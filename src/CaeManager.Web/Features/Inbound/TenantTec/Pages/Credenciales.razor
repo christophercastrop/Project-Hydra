@@ -28,7 +28,7 @@
     <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_refresco.SinAcceso ? null : _carnes?.Count)" />
     <p class="det-sub">@Textos["CrAvisoPresencia"]</p>
 
-    <span role="status" class="visually-hidden">@(_refresco.SinAcceso ? Textos["ListadoRetirado"].Value : null)</span>
+    <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
     {
         <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />

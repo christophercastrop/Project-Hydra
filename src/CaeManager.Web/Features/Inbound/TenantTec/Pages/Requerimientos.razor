@@ -34,7 +34,7 @@
         </Primaria>
     </CabeceraListado>
 
-    <span role="status" class="visually-hidden">@(_refresco.SinAcceso ? Textos["ListadoRetirado"].Value : null)</span>
+    <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
     {
         <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
@@ -52,11 +52,6 @@
         @* La lectura de B-11 no está disponible. Una lista vacía indicaría que no hay requerimientos. *@
         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqNoDisponibleTitulo"]"
                      Descripcion="@Textos["ReqNoDisponibleDescripcion"]" />
-    }
-    else if (_todos.Count == 0 && HayFiltros)
-    {
-        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqSinCoincidencias"]" />
-        <button type="button" class="req-limpiar" @onclick="LimpiarFiltros">@Textos["ReqLimpiar"]</button>
     }
     else if (_todos.Count == 0)
     {

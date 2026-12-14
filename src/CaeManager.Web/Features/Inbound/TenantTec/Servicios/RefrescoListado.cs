@@ -20,8 +20,10 @@ internal sealed class RefrescoListado<T>(
     private Task _finLectura = Task.CompletedTask;
     private int _intervalo;
     private int _minutosPorSaltar;
+    private bool _huboLecturaCorrecta;
 
     public bool SinAcceso { get; private set; }
+    public bool AnunciarRetirada => SinAcceso && _huboLecturaCorrecta;
 
     public void Iniciar(Func<Func<Task>, Task> invocar)
     {
@@ -48,6 +50,7 @@ internal sealed class RefrescoListado<T>(
             var filas = await (lectura ?? leer)(ct);
             ct.ThrowIfCancellationRequested();
             if (CambioDeTenant) throw new OperationCanceledException();
+            _huboLecturaCorrecta = true;
             _intervalo = _minutosPorSaltar = 0;
             return filas;
         }

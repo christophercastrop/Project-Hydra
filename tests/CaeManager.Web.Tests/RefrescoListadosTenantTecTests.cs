@@ -173,6 +173,17 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void La_denegacion_inicial_explica_la_falta_de_acceso_sin_anunciar_una_retirada(bool credenciales)
+    {
+        _datos.Fallo = new AccesoListadoDenegadoException();
+        var vista = Montar(credenciales);
+        vista.Find(".contenedor-pagina").TextContent.Should().Contain("Tu usuario no puede ver esta página");
+        vista.Find("[role=status]").TextContent.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Un_encargo_excluido_desde_la_primera_carga_no_se_reintenta(bool credenciales)
     {
         _datos.Fallo = new ActoExcluidoDelEncargoException("Lectura");
@@ -498,6 +509,24 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_desaparecer_todos_los_requerimientos_muestra_el_listado_vacio_y_conserva_la_busqueda()
+    {
+        var vista = Render<Requerimientos>();
+        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
+
+        _datos.SinRequerimientos = true;
+        await Minuto(vista);
+        vista.Find(".contenedor-pagina").TextContent.Should().Contain("No tienes requerimientos");
+        vista.FindAll(".req-limpiar").Should().BeEmpty();
+
+        _datos.SinRequerimientos = false;
+        await Minuto(vista);
+        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.Find(".contenedor-pagina").TextContent.Should().Contain("Ningún requerimiento coincide");
+    }
+
+    [Fact]
     public async Task Si_desaparece_el_cliente_empresarial_activo_la_primera_pestana_conserva_la_busqueda()
     {
         _datos.DosEmpresas = true;
@@ -573,7 +602,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         private readonly Guid _otra = Guid.NewGuid();
         public Guid? TenantId { get; set; } = Guid.NewGuid();
         public bool Disponible => true;
-        public bool DosEmpresas, Tercera, Empate, InvertirOrden, Fallar;
+        public bool DosEmpresas, Tercera, Empate, InvertirOrden, Fallar, SinRequerimientos;
         public Exception? Fallo;
         public EstadoEntregaTec Entrega = EstadoEntregaTec.LecturaVigente;
         public IReadOnlyList<VersionDocumentoTec> Historial = [];
@@ -610,6 +639,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         Task<IReadOnlyList<RequerimientoTec>> IRequerimientosTenantTec.ListarAsync(bool refresco, CancellationToken ct)
         {
             RefrescosSolicitados.Add(refresco);
+            if (SinRequerimientos) return LeerAsync<RequerimientoTec>([], ct);
             var fila = new RequerimientoTec(Id, "Primera", Nombre, Empresa, null, EntidadRequerimientoTec.Empresa,
                 "Empresa", null, Centro, Estado, VigenciaRequerimientoTec.Vigente, null, 0, null, null, null,
                 AccionRequerimientoTec.Subir, true, Historial.Count > 0, false, [], [new("Legal")], Historial, Entrega);
