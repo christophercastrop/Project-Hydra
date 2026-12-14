@@ -43,8 +43,9 @@
 
     @if (OperandoWorkspaceAjeno)
     {
+        var avisoAlta = _esAdministradorPlataforma ? $" {TextosAutorizar["AltaVuelveAOrigen"]}" : string.Empty;
         <div class="delegaciones-aviso-ajeno" role="note">
-            @TextosAutorizar["AvisoAjenaSoloLasQueLaAfectan"] @TextosAutorizar[_esAdministradorPlataforma ? "AltaVuelveAOrigen" : "AvisoGestionDesdeOrigen"]
+            @TextosAutorizar["AvisoAjenaSoloLasQueLaAfectan"] @TextosAutorizar["AvisoGestionDesdeOrigen"]@avisoAlta
         </div>
     }
 

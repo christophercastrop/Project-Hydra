@@ -661,11 +661,13 @@ public partial class DelegacionesGen2Tests : BunitContext
 
     [Theory]
     [InlineData("es-ES", "Estás consultando una organización ajena. Solo ves las delegaciones que la afectan.",
+        "Las delegaciones se gestionan desde la organización de origen.",
         "Para dar de alta organizaciones, vuelve primero a tu organización.")]
     [InlineData("ca-ES", "Estàs consultant una organització aliena. Només veus les delegacions que l’afecten.",
+        "Les delegacions es gestionen des de l’organització d’origen.",
         "Per donar d’alta organitzacions, torna primer a la teva organització.")]
     public void Con_otra_organizacion_seleccionada_avisa_y_oculta_las_altas_de_plataforma(
-        string cultura, string contexto, string aviso)
+        string cultura, string contexto, string avisoGestion, string avisoAlta)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -674,7 +676,7 @@ public partial class DelegacionesGen2Tests : BunitContext
             _tenantSeleccionado = Guid.NewGuid();
             var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
             var nota = cut.FindAll(".delegaciones-aviso-ajeno[role=note]").Should().ContainSingle().Which;
-            nota.TextContent.Trim().Should().Be($"{contexto} {aviso}");
+            nota.TextContent.Trim().Should().Be($"{contexto} {avisoGestion} {avisoAlta}");
             cut.FindAll("[role=alert]").Should().BeEmpty();
             cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Nueva delegación");
             cut.FindComponents<OperadoresCaeExternosPanel>().Should().BeEmpty();

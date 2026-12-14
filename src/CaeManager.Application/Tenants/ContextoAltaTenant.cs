@@ -12,6 +12,6 @@ public static class ContextoAltaTenant
     public static readonly Error FueraDeOrigen = Error.Crear(
         "AltaTenant.FueraDeOrigen", "No se ha creado nada. Vuelve a tu organización para completar el alta.");
 
-    internal static bool EsDeOrigen(Guid? origenId, ITenantActual tenantActual) =>
+    public static bool EsDeOrigen(Guid? origenId, ITenantActual tenantActual) =>
         origenId is { } id && id != Guid.Empty && tenantActual.TenantId == id;
 }
