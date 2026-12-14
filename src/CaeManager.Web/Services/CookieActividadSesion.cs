@@ -82,7 +82,7 @@ internal sealed class CookieActividadSesion(CookieAuthenticationOptions opciones
         return opciones.TicketDataFormat.Protect(ticket);
     }
 
-    public void AppendResponseCookie(HttpContext context, string key, string value, CookieOptions options)
+    public void AppendResponseCookie(HttpContext context, string key, string? value, CookieOptions options)
     {
         if (!context.Items.ContainsKey(Senal))
             _original.AppendResponseCookie(context, key, value, options);

@@ -2521,6 +2521,9 @@ jobs:
       - name: trazaSoporte.js (node --test)
         run: node --test tests/CaeManager.Web.Tests/js/trazaSoporte.test.mjs
 
+      - name: actividad-sesion.js (node --test)
+        run: node --test tests/CaeManager.Web.Tests/js/actividadSesion.test.mjs
+
       # Reto de prueba de trabajo del alta autónoma: el Web Worker, con el mismo
       # vector que RetoPruebaTrabajoTests (C#) para que navegador y servidor
       # calculen el mismo hash, y el guion de página que retiene y repite el
