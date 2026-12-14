@@ -129,6 +129,32 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sin_contratos_visibles_devuelve_cero_con_y_sin_pendientes_en_otros_contratos()
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        await using var otro = Contexto(_otroTce.Id, _adminOtroTce);
+        var contador = new ContadorAsignacionesPendientesTceEnBase();
+        var centroSinContratos = Guid.NewGuid();
+        var visibles = contexto.ContratosAcceso.Where(c => c.CentroId == centroSinContratos).Select(c => c.Id);
+        var delOtroTce = otro.ContratosAcceso.Select(c => c.Id);
+
+        (await PendientesAsync()).Should().Be(3);
+        (await contador.ContarAsync(delOtroTce, CancellationToken.None)).Should().Be(1);
+        (await contador.ContarAsync(visibles, CancellationToken.None)).Should().Be(0);
+
+        await using (var tec = Contexto(_tec.Id, _adminTec))
+        {
+            foreach (var asignacion in await tec.AsignacionesTrabajadorContratoAcceso.ToListAsync())
+                asignacion.Retirar(_adminTec, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+
+        (await PendientesAsync()).Should().Be(0);
+        (await contador.ContarAsync(delOtroTce, CancellationToken.None)).Should().Be(0);
+        (await contador.ContarAsync(visibles, CancellationToken.None)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task El_total_sin_datos_individuales_baja_con_cada_decision_y_retirada_hasta_cero()
     {
         (await PendientesAsync()).Should().Be(3);

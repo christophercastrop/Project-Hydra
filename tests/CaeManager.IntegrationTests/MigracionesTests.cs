@@ -190,6 +190,28 @@ public class MigracionesTests : IAsyncLifetime
     }
 
     [Fact]
+    public void EF_descubre_en_orden_la_serie_Inbound_hasta_la_confirmacion_para_caducidades()
+    {
+        _dbContext.Database.GetMigrations().Should().ContainInOrder(
+            "20261213100000_ExcluyeCentrosDeBajaDelCarneTec",
+            "20261213110000_PurgaCotejosCifInbound",
+            "20261213120000_AnadeComprobacionAsignadoAlContratoInbound",
+            "20261213130000_RecuperaSenalesInbound",
+            "20261213140000_ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec",
+            "20261213150000_ExigeParticipacionVisibleAlDecidirContratoTec",
+            "20261213160000_AnadeInvitacionesAltaTecInbound",
+            "20261213170000_AnadeCorreccionesPerfilTrabajador",
+            "20261213175000_AnadeFechaSubidaLecturaInbound",
+            "20261213180000_AnadeAvisosProgramadosInbound",
+            "20261213200000_AnadeEntregasAvisosInternosInbound",
+            "20261213210000_AnadeRecuentoAsignacionesPendientesInbound",
+            "20261213220000_AnadeTratamientoRequisitosReingresoInbound",
+            "20261213230000_RestringeNoAplicaALasAsignacionesDelContratoTec",
+            "20261214000000_ContrastaIdentidadCredencialAcceso",
+            "20261214020000_AnadeConfirmacionParaCaducidadesInbound");
+    }
+
+    [Fact]
     public async Task Las_tablas_de_las_migraciones_manuales_existen_tras_migrar()
     {
         // Comprobación de resultado, no de metadatos: las dos migraciones
