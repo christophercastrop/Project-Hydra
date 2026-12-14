@@ -8,9 +8,11 @@ public sealed class ContadorAsignacionesPendientesTceEnBase : IContadorAsignacio
     internal static int Pendientes(Guid[] contratos) =>
         throw new InvalidOperationException("Las asignaciones pendientes solo se cuentan en PostgreSQL.");
 
-    // El array de contratos autorizados se forma dentro de la misma sentencia. Sin contratos no hay grupo.
     public Task<int> ContarAsync(IQueryable<Guid> contratosVisibles, CancellationToken cancellationToken) =>
+        Consulta(contratosVisibles).SingleOrDefaultAsync(cancellationToken);
+
+    // Sin contratos no hay grupo. EF necesita la proyección de los identificadores para traducir ArrayAgg.
+    internal static IQueryable<int> Consulta(IQueryable<Guid> contratosVisibles) =>
         contratosVisibles.GroupBy(id => 1)
-            .Select(grupo => Pendientes(EF.Functions.ArrayAgg(grupo)!))
-            .SingleOrDefaultAsync(cancellationToken);
+            .Select(grupo => Pendientes(EF.Functions.ArrayAgg(grupo.Select(id => id))!));
 }

@@ -1,4 +1,6 @@
 using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ReglasAviso;
@@ -543,12 +545,15 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var datos = Contexto(_tceX.Id, _usuarioX);
         await EnvejecerReservaAsync(await datos.AvisosProgramados.Select(a => a.Id).SingleAsync());
         _relojAvisos.Ahora = _relojAvisos.Ahora.AddDays(dias);
-        // Aislar la entrega pendiente de la programación de la nueva semana.
-        (await datos.GruposDestinoAvisoInbound.SingleAsync()).CompletarPasada(hoy.AddDays(dias));
+        // Sin la huella de la única regla activa, la programación reabre el día y lee el Centro de Trabajo.
+        var version = FormattableString.Invariant($"{regla.Id:N}/{regla.RevisionProgramacion}");
+        var huella = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(version)));
+        (await datos.GruposDestinoAvisoInbound.SingleAsync()).CompletarPasada(hoy.AddDays(dias), huella);
         await datos.SaveChangesAsync();
         var lector = new LecturasDelCentro(otro.CentroId, fallar: true);
         var resultado = await EjecutarAvisosAsync(_tceX.Id, canal, lector: lector);
         canal.Usuarios.Should().BeEmpty();
+        resultado.Programados.Should().Be(0);
         lector.Consultas.Should().Be(dias < 7 ? 1 : 0);
         resultado.Descartados.Should().Be(dias < 7 ? 0 : 1);
         var aviso = await datos.AvisosProgramados.Include(a => a.Entregas).SingleAsync();
