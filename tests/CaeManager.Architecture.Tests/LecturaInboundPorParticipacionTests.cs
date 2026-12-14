@@ -380,8 +380,11 @@ public class LecturaInboundPorParticipacionTests
         var migracion = new ContrastaIdentidadCredencialAcceso();
         var up = SqlDe(migracion.UpOperations);
         var down = SqlDe(migracion.DownOperations);
-        down.Should().Equal("DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid);", anterior);
-        up.Should().HaveCount(2);
+        down.Should().Equal("DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_salida(uuid, uuid, integer, boolean);",
+            "DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid);", anterior);
+        up.Should().HaveCount(3);
+        Plano(up[2]).Should().Contain("IF p_bloquear THEN").And.Contain("FOR SHARE OF t")
+            .And.Contain("public.app_ctx_tenant_id()").And.Contain("RETURN COALESCE(coincide, false)");
         var funcion = Plano(up[1]);
         funcion.Should().StartWith("CREATE FUNCTION public.app_inbound_tce_coteja_identidad(p_tec uuid, p_centro uuid, p_trabajador uuid, p_evidencia uuid)");
         var ramas = funcion.Split("ELSIF NOT pg_catalog.current_setting('transaction_read_only')::boolean THEN", StringSplitOptions.None);

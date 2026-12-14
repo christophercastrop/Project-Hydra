@@ -21,6 +21,16 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
     public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking().FirstOrDefaultAsync(r => r.ClaveIdempotencia == claveIdempotencia, cancellationToken);
 
+    public Task<bool> CoincideIdentidadDeSalidaAsync(Guid entradaId, Guid credencialId, int serie, bool bloquear, CancellationToken ct)
+    {
+        if (bloquear && dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El cotejo de salida bajo bloqueo requiere la transacción del registro.");
+
+        return dbContext.Database.SqlQuery<bool>($"""
+            SELECT public.app_inbound_tce_coteja_salida({entradaId}, {credencialId}, {serie}, {bloquear}) AS "Value"
+            """).SingleAsync(ct);
+    }
+
     public Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking()

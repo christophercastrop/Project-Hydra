@@ -355,6 +355,8 @@ public enum VeredictoRegistroAcceso
 /// </summary>
 public interface ILectorUltimoRegistroAcceso
 {
+    /// <summary>Solo para cerrar con otro carné una estancia abierta. Al guardar se bloquea la ficha hasta confirmar.</summary>
+    Task<bool> CoincideIdentidadDeSalidaAsync(Guid entradaId, Guid credencialId, int serie, bool bloquear, CancellationToken ct);
     /// <summary>Última fila del Trabajador de ese Tenant TEC en el Centro por hora efectiva, corrección, registro e Id.</summary>
     Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);

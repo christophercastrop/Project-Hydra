@@ -142,6 +142,68 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             $propiedad$;
             """.ReplaceLineEndings("\n");
 
+        // Solo una estancia abierta del Tenant TCE permite el cotejo. No se devuelven datos de
+        // la ficha ni se exige que continúe la asignación. El registro mantiene el cerrojo de estancia.
+        private static string IdentidadDeSalida(bool bloquear) =>
+            $$"""
+            SELECT {{Normalizado("t.\"Dni\"")}} = {{Normalizado("cr.\"SujetoDocumentoIdentidad\"")}}
+              INTO coincide
+              FROM public."RegistrosAcceso" r
+              JOIN public."CredencialesAcceso" cr
+                ON cr."TenantId" = r."TenantId" AND cr."TenantOrigenId" = r."TenantOrigenId"
+               AND cr."TrabajadorOrigenId" = r."TrabajadorOrigenId"
+              JOIN public."Trabajadores" t
+                ON t."TenantId" = r."TenantOrigenId" AND t."Id" = r."TrabajadorOrigenId"
+             WHERE r."TenantId" = public.app_ctx_tenant_id() AND r."Id" = p_entrada AND r."Tipo" = 'Entrada'
+               AND cr."Id" = p_credencial AND cr."Id" <> r."CredencialId" AND cr."Serie" = p_serie
+               AND cr."Estado" = 'Emitida' AND NOT cr."EstaEliminado"
+               AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
+               AND r."Id" = (
+                   SELECT u."Id" FROM public."RegistrosAcceso" u
+                    WHERE u."TenantId" = r."TenantId" AND u."TenantOrigenId" = r."TenantOrigenId"
+                      AND u."TrabajadorOrigenId" = r."TrabajadorOrigenId" AND u."CentroId" = r."CentroId"
+                    ORDER BY u."OcurridoEnUtc" DESC, u."HoraCorregida" DESC, u."RegistradoEnUtc" DESC, u."Id" DESC LIMIT 1)
+            {{(bloquear ? "FOR SHARE OF t" : "")}};
+            """;
+
+        private static string CotejoSalida =>
+            $$"""
+            CREATE FUNCTION public.app_inbound_tce_coteja_salida(p_entrada uuid, p_credencial uuid, p_serie integer, p_bloquear boolean)
+                RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            DECLARE
+                coincide boolean;
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+                    RAISE EXCEPTION 'El rol % no evita la RLS: no se puede cotejar la identidad del Tenant propietario', current_user;
+                END IF;
+                IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
+                    RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se coteja la salida.' USING ERRCODE = '42501';
+                END IF;
+                IF p_bloquear THEN
+                    {{IdentidadDeSalida(true)}}
+                ELSE
+                    {{IdentidadDeSalida(false)}}
+                END IF;
+                RETURN COALESCE(coincide, false);
+            END;
+            $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_tce_coteja_salida(uuid, uuid, integer, boolean) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+            GRANT EXECUTE ON FUNCTION public.app_inbound_tce_coteja_salida(uuid, uuid, integer, boolean) TO cae_app_runtime;
+            DO $propiedad$
+            DECLARE
+                v_propietario name;
+            BEGIN
+                SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_propietario
+                  FROM pg_catalog.pg_proc p
+                 WHERE p.oid = 'public.app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid)'::regprocedure;
+                EXECUTE pg_catalog.format('ALTER FUNCTION public.app_inbound_tce_coteja_salida(uuid, uuid, integer, boolean) OWNER TO %I', v_propietario);
+            END;
+            $propiedad$;
+            """.ReplaceLineEndings("\n");
+
         // Despliegue obligatorio: aplicar esta migración ANTES de desplegar la versión nueva, que necesita
         // la función de cotejo incluso para la salida. Mientras quede una instancia anterior, la protección
         // de la entrada es parcial: esa instancia todavía admite la credencial sin cotejar la identidad.
@@ -152,10 +214,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql(Sustituir(conDocumento, "AND NOT e.\"EstaEliminado\")",
                 "AND e.\"Estado\" = 'Aceptada' AND NOT e.\"EstaEliminado\")"));
             migrationBuilder.Sql(Cotejo);
+            migrationBuilder.Sql(CotejoSalida);
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_salida(uuid, uuid, integer, boolean);");
             migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid);");
             migrationBuilder.Sql(Anterior);
         }

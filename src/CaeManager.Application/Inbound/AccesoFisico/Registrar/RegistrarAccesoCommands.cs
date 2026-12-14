@@ -295,7 +295,7 @@ internal sealed class RegistradorAcceso(
         {
             // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
             // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
-            if (!await comprobador.PuedeCerrarEntradaAsync(comprobada, ultimo, solicitud.CentroId, cancellationToken))
+            if (!await comprobada.PuedeCerrarEntradaAsync(registros, ultimo, bloquear: true, cancellationToken))
                 return Result.Fallo<RegistroAccesoDto>(
                     comprobada.SoloSalida || comprobada.RequiereReemision || RegistroAcceso.EsEntradaAbierta(ultimo)
                         ? RegistroAccesoErrores.CredencialNoValida

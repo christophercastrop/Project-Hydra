@@ -110,24 +110,6 @@ internal sealed class ComprobadorCredencialEnCentro(
         string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken, bool? centroDeBaja = null) =>
         ComprobarAsync(token, centroId, completa, hoy, paraSalida: true, cancellationToken, centroDeBaja);
 
-    // La credencial de la entrada siempre permite salir. Con otra credencial, la ausencia de
-    // aptitud (incluido un Centro de baja) no acredita la identidad: se exige un cotejo positivo.
-    internal async Task<bool> PuedeCerrarEntradaAsync(
-        CredencialComprobada comprobada, RegistroAcceso? ultimo, Guid centroId, CancellationToken ct)
-    {
-        var c = comprobada.Credencial;
-        if (RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id))
-            return true;
-        if (!RegistroAcceso.EsEntradaAbierta(ultimo) || comprobada.SoloSalida || comprobada.RequiereReemision)
-            return false;
-        if (comprobada.Aptitud is not null)
-            return true;
-
-        var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
-            c.TenantOrigenId, centroId, c.TrabajadorOrigenId, ct, cotejarIdentidad: true);
-        return confirmadas.Any(a => a.CentroId == centroId && a.TrabajadorId == c.TrabajadorOrigenId && !a.RequiereReemision);
-    }
-
     private async Task<CredencialComprobada?> ComprobarAsync(
         string? token, Guid centroId, bool completa, DateOnly hoy, bool paraSalida, CancellationToken cancellationToken,
         bool? centroDeBaja = null)
@@ -232,6 +214,19 @@ internal sealed record CredencialComprobada(
     CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
     bool SoloSalida = false, bool RequiereReemision = false)
 {
+    // El carné de la entrada permite salir incluso tras su retirada. Para otro carné solo
+    // cuenta el cotejo actual de identidad de la estancia, sin exigir aptitud ni asignación.
+    public Task<bool> PuedeCerrarEntradaAsync(
+        ILectorUltimoRegistroAcceso registros, RegistroAcceso? ultimo, bool bloquear, CancellationToken ct)
+    {
+        if (RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, Credencial.Id))
+            return Task.FromResult(true);
+        if (!RegistroAcceso.EsEntradaAbierta(ultimo) || SoloSalida || RequiereReemision)
+            return Task.FromResult(false);
+
+        return registros.CoincideIdentidadDeSalidaAsync(ultimo!.Id, Credencial.Id, Credencial.Serie, bloquear, ct);
+    }
+
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {
         EstadoAptitudInbound.Apto => ResultadoComprobacionCredencial.Autorizado,

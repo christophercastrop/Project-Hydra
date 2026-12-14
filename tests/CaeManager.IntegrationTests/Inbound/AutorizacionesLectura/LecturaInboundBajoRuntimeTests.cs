@@ -644,6 +644,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
+            ["app_inbound_tce_coteja_salida"] = "p_entrada uuid, p_credencial uuid, p_serie integer, p_bloquear boolean",
             ["app_inbound_tce_coteja_identidad"] = "p_tec uuid, p_centro uuid, p_trabajador uuid, p_evidencia uuid",
             ["app_inbound_tce_trabajador_asignado"] = "p_contrato uuid, p_trabajador uuid",
             // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la reserva del testigo y la
@@ -802,6 +803,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]
     [InlineData("app_inbound_tce_coteja_identidad(uuid,uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_coteja_identidad(NULL, NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_del_contrato(uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato(NULL)")]
     [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]

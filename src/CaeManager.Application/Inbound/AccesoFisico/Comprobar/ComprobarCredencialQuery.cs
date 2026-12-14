@@ -244,7 +244,7 @@ public class ComprobarCredencialQueryHandler(
             var c = comprobada.Credencial;
             var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
                 request.CentroId, c.TenantOrigenId, c.TrabajadorOrigenId, cancellationToken);
-            var puedeSalir = await comprobador.PuedeCerrarEntradaAsync(comprobada, ultimo, request.CentroId, cancellationToken);
+            var puedeSalir = await comprobada.PuedeCerrarEntradaAsync(registros, ultimo, bloquear: false, cancellationToken);
             return puedeSalir
                 ? Result.Exito(ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad))
                 : Denegar();

@@ -64,6 +64,8 @@ public partial class ComprobarCredencialTests
     public ComprobarCredencialTests()
     {
         _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        _registros.CoincideDocumento = id => _credenciales.Filas.Single(c => c.Id == id).SujetoDocumentoIdentidad
+            == _contratos.DocumentosActuales[(_tenantContratista, _trabajador)];
         _credenciales.Traza = _registros.Traza;
         _asignaciones.Traza = _registros.Traza;
         var empresa = new Empresa("Montajes Moncayo S.L.");

@@ -146,6 +146,8 @@ public partial class ComprobarCredencialTests
     [Theory]
     [InlineData(false, "vigente")]
     [InlineData(true, "vigente")]
+    [InlineData(false, "sin asignación")]
+    [InlineData(true, "durante el registro")]
     [InlineData(true, "sin aceptadas")]
     [InlineData(true, "sin asignación")]
     [InlineData(true, "centro de baja")]
@@ -163,14 +165,18 @@ public partial class ComprobarCredencialTests
         _credenciales.Filas.Add(reemitida);
         var token = _firmante.Firmar(new CredencialParaFirmar(reemitida.Id, reemitida.Serie,
             [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
+        if (caso == "sin asignación")
+            _contratos.AsignacionesIndividuales.Clear();
         if (corregida)
         {
-            _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+            void Corregir() => _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+            if (caso == "durante el registro")
+                _registros.AlCotejarSalida = Corregir;
+            else
+                Corregir();
             if (caso == "sin aceptadas")
                 foreach (var evidencia in _evidencias)
                     evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _portero, Ahora.UtcDateTime);
-            if (caso == "sin asignación")
-                _contratos.AsignacionesIndividuales.Clear();
             if (caso == "centro de baja")
             {
                 _asignaciones.CentroEliminado = _centro;
