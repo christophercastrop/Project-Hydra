@@ -40,16 +40,11 @@
     {
         <OperadoresCaeExternosPanel />
     }
-    else if (_esAdministradorPlataforma)
-    {
-        <AvisoFormulario Mensaje="@TextosAutorizar["AltaVuelveAOrigen"]" />
-    }
 
     @if (OperandoWorkspaceAjeno)
     {
         <div class="delegaciones-aviso-ajeno" role="note">
-            Estás consultando una organización ajena. Las delegaciones se gestionan desde la organización de origen.
-            @TextosAutorizar["AvisoAjenaSoloLasQueLaAfectan"]
+            @TextosAutorizar["AvisoAjenaSoloLasQueLaAfectan"] @TextosAutorizar[_esAdministradorPlataforma ? "AltaVuelveAOrigen" : "AvisoGestionDesdeOrigen"]
         </div>
     }
 

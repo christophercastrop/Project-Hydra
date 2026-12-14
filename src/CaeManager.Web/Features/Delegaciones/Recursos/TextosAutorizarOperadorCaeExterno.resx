@@ -121,7 +121,10 @@
     <value>Hecho</value>
   </data>
   <data name="AvisoAjenaSoloLasQueLaAfectan" xml:space="preserve">
-    <value>Solo ves las que afectan a esta organización.</value>
+    <value>Estás consultando una organización ajena. Solo ves las delegaciones que la afectan.</value>
+  </data>
+  <data name="AvisoGestionDesdeOrigen" xml:space="preserve">
+    <value>Las delegaciones se gestionan desde la organización de origen.</value>
   </data>
   <data name="VacioOtraOrganizacion" xml:space="preserve">
     <value>Tu organización no tiene ninguna delegación con esta organización.</value>

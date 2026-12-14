@@ -121,7 +121,10 @@
     <value>Fet</value>
   </data>
   <data name="AvisoAjenaSoloLasQueLaAfectan" xml:space="preserve">
-    <value>Només veus les que afecten aquesta organització.</value>
+    <value>Estàs consultant una organització aliena. Només veus les delegacions que l’afecten.</value>
+  </data>
+  <data name="AvisoGestionDesdeOrigen" xml:space="preserve">
+    <value>Les delegacions es gestionen des de l’organització d’origen.</value>
   </data>
   <data name="VacioOtraOrganizacion" xml:space="preserve">
     <value>La teva organització no té cap delegació amb aquesta organització.</value>

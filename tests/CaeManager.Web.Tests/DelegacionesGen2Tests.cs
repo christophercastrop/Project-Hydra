@@ -644,15 +644,42 @@ public partial class DelegacionesGen2Tests : BunitContext
         await campo.BlurAsync(new FocusEventArgs());
     }
 
-    [Fact]
-    public void Con_otra_organizacion_seleccionada_avisa_y_oculta_las_altas_de_plataforma()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sin_concesion_global_no_se_sugiere_volver_para_dar_de_alta(bool otraOrganizacion)
     {
-        _tenantSeleccionado = Guid.NewGuid();
-        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
-        cut.Find("[role=alert]").TextContent.Should().Be(
-            "Para dar de alta organizaciones, vuelve primero a tu organización.");
-        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Nueva delegación");
-        cut.FindComponents<OperadoresCaeExternosPanel>().Should().BeEmpty();
+        _tenantSeleccionado = otraOrganizacion ? Guid.NewGuid() : null;
+        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        cut.Find(".delegaciones-pantalla").TextContent.Should().NotContain("vuelve primero a tu organización");
+        var notas = cut.FindAll(".delegaciones-aviso-ajeno[role=note]");
+        if (otraOrganizacion)
+            notas.Should().ContainSingle().Which.TextContent.Should().Contain("Las delegaciones se gestionan desde la organización de origen.");
+        else
+            notas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Estás consultando una organización ajena. Solo ves las delegaciones que la afectan.",
+        "Para dar de alta organizaciones, vuelve primero a tu organización.")]
+    [InlineData("ca-ES", "Estàs consultant una organització aliena. Només veus les delegacions que l’afecten.",
+        "Per donar d’alta organitzacions, torna primer a la teva organització.")]
+    public void Con_otra_organizacion_seleccionada_avisa_y_oculta_las_altas_de_plataforma(
+        string cultura, string contexto, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            _tenantSeleccionado = Guid.NewGuid();
+            var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+            var nota = cut.FindAll(".delegaciones-aviso-ajeno[role=note]").Should().ContainSingle().Which;
+            nota.TextContent.Trim().Should().Be($"{contexto} {aviso}");
+            cut.FindAll("[role=alert]").Should().BeEmpty();
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Nueva delegación");
+            cut.FindComponents<OperadoresCaeExternosPanel>().Should().BeEmpty();
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Theory]
