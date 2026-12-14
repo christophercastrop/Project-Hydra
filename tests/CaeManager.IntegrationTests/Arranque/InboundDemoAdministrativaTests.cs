@@ -1,8 +1,12 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -54,18 +58,31 @@ public sealed class InboundDemoAdministrativaFixture : IAsyncLifetime
 
     /// <summary>La siembra administrativa en Production sobre la base de <paramref name="arnes"/>, juzgando la fecha con <paramref name="hoy"/>.</summary>
     internal static async Task<InboundDemoAdministrativa.Resultado> SembrarEnAsync(
-        ArnesPilotoOutbound arnes, InboundDemoAdministrativa.Opciones opciones, ILogger logger, DateOnly? hoy = null)
+        ArnesPilotoOutbound arnes, InboundDemoAdministrativa.Opciones opciones, ILogger logger, DateOnly? hoy = null,
+        bool seguroAntiguo = false)
     {
         using var ambito = arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;
 
+        var db = sp.GetRequiredService<CaeManagerDbContext>();
+        if (seguroAntiguo)
+            SimularAltaAntigua(db);
         return await InboundDemoAdministrativa.EjecutarAsync(
-            sp.GetRequiredService<CaeManagerDbContext>(),
+            db,
             () => sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear(),
             sp.GetRequiredService<UserManager<ApplicationUser>>(), sp.GetRequiredService<IUserStore<ApplicationUser>>(),
             sp.GetRequiredService<IFileStorageService>(), new ConfigurationBuilder().Build(), new EntornoDePrueba("Production"),
             opciones, hoy ?? DiaDeNegocio.Hoy(), logger, CancellationToken.None);
     }
+
+    // Antes de la auditoría del alta, como en la siembra antigua. Una edición posterior no sería el mismo caso.
+    internal static void SimularAltaAntigua(CaeManagerDbContext db) =>
+        db.SavingChanges += (_, _) =>
+        {
+            foreach (var entrada in db.ChangeTracker.Entries<RequisitoPlantilla>()
+                         .Where(e => e.State == EntityState.Added && e.Entity.Criterio == "Cobertura mínima de 600.000 € por siniestro."))
+                entrada.Property(r => r.AmbitoDocumento).CurrentValue = AmbitoDocumentoRequisito.EspecificoTce;
+        };
 
     public async Task DisposeAsync()
     {
@@ -93,6 +110,7 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
         fixture.Primera.Escribio.Should().BeTrue();
         fixture.Primera.Tenants.Select(t => t.Nombre).Should().BeEquivalentTo(InboundDemoSeeder.NombresTenants);
         fixture.Primera.Discrepancias.Should().BeEmpty();
+        fixture.Primera.Medido.Should().Contain(m => m.Contains("seguro general sí"));
         fixture.SalidaPrimera.Should().Contain("Autoverificación: el lote es el que la siembra declara");
     }
 
@@ -397,6 +415,185 @@ public class InboundDemoAdministrativaNegativasTests
         reparada.Should().BeFalse();
         (await db.Empresas.AnyAsync()).Should().BeFalse();
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains(motivo));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_orden_respeta_la_edicion_del_seguro_aunque_solo_cambie_el_ambito(bool bloqueaPago)
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var opciones = InboundDemoAdministrativaFixture.Opciones(directorio);
+            var registro = new Inbound.LoggerQueCaptura();
+            Task<InboundDemoAdministrativa.Resultado> SembrarAsync() =>
+                InboundDemoAdministrativaFixture.SembrarEnAsync(arnes, opciones, registro);
+
+            (await SembrarAsync()).Discrepancias.Should().BeEmpty();
+            var tce = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            const string cobertura = "Cobertura mínima de 600.000 € por siniestro.";
+            var anterior = await arnes.EnTenantAsync(tce, async (db, _) =>
+            {
+                var plantilla = await db.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.ClienteEmpresarialId != null);
+                var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == "Seguro de Responsabilidad Civil");
+                var seguro = plantilla.Requisitos.Single(r => r.TipoDocumentoId == tipo.Id);
+                seguro.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.GeneralTec);
+                seguro.Criterio.Should().Be(cobertura);
+                plantilla.EditarRequisito(seguro.Id, tipo, null, new AtributosRequisito(
+                    OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, cobertura,
+                    DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoTce)
+                { BloqueaPago = bloqueaPago });
+                await db.SaveChangesAsync();
+                return (seguro.Id, plantilla.Version);
+            });
+
+            Task<Guid> ComprobarAsync() => arnes.EnTenantAsync(tce, async (db, _) =>
+            {
+                var plantilla = await db.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.ClienteEmpresarialId != null);
+                var seguro = plantilla.Requisitos.Single(r => r.Id == anterior.Id);
+                seguro.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
+                seguro.Criterio.Should().Be(cobertura);
+                seguro.BloqueaPago.Should().Be(bloqueaPago);
+                return plantilla.Version;
+            });
+
+            var pasada = await SembrarAsync();
+            pasada.Escribio.Should().BeFalse();
+            (await ComprobarAsync()).Should().Be(anterior.Version);
+            registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains("No se repara el seguro"));
+            pasada.Discrepancias.Should().BeEmpty();
+            using var salida = new StringWriter();
+            InboundDemoAdministrativa.Informar(pasada, "Production", salida, TextWriter.Null).Should().Be(0);
+            salida.ToString().Should().Contain("seguro general no").And.Contain(bloqueaPago
+                ? "sin reparación porque el requisito difiere del lote original"
+                : "sin reparación porque se editó el requisito o su plantilla");
+
+            var repeticion = await SembrarAsync();
+            repeticion.Escribio.Should().BeFalse();
+            repeticion.Discrepancias.Should().Equal(pasada.Discrepancias);
+            (await ComprobarAsync()).Should().Be(anterior.Version);
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task El_seguro_antiguo_intacto_es_discrepancia_hasta_que_la_orden_lo_repara_una_vez()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var opciones = InboundDemoAdministrativaFixture.Opciones(directorio);
+            Task<InboundDemoAdministrativa.Resultado> SembrarAsync(bool antiguo = false) =>
+                InboundDemoAdministrativaFixture.SembrarEnAsync(arnes, opciones, NullLogger.Instance, seguroAntiguo: antiguo);
+
+            var antigua = await SembrarAsync(antiguo: true);
+            antigua.Discrepancias.Should().ContainSingle().Which.Should().Contain("seguro general");
+            InboundDemoAdministrativa.Informar(antigua, "Production", TextWriter.Null, TextWriter.Null).Should().Be(1);
+
+            var reparada = await SembrarAsync();
+            reparada.Escribio.Should().BeTrue();
+            reparada.Discrepancias.Should().BeEmpty();
+            reparada.Medido.Should().Contain(m => m.Contains("seguro general sí"));
+            (await SembrarAsync()).Escribio.Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
+    public enum CasoSeguro
+    {
+        SinMarcador, OtroClienteEmpresarial, Conflicto, FaltaAlta, AltaDuplicada,
+        ConUsuario, ConActorReal, VersionCambiada, AmbitoCambiado
+    }
+
+    [Theory]
+    [InlineData(CasoSeguro.SinMarcador, "marcador")]
+    [InlineData(CasoSeguro.OtroClienteEmpresarial, "falta el requisito original o no es único")]
+    [InlineData(CasoSeguro.Conflicto, "cambió durante la pasada")]
+    [InlineData(CasoSeguro.FaltaAlta, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.AltaDuplicada, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.ConUsuario, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.ConActorReal, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.VersionCambiada, "la auditoría no acredita")]
+    [InlineData(CasoSeguro.AmbitoCambiado, "la auditoría no acredita")]
+    public async Task No_se_repara_el_seguro_sin_garantias_de_que_siga_intacto_o_con_conflicto(
+        CasoSeguro caso, string motivo)
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var tce = await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantTce, caso != CasoSeguro.SinMarcador);
+        var registro = new Inbound.LoggerQueCaptura();
+        await arnes.EnTenantAsync(tce, async (db, servicios) =>
+        {
+            var cif = DatosPruebaSeeder.GenerarCifValido(caso == CasoSeguro.OtroClienteEmpresarial ? 8_300_001 : 8_300_000);
+            var empresa = Empresa.CrearComoCliente("Cliente empresarial de prueba", cif, true, null, null);
+            var tipo = new TipoDocumento("Seguro de Responsabilidad Civil", null, false, 24, AmbitoAplicacion.Empresa,
+                sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+            var plantilla = PlantillaRequisitos.ParaExigenciasDe(empresa.Id);
+            var seguro = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+                OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
+                "Cobertura mínima de 600.000 € por siniestro.", DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+                caso == CasoSeguro.AmbitoCambiado ? AmbitoDocumentoRequisito.GeneralTec : AmbitoDocumentoRequisito.EspecificoTce));
+            db.AddRange(empresa, tipo, plantilla);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
+            var versionEsperada = plantilla.Version;
+            // Solo la preparación puede alterar la auditoría. La reparación sigue bajo la identidad de tráfico.
+            await using var preparacion = servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+            var altas = preparacion.RegistrosAuditoria.Where(r => r.EntidadTipo == nameof(RequisitoPlantilla)
+                && r.EntidadId == seguro.Id && r.Accion == "Creado");
+            switch (caso)
+            {
+                case CasoSeguro.FaltaAlta:
+                    (await altas.ExecuteDeleteAsync()).Should().Be(1);
+                    break;
+                case CasoSeguro.AltaDuplicada:
+                    // Si solo falta un alta, también falta su JSON. Con tres altas solo falla el recuento.
+                    var alta = await altas.SingleAsync();
+                    preparacion.RegistrosAuditoria.Add(new RegistroAuditoria(
+                        alta.EntidadTipo, alta.EntidadId, alta.Accion, null, alta.DatosDespues, null, alta.TipoActor));
+                    await preparacion.SaveChangesAsync();
+                    break;
+                case CasoSeguro.ConUsuario:
+                    (await altas.ExecuteUpdateAsync(s => s.SetProperty(r => r.UsuarioId, Guid.NewGuid()))).Should().Be(1);
+                    break;
+                case CasoSeguro.ConActorReal:
+                    (await altas.ExecuteUpdateAsync(s => s.SetProperty(r => r.ActorRealUsuarioId, Guid.NewGuid()))).Should().Be(1);
+                    break;
+                case CasoSeguro.VersionCambiada:
+                    versionEsperada = Guid.NewGuid();
+                    (await db.PlantillasRequisitos.Where(p => p.Id == plantilla.Id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Version, versionEsperada))).Should().Be(1);
+                    break;
+                case CasoSeguro.AmbitoCambiado:
+                    // Dejar el ámbito reparable para que solo el JSON del alta delate el cambio.
+                    (await db.RequisitosPlantilla.Where(r => r.Id == seguro.Id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.AmbitoDocumento, AmbitoDocumentoRequisito.EspecificoTce))).Should().Be(1);
+                    break;
+            }
+
+            if (caso == CasoSeguro.Conflicto)
+                // El UPDATE de la raíz usa una versión obsoleta y PostgreSQL no actualiza ninguna fila.
+                db.SavingChanges += (_, _) => db.ChangeTracker.Entries<PlantillaRequisitos>().Single()
+                    .Property(p => p.Version).OriginalValue = Guid.NewGuid();
+            else
+                db.SavingChanges += (_, _) => throw new InvalidOperationException("La reparación no debe intentar guardar cambios.");
+
+            (await InboundDemoSeeder.RepararSeguroAsync(db, tce, registro, CancellationToken.None)).Should().BeFalse();
+            registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains(motivo));
+            db.ChangeTracker.Clear();
+            (await db.PlantillasRequisitos.SingleAsync()).Version.Should().Be(versionEsperada);
+            (await db.RequisitosPlantilla.SingleAsync()).AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
+            return true;
+        });
     }
 
     [Fact]

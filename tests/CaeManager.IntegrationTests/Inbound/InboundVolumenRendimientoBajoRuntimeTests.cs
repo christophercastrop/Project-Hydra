@@ -169,6 +169,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Centros"].Should().Be(PerfilVolumenInbound.Centros);
         primera["Contratos Activos vinculados"].Should().Be(PerfilVolumenInbound.Contratos.Count);
         primera["Plantillas"].Should().Be(PerfilVolumenInbound.Centros + 1, "una por Centro y las exigencias del Cliente empresarial");
+        primera["Seguros generales"].Should().Be(primera["Plantillas"], "un nivel específico impediría subir la póliza general");
         primera["Evidencias"].Should().Be(evidencias);
         primera["Evidencias Rechazadas"].Should().Be(PerfilVolumenInbound.Documentos.Count(d => d.Veredicto == PerfilVolumenInbound.Veredicto.Rechazada));
         primera["Consentimientos"].Should().Be(PerfilVolumenInbound.TenantsTec, "cada Tenant TEC consintió una vez");
@@ -513,6 +514,9 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             ["Contratos Activos vinculados"] = await db.ContratosAcceso.CountAsync(
                 c => c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null),
             ["Plantillas"] = await db.PlantillasRequisitos.CountAsync(),
+            ["Seguros generales"] = await db.RequisitosPlantilla.CountAsync(r => r.Activo
+                && r.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec
+                && db.TiposDocumento.Any(t => t.Id == r.TipoDocumentoId && t.Nombre == PerfilVolumenInbound.TipoSeguroRc)),
             ["No aplica"] = await db.ExcepcionesRequisito.CountAsync(),
             ["Equivalencias"] = await db.EquivalenciasDocumentales.CountAsync(),
             ["Documentos del Tenant TCE"] = await db.Documentos.CountAsync(),
