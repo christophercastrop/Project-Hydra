@@ -36,11 +36,12 @@ namespace CaeManager.Infrastructure.Inbound.Caducidades;
 /// </para>
 ///
 /// <para>
-/// <b>Una pasada por Tenant propietario y día.</b> La primera pasada de cada día de Madrid emite los hechos de Empresa
-/// con C-1 activa incluso si falta la línea Inbound o falla su consulta. Sin línea se comprueba cada hora si se ha
-/// recontratado para recuperar los hechos de Trabajadores. Con línea y C-1 apagada se vuelve a consultar la configuración
-/// en el siguiente ciclo. Tras un fallo se reintenta en el primer ciclo
-/// que caiga pasada la espera del Tenant (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
+/// <b>Una pasada por Tenant propietario y día.</b> Con C-1 apagada no se marca la pasada. La primera pasada con C-1
+/// activa de cada día de Madrid emite los hechos de Empresa incluso si falta la línea Inbound o falla su consulta.
+/// Solo se cierra el día si la línea está vigente antes y después de emitir. Si falta tras la emisión, se comprueba
+/// cada hora si se ha recontratado para recuperar los hechos de Trabajadores. Si falla cualquiera de las consultas,
+/// se conserva lo emitido y se respeta la espera del Tenant incluso con C-1 apagada
+/// (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
 /// líder o se reinicia el proceso, la pasada de ese día se repite entera, y es inocua: los hechos llevan clave determinista y
 /// no se registran dos veces.
 /// </para>
@@ -231,16 +232,20 @@ public sealed class CaducidadesInboundHostedService(
                 if (!pasadaHoy || lineaVigente == true)
                 {
                     var resultado = await emisor.EmitirAsync(hoy, stoppingToken);
-                    if (lineaVigente != true)
-                        _ultimaPasada[tenantId] = (hoy, false);
-                    else if (!resultado.CadenaApagada)
-                        _ultimaPasada[tenantId] = (hoy, true);
                     resultados[tenantId] = resultado;
                     if (resultado.Caducados + resultado.PorVencer > 0)
                     {
                         logger.LogInformation(
                             "Caducidades de Inbound del Tenant propietario {TenantId}: {Caducados} caducados y {PorVencer} por vencer emitidos ({YaEmitidos} ya estaban).",
                             tenantId, resultado.Caducados, resultado.PorVencer, resultado.YaEmitidos);
+                    }
+
+                    if (!resultado.CadenaApagada)
+                    {
+                        // La pasada de Empresa queda registrada aunque falle la comprobación posterior.
+                        _ultimaPasada[tenantId] = (hoy, false);
+                        if (lineaVigente == true && await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken))
+                            _ultimaPasada[tenantId] = (hoy, true);
                     }
                 }
 
