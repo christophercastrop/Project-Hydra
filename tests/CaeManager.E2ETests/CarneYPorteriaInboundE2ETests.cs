@@ -140,7 +140,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         _paso = "Restaurar la identidad de Laura y la formación inicial sin retroceder la serie";
         // La evidencia sembrada conserva el documento inicial. La renovación puede haber llegado
         // solo al Tenant TEC, estar pendiente de validación o haber servido ya para regenerar.
-        await fixture.EjecutarSqlAsync(
+        var nuevo = await fixture.LeerValorSqlAsync(
             """
             WITH inicial AS (
                 SELECT e.*, d."SustituidoPorDocumentoId" AS nuevo
@@ -158,6 +158,10 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             ), renovacion AS (
                 UPDATE "Documentos" d SET "EstaEliminado" = true, "EliminadoEnUtc" = now()
                   FROM inicial i WHERE d."TenantId" = i."TenantOrigenId" AND d."Id" = i.nuevo AND d."TrabajadorId" = i."TrabajadorOrigenId"
+            ), veredictosRenovacion AS (
+                DELETE FROM "VeredictosInbound" v USING inicial i
+                 WHERE v."TenantId" = i."TenantId" AND v."TenantOrigenId" = i."TenantOrigenId"
+                   AND v."DocumentoOrigenId" = i.nuevo
             ), evidenciaRenovada AS (
                 UPDATE "EvidenciasInbound" e
                    SET "EstaEliminado" = true, "EliminadoEnUtc" = now(),
@@ -171,9 +175,10 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
               FROM inicial i JOIN ficha f ON f."Id" = i."TrabajadorOrigenId" AND f."TenantId" = i."TenantOrigenId"
              WHERE cr."TenantId" = i."TenantId" AND cr."TenantOrigenId" = f."TenantId" AND cr."TrabajadorOrigenId" = f."Id"
                AND cr."Estado" = 'Emitida' AND NOT cr."EstaEliminado"
+            RETURNING coalesce(i.nuevo::text, '')
             """, ("evidencia", evidenciaInicial), ("marca", marca));
 
-        _paso = "Comprobar la ficha del Tenant TEC y la única credencial emitida de Laura";
+        _paso = "Comprobar la ficha de Laura, su única credencial emitida y la ausencia de veredictos de la renovación";
         var coincide = await fixture.LeerValorSqlAsync(
             """
             SELECT count(*) = 1 AND bool_and(
@@ -181,14 +186,17 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
                    AND f."MarcaExtranjeroCobrable" IS NOT DISTINCT FROM nullif(@marca, '')::boolean
                    AND f."Dni" = e."SujetoDocumentoIdentidad" AND cr."SujetoDocumentoIdentidad" = f."Dni"
                    AND cr."SujetoNombre" = f."Nombre" || ' ' || f."Apellidos" AND cr."SujetoNombre" = @nombre
-                   AND NOT e."EstaEliminado" AND e."Estado" = 'Aceptada' AND NOT d."EstaEliminado" AND d."SustituidoEnUtc" IS NULL)
+                   AND NOT e."EstaEliminado" AND e."Estado" = 'Aceptada' AND NOT d."EstaEliminado" AND d."SustituidoEnUtc" IS NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM "VeredictosInbound" v
+                        WHERE v."TenantId" = e."TenantId" AND v."DocumentoOrigenId" = CAST(nullif(@nuevo, '') AS uuid)))
               FROM "EvidenciasInbound" e
               JOIN "Trabajadores" f ON f."TenantId" = e."TenantOrigenId" AND f."Id" = e."TrabajadorOrigenId"
               JOIN "Documentos" d ON d."TenantId" = f."TenantId" AND d."Id" = e."DocumentoOrigenId"
               JOIN "CredencialesAcceso" cr ON cr."TenantId" = e."TenantId" AND cr."TenantOrigenId" = f."TenantId"
                AND cr."TrabajadorOrigenId" = f."Id" AND cr."Estado" = 'Emitida'
              WHERE e."Id" = CAST(@evidencia AS uuid)
-            """, ("evidencia", evidenciaInicial), ("marca", marca), ("nombre", NombreInicial));
+            """, ("evidencia", evidenciaInicial), ("marca", marca), ("nombre", NombreInicial), ("nuevo", nuevo));
         Assert.Equal(bool.TrueString, coincide);
     }
 
@@ -198,7 +206,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         var fila = tec.Locator("tr[data-credencial]").Filter(new()
         {
             Has = tec.GetByRole(AriaRole.Cell, new() { Name = $"{nombre} Montajes Moncayo S.L.", Exact = true }),
-        });
+        }).Filter(new() { Has = tec.GetByRole(AriaRole.Cell, new() { Name = Zaragoza }) });
         await Expect(fila).ToContainTextAsync(Zaragoza, new() { Timeout = EsperaMs });
         return fila;
     }
@@ -294,7 +302,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Boton(administracion.Locator(".cabecera-listado-primaria"), "+ Nuevo usuario").ClickAsync();
             var panel = administracion.Locator(".drawer-panel");
             await panel.GetByLabel("Correo").FillAsync(correo);
-            await panel.GetByLabel("Nombre completo").FillAsync("Portería de Teruel");
+            const string nombrePorteria = "Portería de Teruel";
+            await panel.GetByLabel("Nombre completo").FillAsync(nombrePorteria);
             await panel.GetByLabel("Rol").SelectOptionAsync(new SelectOptionValue { Value = "ControlAcceso" });
             await Boton(panel.Locator(".drawer-pie"), "Crear y enviar enlace").ClickAsync();
             await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
@@ -320,7 +329,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
                 .ToBeVisibleAsync();
 
             _paso = "Asignar solo el Centro de Trabajo de Teruel";
-            var dialogo = administracion.GetByRole(AriaRole.Dialog);
+            var dialogo = administracion.GetByRole(AriaRole.Dialog, new() { Name = $"Centros de {nombrePorteria}", Exact = true });
             var teruel = dialogo.GetByRole(AriaRole.Checkbox, new() { Name = Teruel });
             var zaragoza = dialogo.GetByRole(AriaRole.Checkbox, new() { Name = Zaragoza });
             await AbrirAsignacionAsync(administracion, correo);
@@ -339,6 +348,9 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Expect(teruel).Not.ToBeCheckedAsync();
             await Expect(zaragoza).ToBeCheckedAsync();
             await Boton(dialogo, "Cancelar").ClickAsync();
+            var descarte = administracion.GetByRole(AriaRole.Dialog, new() { Name = "¿Descartar cambios?", Exact = true });
+            await Expect(descarte).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Boton(descarte, "Descartar cambios").ClickAsync();
             await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
 
             _paso = "Comprobar que Mis Centros conserva únicamente Teruel";
