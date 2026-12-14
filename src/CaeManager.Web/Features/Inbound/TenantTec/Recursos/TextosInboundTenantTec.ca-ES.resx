@@ -1011,6 +1011,9 @@
   <data name="McRecargar" xml:space="preserve">
     <value>Tornar a carregar contractes</value>
   </data>
+  <data name="McRecargarContrato" xml:space="preserve">
+    <value>Torna a carregar el contracte</value>
+  </data>
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tens permís per veure els contractes d&apos;accés</value>
   </data>

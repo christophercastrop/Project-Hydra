@@ -71,7 +71,7 @@
                             <div class="av-propios">
                                 @if (centro.PendienteDeConfirmar is { } pendiente)
                                 {
-                                    <Badge Tono="TonoBadge.Neutro">@(pendiente ? Textos["AvPendiente"] : Textos["McEstadoActivo"])</Badge>
+                                    <Badge Tono="TonoBadge.Neutro">@(pendiente ? Textos["McEstadoPendiente"] : Textos["McEstadoActivo"])</Badge>
                                 }
                                 @foreach (var propio in centro.Propios)
                                 {

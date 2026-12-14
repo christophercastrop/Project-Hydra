@@ -176,7 +176,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     // ---------- Página (2.1) ----------
 
     private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
-        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar contratos", StringComparison.Ordinal));
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar el contrato", StringComparison.Ordinal));
 
     [Fact]
     public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
@@ -275,7 +275,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         cut.FindAll("table").Should().BeEmpty();
 
         doble.FallaAlCargar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar contratos").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar el contrato").Click();
 
         doble.VecesObtenido.Should().Be(2);
         cut.Find("table").Should().NotBeNull();

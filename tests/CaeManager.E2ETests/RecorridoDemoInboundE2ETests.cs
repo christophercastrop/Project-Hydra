@@ -309,7 +309,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task AbrirCertificadoVigenteAsync(IPage gestora, ILocator enlaces)
     {
         // El certificado vencido sigue en la cola junto a la renovación, también si Huesca se ejecuta después.
-        // La fecha solo aparece al abrir la ficha. No se puede deducir de la posición en la cola.
+        // La cola ya muestra el vencimiento. Comprobamos la fecha del original en la ficha sin depender del orden de la cola.
         await Expect(enlaces).Not.ToHaveCountAsync(0, new() { Timeout = EsperaMs });
         var rutas = new List<string>();
         foreach (var enlace in await enlaces.AllAsync())
