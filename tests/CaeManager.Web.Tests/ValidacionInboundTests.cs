@@ -671,6 +671,12 @@ public class ValidacionInboundTests : BunitContext
         await Pulsar(cut, "Siguiente (J)");
 
         navegacion.Uri.Should().Be(uriInicial, "el veredicto de A está en vuelo: navegar a B haría que su resultado cayera en B");
+        var atajos = cut.FindComponent<AtajosValidacion>().Instance;
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("j"));
+        navegacion.Uri.Should().Be(uriInicial, "J no debe avanzar a B mientras se envía el veredicto de A");
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("k"));
+        navegacion.Uri.Should().Be(uriInicial, "K no debe retroceder a C mientras se envía el veredicto de A");
+
         cut.FindAll("button").Where(b => b.TextContent.Trim() is "Anterior (K)" or "Siguiente (J)")
             .Should().HaveCount(2).And.OnlyContain(b => b.HasAttribute("disabled"));
 

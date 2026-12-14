@@ -52,7 +52,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
     private const string NombreAdministrador = "Marta Ruiz";
 
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
-    private readonly ITenantActual _tenantActual = new TenantActualDesdeAmbitoExplicito();
+    private readonly TenantActualDeAlta _tenantActual = new();
 
     private ServiceProvider _servicios = null!;
     private Guid _tenantPlataforma;
@@ -62,7 +62,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         var servicios = new ServiceCollection();
         servicios.AddLogging();
         servicios.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        servicios.AddSingleton(_tenantActual);
+        servicios.AddSingleton<ITenantActual>(_tenantActual);
         servicios.AddScoped<PuertaAccesoDatos>();
 
         servicios.AddDbContext<CaeManagerDbContext>(opciones => opciones
@@ -89,6 +89,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         // El Tenant #1 (EsPlataforma = true) que la migración siembra en toda base nueva.
         _tenantPlataforma = (await contexto.Tenants.SingleAsync(t => t.EsPlataforma)).Id;
+        _tenantActual.TenantDeSesion = _tenantPlataforma;
     }
 
     public async Task DisposeAsync()
@@ -509,6 +510,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             new ParametroSistemaRepository(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             usuarioActual,
+            _tenantActual,
             new AsignacionesOperativasWriter(contexto, _tenantActual, usuarioActual),
             contexto,
             new AltaEmpresaPropiaDeTenant(
@@ -551,7 +553,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
     /// <summary>
     /// El Actor de Plataforma TALVEG: una cuenta del Tenant de plataforma, con rol
     /// Administrador en él y, salvo que se pida lo contrario, la concesión AdminPlataforma
-    /// global y vigente — que es la única de las tres cosas que autoriza el alta.
+    /// global y vigente. El alta se solicita desde el Tenant de origen de la cuenta.
     /// </summary>
     private async Task<ApplicationUser> SembrarActorDePlataformaAsync(bool conConcesionGlobal = true)
     {
@@ -742,10 +744,5 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         public Task<Result<string>> CorregirCorreoPendienteAsync(
             Guid usuarioId, string correoNuevo, CancellationToken cancellationToken = default) =>
             reales.CorregirCorreoPendienteAsync(usuarioId, correoNuevo, cancellationToken);
-    }
-
-    private sealed class TenantActualDesdeAmbitoExplicito : ITenantActual
-    {
-        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
     }
 }

@@ -24,6 +24,7 @@ public class NacimientoConEncargoDeAdministracionTests
     private const string NombreNuevo = "Laboratorios Dexter";
 
     private readonly Guid _actor = Guid.NewGuid();
+    private readonly Guid _origen = Guid.NewGuid();
     private readonly Tenant _operador = new("Planet Express Prevención", PerfilVocabularioTenant.ClienteDirecto);
     private readonly TenantsQueryContextFalso _tenants = new();
     private readonly TenantRepositoryFalso _tenantRepositorio = new();
@@ -99,7 +100,8 @@ public class NacimientoConEncargoDeAdministracionTests
     private CrearTenantPropietarioDeOperadorCaeExternoCommandHandler Manejador(
         AutorizacionAdminPlataformaFalsa? autorizacion = null) =>
         new(_tenantRepositorio, _tenants, new DelegacionTenantRepositorioFalso(), new ParametrosFalsos(),
-            autorizacion ?? AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(_actor),
+            autorizacion ?? AutorizacionAdminPlataformaFalsa.Global(),
+            new CurrentUserServiceFalso(_actor, tenantOrigenId: _origen), new Configuracion.TenantActualFijo(_origen),
             _writer, _unitOfWork, _encargos, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), OutboundCerradoTenantTecFijo.Abierto());
 
     private sealed class TenantRepositoryFalso : ITenantRepository

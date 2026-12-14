@@ -83,6 +83,7 @@ public class CrearClienteDeleganteTests : IAsyncLifetime
             // es si el alcance de la concesión autoriza esta operación.
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             new CurrentUserServiceFalso(tenantOrigenId, usuarioId),
+            _tenantActual,
             // El writer real, no un doble: así el test cubre también que el
             // alta escribe la raíz del tenant nuevo, su operación delegada y la
             // cartera del operador — la doble escritura de este camino.
@@ -101,6 +102,7 @@ public class CrearClienteDeleganteTests : IAsyncLifetime
 
         var usuarioId = Guid.NewGuid();
         await SembrarAdminPlataformaGlobalAsync(contexto, usuarioId);
+        using var origen = AmbitoTenantExplicito.Establecer(tenantPlataforma.Id);
         var handler = CrearHandler(contexto, tenantPlataforma.Id, usuarioId);
 
         var resultado = await handler.Handle(
@@ -200,6 +202,7 @@ public class CrearClienteDeleganteTests : IAsyncLifetime
 
         // SIN sembrar concesión: desde A3 lo que deniega es no tener
         // AdminPlataforma, no operar desde un tenant que no sea el de plataforma.
+        using var origen = AmbitoTenantExplicito.Establecer(tenantNoPlataforma.Id);
         var handler = CrearHandler(contexto, tenantNoPlataforma.Id, Guid.NewGuid());
 
         var resultado = await handler.Handle(
@@ -227,6 +230,7 @@ public class CrearClienteDeleganteTests : IAsyncLifetime
 
         var usuarioAutorizado = Guid.NewGuid();
         await SembrarAdminPlataformaGlobalAsync(contexto, usuarioAutorizado);
+        using var origen = AmbitoTenantExplicito.Establecer(tenantPlataforma.Id);
         var handler = CrearHandler(contexto, tenantPlataforma.Id, usuarioAutorizado);
 
         var resultado = await handler.Handle(new CrearClienteDeleganteCommand(nombreDuplicado), CancellationToken.None);

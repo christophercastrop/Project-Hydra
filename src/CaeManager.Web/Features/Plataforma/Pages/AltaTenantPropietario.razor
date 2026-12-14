@@ -3,12 +3,14 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize]
 @using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma
+@using CaeManager.Application.Tenants
 @using CaeManager.Application.Tenants.Commands.CrearTenantPropietario
 @using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma
 @using CaeManager.Web.Features.Plataforma.Recursos
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
+@inject CaeManager.Application.Common.IClienteActivoSeleccionado Seleccion
 @inject ILogger<AltaTenantPropietario> Registro
 @inject IStringLocalizer<TextosPlataforma> Textos
 @inject EnlacesPublicos Enlaces
@@ -52,6 +54,10 @@
                     <p role="status">@Textos["AltaPendiente"]</p>
                 </div>
             </Tarjeta>
+        }
+        else if (Seleccion.TenantIdSeleccionado is not null)
+        {
+            <AvisoFormulario Mensaje="@Textos["AltaVuelveAOrigen"]" />
         }
         else
         {
@@ -124,6 +130,7 @@
         ["Autorizacion.ComandoFueraDelPapelInbound"] = "AltaRechazada",
         ["TenantPropietario.SinUsuario"] = "AltaRechazada",
         ["TenantPropietario.SinPermiso"] = "AltaRechazada",
+        [ContextoAltaTenant.FueraDeOrigen.Codigo] = "AltaFueraDeOrigen",
         ["TenantPropietario.NombreDuplicado"] = "AltaDuplicada",
         [ErroresCrearTenantPropietario.PrimerAdministradorNoCreado.Codigo] = "AltaCuenta",
         [ErroresCrearTenantPropietario.CifNoValido.Codigo] = "AltaCifInvalido",

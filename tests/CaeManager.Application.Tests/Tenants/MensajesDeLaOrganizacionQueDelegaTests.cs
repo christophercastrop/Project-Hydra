@@ -191,6 +191,7 @@ public class MensajesDeLaOrganizacionQueDelegaTests
             tenantRepositorio: null!, delegacionRepositorio: null!, asignacionRepositorio: null!,
             parametroSistemaRepositorio: null!, AutorizacionAdminPlataformaFalsa.SinNada(),
             new CurrentUserServiceFalso(_usuario, tenantOrigenId: _operador.Id),
+            new Configuracion.TenantActualFijo(_operador.Id),
             asignacionesWriter: null!, unitOfWork: null!, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(), OutboundCerradoTenantTecFijo.Abierto());
 
         var resultado = await handler.Handle(

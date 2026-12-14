@@ -10,6 +10,7 @@ namespace CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 
 /// <summary>
 /// Alta de una organización que gestiona su propia documentación. El CIF o NIF es solo un dato de su Empresa propia.
+/// Requiere administración global vigente, sin Sesión Privilegiada y con el Tenant de origen de la cuenta activo.
 /// La declaración y la comprobación de unicidad entre Tenants corresponden al registro posterior por aprovisionamiento.
 /// </summary>
 [AreaDelEncargo("Tenants")]

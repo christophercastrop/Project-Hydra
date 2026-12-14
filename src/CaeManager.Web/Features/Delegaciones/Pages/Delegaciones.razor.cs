@@ -957,7 +957,8 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
 
             if (resultado.EsFallido)
             {
-                _errorNuevaDelegacion = resultado.Error.Mensaje;
+                _errorNuevaDelegacion = resultado.Error.Codigo == ContextoAltaTenant.FueraDeOrigen.Codigo
+                    ? TextosAutorizar["AltaFueraDeOrigen"].Value : resultado.Error.Mensaje;
                 return;
             }
 

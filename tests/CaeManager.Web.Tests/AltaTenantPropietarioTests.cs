@@ -2,6 +2,7 @@ using System.Globalization;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Domain.Common;
@@ -27,6 +28,7 @@ public class AltaTenantPropietarioTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddSingleton<IMediator>(_mediador);
+        Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton(SeguridadCuentaPruebas.Enlaces());
     }
 
@@ -45,6 +47,35 @@ public class AltaTenantPropietarioTests : BunitContext
         pagina.FindAll("input").Should().BeEmpty();
         pagina.Find("[role=alert]").TextContent.Should().NotBeNullOrWhiteSpace();
         _mediador.Altas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_concesion_global_y_con_otra_organizacion_seleccionada_prevalece_la_falta_de_permiso()
+    {
+        _mediador.Global = false;
+        Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
+        var pagina = Render<AltaTenantPropietario>();
+        pagina.FindAll("[role=alert]").Should().ContainSingle().Which.TextContent.Should().Be(
+            "Necesitas permiso global de administración de plataforma y una sesión normal para dar de alta una organización.");
+        pagina.Markup.Should().NotContain("vuelve primero a tu organización");
+        pagina.FindAll("input").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Para dar de alta organizaciones, vuelve primero a tu organización.")]
+    [InlineData("ca-ES", "Per donar d’alta organitzacions, torna primer a la teva organització.")]
+    public void Con_otra_organizacion_seleccionada_avisa_antes_de_ofrecer_el_formulario(string cultura, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
+            var pagina = Render<AltaTenantPropietario>();
+            pagina.Find("[role=alert]").TextContent.Should().Be(aviso);
+            pagina.FindAll("input").Should().BeEmpty();
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     private async Task<IRenderedComponent<AltaTenantPropietario>> RellenarAsync()
@@ -119,7 +150,23 @@ public class AltaTenantPropietarioTests : BunitContext
         pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
     }
 
+    [Fact]
+    public async Task El_rechazo_fuera_de_origen_se_traduce_al_catalan()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(ContextoAltaTenant.FueraDeOrigen));
+            var pagina = await RellenarAsync();
+            await pagina.Find("button").ClickAsync(new MouseEventArgs());
+            pagina.Find("[role=alert]").TextContent.Should().Contain("Torna a la teva organització");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Theory]
+    [InlineData("AltaTenant.FueraDeOrigen", "Vuelve a tu organización", "equipo técnico")]
     [InlineData("TenantPropietario.PrimerAdministradorNoCreado", "Revisa el correo", "equipo técnico")]
     [InlineData("TenantPropietario.FalloTecnico", "Avisa al equipo técnico", "Revisa el correo")]
     public async Task El_rechazo_solo_sugiere_revisar_el_correo_si_es_la_causa(string codigo, string aviso, string descartado)

@@ -1,12 +1,14 @@
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerAccesosSoporteTalveg;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearClienteDelegante;
 using CaeManager.Application.Tenants.Commands.CrearDelegacionTenant;
 using CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
@@ -93,6 +95,7 @@ public partial class DelegacionesGen2Tests : BunitContext
 
         /// <summary>Lo que responde «Nueva delegación» (<see cref="CrearClienteDeleganteCommand"/>); por defecto, éxito.</summary>
         public Result<Guid> ResultadoCreacion { get; set; } = Result.Exito(Guid.NewGuid());
+        public Result<Guid> ResultadoAltaPropietario { get; set; } = Result.Exito(Guid.NewGuid());
 
         /// <summary>
         /// Lo que responde «Nuevo Operador CAE externo» (<see cref="CrearOperadorCaeExternoCommand"/>):
@@ -126,7 +129,7 @@ public partial class DelegacionesGen2Tests : BunitContext
                 ObtenerOperadoresCaeExternosQuery when FalloAlCargarOperadores is { } fallo => throw fallo,
                 ObtenerOperadoresCaeExternosQuery => Operadores,
                 CrearOperadorCaeExternoCommand => ResultadoAltaOperador,
-                CrearTenantPropietarioDeOperadorCaeExternoCommand => Result.Exito(Guid.NewGuid()),
+                CrearTenantPropietarioDeOperadorCaeExternoCommand => ResultadoAltaPropietario,
                 CaeManager.Application.Tenants.PermisosAccesosDelegadosQuery q =>
                     (IReadOnlyDictionary<Guid, CaeManager.Application.Tenants.PermisosAccesoDelegadoDto>)q.Ids.ToDictionary(
                         id => id, id => new CaeManager.Application.Tenants.PermisosAccesoDelegadoDto(PuedeRevocar(id), PuedeReactivar(id))),
@@ -639,6 +642,73 @@ public partial class DelegacionesGen2Tests : BunitContext
         var campo = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == etiqueta).Find("input");
         await campo.InputAsync(new ChangeEventArgs { Value = valor });
         await campo.BlurAsync(new FocusEventArgs());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sin_concesion_global_no_se_sugiere_volver_para_dar_de_alta(bool otraOrganizacion)
+    {
+        _tenantSeleccionado = otraOrganizacion ? Guid.NewGuid() : null;
+        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+        cut.Find(".delegaciones-pantalla").TextContent.Should().NotContain("vuelve primero a tu organización");
+        var notas = cut.FindAll(".delegaciones-aviso-ajeno[role=note]");
+        if (otraOrganizacion)
+            notas.Should().ContainSingle().Which.TextContent.Should().Contain("Las delegaciones se gestionan desde la organización de origen.");
+        else
+            notas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Estás consultando una organización ajena. Solo ves las delegaciones que la afectan.",
+        "Para dar de alta organizaciones, vuelve primero a tu organización.")]
+    [InlineData("ca-ES", "Estàs consultant una organització aliena. Només veus les delegacions que l’afecten.",
+        "Per donar d’alta organitzacions, torna primer a la teva organització.")]
+    public void Con_otra_organizacion_seleccionada_avisa_y_oculta_las_altas_de_plataforma(
+        string cultura, string contexto, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            _tenantSeleccionado = Guid.NewGuid();
+            var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+            var nota = cut.FindAll(".delegaciones-aviso-ajeno[role=note]").Should().ContainSingle().Which;
+            nota.TextContent.Trim().Should().Be($"{contexto} {aviso}");
+            cut.FindAll("[role=alert]").Should().BeEmpty();
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Nueva delegación");
+            cut.FindComponents<OperadoresCaeExternosPanel>().Should().BeEmpty();
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Theory]
+    [InlineData("Nueva delegación")]
+    [InlineData("Nuevo Operador CAE externo")]
+    [InlineData("Crear Tenant propietario")]
+    public async Task El_rechazo_fuera_de_origen_se_traduce_al_catalan(string accion)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            _operadoresIniciales = [OperadorArcoSpa(Guid.NewGuid())];
+            var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: true);
+            mediador.ResultadoCreacion = Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
+            mediador.ResultadoAltaPropietario = Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
+            mediador.ResultadoAltaOperador = Result.Fallo<OperadorCaeExternoCreado>(ContextoAltaTenant.FueraDeOrigen);
+
+            await BotonConTexto(cut, accion).ClickAsync(new MouseEventArgs());
+            await EscribirEnElModalAsync(cut, "Organització nova");
+            if (accion == "Nuevo Operador CAE externo")
+            {
+                await EscribirEnElCampoAsync(cut, "Correu del primer Administrador", "marta@ejemplo.test");
+                await EscribirEnElCampoAsync(cut, "Nom del primer Administrador", "Marta Ruiz");
+            }
+            await BotonDelModal(cut, "Crear").ClickAsync(new MouseEventArgs());
+            cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("Torna a la teva organització");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     private static async Task RellenarAltaDeOperadorAsync(IRenderedComponent<Delegaciones> cut)
