@@ -253,11 +253,10 @@ public class AptAcotadoEnCiTests
     /// <summary>
     /// actions/runner-images#15501 (2026-12-10): la imagen ubuntu26/20261207.23 arranca
     /// en algunos runners con <c>ubuntu.sources</c> vacío, y apt solo veía
-    /// packages.microsoft.com. Antes de la sonda de Azure y de cualquier camino que
-    /// ejecute apt, la acción llama a <c>fuentes-ubuntu.sh</c>, que pregunta a apt qué
-    /// fuentes activas de origen Ubuntu ve y, si no ve ninguna, rehace las dos estrofas
-    /// con el Signed-By del llavero de Ubuntu; falla cerrada si apt sigue sin ver el
-    /// codename y su <c>-security</c>.
+    /// packages.microsoft.com. Antes de la sonda de Azure, la acción desvía apt a una
+    /// carpeta vacía y desactiva <c>sources.list</c>. En cada ejecución,
+    /// <c>fuentes-ubuntu.sh</c> escribe allí las dos estrofas con el Signed-By del
+    /// llavero de Ubuntu y falla si apt no ve tanto el codename como su <c>-security</c>.
     ///
     /// <para>
     /// Este test lee el texto; el comportamiento (vacío, <c>Enabled: no</c>, terceros,
