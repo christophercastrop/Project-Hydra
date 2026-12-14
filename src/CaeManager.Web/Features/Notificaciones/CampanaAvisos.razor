@@ -244,7 +244,7 @@
     private bool _esActorPlataforma;
     private Guid? _enCurso;
     private ItemAviso? _aRechazar;
-    private CancellationTokenSource? _cancelacion;
+    private readonly CancellationTokenSource _cancelacion = new();
     private IJSObjectReference? _moduloVisibilidad;
 
     private string EtiquetaBoton => _items.Count == 0
@@ -265,8 +265,21 @@
         if (!firstRender || !RendererInfo.IsInteractive) return;
 
         _token = AntiforgeryStateProvider.GetAntiforgeryToken();
-        await CargarAsync();
-        IniciarRefresco();
+        var token = _cancelacion.Token;
+        try
+        {
+            await CargarAsync();
+        }
+        catch (Exception ex) when (EsFalloDeCarga(ex))
+        {
+            // El mismo aviso compacto y registro que antes, sin dejar la raíz caída para siempre.
+            LimiteDeErrores.Registrar(ProveedorDeServicios, ex);
+            CargaNoDisponible = true;
+            if (!token.IsCancellationRequested)
+                ProveedorDeServicios.GetService<RefrescoContadoresMenu>()?.Solicitar();
+        }
+        if (token.IsCancellationRequested) return;
+        _ = RefrescarPeriodicamenteAsync(token);
         StateHasChanged();
     }
 
@@ -354,6 +367,7 @@
             }
 
             _items = items;
+            CargaNoDisponible = false;
         }
         catch (Exception ex) when (ExcepcionDeCircuitoDesconectado.Es(ex))
         {
@@ -365,7 +379,7 @@
     /// <summary>
     /// ¿Está la pestaña oculta? Con la pestaña oculta nadie ve el contador, y cada refresco son cinco
     /// consultas que compiten por la puerta de acceso a la base de datos del circuito. Si no se puede
-    /// saber (módulo sin cargar, circuito desconectado) se responde «no»: es el comportamiento de antes.
+    /// saber por un fallo del módulo se responde «no». La cancelación del componente y la desconexión salen al bucle.
     /// </summary>
     private async Task<bool> PaginaOcultaAsync()
     {
@@ -374,53 +388,70 @@
             _moduloVisibilidad ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/visibilidad-pagina.js");
             return await _moduloVisibilidad.InvokeAsync<bool>("estaOculta");
         }
-        catch (Exception)
+        catch (Exception ex) when (EsFalloDeCarga(ex)
+            || (ex is OperationCanceledException && !_cancelacion.IsCancellationRequested))
         {
-            // Cualquier fallo del interop (circuito en desmontaje, módulo sin cargar, tiempo agotado): el dato
-            // es secundario y un fallo aquí no debe parar el bucle de refresco, que ya vigila sus propias Queries.
             return false;
         }
     }
 
-    private void IniciarRefresco()
+    private static bool EsFalloDeCarga(Exception ex)
     {
-        _cancelacion = new CancellationTokenSource();
-        var token = _cancelacion.Token;
+        return ex is not (OperationCanceledException or JSDisconnectedException or NavigationException)
+            && !ExcepcionDeCircuitoDesconectado.Es(ex);
+    }
+
+    private async Task RefrescarPeriodicamenteAsync(CancellationToken token)
+    {
         var relojDelSistema = ProveedorDeServicios.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
-
-        _ = Task.Run(async () =>
+        using var reloj = new PeriodicTimer(IntervaloRefresco, relojDelSistema);
+        try
         {
-            using var reloj = new PeriodicTimer(IntervaloRefresco, relojDelSistema);
-            try
+            while (await reloj.WaitForNextTickAsync(token))
             {
-                while (await reloj.WaitForNextTickAsync(token))
+                try
                 {
-                    await InvokeAsync(async () =>
-                    {
-                        // No se refresca con una resolución en curso: la recarga posterior a esa resolución ya lo hace.
-                        if (_enCurso is not null)
-                            return;
-
-                        // Pestaña oculta: no se lee. Al volver, el primer tick con la pestaña visible recarga,
-                        // así que el contador nunca va más de un intervalo por detrás de lo que se mira.
-                        if (await PaginaOcultaAsync())
-                            return;
-
-                        await CargarAsync();
-                        StateHasChanged();
-                    });
+                    await InvokeAsync(RefrescarAsync);
+                }
+                catch (Exception ex) when (EsFalloDeCarga(ex)
+                    || (ex is OperationCanceledException && !token.IsCancellationRequested))
+                {
+                    Logger.LogWarning(ex, "Falló un ciclo de refresco de CampanaAvisos.");
                 }
             }
-            catch (OperationCanceledException)
-            {
-                // Componente desechado.
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "CampanaAvisos detuvo su refresco periódico: {TipoExcepcion} — {Mensaje}",
-                    ex.GetType().Name, ex.Message);
-            }
-        }, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Componente desechado.
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se desconectó.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CampanaAvisos detuvo su refresco periódico: {TipoExcepcion} — {Mensaje}",
+                ex.GetType().Name, ex.Message);
+        }
+    }
+
+    private async Task RefrescarAsync()
+    {
+        // La resolución en curso ya recarga al terminar. Las pestañas ocultas esperan al siguiente ciclo visible.
+        if (_enCurso is not null || await PaginaOcultaAsync()) return;
+
+        try
+        {
+            await CargarAsync();
+        }
+        catch (Exception ex) when (EsFalloDeCarga(ex))
+        {
+            Logger.LogWarning(ex, "Falló la carga periódica de avisos de CampanaAvisos.");
+        }
+
+        if (_cancelacion.IsCancellationRequested) return;
+        ProveedorDeServicios.GetService<RefrescoContadoresMenu>()?.Solicitar();
+        StateHasChanged();
     }
 
     /// <summary>Una notificación se marca leída al abrirla y, si trae acción, se navega a ella.</summary>
@@ -542,8 +573,8 @@
 
     public void Dispose()
     {
-        _cancelacion?.Cancel();
-        _cancelacion?.Dispose();
-        _cancelacion = null;
+        if (_cancelacion.IsCancellationRequested) return;
+        _cancelacion.Cancel();
+        _cancelacion.Dispose();
     }
 }
