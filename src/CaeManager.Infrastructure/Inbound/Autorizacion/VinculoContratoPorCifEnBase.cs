@@ -43,6 +43,19 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
                 "El vínculo por CIF deja la traza y el contador del cotejo en ConsultasCifInbound y no admite una " +
                 "transacción del llamante: un rollback del llamante borraría la traza. Llámalo fuera de la transacción.");
 
+        // La función cambia la versión y el disparador copia el vínculo a las participaciones fuera de EF.
+        // Soltar antes del bloqueo: también si otra persona se adelantó, el siguiente comando debe releer.
+        var contrato = dbContext.ChangeTracker.Entries<ContratoAcceso>().FirstOrDefault(e => e.Entity.Id == contratoAccesoId);
+        var participaciones = dbContext.ChangeTracker.Entries<ParticipacionContratoAcceso>()
+            .Where(e => e.Entity.ContratoAccesoId == contratoAccesoId).ToList();
+        if (contrato is { State: not EntityState.Unchanged } || participaciones.Any(e => e.State != EntityState.Unchanged))
+            throw new InvalidOperationException("El contrato de acceso o sus participaciones tienen cambios sin guardar y no se pueden releer.");
+
+        foreach (var participacion in participaciones)
+            participacion.State = EntityState.Detached;
+        if (contrato is not null)
+            contrato.State = EntityState.Detached;
+
         PostgresException? falloDeConsulta = null;
         try
         {

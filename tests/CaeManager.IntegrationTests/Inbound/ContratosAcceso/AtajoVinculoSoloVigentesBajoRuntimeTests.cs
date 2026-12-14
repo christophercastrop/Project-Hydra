@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
@@ -86,6 +87,29 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task La_lista_del_Centro_y_el_dialogo_de_vinculo_releen_el_fin_editado_en_otro_contexto()
+    {
+        await using var pantalla = Contexto(_propietario.Id, _administrador);
+        var cartera = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        var lista = new ObtenerContratosAccesoQueryHandler(pantalla, cartera, PoliticaNotaInternaPruebas.Con(Roles.Administrador), puerta);
+        var dialogo = new ObtenerContratosReferenciaVinculoQueryHandler(pantalla, cartera, puerta);
+        var inicial = (await dialogo.Handle(new(_contrato), default))!;
+        inicial.FechaFin.Should().BeNull();
+        var consulta = new ObtenerContratosAccesoQuery(inicial.CentroId);
+        (await lista.Handle(consulta, default)).Single(c => c.Id == _referencia).FechaFin.Should().BeNull();
+
+        await using var edicion = Contexto(_propietario.Id, _administrador);
+        var referencia = (await new ContratoAccesoRepository(edicion).ObtenerConParticipacionesPorIdAsync(_referencia))!;
+        var fin = DiaDeNegocio.Hoy().AddDays(30);
+        referencia.Actualizar(fin, CambioNotasContrato.Conservar, _administrador, DateTime.UtcNow);
+        await edicion.SaveChangesAsync();
+
+        (await lista.Handle(consulta, default)).Single(c => c.Id == _referencia).FechaFin.Should().Be(fin);
+        (await dialogo.Handle(new(_contrato), default))!.FechaFin.Should().Be(fin);
+    }
 
     [Fact]
     public async Task Control_con_la_referencia_vigente_el_atajo_copia_su_Tenant_TEC()
