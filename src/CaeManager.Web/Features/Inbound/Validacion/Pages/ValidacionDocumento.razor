@@ -22,8 +22,8 @@
             @if (_doc is not null && _ids.Count > 0)
             {
                 <span class="vd-posicion" aria-live="polite">@TextosValidacion["Posicion", _indice + 1, _ids.Count]</span>
-                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(AnteriorId is null)" OnClick="IrAnterior">@TextosValidacion["Anterior"]</Boton>
-                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(SiguienteId is null)" OnClick="IrSiguiente">@TextosValidacion["Siguiente"]</Boton>
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_enviando || AnteriorId is null)" OnClick="IrAnterior">@TextosValidacion["Anterior"]</Boton>
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_enviando || SiguienteId is null)" OnClick="IrSiguiente">@TextosValidacion["Siguiente"]</Boton>
             }
         </Acciones>
     </CabeceraPagina>
