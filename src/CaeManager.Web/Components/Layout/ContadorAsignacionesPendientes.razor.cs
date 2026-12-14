@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 
@@ -6,6 +7,10 @@ namespace CaeManager.Web.Components.Layout;
 public partial class ContadorAsignacionesPendientes : IDisposable
 {
     [Inject] private IServiceProvider ServiciosDelCircuito { get; set; } = default!;
+    [Parameter] public Guid? TenantDelMenu { get; set; }
+
+    private ITenantActual? _tenant;
+    private volatile bool _retirado;
 
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
     private Task<AuthenticationState>? _estadoEvaluado;
@@ -26,13 +31,32 @@ public partial class ContadorAsignacionesPendientes : IDisposable
         if (!firstRender || ServiciosDelCircuito.GetService<RefrescoContadoresMenu>() is not { } refresco)
             return;
 
+        // El menú se pintó por HTTP. La selección puede haber caducado al abrir el circuito.
+        _tenant = ServiciosDelCircuito.GetService<ITenantActual>();
+        if (_tenant is IAvisoSeleccionRetirada aviso)
+            aviso.TenantSeleccionadoRetirado += Retirar;
+        if (!Vigente) return;
         _refresco = refresco;
         _refresco.Actualizado += Mostrar;
         _refresco.Solicitar();
     }
 
+    private bool Vigente => !_retirado && TenantDelMenu is { } id && _tenant?.TenantId == id;
+
+    private void Retirar(Guid tenantId)
+    {
+        if (tenantId != TenantDelMenu) return;
+        _retirado = true;
+        _ = InvokeAsync(() =>
+        {
+            Dispose();
+            Mostrar(null);
+        });
+    }
+
     private void Mostrar(int? total)
     {
+        if (!Vigente) total = null;
         if (_pendientes == total) return;
         _pendientes = total;
         StateHasChanged();
@@ -40,7 +64,10 @@ public partial class ContadorAsignacionesPendientes : IDisposable
 
     public void Dispose()
     {
+        if (_tenant is IAvisoSeleccionRetirada aviso)
+            aviso.TenantSeleccionadoRetirado -= Retirar;
         if (_refresco is not null)
             _refresco.Actualizado -= Mostrar;
+        _refresco = null;
     }
 }

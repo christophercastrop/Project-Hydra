@@ -459,6 +459,7 @@ public class NavMenuCaracterizacionTests
         ctx.Services.AddScoped<ContextoMarcoDelAmbito>();
         if (pendientes is not null)
         {
+            ctx.Services.AddSingleton<ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
             ctx.Services.AddSingleton(pendientes.Puerta);
             ctx.Services.AddSingleton<IAutorizacionInbound>(pendientes);
             ctx.Services.AddScoped<IContadorAsignacionesPendientesMenu, ContadorAsignacionesPendientesConBackend>();

@@ -174,7 +174,7 @@
             <Icono Nombre="@enlace.Icono" /> <span class="nav-item-texto">@enlace.RotuloPara(_contexto!, Textos)</span>
             @if (enlace.Id == "inbound-contratos")
             {
-                <ContadorAsignacionesPendientes @rendermode="InteractiveServer" />
+                <ContadorAsignacionesPendientes TenantDelMenu="_tenantDelMenu" @rendermode="InteractiveServer" />
             }
         </NavLink>
     </div>;
@@ -201,6 +201,7 @@
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     private ContextoMenuLateral? _contexto;
+    private Guid? _tenantDelMenu;
     private Task<AuthenticationState>? _estadoEvaluado;
     private IReadOnlyList<string>? _ordenGrupos;
     private IReadOnlyList<string>? _ordenEnlaces;
@@ -218,6 +219,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _tenantDelMenu = Servicios.GetService<ITenantActual>()?.TenantId;
         // Vocabulario, rótulos, señal de AdminPlataforma, Tenants beneficiarios autorizados, orden del menú y
         // participación en la incorporación a cartera: el contexto del marco, un despacho por ámbito compartido con el
         // resto del marco (ObtenerContextoMarcoQuery). Las Queries y su autorización son las de siempre.
