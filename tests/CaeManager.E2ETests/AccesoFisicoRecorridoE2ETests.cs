@@ -23,8 +23,6 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
         {
             ["DatosPrueba__Inbound__Activo"] = "true",
             ["DatosPrueba__Inbound__AccesoFisico"] = "true",
-            ["EnvioCorreo__Modo"] = "Cerrado",
-            ["Smtp__UrlBasePublica"] = BaseUrl,
             ["Inbound__Validacion__Habilitado"] = "true",
             ["AltaAutonoma__Habilitada"] = "true",
             ["AltaAutonoma__DirectorioCorreoDesarrollo"] = BuzonAlta,

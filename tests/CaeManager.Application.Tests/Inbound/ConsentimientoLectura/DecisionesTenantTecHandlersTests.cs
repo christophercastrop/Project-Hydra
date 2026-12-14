@@ -698,6 +698,8 @@ public class DecisionesTenantTecHandlersTests
         aviso.TienePendientes.Should().BeTrue();
         aviso.Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo(
             [_activo.ContratoAccesoId, _pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId]);
+        aviso.Contratos.Where(c => c.PendienteDeConfirmar).Select(c => c.ContratoAccesoId).Should().BeEquivalentTo(
+            [_pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId]);
 
         _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
         _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
