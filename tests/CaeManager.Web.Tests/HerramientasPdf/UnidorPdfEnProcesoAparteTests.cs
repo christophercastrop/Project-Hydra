@@ -5,6 +5,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.HerramientasPdf;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -306,11 +307,21 @@ public sealed class UnidorPdfEnProcesoAparteTests
         construir.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("limitador");
     }
 
-    [Fact]
-    public void La_composicion_real_registra_un_solo_proceso_aislado_a_la_vez()
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData("0", 1)]
+    [InlineData("3", 3)]
+    [InlineData("200", 4)]
+    public void La_composicion_real_registra_un_turno_exclusivo_y_acota_su_reparto_entre_subidas(string? valor, int esperados)
     {
         var servicios = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        servicios.AddInfrastructure(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), new EntornoFalso());
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        if (valor is not null)
+            configuracion["HerramientasPdf:TurnosSubida"] = valor;
+        servicios.AddInfrastructure(configuracion, new EntornoFalso());
+
+        servicios.Single(s => s.ServiceType == typeof(OpcionesProcesoHerramientasPdf)).ImplementationInstance
+            .Should().BeOfType<OpcionesProcesoHerramientasPdf>().Which.TurnosSubida.Should().Be(esperados);
 
         var registro = servicios.Single(s => s.ServiceType == typeof(LimitadorProcesosAislados));
 

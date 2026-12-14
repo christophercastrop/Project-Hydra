@@ -651,6 +651,47 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Salir_y_descartar_por_navegacion_durante_la_subida_cambia_el_panel_sin_anunciar_Guardado_y_recarga_una_vez()
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(subida, lista);
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var origen = navegacion.Uri;
+        var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
+
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+        {
+            subida.Envios.Should().Be(1);
+            cut.FindComponent<SubirDocumento>().FindComponent<BotonConEspera>().Instance.Guardando.Should().BeTrue();
+        });
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos"));
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().ContainSingle());
+        navegacion.Uri.Should().Be(origen);
+        await Boton(cut, "Salir y descartar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => navegacion.Uri.Should().EndWith("/inbound/requerimientos"));
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+
+        // Antes de que el Router cambie el requerimiento, el propio descarte ya debe haber sustituido el panel.
+        var nuevo = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>();
+        nuevo.Instance.Should().NotBeSameAs(panel);
+        var boton = nuevo.FindComponent<BotonConEspera>().Find(".boton-espera");
+        boton.GetAttribute("data-estado").Should().Be("reposo");
+        boton.TextContent.Should().NotContain("Guardado");
+        lista.Lecturas.Should().Be(1);
+
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        await envio;
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(2, "al llegar la ruta de la lista no debe repetirse la recarga");
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]

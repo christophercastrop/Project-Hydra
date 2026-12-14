@@ -27,6 +27,26 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// </summary>
 public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
 {
+    // La subida admite protección solo de propietario y no aplica el límite de 500 páginas de Unir.
+    internal static byte IncorporarSubida(PdfDocument destino, byte[] pdf, bool exigirPaginas)
+    {
+        var restantes = ProtocoloProcesoHerramientasPdf.MaximoPaginasSubida - destino.PageCount;
+        if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(pdf) is long declaradas
+            && declaradas > restantes)
+            return ProtocoloProcesoHerramientasPdf.ExcesoPaginas;
+
+        using var flujo = new MemoryStream(pdf);
+        using var origen = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        if (origen.PageCount > restantes)
+            return ProtocoloProcesoHerramientasPdf.ExcesoPaginas;
+        if (exigirPaginas && origen.PageCount == 0)
+            return ProtocoloProcesoHerramientasPdf.SinPaginas;
+
+        foreach (var pagina in origen.Pages)
+            destino.AddPage(pagina);
+        return ProtocoloProcesoHerramientasPdf.Incorporado;
+    }
+
     public Result<InfoPdfParaUnir> Inspeccionar(byte[] contenidoPdf)
     {
         var abierto = Abrir(contenidoPdf);

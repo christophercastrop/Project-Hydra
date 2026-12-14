@@ -30,8 +30,8 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// <para>
 /// Es un primer filtro barato, no la garantía. Mira una ventana acotada antes de cada <c>stream</c> y una forma conocida
 /// del diccionario, y un PDF fabricado puede esconderle un flujo de objetos (por ejemplo, con relleno que aleje la cabecera
-/// del objeto más allá de la ventana) o cargar a PDFsharp por donde no mira (matrices enormes). La garantía es que PDFsharp
-/// solo abre PDF ajenos en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>), con un límite duro de memoria y de
+/// del objeto más allá de la ventana) o cargar a PDFsharp por donde no mira (matrices enormes). En Unir y Dividir, PDFsharp
+/// abre los PDF en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>), con un límite duro de memoria y de
 /// tiempo: lo que se escape de aquí agota ese proceso y sale como «demasiado complejo», con la aplicación viva.
 /// </para>
 /// </summary>
