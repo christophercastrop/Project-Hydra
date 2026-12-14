@@ -457,14 +457,16 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     [InlineData(ModoCadena.SoloProponer)]
     public async Task Activar_C1_reabre_hoy_sin_editar_reglas_ni_duplicar_canales(ModoCadena inicial)
     {
+        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
         var local = await CrearGestorCaeAsync(_tceX.Id);
-        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local]);
+        var regla = ReglaAvisoTenantInbound.Propia("Vence", PautaAvisoInbound.Vencimiento(7), hoy, true);
+        regla.EditarMensaje(true, true, regla.Asunto, regla.Cuerpo);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], regla: regla);
         var canal = new CanalDePrueba();
         await GuardarCambioAsync(_tceX.Id, _usuarioX,
             c => c.CambiarModo(CadenaInbound.DocumentoCaducado, inicial, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
         (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
         await using var datos = Contexto(_tceX.Id, _usuarioX);
-        var hoy = DiaDeNegocio.Hoy(_relojAvisos);
         (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy);
 
         await GuardarCambioAsync(_tceX.Id, _usuarioX,
