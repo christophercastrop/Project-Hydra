@@ -294,8 +294,15 @@ public partial class AccesoFisicoRecorridoE2ETests
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
     }
 
-    private static ILocator FechaDelOriginal(IPage gestora, string termino) =>
-        gestora.Locator($"#vd-fechas-original dt:text-is('{termino}') + dd");
+    private static async Task<DateOnly> LeerFechaDelOriginalAsync(IPage gestora, string termino)
+    {
+        // Cada div agrupa el término y su fecha, independientemente del orden de los pares.
+        var pares = gestora.Locator("#vd-fechas-original > div");
+        var patron = new Regex($@"^\s*{Regex.Escape(termino)}\s*(?<fecha>\d{{2}}/\d{{2}}/\d{{4}})\s*$");
+        await Expect(pares).ToContainTextAsync(new[] { patron }, new() { Timeout = EsperaMs });
+        var par = Assert.Single(await pares.AllTextContentsAsync(), texto => patron.IsMatch(texto));
+        return DateOnly.ParseExact(patron.Match(par).Groups["fecha"].Value, "dd/MM/yyyy", CultureInfo.InvariantCulture);
+    }
 
     private async Task AbrirCertificadoVigenteAsync(IPage gestora, ILocator enlaces)
     {
@@ -309,9 +316,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         foreach (var ruta in rutas)
         {
             await Ayudas.NavegarYEsperarAsync(gestora, $"{fixture.BaseUrl}{ruta}");
-            var vencimiento = FechaDelOriginal(gestora, "Vencimiento");
-            await Expect(vencimiento).ToHaveTextAsync(new Regex(@"^\d{2}/\d{2}/\d{4}$"), new() { Timeout = EsperaMs });
-            if (DateOnly.ParseExact(await vencimiento.InnerTextAsync(), "dd/MM/yyyy", CultureInfo.InvariantCulture) >= Ayudas.HoyDeNegocio())
+            var vencimiento = await LeerFechaDelOriginalAsync(gestora, "Vencimiento");
+            if (vencimiento >= Ayudas.HoyDeNegocio())
                 return;
         }
         throw new InvalidOperationException("Falta el certificado vigente de la Seguridad Social en la cola.");
@@ -348,9 +354,8 @@ public partial class AccesoFisicoRecorridoE2ETests
             if (tipo != Altura)
             {
                 var seguro = tipo == SeguroResponsabilidadCivil;
-                await Expect(FechaDelOriginal(gestora, "Emisión")).ToHaveTextAsync(Fecha(hoy), new() { Timeout = EsperaMs });
-                await Expect(FechaDelOriginal(gestora, "Vencimiento"))
-                    .ToHaveTextAsync(Fecha(seguro ? hoy.AddYears(1) : hoy.AddMonths(1)), new() { Timeout = EsperaMs });
+                Assert.Equal(hoy, await LeerFechaDelOriginalAsync(gestora, "Emisión"));
+                Assert.Equal(seguro ? hoy.AddYears(1) : hoy.AddMonths(1), await LeerFechaDelOriginalAsync(gestora, "Vencimiento"));
                 await ComprobarPdfAsync(gestora, gestora.GetByRole(AriaRole.Link, new() { Name = "Descargar" }),
                     (seguro ? SeguroNuevo() : CertificadoNuevo()).Buffer);
             }

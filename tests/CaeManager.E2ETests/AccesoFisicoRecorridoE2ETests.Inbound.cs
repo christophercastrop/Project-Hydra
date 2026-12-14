@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -212,11 +213,12 @@ public partial class AccesoFisicoRecorridoE2ETests
         await alta.GetByLabel("Subir documento PDF").SetInputFilesAsync(pdf);
         await Expect(alta).ToContainTextAsync(pdf.Name, new() { Timeout = EsperaMs });
         await BotonDelDialogo(gestora, "Añadir documento").ClickAsync();
-        var detalle = gestora.GetByRole(AriaRole.Complementary, new() { Name = "Detalle del documento" });
+        var detalle = gestora.GetByRole(AriaRole.Complementary, new() { Name = "Detalle del documento", Exact = true });
         await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = titulo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(detalle).ToContainTextAsync(centro);
-        var acuse = detalle.Locator(".icn-it").Filter(new() { Has = gestora.GetByText(EmpresaContratista, new() { Exact = true }) });
-        await Expect(acuse).ToContainTextAsync("Sin firmar");
+        var acuses = detalle.Locator(".icn-it");
+        var empresa = Regex.Escape(EmpresaContratista);
+        await ComprobarAcuseAsync(acuses.Locator(".icn-it-t"), new Regex($@"^\s*{empresa}\s*Sin firmar\s*$"));
 
         await AbrirAsync(moncayo, "informacion-centro-tec");
         await moncayo.GetByRole(AriaRole.Tab, new() { Name = $"{tipo} · versión 1" }).ClickAsync();
@@ -235,7 +237,15 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(gestora, "informacion-centro");
         await gestora.GetByRole(AriaRole.Button, new() { Name = titulo, Exact = true }).ClickAsync();
         await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = titulo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        await Expect(acuse).ToContainTextAsync("Firmó Ana Montes, Gerente");
+        await Expect(detalle).ToContainTextAsync(centro);
+        var firmado = new Regex($@"^\s*{empresa}\s*Firmado \d{{2}}/\d{{2}}/\d{{4}}\s*Firmó Ana Montes, Gerente ·");
+        await ComprobarAcuseAsync(acuses, firmado);
+
+        async Task ComprobarAcuseAsync(ILocator entradas, Regex esperado)
+        {
+            await Expect(entradas).ToContainTextAsync(new[] { esperado }, new() { Timeout = EsperaMs });
+            Assert.Single(await entradas.Locator(".icn-trunc").AllTextContentsAsync(), nombre => nombre == EmpresaContratista);
+        }
     }
 
     private async Task ExigirTrabajosEnAlturaAsync(IPage gestora)
