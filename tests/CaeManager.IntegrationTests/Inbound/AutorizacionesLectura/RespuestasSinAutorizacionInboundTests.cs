@@ -45,6 +45,7 @@ using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
 using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
@@ -65,6 +66,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -109,6 +111,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private Guid _consentimientoAjeno;
     private Documento _documento = null!;
     private DocumentoInformacionCentro _informacion = null!;
+    private ReglaAvisoTenantInbound _reglaAjena = null!;
     private CredencialAcceso _credencial = null!;
     private EvidenciaInbound _evidencia = null!;
     private PlantillaRequisitos _plantilla = null!;
@@ -241,6 +244,15 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         _revocacionAjena = RevocacionLecturaTenantTce.Revocar(_contrato.TenantId, _usuarioRibera, ahora);
         ribera.RevocacionesLecturaTenantTce.Add(_revocacionAjena);
         await ribera.SaveChangesAsync();
+
+        // El vínculo exige la misma transacción que la revisión de la regla y el contexto firmado del Tenant TCE.
+        await using var tce = RuntimeComoAdministradorTce();
+        var centroId = await tce.Centros.Where(c => c.Id == _contrato.CentroId && !c.EstaEliminado)
+            .Select(c => c.Id).SingleAsync();
+        _reglaAjena = ReglaAvisoTenantInbound.Propia("Aviso de documento nuevo", PautaAvisoInbound.DocumentoNuevo(),
+            _hoy, todosLosCentros: false, [centroId], new HashSet<Guid> { centroId });
+        tce.ReglasAvisoInbound.Add(_reglaAjena);
+        await tce.SaveChangesAsync();
 
         _presupuesto.TryReservar(Pdf.Length, out _reservaGuardado).Should().BeTrue();
     }
@@ -432,7 +444,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
         var antes = await ContarAsync(recuentos);
-        antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
+        antes.Select(r => r.Tabla.Trim('"')).Should().Contain("ReglasAvisoInbound").And.Contain("ReglasAvisoCentrosInbound");
         var casos = Casos(veredictoAjeno).ToArray();
         const string raiz = "CaeManager.Application.Inbound";
         var comandos = typeof(CrearContratoAccesoCommand).Assembly.GetTypes()
@@ -492,6 +504,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         Comprobar(await Servicio<IEquivalenciaDocumentalRepository>().ObtenerPorIdAsync(_equivalencia.Id), _equivalencia.Id);
         Comprobar(await Servicio<IAjusteRequisitoContratoRepository>().ObtenerPorIdAsync(_ajuste.Id), _ajuste.Id);
         Comprobar(await Servicio<IDocumentoInformacionCentroRepository>().ObtenerConVersionesAsync(_informacion.Id), _informacion.Id);
+        var regla = await Servicio<IReglasAvisoInboundRepository>().ObtenerParaEditarAsync(_reglaAjena.Id, CancellationToken.None);
+        Comprobar(regla, _reglaAjena.Id);
         Comprobar(await Servicio<ICredencialAccesoRepository>().ObtenerPorIdAsync(_credencial.Id), _credencial.Id);
         // Emitir y regenerar exigen también una asignación confirmada en el contrato de la evidencia.
         var asignaciones = await Servicio<IContratosAccesoQueryContext>().ListarAsignacionesConfirmadasAsync(
@@ -500,6 +514,11 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             .Should().Be(esTce);
         if (!esTce)
         {
+            // La consulta exige la misma capacidad, línea Inbound vigente y cartera que el comando.
+            var reglas = await Servicio<ISender>().Send(new ObtenerReglasAvisoInboundQuery());
+            reglas.EsExitoso.Should().BeTrue();
+            reglas.Valor.Centros.Should().Contain(c => c.Id == _centroLocal.Id);
+
             // DeclararPerfilTrabajador vuelve a comprobar la pertenencia al bloquear al Trabajador.
             (await Servicio<IPerfilTrabajadorRepository>().ExisteTrabajadorDelTenantAsync(
                 _asignacion.TrabajadorId, CancellationToken.None)).Should().BeFalse();
@@ -508,6 +527,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 .Should().BeTrue("el ámbito efectivo del usuario debe permitir llegar a la búsqueda del Centro");
             return;
         }
+
+        regla!.Revision.Should().Be(_reglaAjena.Revision);
+        regla.Centros.Should().ContainSingle().Which.CentroId.Should().Be(_contrato.CentroId);
 
         // Con la cuenta visible bajo RLS, solo cambia el Tenant que se pide al directorio.
         var directorio = Servicio<IDirectorioUsuariosService>();
@@ -643,6 +665,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(trabajador, DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado,
             id => new DeclararPerfilTrabajadorCommand(id, "montador", [], [], "metal"));
 
+        yield return new(_reglaAjena.Id, ConfiguracionInboundErrores.Conflicto,
+            id => new GuardarReglaAvisoInboundCommand(AccionReglaAviso.Pausar, new(id, null, _reglaAjena.Revision)));
         yield return new(_informacion.VersionVigente.Id, InformacionCentroErrores.VersionNoEncontrada,
             id => new AcusarInformacionCentroCommand(id, null, null));
         yield return new(c.CentroId, InformacionCentroErrores.CentroNoEncontrado,
