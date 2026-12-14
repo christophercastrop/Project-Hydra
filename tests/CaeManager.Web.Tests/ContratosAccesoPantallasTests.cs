@@ -379,12 +379,18 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     // ------------------------------------------------------------ Detalle (tarjeta 11)
 
+    private IRenderedComponent<ContratoAccesoDetalle> DetalleEnSolicitudes()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Solicitudes");
+        return Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+    }
+
     [Fact]
     public void La_ficha_muestra_los_confirmados_y_deja_los_demas_indicadores_sin_dato()
     {
         Preparar(new MediadorDePrueba { Contratos = [Contrato()], Confirmadas = { [ContratoId] = 3 } });
 
-        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        var cut = DetalleEnSolicitudes();
 
         cut.FindAll("[data-pieza=kpis-contrato] .inbound-kpi-valor").Select(e => e.TextContent.Trim())
             .Should().Equal("3", "—", "—", "—");
@@ -395,7 +401,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
 
-        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        var cut = DetalleEnSolicitudes();
 
         cut.Find("h1").TextContent.Should().Contain("Montajes Moncayo S.L.");
         cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("B12345674").And.Contain("Planta Zaragoza Norte").And.Contain("Recurrente");
@@ -407,8 +413,21 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.FindAll("[data-pieza=insignia-proximamente]").Should().HaveCount(2);
         cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Requerimientos"))
             .QuerySelector("[data-pieza=insignia-proximamente]").Should().BeNull();
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Solicitudes");
         cut.Markup.Should().Contain("Renovar").And.Contain("Finalizar").And.Contain("Editar");
+    }
+
+    [Fact]
+    public void Sin_pestaña_en_la_direccion_el_detalle_abre_Trabajadores_una_sola_vez()
+    {
+        var mediador = Preparar(Contrato());
+
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerCredencialesContratoAccesoQuery>().Should().ContainSingle();
     }
 
     [Theory]
@@ -872,7 +891,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         Preparar(Contrato(fin: FinFuturo, vinculado: true));
 
-        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        var cut = DetalleEnSolicitudes();
 
         cut.FindAll("button.boton-primario").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Renovar");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Finalizar").And.Contain("Editar").And.NotContain("Vincular contrato");

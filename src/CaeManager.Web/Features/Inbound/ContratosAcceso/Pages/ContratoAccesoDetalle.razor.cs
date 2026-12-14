@@ -76,6 +76,7 @@ public partial class ContratoAccesoDetalle
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private string _pestanaActiva = PestanaTrabajadores;
+    private string _pestanaElegida = PestanaTrabajadores;
     private string? _pestanaSolicitada;
     private bool _cargando = true;
     private bool _noEncontrado;
@@ -246,20 +247,24 @@ public partial class ContratoAccesoDetalle
             ];
         }
 
-        if (_idCargado != Id || _pestanaSolicitada != Pestana)
+        var visita = _visita;
+        var cambiaContrato = _idCargado != Id;
+        var recargar = cambiaContrato || (_puedeEscribir && !await PuedeEscribirAsync());
+        if (visita != _visita) return;
+        if (recargar) ReiniciarFicha();
+
+        if (cambiaContrato || _pestanaSolicitada != Pestana)
         {
+            // Sin pestaña en la dirección se conserva la elección, incluso si una acción abrió Requerimientos.
+            var inicial = Pestana is null && _pestanaSolicitada is null
+                ? _pestanaElegida
+                : _pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
+                    ?? PestanaTrabajadores;
             _pestanaSolicitada = Pestana;
-            CambiarPestana(_pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
-                ?? PestanaTrabajadores);
+            CambiarPestana(inicial);
         }
 
-        var visita = _visita;
-        if (_idCargado != Id || (_puedeEscribir && !await PuedeEscribirAsync()))
-        {
-            if (visita != _visita) return;
-            ReiniciarFicha();
-            await CargarAsync();
-        }
+        if (recargar) await CargarAsync();
     }
 
     // Desmontar también los diálogos que viven fuera del esqueleto antes de esperar la nueva ficha.
@@ -454,7 +459,9 @@ public partial class ContratoAccesoDetalle
 
     private void CambiarPestana(string id)
     {
-        if (_actividades?.DialogoAbierto != true) _pestanaActiva = id;
+        if (_actividades?.DialogoAbierto == true) return;
+        _pestanaElegida = id;
+        _pestanaActiva = id;
     }
 
     private void IrABreadcrumb(int indice)
