@@ -16,12 +16,19 @@ public class AppCollectionAccesoFisico : ICollectionFixture<WebAppFixtureAccesoF
 
 public sealed class WebAppFixtureAccesoFisico : WebAppFixture
 {
+    public string BuzonAlta { get; } = Path.Combine(Path.GetTempPath(), $"alta-tec-{Guid.NewGuid():N}");
+
     protected override IReadOnlyDictionary<string, string> VariablesDeEntornoAdicionales() =>
         new Dictionary<string, string>
         {
             ["DatosPrueba__Inbound__Activo"] = "true",
             ["DatosPrueba__Inbound__AccesoFisico"] = "true",
             ["Inbound__Validacion__Habilitado"] = "true",
+            ["AltaAutonoma__Habilitada"] = "true",
+            ["AltaAutonoma__DirectorioCorreoDesarrollo"] = BuzonAlta,
+            ["Inbound__InvitacionAltaTec__Habilitada"] = "true",
+            ["Smtp__UrlBasePublica"] = BaseUrl,
+            ["EnvioCorreo__Modo"] = "Cerrado",
         };
 }
 
@@ -35,8 +42,11 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
 /// tolerancia), la misma credencial da rojo en la portería y no ofrece registrar la entrada.</item>
 /// </list>
 /// El token firmado solo viaja dentro del QR vectorial del PDF: el recorrido lo recupera de ahí (LectorQrDeCarnePdf), sin
-/// conocer la clave de firma ni tocar el código de producción. Las dos pruebas son independientes entre sí: la que hace vencer
-/// la evidencia la deja como estaba antes de terminar, así que el orden en que corran no cambia el resultado.
+/// conocer la clave de firma ni tocar el código de producción. La prueba de Zaragoza restaura el vencimiento del seguro.
+/// El recorrido de Teruel retira el Centro de la portería y deja la plantilla con Altura, a Inés Valero Gil, su carné y
+/// su visita, y el contrato vinculado y finalizado con sus evidencias validadas. Solo ese recorrido usa esa plantilla y
+/// esa Trabajadora. Distingue el contrato por Centro, Empresa contratista y fecha de fin, aunque el alta de Instalaciones
+/// Prueba Teruel ya haya creado otro contrato en el mismo Centro con la misma fecha de fin.
 /// </summary>
 [Collection("AppCollectionAccesoFisico")]
 public partial class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
