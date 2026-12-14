@@ -54,16 +54,16 @@ public class ObtenerCredencialesContratoAccesoQueryTests
 
     private EvidenciaInbound Evidencia(
         Guid contratoId, Guid? trabajador, string nombre, Guid? tipoId = null, DateOnly? emision = null, DateOnly? vencimiento = null,
-        DateTime? subida = null)
+        DateTime? subida = null, string documento = "12345678Z", DateTime? validada = null)
     {
         if (trabajador is { } trabajadorId)
             _contratos.SembrarAsignacion(_contratos.ListaContratos.Single(c => c.Id == contratoId), _tenantContratista, trabajadorId);
         return EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contratoId, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), tipoId ?? Guid.NewGuid(),
-            new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"), emision ?? new DateOnly(2026, 3, 1),
+            new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : documento), emision ?? new DateOnly(2026, 3, 1),
             emision is null ? new DateOnly(2027, 3, 1) : vencimiento,
             soloConclusionAptitud: false, conclusion: null,
-            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime, subida);
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, validada ?? Ahora.UtcDateTime, subida);
     }
 
     /// <summary>
@@ -116,6 +116,36 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             autorizacion);
         return (await handler.Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None))
             .ToDictionary(f => f.TrabajadorId, f => f.Estado);
+    }
+
+    [Fact]
+    public async Task El_panel_y_Aptos_hoy_deniegan_la_entrada_hasta_reemitir()
+    {
+        _contratos.Credenciales = _credenciales;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _ana)] = "87654321X";
+        var anterior = Credencial(_ana);
+        var fila = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+        fila.AccesoHoy.Should().Be(EstadoAptitudInbound.NoApto);
+        (await AptosHoy(new AutorizacionInboundQuePermite()))[_ana].Should().Be(fila.AccesoHoy!.Value);
+        (fila.RequiereReemision, fila.FaltaValidarDocumento, fila.PuedeRegenerar, fila.PuedeRevocar).Should().Be((true, true, false, true));
+
+        anterior.Revocar(MotivoRevocacionCredencial.Otro, _usuario, Ahora.UtcDateTime);
+        var revocada = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+        (revocada.RequiereReemision, revocada.FaltaValidarDocumento, revocada.PuedeEmitir).Should().Be((false, true, false));
+    }
+
+    [Fact]
+    public async Task Solo_quien_puede_regenerar_recibe_el_aviso_de_reemision()
+    {
+        _contratos.Credenciales = _credenciales;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _ana)] = "87654321X";
+        Credencial(_ana);
+        var lectura = await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound));
+        var fila = lectura!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+        fila.AccesoHoy.Should().Be(EstadoAptitudInbound.NoApto);
+        (fila.RequiereReemision, fila.FaltaValidarDocumento).Should().Be((false, false));
     }
 
     [Theory]
@@ -258,6 +288,27 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         filas.Values.Should().OnlyContain(t => !t.PuedeRegenerar && !t.PuedeRevocar);
         (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound)))!.Trabajadores
             .Should().OnlyContain(t => !t.PuedeEmitir);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    public async Task El_panel_coteja_la_ultima_evidencia_aceptada_de_todos_los_contratos_que_sostienen_la_credencial(
+        int minutos, bool permiteRegenerar)
+    {
+        _contratos.Credenciales = _credenciales;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _ana)] = "87654321X";
+        Credencial(_ana);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _evidencias.Add(Evidencia(otro.Id, _ana, "Ana Pérez", documento: "87654321X", validada: Ahora.UtcDateTime.AddMinutes(minutos)));
+
+        var fila = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+        fila.RequiereReemision.Should().BeTrue();
+        fila.PuedeRegenerar.Should().Be(permiteRegenerar);
+        fila.FaltaValidarDocumento.Should().Be(!permiteRegenerar);
     }
 
     [Fact]

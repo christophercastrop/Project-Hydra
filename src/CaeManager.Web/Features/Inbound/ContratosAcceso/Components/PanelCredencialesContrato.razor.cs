@@ -58,6 +58,7 @@ public partial class PanelCredencialesContrato : IDisposable
         [CredencialAccesoErrores.NoEncontrada.Codigo] = "CredErrorNoEncontrada",
         [CredencialAccesoErrores.EstadoNoAdmite.Codigo] = "CredErrorEstadoNoAdmite",
         [CredencialAccesoErrores.Conflicto.Codigo] = "CredErrorConflicto",
+        [CredencialAccesoErrores.FaltaValidarDocumento.Codigo] = "CredFaltaValidarDocumento",
         [AutorizacionInboundErrores.SinCapacidad.Codigo] = "CredErrorSinPermiso",
     };
 

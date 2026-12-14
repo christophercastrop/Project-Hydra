@@ -26,7 +26,8 @@ public record CredencialResumenDto(
 
 /// <param name="TenantOrigenId">El Tenant TEC del Trabajador (procedencia, sin FK), el que piden los comandos de la credencial.</param>
 /// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato.</param>
-/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, una evidencia Aceptada en este contrato (de ella sale el nombre del diálogo) y un contrato que la sostiene en la Asignación de Cartera con su Centro sin baja lógica (A-4).</param>
+/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, evidencia Aceptada en este contrato y un contrato
+/// que la sostiene en la Asignación de Cartera con su Centro de Trabajo vigente. La evidencia elegida debe coincidir con la ficha del Trabajador.</param>
 /// <param name="AccesoHoy">
 /// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy
 /// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
@@ -34,12 +35,16 @@ public record CredencialResumenDto(
 /// </param>
 /// <param name="PuedeRegenerar">
 /// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y todos los contratos
-/// de acceso que la sostienen están en su Asignación de Cartera, con al menos uno de ellos con su Centro sin baja lógica (A-4).
+/// de acceso que la sostienen están en su Asignación de Cartera, con al menos un Centro de Trabajo vigente (A-4).
+/// La evidencia elegida debe coincidir con el documento de la ficha del Trabajador.
 /// </param>
-/// <param name="PuedeRevocar">Como <paramref name="PuedeRegenerar"/>, con la regla de revocar de <c>SujetoAcreditable.AccionesAsync</c>.</param>
+/// <param name="PuedeRevocar">Aplica la regla de revocación de <c>SujetoAcreditable.AccionesAsync</c> incluso si cambió el documento.</param>
+/// <param name="RequiereReemision">Solo se indica a quien tiene permiso para regenerar la credencial.</param>
+/// <param name="FaltaValidarDocumento">La emisión o regeneración requiere antes validar una evidencia con el documento actual.</param>
 public record TrabajadorCredencialDto(
     Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre, bool TieneDocumentoValidado, EstadoAptitudInbound? AccesoHoy,
-    CredencialResumenDto? Credencial, bool PuedeEmitir, bool PuedeRegenerar, bool PuedeRevocar);
+    CredencialResumenDto? Credencial, bool PuedeEmitir, bool PuedeRegenerar, bool PuedeRevocar,
+    bool RequiereReemision = false, bool FaltaValidarDocumento = false);
 
 /// <param name="PuedeGestionar">El actor tiene <see cref="CapacidadInbound.GestionarInbound"/>: emitir, regenerar y revocar.</param>
 public record CredencialesContratoDto(bool PuedeGestionar, DateTime LeidoEnUtc, IReadOnlyList<TrabajadorCredencialDto> Trabajadores);
@@ -172,10 +177,14 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     && aptitud.TryGetValue(g.Key.TrabajadorOrigenId, out var estado)
                     ? completa || estado == EstadoAptitudInbound.NoApto ? estado : EstadoAptitudInbound.Apto
                     : null;
+                var puedeEmitir = !emitida && tieneAceptada && accionesFila.Emitir;
+                var puedeRegenerar = emitida && accionesFila.Regenerar;
+                var faltaValidar = (puedeEmitir || puedeRegenerar) && accionesFila.FaltaValidarDocumento;
                 return new TrabajadorCredencialDto(
                     g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, tieneAceptada, accesoHoy,
-                    resumen, PuedeEmitir: !emitida && tieneAceptada && accionesFila.Emitir,
-                    PuedeRegenerar: emitida && accionesFila.Regenerar, PuedeRevocar: emitida && accionesFila.Revocar);
+                    resumen, PuedeEmitir: puedeEmitir && !faltaValidar, PuedeRegenerar: puedeRegenerar && !faltaValidar,
+                    PuedeRevocar: emitida && accionesFila.Revocar, RequiereReemision: puedeRegenerar && accionesFila.RequiereReemision,
+                    FaltaValidarDocumento: faltaValidar);
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)
             .ToList();

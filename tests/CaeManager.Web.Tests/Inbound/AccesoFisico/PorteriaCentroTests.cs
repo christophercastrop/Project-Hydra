@@ -227,8 +227,8 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "volver a emitir el carné")]
-    [InlineData("ca-ES", "tornar a emetre el carnet")]
+    [InlineData("es-ES", "hasta que coordinación regenere su credencial")]
+    [InlineData("ca-ES", "fins que coordinació regeneri la seva credencial")]
     public async Task Al_cambiar_el_documento_pide_reemitir_el_carne_y_solo_ofrece_la_salida(string cultura, string aviso)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -240,6 +240,7 @@ public class PorteriaCentroTests : BunitContext
             await LeerAsync(cut);
 
             cut.Find("[data-pieza=porteria-resultado]").TextContent.Should().Contain(aviso);
+            cut.FindAll("[data-pieza=porteria-resultado] [role=alert]").Should().BeEmpty();
             cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
             cut.FindAll("[data-accion=registrar-salida]").Should().ContainSingle();
         }

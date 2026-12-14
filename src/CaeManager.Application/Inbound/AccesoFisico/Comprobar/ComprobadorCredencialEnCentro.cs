@@ -154,30 +154,15 @@ internal sealed class ComprobadorCredencialEnCentro(
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
             && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
-        // La participación que ampara la entrada (parte 2c2): la misma que acaba de dar la aptitud.
+        if (aptitud?.RequiereReemision == true)
+            return new CredencialComprobada(credencial, fechaMaxima, null, null, RequiereReemision: true);
+
+        // La Participación que ampara la entrada es la misma que acaba de dar la aptitud.
         var participacionId = aptitud is null
             ? null
             : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
 
-        // El cotejo individual ya denegó el paso. La diferencia con la lista de asignaciones para regenerar solo
-        // explica el motivo y nunca autoriza la entrada. No se lee el documento actual del otro Tenant propietario.
-        // Solo la consulta de pantalla aporta el estado del Centro. Los comandos no necesitan este diagnóstico.
-        var reemitir = centroDeBaja == false && aptitud is null && evaluacion.ContratosPorId.Count != 0
-            && await RequiereReemisionAsync(credencial, centroId, evaluacion, cancellationToken);
-        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId, RequiereReemision: reemitir);
-    }
-
-    private async Task<bool> RequiereReemisionAsync(
-        CredencialAcceso credencial, Guid centroId, EvaluacionAptitudCentro evaluacion, CancellationToken cancellationToken)
-    {
-        var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
-            credencial.TenantOrigenId, null, credencial.TrabajadorOrigenId, cancellationToken);
-        if (!asignaciones.Any(a => a.CentroId == centroId && evaluacion.ContratosPorId.ContainsKey(a.ContratoAccesoId)))
-            return false;
-
-        var cotejadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
-            credencial.TenantOrigenId, centroId, credencial.TrabajadorOrigenId, cancellationToken);
-        return cotejadas.Count == 0;
+        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId);
     }
 
     private static DateOnly FechaMaximaEn(CredencialVerificada verificada, Guid centroId) =>

@@ -2,8 +2,10 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
@@ -78,20 +80,44 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     /// </summary>
     public int LecturasFueraDeInstantanea { get; private set; }
 
-    public Guid? TrabajadorConDocumentoCorregido { get; set; }
+    public Dictionary<(Guid TenantTec, Guid Trabajador), string> DocumentosActuales { get; } = [];
+    public IReadOnlyList<CredencialAcceso> Credenciales { get; set; } = [];
+    public IReadOnlyList<EvidenciaInbound> Evidencias { get; set; } = [];
+    public List<Guid> EvidenciasCotejadasAlGuardar { get; } = [];
 
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
-        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null)
     {
-        AnotarLectura();
+        if (evidenciaParaEmitir is { } id)
+            EvidenciasCotejadasAlGuardar.Add(id);
+        else
+            AnotarLectura();
         AlLeerAsignaciones?.Invoke(tenantTecId);
         TenantsTecConsultados.Add(tenantTecId);
-        if (centroId != null && trabajadorId != null && trabajadorId == TrabajadorConDocumentoCorregido)
-            return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>([]);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))
-            .Select(a => new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId)).ToList());
+            .Select(a =>
+            {
+                var fila = new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId);
+                if ((!cotejarIdentidad && evidenciaParaEmitir is null)
+                    || !DocumentosActuales.TryGetValue((tenantTecId, a.TrabajadorId), out var documento))
+                    return fila;
+
+                bool Coincide(string? valor) => ValidadorIdentificacion.Normalizar(valor) == ValidadorIdentificacion.Normalizar(documento);
+                var emitida = Credenciales.SingleOrDefault(c => c.TenantOrigenId == tenantTecId && c.TrabajadorOrigenId == a.TrabajadorId
+                    && c.Estado == EstadoCredencialAcceso.Emitida && !c.EstaEliminado);
+                var evidencia = Evidencias.Where(e => e.TenantOrigenId == tenantTecId && e.TrabajadorOrigenId == a.TrabajadorId
+                        && e.ContratoAccesoId == a.ContratoAccesoId && e.Estado == EstadoEvidenciaInbound.Aceptada && !e.EstaEliminado
+                        && (evidenciaParaEmitir is null || e.Id == evidenciaParaEmitir))
+                    .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault();
+                return fila with
+                {
+                    RequiereReemision = emitida is not null && !Coincide(emitida.SujetoDocumentoIdentidad),
+                    FaltaValidarDocumento = !Coincide(evidencia?.SujetoDocumentoIdentidad)
+                };
+            }).ToList());
     }
 
     /// <summary>

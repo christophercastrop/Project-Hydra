@@ -48,6 +48,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 {
     private const string Funcion = "public.app_inbound_tec_credenciales()";
     private const string FuncionAsignacionesTce = "public.app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid)";
+    private const string FuncionCotejo = "public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid)";
     private const string HuellaFicticia = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     private static readonly DateTime Antes = new(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc);
@@ -188,16 +189,17 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
-    private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null)
+    private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null, bool cotejar = false)
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
-        return await LeerAsignaciones(transaccion, tenantFirmado, centro);
+        return await LeerAsignaciones(transaccion, tenantFirmado, centro, cotejar);
     }
 
     private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(
-        NpgsqlTransaction transaccion, Guid tenantFirmado, Guid? centro = null)
+        NpgsqlTransaction transaccion, Guid tenantFirmado, Guid? centro = null, bool cotejar = false,
+        bool todosLosTrabajadores = false, Guid? evidenciaParaEmitir = null)
     {
         var conexion = transaccion.Connection!;
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantFirmado, tenantOrigenId: tenantFirmado,
@@ -206,7 +208,40 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         await using var contexto = new CaeManagerDbContext(
             new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
         await contexto.Database.UseTransactionAsync(transaccion);
-        return await ((IContratosAccesoQueryContext)contexto).ListarAsignacionesConfirmadasAsync(_tec.Id, centro, _conCarne, default);
+        return await ((IContratosAccesoQueryContext)contexto).ListarAsignacionesConfirmadasAsync(
+            _tec.Id, centro, todosLosTrabajadores ? null : _conCarne, default, cotejar, evidenciaParaEmitir);
+    }
+
+    [Fact]
+    public async Task El_cotejo_de_todo_el_Centro_en_solo_lectura_conserva_incluso_al_Trabajador_sin_evidencia()
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var lectura = await conexion.BeginTransactionAsync();
+        await using (var comando = new NpgsqlCommand("SET TRANSACTION READ ONLY", conexion, lectura))
+            await comando.ExecuteNonQueryAsync();
+
+        var filas = await LeerAsignaciones(lectura, _tce.Id, _centroSinFin, cotejar: true, todosLosTrabajadores: true);
+        filas.Select(a => a.TrabajadorId).Should().BeEquivalentTo([_conCarne, _revocado, _reemitido, _credencialEliminada, _sinEvidencia]);
+        filas.Should().OnlyContain(a => a.CentroId == _centroSinFin && a.ContratoAccesoId == _contratoSinFin && !a.RequiereReemision);
+        filas.Single(a => !a.FaltaValidarDocumento).TrabajadorId.Should().Be(_conCarne);
+    }
+
+    [Fact]
+    public async Task Al_emitir_solo_se_devuelve_la_asignacion_de_la_evidencia_indicada()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var evidencias = await contexto.EvidenciasInbound.Where(e => e.ContratoAccesoId == _contratoSinFin).ToListAsync();
+        var propia = evidencias.Single(e => e.TrabajadorOrigenId == _conCarne).Id;
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var escritura = await conexion.BeginTransactionAsync();
+
+        (await LeerAsignaciones(escritura, _tce.Id, evidenciaParaEmitir: propia)).Should()
+            .Equal([new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin)]);
+        (await LeerAsignaciones(escritura, _tce.Id, _centroConFin, evidenciaParaEmitir: propia)).Should().BeEmpty();
+        foreach (var id in evidencias.Where(e => e.Id != propia).Select(e => e.Id).Append(Guid.NewGuid()))
+            (await LeerAsignaciones(escritura, _tce.Id, evidenciaParaEmitir: id)).Should().BeEmpty();
     }
 
     // Altera el escenario con el rol de migraciones (sin RLS), como ConfirmacionAsignacionesDePrueba: la lectura bajo runtime
@@ -226,6 +261,25 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     {
         var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
         var asignacionConFin = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
+        async Task<bool> HayCotejoAsync(Guid centro)
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var transaccion = await conexion.BeginTransactionAsync();
+            await ContextoRlsDePruebas.FijarAsync(conexion, _tce.Id, _tce.Id, _gestorTce, local: true, transaccion: transaccion);
+            await using var comando = new NpgsqlCommand(
+                "SELECT * FROM public.app_inbound_tce_coteja_identidad(@tec, @centro, @trabajador, NULL)", conexion, transaccion);
+            comando.Parameters.AddWithValue("tec", _tec.Id);
+            comando.Parameters.AddWithValue("centro", centro);
+            comando.Parameters.AddWithValue("trabajador", _conCarne);
+            await using var lector = await comando.ExecuteReaderAsync();
+            lector.FieldCount.Should().Be(5);
+            Enumerable.Range(0, lector.FieldCount).Select(lector.GetFieldType).Should()
+                .Equal(typeof(Guid), typeof(Guid), typeof(Guid), typeof(bool), typeof(bool));
+            return await lector.ReadAsync();
+        }
+
+        (await HayCotejoAsync(_centroSinFin)).Should().BeTrue();
         (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin]);
 
         // Sin participación vigente del Tenant TEC (aquí, eliminada; el trigger de salida irreversible no deja volver de
@@ -235,6 +289,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             _contratoSinFin);
         (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionConFin],
             "una asignación Confirmada no basta si el Tenant TEC ya no participa en el contrato de acceso");
+        (await HayCotejoAsync(_centroSinFin)).Should().BeFalse();
+        (await HayCotejoAsync(Guid.NewGuid())).Should().BeFalse();
 
         await AlterarComoPropietarioAsync(
             """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = false WHERE "ContratoAccesoId" = @contrato""",
@@ -246,6 +302,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             """UPDATE public."ProductosContratados" SET "EstaEliminado" = true WHERE "TenantId" = @tce AND "Linea" = 'Inbound'""",
             _contratoSinFin);
         (await LeerAsignaciones(_tce.Id)).Should().BeEmpty("sin la línea Inbound vigente del Tenant TCE no se lee nada, sin error");
+        (await HayCotejoAsync(_centroSinFin)).Should().BeFalse();
     }
 
     // Sustituye al test de la #391 que fijaba que la lectura del Tenant TCE daba el contrato Finalizado hasta su cierre real,
@@ -418,6 +475,9 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     [InlineData("00000020C", "0.000.020-c")]
     [InlineData("X1234567L", "x-1234567-l")]
     [InlineData("AB123456", "ab-123456")]
+    [InlineData("12345678Z", "12345678\u00a0Z")]
+    [InlineData("12345678Z", "12345678\u2007Z")]
+    [InlineData("12345678Z", "12345678\u202fZ")]
     public async Task Corregir_el_nombre_conserva_el_carne_y_cambiar_el_documento_exige_reemitir_en_ambos_Centros(
         string documento, string enCredencial)
     {
@@ -429,13 +489,13 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         trabajador.Actualizar("María", "Pérez", null, null, null, null);
         await contexto.SaveChangesAsync();
         (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => f.Disponible && f.Serie == 1);
-        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().ContainSingle();
+        (await LeerAsignaciones(_tce.Id, _centroConFin, cotejar: true)).Single().RequiereReemision.Should().BeFalse();
 
         trabajador.CorregirDocumentoIdentidad(documento);
         await contexto.SaveChangesAsync();
         (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => !f.Disponible && f.Serie == null && f.VigenteHasta == null);
-        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().BeEmpty();
-        (await LeerAsignaciones(_tce.Id, _centroSinFin)).Should().BeEmpty();
+        (await LeerAsignaciones(_tce.Id, _centroConFin, cotejar: true)).Single().RequiereReemision.Should().BeTrue();
+        (await LeerAsignaciones(_tce.Id, _centroSinFin, cotejar: true)).Single().RequiereReemision.Should().BeTrue();
         (await LeerAsignaciones(_tce.Id)).Should().HaveCount(2, "la regeneración sigue viendo los dos contratos");
 
         await using var destino = Contexto(_tce.Id);
@@ -443,8 +503,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         credencial.Regenerar("María Pérez", enCredencial, _gestorTce, Despues);
         await destino.SaveChangesAsync();
         (await CompartidaAsync()).Should().HaveCount(2).And.OnlyContain(f => f.Disponible && f.Serie == 2);
-        (await LeerAsignaciones(_tce.Id, _centroSinFin)).Should().ContainSingle();
-        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().ContainSingle();
+        (await LeerAsignaciones(_tce.Id, cotejar: true)).Should().HaveCount(2).And.OnlyContain(a => !a.RequiereReemision);
     }
 
     [Fact]
@@ -609,6 +668,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("SELECT * FROM " + Funcion, false)]
     [InlineData("SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, NULL, NULL)", true)]
+    [InlineData("SELECT * FROM public.app_inbound_tce_coteja_identidad(@tec, NULL, NULL, NULL)", true)]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string consulta, bool esLecturaTce)
     {
         var tenant = esLecturaTce ? _tce.Id : _tec.Id;
@@ -746,7 +806,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         await conexion.OpenAsync();
         var identidad = new ContrastaIdentidadCredencialAcceso();
         var vigente = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
-        var cotejo = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
+        var asignaciones = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
+        var cotejo = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionCotejo));
         var volver = Assert.IsType<SqlOperation>(identidad.DownOperations.Last());
         volver.Sql.Should().Be(up.Sql, "el Down de identidad recupera la última definición del carné");
         foreach (var operacion in identidad.DownOperations.OfType<SqlOperation>())
@@ -754,9 +815,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             await using var comando = new NpgsqlCommand(operacion.Sql, conexion);
             await comando.ExecuteNonQueryAsync();
         }
-        var sinCotejo = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
-        sinCotejo.PropietarioYPermisos.Should().Be(cotejo.PropietarioYPermisos);
-        sinCotejo.Definicion.Should().NotBe(cotejo.Definicion);
+        (await FuncionEnCatalogoAsync(conexion, null, FuncionCotejo)).Should().BeNull();
+        (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(asignaciones);
         var aplicada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         aplicada.PropietarioYPermisos.Should().Be(vigente.PropietarioYPermisos);
         aplicada.Definicion.Should().Contain(filtro);
@@ -780,7 +840,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             await comando.ExecuteNonQueryAsync();
         }
         (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(vigente);
-        (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(cotejo);
+        (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(asignaciones);
+        (await FuncionEnCatalogoAsync(conexion, null, FuncionCotejo)).Should().Be(cotejo);
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().ContainSingle().Which.CentroId.Should().Be(_centroConFin);
     }
 

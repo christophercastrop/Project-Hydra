@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -140,7 +141,9 @@ public partial class ComprobarCredencialTests
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
         var token = Token();
         (await Entrar(token)).EsExitoso.Should().BeTrue();
-        _contratos.TrabajadorConDocumentoCorregido = _trabajador;
+        _contratos.Credenciales = _credenciales.Filas;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
 
         var dto = await ComprobarOk(token);
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
@@ -318,6 +321,23 @@ public partial class ComprobarCredencialTests
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         dto.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Porteria_muestra_el_rechazo_del_segundo_contrato_con_la_identidad_acreditada_en_el_primero()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(Token());
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.EmpresaContratistaId.Should().Be(otro.EmpresaContratistaId);
+        dto.RequisitosPendientes.Should().Contain(p => p.Estado == EstadoRequisitoPendiente.Rechazado);
     }
 
     [Fact]

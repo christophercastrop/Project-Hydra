@@ -70,7 +70,7 @@
     <value>Credencial no vàlida</value>
   </data>
   <data name="ReemitirCarne" xml:space="preserve">
-    <value>El document d’identitat ha canviat. Cal tornar a emetre el carnet abans d’entrar.</value>
+    <value>El document d’identitat del Treballador ha canviat. No pot entrar fins que coordinació regeneri la seva credencial.</value>
   </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>

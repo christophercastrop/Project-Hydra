@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261213240000_ContrastaIdentidadCredencialAcceso")]
+    [Migration("20261214000000_ContrastaIdentidadCredencialAcceso")]
     partial class ContrastaIdentidadCredencialAcceso
     {
         /// <inheritdoc />

@@ -88,6 +88,10 @@ else
                                 @if (fila.Credencial is { Estado: EstadoCredencialAcceso.Emitida } emitida)
                                 {
                                     <span class="inbound-secundario">@Textos["CredEmitidaSerie", emitida.Serie]</span>
+                                    @if (fila.RequiereReemision)
+                                    {
+                                        <span class="inbound-secundario">@Textos["CredRequiereReemision"]</span>
+                                    }
                                 }
                                 else
                                 {
@@ -100,10 +104,14 @@ else
                                     {
                                         <span class="inbound-secundario">@Textos["CredSinDocumentos"]</span>
                                     }
-                                    else if (_datos.PuedeGestionar && !fila.PuedeEmitir)
+                                    else if (_datos.PuedeGestionar && !fila.PuedeEmitir && !fila.FaltaValidarDocumento)
                                     {
                                         <span class="inbound-secundario">@Textos["CredSinAsignacionVigente"]</span>
                                     }
+                                }
+                                @if (fila.FaltaValidarDocumento)
+                                {
+                                    <span class="inbound-secundario">@Textos["CredFaltaValidarDocumento"]</span>
                                 }
                             </td>
                             @if (_datos.PuedeGestionar)
@@ -118,6 +126,10 @@ else
                                                 @if (fila.PuedeRegenerar)
                                                 {
                                                     <ItemMenuAccion OnClick="() => AbrirRegenerar(fila)">@Textos["CredRegenerar"]</ItemMenuAccion>
+                                                }
+                                                else if (fila.FaltaValidarDocumento)
+                                                {
+                                                    <ItemMenuAccion>@Textos["CredRegenerar"]</ItemMenuAccion>
                                                 }
                                                 @if (fila.PuedeRevocar)
                                                 {
@@ -208,7 +220,7 @@ else
         </ChildContent>
         <Pie>
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enProgreso" OnClick="() => CerrarDialogo(false)">@Textos["BotonCancelar"]</Boton>
-            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" OnClick="RegenerarAsync">@Textos["CredRegenerar"]</Boton>
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" Deshabilitado="@(FilaDe(sujeto)?.FaltaValidarDocumento == true)" OnClick="RegenerarAsync">@Textos["CredRegenerar"]</Boton>
         </Pie>
     </Modal>
 

@@ -60,7 +60,7 @@ public enum SujetoDelRequisitoInbound
 /// <param name="TrabajadorId">El Trabajador en el Tenant de la Empresa contratista (sin FK), tal como lo copió la evidencia.</param>
 /// <param name="Requisito">
 /// Con <see cref="EstadoAptitudInbound.NoApto"/> y <see cref="EstadoAptitudInbound.EnTolerancia"/>, el requisito que bloquea o
-/// que está en tolerancia; nulo con <see cref="EstadoAptitudInbound.Apto"/>.
+/// que está en tolerancia; nulo con <see cref="EstadoAptitudInbound.Apto"/> o si solo bloquea la discrepancia del documento de identidad de la credencial.
 /// </param>
 /// <param name="FechaVencimiento">
 /// El vencimiento del requisito citado; con <see cref="EstadoAptitudInbound.Apto"/>, el próximo vencimiento de lo que bloquea.

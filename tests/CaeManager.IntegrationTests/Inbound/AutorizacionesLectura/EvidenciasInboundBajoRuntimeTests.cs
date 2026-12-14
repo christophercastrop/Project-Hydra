@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -1194,8 +1195,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.CountAsync()).Should().Be(cambio == "sin cambios" ? 1 : 0);
     }
 
-    [Fact]
-    public async Task Corregir_el_DNI_permite_salir_pero_solo_se_vuelve_a_entrar_con_la_serie_regenerada()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Corregir_el_DNI_permite_salir_pero_solo_se_vuelve_a_entrar_con_la_nueva_serie(bool revocar)
     {
         var (_, portero, anterior) = await PrepararEntradaAutorizadaAsync();
         var centro = _contrato.CentroId;
@@ -1229,11 +1232,52 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await salir.Handle(new("token", centro, Guid.NewGuid()), default)).EsExitoso.Should().BeTrue();
         (await EntrarAsync(porteria, portero, anterior)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
 
-        await RegistrarAsync(_aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto);
         await using var gestion = Contexto(_lector.Id, _usuarioLector);
-        (await RegenerarAsync(gestion, anterior, gestion)).Valor.Should().Be(2);
-        var actual = await gestion.CredencialesAcceso.AsNoTracking().SingleAsync();
-        actual.SujetoDocumentoIdentidad.Should().Be("87654321X");
+        var evaluador = new EvaluadorAptitudInbound(gestion, gestion, gestion, gestion, Alcance());
+        var lista = (await evaluador.EvaluarAsync(centro, null, default)).Trabajadores.Single(t => t.Dto.TrabajadorId == _ana);
+        var individual = (await evaluador.EvaluarAsync(centro, _ana, default)).Trabajadores.Single();
+        individual.Dto.Should().BeEquivalentTo(lista.Dto);
+        individual.RequiereReemision.Should().BeTrue();
+        lista.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        lista.RequiereReemision.Should().BeTrue();
+
+        var gestorCae = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, _lector.Id, papel: PapelActivo.TenantDeOrigen);
+        var permiso = new AutorizacionInbound(gestorCae);
+        var repositorio = new CredencialAccesoRepository(gestion);
+        var invalidador = new InvalidadorAlcanceInerte();
+        var panel = new ObtenerCredencialesContratoAccesoQueryHandler(gestion, gestion, gestion, gestion,
+            repositorio, Alcance(), invalidador, TimeProvider.System, permiso);
+        async Task<TrabajadorCredencialDto> FilaAsync() =>
+            (await panel.Handle(new(_contrato.Id), default))!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+
+        var fila = await FilaAsync();
+        fila.AccesoHoy.Should().Be(lista.Dto.Estado);
+        (fila.RequiereReemision, fila.FaltaValidarDocumento, fila.PuedeRegenerar, fila.PuedeRevocar).Should().Be((true, true, false, true));
+        (await RegenerarAsync(gestion, anterior, gestion)).Error.Should().Be(CredencialAccesoErrores.FaltaValidarDocumento);
+        var emitir = new EmitirCredencialCommandHandler(repositorio, gestion, gestion, Alcance(), invalidador,
+            gestorCae, gestion, gestion, TimeProvider.System, permiso);
+        if (revocar)
+        {
+            var revocacion = new RevocarCredencialCommandHandler(repositorio, gestion, gestion, Alcance(), invalidador,
+                gestorCae, gestion, gestion, TimeProvider.System, permiso);
+            (await revocacion.Handle(new(anterior.Id, MotivoRevocacionCredencial.Otro, anterior.Version), default)).EsExitoso.Should().BeTrue();
+            fila = await FilaAsync();
+            (fila.PuedeEmitir, fila.FaltaValidarDocumento).Should().Be((false, true));
+            (await emitir.Handle(new(_contratista.Id, _ana), default)).Error.Should().Be(CredencialAccesoErrores.FaltaValidarDocumento);
+        }
+
+        await RegistrarAsync(_aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto);
+        fila = await FilaAsync();
+        (fila.FaltaValidarDocumento, fila.PuedeEmitir, fila.PuedeRegenerar).Should().Be((false, revocar, !revocar));
+        fila.RequiereReemision.Should().Be(!revocar, "validar la evidencia no cambia la credencial emitida");
+        if (revocar)
+            (await emitir.Handle(new(_contratista.Id, _ana), default)).EsExitoso.Should().BeTrue();
+        else
+            (await RegenerarAsync(gestion, anterior, gestion)).Valor.Should().Be(2);
+
+        var actual = await gestion.CredencialesAcceso.AsNoTracking().SingleAsync(c => c.Estado == EstadoCredencialAcceso.Emitida);
+        (actual.SujetoDocumentoIdentidad, actual.Serie).Should().Be(("87654321X", 2));
+        (await FilaAsync()).AccesoHoy.Should().Be(EstadoAptitudInbound.Apto);
         (await EntrarAsync(porteria, portero, anterior)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
         (await EntrarAsync(porteria, portero, actual)).EsExitoso.Should().BeTrue();
     }

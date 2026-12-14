@@ -644,6 +644,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
+            ["app_inbound_tce_coteja_identidad"] = "p_tec uuid, p_centro uuid, p_trabajador uuid, p_evidencia uuid",
             ["app_inbound_tce_trabajador_asignado"] = "p_contrato uuid, p_trabajador uuid",
             // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la reserva del testigo y la
             // lectura de asignaciones que solo entrega filas contra una reserva confirmada del mismo actor y contrato. Su
@@ -697,6 +698,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "toda función app_inbound_* se clasifica aquí, en publicas, sinConsumidor, publicasSinGrantTodavia o auxiliares, " +
             "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
             "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
+        funciones["app_inbound_tce_coteja_identidad"].Propietario
+            .Should().Be(funciones["app_inbound_tce_asignaciones_confirmadas"].Propietario);
         funciones["app_inbound_tce_asignaciones_pendientes"].Propietario
             .Should().Be(funciones["app_inbound_tce_asignaciones_del_contrato_v2"].Propietario);
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
@@ -799,6 +802,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_tce_coteja_identidad(uuid,uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_coteja_identidad(NULL, NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_del_contrato(uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato(NULL)")]
     [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]
     [InlineData("app_inbound_tce_tenants_tec_con_lectura()", "SELECT * FROM public.app_inbound_tce_tenants_tec_con_lectura()")]

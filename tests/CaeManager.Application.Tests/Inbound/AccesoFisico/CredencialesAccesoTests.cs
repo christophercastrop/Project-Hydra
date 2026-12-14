@@ -107,6 +107,26 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task Con_la_evidencia_anterior_no_se_regenera_ni_se_emite_tras_revocar()
+    {
+        var anterior = await EmitidaAsync();
+        _contratos.Evidencias = _evidencias;
+        _contratos.Credenciales = _repositorio.Credenciales;
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+
+        (await Regenerar().Handle(new(anterior.Id, anterior.Version), default)).Error.Should().Be(CredencialAccesoErrores.FaltaValidarDocumento);
+        anterior.Serie.Should().Be(1);
+        (await Revocar().Handle(new(anterior.Id, MotivoRevocacionCredencial.Otro, anterior.Version), default)).EsExitoso.Should().BeTrue();
+        (await Emitir().Handle(ComandoEmitir(), default)).Error.Should().Be(CredencialAccesoErrores.FaltaValidarDocumento);
+        _repositorio.Credenciales.Should().ContainSingle();
+
+        _evidencias.Clear();
+        _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez", "87654321\u00a0X"));
+        (await EmitidaAsync()).Serie.Should().Be(2);
+        _contratos.EvidenciasCotejadasAlGuardar.Last().Should().Be(_evidencias.Single().Id);
+    }
+
+    [Fact]
     public async Task Emitir_crea_la_credencial_serie_uno_con_la_instantanea_de_la_evidencia_y_quien_la_emite()
     {
         var resultado = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
@@ -707,8 +727,8 @@ public class CredencialesAccesoTests
             .EsExitoso.Should().BeTrue();
 
         _contratos.InstantaneasAbiertas.Should().BeGreaterThan(antesDeRevocar, "revocar decide dentro de una instantánea");
-        _contratos.LecturasFueraDeInstantanea.Should().Be(0,
-            "ninguna lectura de asignaciones, contratos o evidencias queda fuera de la foto, tampoco la última de evidencia de emitir y regenerar");
+        _contratos.LecturasFueraDeInstantanea.Should().Be(0, "la selección de contratos, asignaciones y evidencias comparte la foto");
+        _contratos.EvidenciasCotejadasAlGuardar.Should().Equal(_evidencias.Single().Id, _evidencias.Single().Id);
     }
 
     /// <summary>
