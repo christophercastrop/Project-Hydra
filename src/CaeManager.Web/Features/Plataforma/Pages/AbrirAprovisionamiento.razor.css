@@ -1,0 +1,18 @@
+.apertura,
+.apertura form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.apertura form {
+    margin-top: var(--space-4);
+}
+
+.apertura ::deep .tarjeta {
+    max-width: 46rem;
+}
+
+.apertura form ::deep button {
+    align-self: flex-start;
+}

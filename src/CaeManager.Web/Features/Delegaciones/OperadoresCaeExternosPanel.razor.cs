@@ -48,11 +48,7 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
     private string EnlaceDeAutorizacion(OperadorCaeExternoDto operador) =>
         Navegacion.ToAbsoluteUri($"delegaciones?autorizar={operador.TenantId}").ToString();
 
-    /// <summary>
-    /// Lo que dura el token de activación (<c>DataProtectionTokenProviderOptions.TokenLifespan</c>,
-    /// fijado en <c>InfrastructureServiceCollectionExtensions</c>). El mismo valor que anuncia /usuarios.
-    /// </summary>
-    private const int MinutosCaducidadActivacion = 60;
+    private const int MinutosCaducidadActivacion = CaeManager.Web.Services.EnlacesPublicos.MinutosCaducidadActivacion;
 
     /// <summary>
     /// El alta recién hecha y el enlace con el que su primer Administrador establece la contraseña.

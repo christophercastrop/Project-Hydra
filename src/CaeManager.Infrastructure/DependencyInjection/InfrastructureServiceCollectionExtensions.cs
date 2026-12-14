@@ -218,9 +218,8 @@ public static class InfrastructureServiceCollectionExtensions
         // cambiar el texto y cambiar la vigencia, lo correcto es que el sistema
         // haga lo que dice, no que diga lo que hace.
         //
-        // Si se cambia aquí, hay que cambiarlo también en las dos constantes
-        // que lo anuncian al usuario: OlvideContrasena.MinutosCaducidad y
-        // Usuarios.MinutosCaducidadActivacion.
+        // Si cambia la vigencia, actualizar también OlvideContrasena.MinutosCaducidad,
+        // Usuarios.MinutosCaducidadActivacion y EnlacesPublicos.MinutosCaducidadActivacion.
         services.Configure<DataProtectionTokenProviderOptions>(
             opciones => opciones.TokenLifespan = TimeSpan.FromMinutes(60));
 
@@ -716,6 +715,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Operaciones.IOperacionesQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Tenants.IEncargosAdministracionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Plataforma.IPlataformaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         // Revalida contra la base la sesión privilegiada que el token nombre —
         // sesión abierta y en ventana, concesión vigente, tenant en alcance —
         // y la memoiza por petición. Scoped y no singleton porque su respuesta

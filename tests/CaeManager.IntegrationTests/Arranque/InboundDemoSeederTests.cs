@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -20,6 +21,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -121,6 +123,27 @@ public sealed class InboundDemoSeederFixture : IAsyncLifetime
 
 public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFixture<InboundDemoSeederFixture>
 {
+    [Fact]
+    public async Task El_Tenant_TEC_recibe_la_razon_social_de_la_Empresa_propia_del_Tenant_TCE()
+    {
+        var tceId = (await IdsAsync(InboundDemoSeeder.NombreTenantTce)).Single();
+        await ComprobarNombreTceDesdeMoncayoAsync(fixture.Arnes, tceId, "Logística Delta Sur S.A.");
+    }
+
+    internal static async Task ComprobarNombreTceDesdeMoncayoAsync(ArnesDeArranqueRuntime arnes, Guid tceId, string esperado)
+    {
+        await using var db = arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        var tecId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
+        var usuarioId = await db.Users.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tecId && u.Email == InboundDemoSeeder.EmailUsuarioMoncayo).Select(u => u.Id).SingleAsync();
+        var usuario = new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tecId, papel: PapelActivo.TenantDeOrigen);
+        await using var tec = ContextoConUsuario(arnes, tecId, usuario);
+
+        var contratos = await new LectorContratosVinculadosTecEnBase(tec).ContratosVinculadosAsync();
+
+        contratos.Should().NotBeEmpty().And.OnlyContain(c => c.TenantTceId == tceId && c.NombreTce == esperado);
+    }
+
     [Fact]
     public async Task El_Tenant_TCE_tiene_un_contrato_de_acceso_en_cada_estado()
     {
@@ -245,8 +268,7 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     /// <summary>
     /// DN-1 en la demo (2026-12-05, opción 1, punto 2): los tres Tenants TEC tienen declarado el CIF del Tenant propietario,
     /// que es el determinista de la siembra (<see cref="InboundDemoSeeder.CifDeTec"/> con su índice), y ningún otro Tenant de
-    /// la siembra lo tiene, tampoco el Tenant TCE. No se compara con el CIF de la Empresa propia en vivo: el Tenant TEC puede
-    /// reescribirlo (B-07) y no es la fuente del CIF del Tenant propietario.
+    /// la siembra lo tiene, tampoco el Tenant TCE. Al declararlo debe coincidir con la única Empresa propia viva.
     /// </summary>
     [Fact]
     public async Task Solo_los_tres_Tenants_TEC_tienen_CIF_del_Tenant_propietario_y_es_el_determinista_de_la_siembra()
@@ -259,6 +281,8 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         declarados.Select(d => d.Nombre).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
         foreach (var declarado in declarados)
         {
+            var propia = await EnTenantAsync(declarado.Nombre, db => db.Empresas.Where(e => e.EsPropia).Select(e => e.Cif).SingleAsync());
+            declarado.Cif.Should().Be(propia);
             var indice = InboundDemoSeeder.TenantsTec.Single(t => t.NombreTenant == declarado.Nombre).Indice;
             declarado.Cif.Should().Be(
                 CaeManager.Domain.Common.ValidadorIdentificacion.Normalizar(InboundDemoSeeder.CifDeTec(indice)), declarado.Nombre);
@@ -348,7 +372,7 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
 
         var tecId = (await IdsAsync(InboundDemoSeeder.NombreTenantMoncayo)).Single();
         var administrador = new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tecId, papel: PapelActivo.TenantDeOrigen);
-        await using (var tec = ContextoConUsuario(tecId, administrador))
+        await using (var tec = ContextoConUsuario(fixture.Arnes, tecId, administrador))
         {
             var autorizacion = new AutorizacionInbound(administrador);
             var menu = new TieneContratoAccesoVinculadoQueryHandler(new LectorContratosVinculadosTecEnBase(tec), autorizacion, tec);
@@ -366,7 +390,7 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
 
         var gestora = new CurrentUserServiceFalso(await UsuarioIdAsync(InboundDemoSeeder.EmailGestoraTce),
             Roles.GestorCae, tceId, papel: PapelActivo.TenantDeOrigen);
-        await using (var tce = ContextoConUsuario(tceId, gestora))
+        await using (var tce = ContextoConUsuario(fixture.Arnes, tceId, gestora))
         {
             var lector = new LectorDocumentosInboundEnBase(tce);
             var documentos = await lector.DocumentosAutorizadosAsync(activo.Id);
@@ -549,15 +573,15 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     }
 
     // Las funciones de lectura requieren una sesión firmada con usuario. El arranque ordinario carece de ella.
-    private CaeManagerDbContext ContextoConUsuario(Guid tenantId, CurrentUserServiceFalso usuario)
+    private static CaeManagerDbContext ContextoConUsuario(ArnesDeArranqueRuntime arnes, Guid tenantId, CurrentUserServiceFalso usuario)
     {
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
-            BaseDatosPostgresDePruebas.CadenaComoRuntime(fixture.Arnes.CadenaPropietario),
+            BaseDatosPostgresDePruebas.CadenaComoRuntime(arnes.CadenaPropietario),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         opciones.AddInterceptors(
             new TenantSelladoInterceptor(tenant),
-            new TenantRlsConnectionInterceptor(tenant, fixture.Arnes.Servicios.GetRequiredService<IClienteActivoSeleccionado>(),
+            new TenantRlsConnectionInterceptor(tenant, arnes.Servicios.GetRequiredService<IClienteActivoSeleccionado>(),
                 usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls),
             new ConcurrenciaOptimistaInterceptor());
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
@@ -666,6 +690,7 @@ public sealed class InboundDemoSeederMarcadorTests : IAsyncLifetime
         (await lectura.Users.IgnoreQueryFilters().CountAsync(u => u.Email!.EndsWith(".inbound@caemanager.local")))
             .Should().Be(0, "la siembra se niega antes de crear ninguna cuenta");
         (await lectura.ProductosContratados.IgnoreQueryFilters().CountAsync(p => p.TenantId == ajeno.Id)).Should().Be(0);
+        (await lectura.Empresas.IgnoreQueryFilters().CountAsync(e => e.TenantId == ajeno.Id)).Should().Be(0);
         (await lectura.Tenants.CountAsync(t => InboundDemoSeeder.NombresTenants.Contains(t.Nombre))).Should().Be(1,
             "ni siquiera aprovisiona los Tenants TEC");
 
@@ -739,13 +764,13 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
 
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
 
-    private async Task SembrarAsync(CancellationToken cancellationToken = default)
+    private async Task SembrarAsync(CancellationToken cancellationToken = default, ILogger? logger = null)
     {
         using var ambito = _arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;
         await InboundDemoSeeder.SeedAsync(
             sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-            sp.GetRequiredService<IUserStore<ApplicationUser>>(), _almacen, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance,
+            sp.GetRequiredService<IUserStore<ApplicationUser>>(), _almacen, _configuracion, EntornoDePrueba.Desarrollo, logger ?? NullLogger.Instance,
             cancellationToken);
     }
 
@@ -753,6 +778,96 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
     {
         await using var bootstrap = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         return await bootstrap.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
+    }
+
+    private async Task<Guid> SembrarComoEnLaVersionAntiguaAsync()
+    {
+        await SembrarAsync();
+        await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        var tceId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantTce).Select(t => t.Id).SingleAsync();
+        using var ambito = AmbitoTenantExplicito.Establecer(tceId);
+
+        // Solo en esta base aislada: la demo antigua no tenía Empresa propia y el Cliente empresarial ocupaba su nombre.
+        (await db.Empresas.Where(e => e.EsPropia).ExecuteDeleteAsync()).Should().Be(1);
+        (await db.Empresas.Where(e => e.EsCritico != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.RazonSocial, "Logística Delta Sur S.A."))).Should().Be(1);
+        return tceId;
+    }
+
+    [Fact]
+    public async Task La_demo_antigua_recibe_una_Empresa_propia_sin_cambiar_la_titularidad_ni_los_contratos_ni_las_plantillas()
+    {
+        var tceId = await SembrarComoEnLaVersionAntiguaAsync();
+        await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        using var ambito = AmbitoTenantExplicito.Establecer(tceId);
+        var empresas = db.Empresas.Where(e => !e.EsPropia).Select(e => new { e.Id, e.RazonSocial, e.Cif, e.Version });
+        var centros = db.Centros.Select(c => new { c.Id, c.EmpresaId, c.Version });
+        var contratos = db.ContratosAcceso.Select(c => new { c.Id, c.CentroId, c.ClienteEmpresarialId, c.EmpresaContratistaId });
+        var plantillas = db.PlantillasRequisitos.Select(p => new { p.Id, p.CentroId, p.ClienteEmpresarialId });
+        var anteriores = await empresas.ToListAsync();
+        var centrosAntes = await centros.ToListAsync();
+        var contratosAntes = await contratos.ToListAsync();
+        var plantillasAntes = await plantillas.ToListAsync();
+
+        await SembrarAsync();
+
+        var propia = await db.Empresas.SingleAsync(e => e.EsPropia);
+        propia.RazonSocial.Should().Be("Logística Delta Sur, S.A.");
+        propia.Cif.Should().NotBeNullOrEmpty();
+        (await empresas.ToListAsync()).Should().BeEquivalentTo(anteriores);
+        (await centros.ToListAsync()).Should().BeEquivalentTo(centrosAntes);
+        (await contratos.ToListAsync()).Should().BeEquivalentTo(contratosAntes);
+        (await plantillas.ToListAsync()).Should().BeEquivalentTo(plantillasAntes);
+
+        await LineaInboundDemoSeeder.SeedAsync(db, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await ParticipanteTecDemoSeeder.SeedAsync(db, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await ConfirmacionAsignacionesDemoSeeder.SeedAsync(db, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await InboundDemoSeederTests.ComprobarNombreTceDesdeMoncayoAsync(_arnes, tceId, "Logística Delta Sur, S.A.");
+    }
+
+    [Theory]
+    [InlineData(true, "el CIF está ocupado")]
+    [InlineData(false, "las dos razones sociales están ocupadas")]
+    public async Task La_reparacion_respeta_las_identidades_reservadas_por_una_baja(bool ocupaCif, string motivo)
+    {
+        var tceId = await SembrarComoEnLaVersionAntiguaAsync();
+        await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        using var ambito = AmbitoTenantExplicito.Establecer(tceId);
+        var baja = Empresa.CrearComoContraparte(ocupaCif ? "Empresa retirada S.A." : "Logística Delta Sur, S.A.",
+            DatosPruebaSeeder.GenerarCifValido(ocupaCif ? 8_300_100 : 9_912_345));
+        db.Empresas.Add(baja);
+        await db.SaveChangesAsync();
+        baja.MarcarComoEliminado(Guid.NewGuid());
+        await db.SaveChangesAsync();
+        var empresas = db.Empresas.IgnoreQueryFilters().Where(e => e.TenantId == tceId)
+            .Select(e => new { e.Id, e.EsPropia, e.RazonSocial, e.Cif, e.EstaEliminado, e.Version });
+        var antes = await empresas.ToListAsync();
+        antes.Should().Contain(e => e.Id == baja.Id && e.EstaEliminado);
+        var registro = new Inbound.LoggerQueCaptura();
+
+        await SembrarAsync(logger: registro);
+
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains(motivo));
+        (await empresas.ToListAsync()).Should().BeEquivalentTo(antes);
+    }
+
+    [Fact]
+    public async Task Repetir_la_reparacion_conserva_la_Empresa_propia_incluso_si_se_edito_su_razon_social()
+    {
+        var tceId = await SembrarComoEnLaVersionAntiguaAsync();
+        await SembrarAsync();
+        await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        using var ambito = AmbitoTenantExplicito.Establecer(tceId);
+        var cifEditado = DatosPruebaSeeder.GenerarCifValido(9_912_345);
+        (await db.Empresas.Where(e => e.EsPropia).ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.RazonSocial, "Logística Delta Sur revisada S.A.")
+            .SetProperty(e => e.Cif, cifEditado))).Should().Be(1);
+        var empresas = db.Empresas.Select(e => new { e.Id, e.EsPropia, e.RazonSocial, e.Cif, e.Version });
+        var antes = await empresas.ToListAsync();
+
+        await SembrarAsync();
+
+        (await empresas.ToListAsync()).Should().BeEquivalentTo(antes);
     }
 
     /// <summary>

@@ -6,6 +6,9 @@ namespace CaeManager.Web.Services;
 public sealed class EnlacesPublicos(
     IOptions<SmtpEmailOptions> opciones, IHostEnvironment entorno, ILogger<EnlacesPublicos> logger)
 {
+    // DataProtectionTokenProviderOptions.TokenLifespan en InfrastructureServiceCollectionExtensions.
+    public const int MinutosCaducidadActivacion = 60;
+
     private int _avisado;
 
     public Uri? ObtenerBase(string basePeticion)

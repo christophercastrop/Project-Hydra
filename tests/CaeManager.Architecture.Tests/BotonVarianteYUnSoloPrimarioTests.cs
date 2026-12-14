@@ -104,6 +104,8 @@ public class BotonVarianteYUnSoloPrimarioTests
         ["src/CaeManager.Web/Features/IncorporacionCartera/Pages/SolicitudesCartera.razor"] = 4,
         ["src/CaeManager.Web/Features/Plantillas/Components/DocumentosGeneradosPanel.razor"] = 2,
         ["src/CaeManager.Web/Features/Plantillas/Pages/ConfigurarPlantilla.razor"] = 5,
+        // 2 el 2026-12-13 (aprovisionamiento). El formulario y la confirmación del alta son ramas excluyentes, así que se pinta como máximo un primario.
+        ["src/CaeManager.Web/Features/Plataforma/Pages/ConcederAprovisionamiento.razor"] = 2,
         ["src/CaeManager.Web/Features/Plataforma/Pages/Plataforma.razor"] = 2,
         ["src/CaeManager.Web/Features/Proyectos/Pages/Proyectos.razor"] = 6,
         ["src/CaeManager.Web/Features/Reportes/Pages/Reportes.razor"] = 2,
