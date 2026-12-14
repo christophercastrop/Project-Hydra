@@ -295,11 +295,11 @@ internal sealed class RegistradorAcceso(
         {
             // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
             // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
-            if ((comprobada.SoloSalida || comprobada.RequiereReemision)
-                && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
-            if (!RegistroAcceso.EsEntradaAbierta(ultimo))
-                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+            if (!await comprobador.PuedeCerrarEntradaAsync(comprobada, ultimo, solicitud.CentroId, cancellationToken))
+                return Result.Fallo<RegistroAccesoDto>(
+                    comprobada.SoloSalida || comprobada.RequiereReemision || RegistroAcceso.EsEntradaAbierta(ultimo)
+                        ? RegistroAccesoErrores.CredencialNoValida
+                        : RegistroAccesoErrores.SinEntradaAbierta);
         }
 
         var registro = RegistroAcceso.RegistrarEnPorteria(ultimo, tipo, solicitud.Medio, lugarEntrada, sujeto,

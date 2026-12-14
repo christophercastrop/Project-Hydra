@@ -144,9 +144,12 @@ public partial class ComprobarCredencialTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task La_credencial_reemitida_solo_cierra_la_entrada_de_la_anterior_si_acredita_la_identidad(bool corregida)
+    [InlineData(false, "vigente")]
+    [InlineData(true, "vigente")]
+    [InlineData(true, "sin aceptadas")]
+    [InlineData(true, "sin asignación")]
+    [InlineData(true, "centro de baja")]
+    public async Task La_credencial_reemitida_solo_cierra_la_entrada_de_la_anterior_si_acredita_la_identidad(bool corregida, string caso)
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         var aptitud = Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
@@ -163,6 +166,18 @@ public partial class ComprobarCredencialTests
         if (corregida)
         {
             _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+            if (caso == "sin aceptadas")
+                foreach (var evidencia in _evidencias)
+                    evidencia.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _portero, Ahora.UtcDateTime);
+            if (caso == "sin asignación")
+                _contratos.AsignacionesIndividuales.Clear();
+            if (caso == "centro de baja")
+            {
+                _asignaciones.CentroEliminado = _centro;
+                _asignaciones.ConEntradasAbiertas = true;
+                (await Comprobar(token)).EsExitoso.Should().BeFalse();
+            }
+
             (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
             _registros.Filas.Should().ContainSingle();
             (await Salir(Token())).EsExitoso.Should().BeTrue();
