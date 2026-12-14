@@ -40,6 +40,10 @@
     {
         <OperadoresCaeExternosPanel />
     }
+    else if (_esAdministradorPlataforma)
+    {
+        <AvisoFormulario Mensaje="@TextosAutorizar["AltaFueraDeOrigen"]" />
+    }
 
     @if (OperandoWorkspaceAjeno)
     {

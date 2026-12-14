@@ -2,6 +2,7 @@ using System.Globalization;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Domain.Common;
@@ -27,6 +28,7 @@ public class AltaTenantPropietarioTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddSingleton<IMediator>(_mediador);
+        Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton(SeguridadCuentaPruebas.Enlaces());
     }
 
@@ -45,6 +47,15 @@ public class AltaTenantPropietarioTests : BunitContext
         pagina.FindAll("input").Should().BeEmpty();
         pagina.Find("[role=alert]").TextContent.Should().NotBeNullOrWhiteSpace();
         _mediador.Altas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_otra_organizacion_seleccionada_avisa_antes_de_ofrecer_el_formulario()
+    {
+        Services.AddSingleton<IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba(Guid.NewGuid()));
+        var pagina = Render<AltaTenantPropietario>();
+        pagina.Find("[role=alert]").TextContent.Should().Contain("Vuelve a tu organización");
+        pagina.FindAll("input").Should().BeEmpty();
     }
 
     private async Task<IRenderedComponent<AltaTenantPropietario>> RellenarAsync()
@@ -117,6 +128,21 @@ public class AltaTenantPropietarioTests : BunitContext
         await pagina.Find("button").ClickAsync(new MouseEventArgs());
         pagina.Find("[role=alert]").TextContent.Should().Contain("dígito de control").And.NotContain("detalle interno");
         pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_rechazo_fuera_de_origen_se_traduce_al_catalan()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(ContextoAltaTenant.FueraDeOrigen));
+            var pagina = await RellenarAsync();
+            await pagina.Find("button").ClickAsync(new MouseEventArgs());
+            pagina.Find("[role=alert]").TextContent.Should().Contain("Torna a la teva organització");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Theory]

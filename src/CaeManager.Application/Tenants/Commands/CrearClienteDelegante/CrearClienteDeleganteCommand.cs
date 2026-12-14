@@ -14,12 +14,13 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Tenants.Commands.CrearClienteDelegante;
 
 /// <summary>
-/// Alta de un Tenant propietario que delega en el Operador CAE externo de origen
-/// de la cuenta. Exige administración global vigente y que el Tenant activo
-/// coincida con el Tenant de origen (ADR-004 § 12.2).
+/// Alta con delegación cuando el Tenant propietario todavía no existe.
+/// Exige administración global vigente y que el Tenant activo coincida con el
+/// Tenant de origen de quien ejecuta. Sigue abierta la pregunta de ADR-004 § 12.2
+/// sobre quién más puede iniciar el alta.
 ///
-/// Crea una <see cref="DelegacionTenant"/> activa y asigna a quien la crea
-/// como Gestor CAE del Operador CAE externo en la misma operación.
+/// Vincula la <see cref="DelegacionTenant"/> activa al Tenant de origen sin
+/// comprobar que sea un Operador CAE externo y asigna a quien la crea como Gestor CAE.
 ///
 /// A propósito NO copia el catálogo de <c>TipoDocumento</c> del tenant #1
 /// (a diferencia de <c>DelegacionDemoSeeder</c>): ese catálogo de 40+ tipos
@@ -96,11 +97,7 @@ public class CrearClienteDeleganteCommandHandler(
                 $"Solo la administración de plataforma puede dar de alta la organización «{request.NombreTenantCliente}»."));
 
         var tenantOrigenId = await currentUserService.ObtenerTenantOrigenIdAsync();
-        if (tenantOrigenId is null)
-            return Result.Fallo<Guid>(Error.Crear(
-                "ClienteDelegante.SinTenantDeOrigen", "No pudimos determinar desde qué organización operas."));
-
-        if (!ContextoAltaTenant.EsDeOrigen(tenantOrigenId, tenantActual))
+        if (tenantOrigenId is null || !ContextoAltaTenant.EsDeOrigen(tenantOrigenId, tenantActual))
             return Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
 
         // D3 (EP-4: sin línea Outbound, el Tenant TEC participante no es Operador CAE de nadie). El Tenant cliente nace sin

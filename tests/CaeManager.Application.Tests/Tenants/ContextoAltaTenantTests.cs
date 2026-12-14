@@ -52,7 +52,7 @@ public class ContextoAltaTenantTests
         propietario.Error.Codigo.Should().Be("AltaTenant.FueraDeOrigen");
         operador.Error.Codigo.Should().Be("AltaTenant.FueraDeOrigen");
         conOperador.Error.Codigo.Should().Be("AltaTenant.FueraDeOrigen");
-        delegado.Error.Codigo.Should().Be(origen is null ? "ClienteDelegante.SinTenantDeOrigen" : "AltaTenant.FueraDeOrigen");
+        delegado.Error.Codigo.Should().Be("AltaTenant.FueraDeOrigen");
         transaccion.Ejecutadas.Should().Be(0);
     }
 }
