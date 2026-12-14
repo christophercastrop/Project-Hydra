@@ -479,6 +479,33 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         aviso.Entregas.Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task Reactivar_C1_entre_dos_pasadas_del_mismo_dia_programa_la_renovacion_una_sola_vez()
+    {
+        var local = await CrearGestorCaeAsync(_tceX.Id);
+        await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, [local], diasParaVencer: 6);
+        var canal = new CanalDePrueba();
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Apagada, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+
+        _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(1);
+        await using (var escritura = Contexto(_tceX.Id, _usuarioX))
+        {
+            var anterior = await escritura.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
+            escritura.EvidenciasInbound.Add(EvidenciaParaAviso(anterior.ContratoAccesoId,
+                anterior.TenantOrigenId, anterior.TipoDocumentoId, _usuarioX, DiaDeNegocio.Hoy(_relojAvisos).AddDays(7)));
+            await escritura.SaveChangesAsync();
+        }
+
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(1);
+        (await EjecutarAvisosAsync(_tceX.Id, canal)).Programados.Should().Be(0);
+        await using var datos = Contexto(_tceX.Id, _usuarioX);
+        (await datos.AvisosProgramados.CountAsync()).Should().Be(1);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

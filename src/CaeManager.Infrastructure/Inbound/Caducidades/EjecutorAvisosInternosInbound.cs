@@ -244,18 +244,21 @@ internal sealed class EjecutorAvisosInternosInbound(
                 .Where(c => c.TenantId == tenantId && c.ModoDocumentoCaducado == ModoCadena.Activa)
                 .Select(c => new
                 {
-                    DesdeUtc = c.Historial.Where(h => h.Ajuste == ajuste && h.ValorNuevo == nameof(ModoCadena.Activa))
-                        .OrderByDescending(h => h.VersionNueva).Select(h => (DateTime?)h.CambiadoEnUtc).FirstOrDefault()
+                    Ultima = c.Historial.Where(h => h.Ajuste == ajuste && h.ValorNuevo == nameof(ModoCadena.Activa))
+                        .OrderByDescending(h => h.VersionNueva)
+                        .Select(h => new { h.VersionNueva, h.CambiadoEnUtc }).FirstOrDefault()
                 }).SingleOrDefaultAsync(ct)
             : null;
         var activas = activa is not null;
         // Sin historial se conserva la ventana de recuperación completa.
         // Si C-1 se activa después de la última pasada del día, la activación cuenta desde ese mismo día.
-        DateOnly? inicioActivacion = activa?.DesdeUtc is { } instante ? DiaDeNegocio.De(instante) : null;
+        DateOnly? inicioActivacion = activa?.Ultima?.CambiadoEnUtc is { } instante ? DiaDeNegocio.De(instante) : null;
         var versiones = string.Join(",", reglas.Values.OrderBy(r => r.Id)
             .Select(r => FormattableString.Invariant($"{r.Id:N}/{r.RevisionProgramacion}")));
         static string Huella(string valor) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(valor)));
-        var huella = Huella(activas ? versiones + "/C-1" : versiones);
+        // Dos activaciones pueden tener la misma fecha y no haber ninguna pasada mientras C-1 está apagada.
+        var marca = activa?.Ultima is { } ultima ? FormattableString.Invariant($"/C-1/{ultima.VersionNueva}") : "/C-1";
+        var huella = Huella(activas ? versiones + marca : versiones);
         if (grupo.UltimaPasadaCompletada >= hoy && grupo.HuellaReglasCompletadas == huella)
             return;
         var desde = grupo.UltimaPasadaCompletada ?? grupo.PrimeraPasadaIntentada!.Value;
