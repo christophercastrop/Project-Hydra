@@ -195,5 +195,7 @@ public sealed record RespuestaValidacion<T>(bool Disponible, T? Valor, string? M
 
     public static RespuestaValidacion<T> Rechazada(string mensaje) => new(true, default, mensaje);
 
+    public bool EsConflicto { get; init; }
+
     public bool Aceptada => Disponible && Mensaje is null && Valor is not null;
 }

@@ -65,6 +65,19 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task El_validador_admite_Incompleto_solo_sin_lote()
+    {
+        var lote = await ProponerAsync(OtroCentro().Id);
+        var incompleto = ComandoVeredicto(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo."));
+        var validador = new RegistrarVeredictoInboundCommandValidator();
+
+        validador.Validate(lote).IsValid.Should().BeTrue();
+        validador.Validate(incompleto).IsValid.Should().BeTrue();
+        validador.Validate(incompleto with { Lote = lote.Lote }).Errors.Should().ContainSingle()
+            .Which.PropertyName.Should().Be("Rechazo.Causa");
+    }
+
+    [Fact]
     public async Task Incompleto_exige_motivo_incluso_sin_pipeline()
     {
         var comando = ComandoVeredicto(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "  "));
@@ -140,12 +153,35 @@ public partial class EvidenciasInboundTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validar_admite_hoy_en_Madrid_pero_no_manana_ni_con_veredicto_ni_en_firme(bool enFirme)
+    {
+        // En Madrid ya es día 24, aunque en UTC todavía sea 23.
+        var reloj = new RelojFijo(new DateTimeOffset(2026, 10, 23, 23, 0, 0, TimeSpan.Zero));
+        Task<Result<Guid>> Validar(DateOnly emision)
+        {
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision };
+            var fechas = FechasDelOriginal with { Emision = emision };
+            return enFirme
+                ? Registrar(reloj: reloj).Handle(Comando() with { FechasVistas = fechas }, CancellationToken.None)
+                : RegistrarVeredicto(reloj).Handle(ComandoVeredicto() with { FechasVistas = fechas }, CancellationToken.None);
+        }
+
+        (await Validar(new DateOnly(2026, 10, 25))).Error.Should().Be(EvidenciaInboundErrores.EmisionFutura);
+        _veredictos.Lista.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
+        (await Validar(new DateOnly(2026, 10, 24))).EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(CausaRechazoEvidenciaInbound.DatosErroneos, "Revisa la fecha.")]
     [InlineData(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. Revisa la fecha.")]
     public async Task Una_emision_futura_se_conserva_al_rechazar_o_marcar_incompleto_y_materializar(
         CausaRechazoEvidenciaInbound causa, string motivo)
     {
-        var emision = DiaDeNegocio.Hoy().AddDays(2);
+        var emision = DiaDeNegocio.De(Ahora).AddDays(1);
         var fechas = new FechasDocumentoVistas(emision, emision.AddYears(1));
         _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision, FechaVencimiento = fechas.Vencimiento };
         var comando = ComandoVeredicto(new RechazoInicialEvidenciaInbound(causa, motivo)) with { FechasVistas = fechas };
@@ -161,6 +197,17 @@ public partial class EvidenciasInboundTests
         (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(
             (EstadoEvidenciaInbound.Rechazada, causa, motivo));
         (evidencia.FechaEmision, evidencia.FechaVencimiento).Should().Be((emision, fechas.Vencimiento));
+    }
+
+    [Fact]
+    public async Task El_rechazo_firme_admite_una_emision_futura()
+    {
+        var emision = DiaDeNegocio.De(Ahora).AddDays(1);
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision };
+        var comando = ComandoRechazo() with { FechasVistas = FechasDelOriginal with { Emision = emision } };
+
+        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _repositorio.Agregadas.Should().ContainSingle().Which.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
     }
 
     [Fact]
@@ -554,6 +601,33 @@ public partial class EvidenciasInboundTests
         resultado.Valor.Should().Be(0);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "queda para quien lo dio o para otro Gestor CAE con cartera");
         _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_validado_de_otro_Tenant_de_origen_o_con_emision_futura_se_descarta_y_la_cola_continua(bool emisionFutura)
+    {
+        var documento = Guid.NewGuid();
+        var origen = emisionFutura ? _tenantContratista : Guid.NewGuid();
+        var fechas = emisionFutura ? FechasDelOriginal with { Emision = DiaDeNegocio.De(Ahora).AddDays(1) } : FechasDelOriginal;
+        _lector.Documentos.Add(Documento(documento, soloConclusion: false) with { FechaEmision = fechas.Emision });
+        var objeto = new VeredictoInbound.Objeto(_contrato.Id, origen, documento, HuellaDelContenido,
+            _tipoFormacion.Id, fechas.Emision, fechas.Vencimiento);
+        var antiguo = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-20).UtcDateTime);
+        _veredictos.Lista.Add(antiguo);
+        var siguiente = VeredictoEnVentana(Ahora.AddSeconds(-11));
+
+        var comando = Comando(documento: documento) with { VeredictoId = antiguo.Id, FechasVistas = fechas };
+        (await Registrar(usuario: Gestor()).Handle(comando, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        _lector.ContratosLeidos.Should().BeEmpty();
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(1);
+        antiguo.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        siguiente.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        _repositorio.Agregadas.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(_documento);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -96,6 +97,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var documento = _mediador.Cola.First();
 
         var solicitud = new SolicitudMarcarIncompleto(id, "Falta una página", "La segunda.", documento.FechaEmision, documento.FechaVencimiento);
+        var sinElegir = await servicio.MarcarIncompletoAsync(solicitud with { Falta = string.Empty });
         var opcion = await servicio.MarcarIncompletoAsync(solicitud with { Falta = "No existe" });
         var vacia = await servicio.MarcarIncompletoAsync(solicitud with { Explicacion = "  " });
         var maximo = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion - "Falta una página. ".Length;
@@ -103,6 +105,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var rechazo = await servicio.RechazarAsync(new SolicitudRechazar(id, "Incompleto", "Falta la segunda.",
             documento.FechaEmision, documento.FechaVencimiento));
 
+        sinElegir.Mensaje.Should().Be("Elige qué falta en la lista.");
         opcion.Mensaje.Should().Be("Elige qué falta en la lista.");
         vacia.Mensaje.Should().Be("Explica qué tiene que completar la Empresa contratista.");
         larga.Mensaje.Should().Be($"La explicación no puede superar {maximo} caracteres.");
@@ -188,6 +191,20 @@ public class ValidacionInboundConBackendTests : BunitContext
 
     private static void Pulsar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
         cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
+
+    private static void EnIdioma(string cultura, Action comprobar)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            comprobar();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
 
     private void Confirmar(IRenderedComponent<ValidacionDocumento> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click();
@@ -400,6 +417,27 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "La fecha de emisión no puede ser futura.")]
+    [InlineData("ca-ES", "La data d'emissió no pot ser futura.")]
+    public void La_seccion_de_fechas_incluye_el_aviso_de_emision_futura_y_el_servidor_lo_traduce(string cultura, string aviso)
+    {
+        EnIdioma(cultura, () =>
+        {
+            var cut = Detalle(DocA);
+            _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.EmisionFutura);
+            Pulsar(cut, "Validar");
+            Confirmar(cut);
+            Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(aviso);
+
+            var emision = DiaDeNegocio.Hoy().AddDays(2);
+            _mediador.Cola[1] = _mediador.Cola[1] with { FechaEmision = emision, FechaVencimiento = emision.AddYears(1) };
+            var fechas = Detalle(DocB).Find("section[aria-labelledby=vd-fechas]");
+            fechas.GetAttribute("aria-describedby").Should().Be("vd-fechas-original vd-ayuda-fechas vd-fecha-mala");
+            fechas.QuerySelector("#vd-fecha-mala[role=alert]")!.TextContent.Should().Be(aviso);
+        });
+    }
+
+    [Theory]
     [InlineData("Rechazar", "Datos erróneos", CausaRechazoEvidenciaInbound.DatosErroneos)]
     [InlineData("Marcar incompleto", "Falta un anexo", CausaRechazoEvidenciaInbound.Incompleto)]
     public void La_emision_futura_solo_impide_validar_y_llega_intacta_al_comando(string accion, string opcion, CausaRechazoEvidenciaInbound causa)
@@ -532,6 +570,32 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Markup.Should().Contain("Deshacer (");
     }
 
+    [Theory]
+    [InlineData("es-ES", "Marcar incompleto", "Elige qué falta en la lista.", "Marcado como incompleto, vuelve a la Empresa contratista")]
+    [InlineData("ca-ES", "Marcar com a incomplet", "Tria què falta a la llista.", "Marcat com a incomplet, torna a l'Empresa contractista")]
+    public void Incompleto_empieza_sin_eleccion_y_Otro_no_se_anade_al_aviso(string cultura, string accion, string aviso, string mensaje)
+    {
+        EnIdioma(cultura, () =>
+        {
+            var cut = Detalle(DocA);
+            Pulsar(cut, accion);
+            var primera = cut.Find("select option:first-child");
+            primera.GetAttribute("value").Should().BeEmpty();
+            primera.HasAttribute("selected").Should().BeTrue();
+            primera.TextContent.Should().Be(aviso);
+            cut.Find("textarea").Input("Anexo II");
+            Pulsar(cut, accion);
+
+            _mediador.Comandos.Should().BeEmpty();
+            Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(aviso);
+            cut.Find("select").Change("Otro");
+            Pulsar(cut, accion);
+
+            _mediador.Comandos.Should().ContainSingle().Which.Rechazo!.Motivo.Should().Be("Anexo II");
+            cut.Find(".avd-mensaje").TextContent.Should().Be(mensaje);
+        });
+    }
+
     [Fact]
     public void Cambiar_la_falta_recalcula_el_limite_sin_recortar_la_explicacion_y_Otro_la_guarda_sin_prefijo()
     {
@@ -626,6 +690,8 @@ public class ValidacionInboundConBackendTests : BunitContext
             Confirmar(cut);
         else
         {
+            if (accion == "Marcar incompleto")
+                cut.Find("select").Change("Falta la firma o el sello");
             cut.Find("textarea").Input("Falta la firma.");
             Pulsar(cut, accion);
         }
@@ -645,7 +711,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         var incompleto = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(id, "Falta un anexo", "El segundo.", fila.FechaEmision, null));
 
         foreach (var respuesta in new[] { validar, rechazar, incompleto })
+        {
+            respuesta.EsConflicto.Should().BeTrue();
             respuesta.Mensaje.Should().Contain("Vuelve a abrirlo");
+        }
         _mediador.Comandos.Should().BeEmpty();
     }
 
@@ -748,6 +817,30 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
             .Should().Contain("Indica el motivo del rechazo.", "no cae al límite de errores de la página");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "No se pudo registrar la decisión sobre el documento. Vuelve a abrirlo y revisa su estado.")]
+    [InlineData("ca-ES", "No s'ha pogut registrar la decisió sobre el document. Torna a obrir-lo i revisa'n l'estat.")]
+    public void Tras_un_conflicto_la_pantalla_relee_el_documento_conserva_el_aviso_y_reintenta_con_las_fechas_nuevas(
+        string cultura, string aviso)
+    {
+        EnIdioma(cultura, () =>
+        {
+            var cut = Detalle(DocA);
+            var corregido = new DateOnly(2027, 6, 1);
+            _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = corregido };
+            _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+            Pulsar(cut, "Validar");
+            Confirmar(cut);
+
+            cut.FindAll("#vd-fechas-original dd").Last().TextContent.Should().Be("01/06/2027");
+            Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(aviso);
+            _mediador.Respuesta = Result.Exito(Guid.NewGuid());
+            Pulsar(cut, "Validar");
+            Confirmar(cut);
+            _mediador.Comandos.Select(c => c.FechasVistas.Vencimiento).Should().Equal(new DateOnly(2027, 3, 1), corregido);
+        });
     }
 
     [Fact]

@@ -69,6 +69,7 @@
     else
     {
         var doc = _doc;
+        var fechaMala = TextoFechaMala;
         var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
         var totalPorValidar = _ids.Count == 0 ? 1 : _ids.Count;
         <div class="vd-resumen">
@@ -249,7 +250,8 @@
                     <p class="vd-mut">@TextosValidacion["EtiquetaCif"] @doc.CifEmpresaContratista</p>
                 </section>
 
-                <section class="vd-bloque" tabindex="0" aria-labelledby="vd-fechas" aria-describedby="vd-fechas-original vd-ayuda-fechas">
+                <section class="vd-bloque" tabindex="0" aria-labelledby="vd-fechas"
+                         aria-describedby="@(fechaMala is null ? "vd-fechas-original vd-ayuda-fechas" : "vd-fechas-original vd-ayuda-fechas vd-fecha-mala")">
                     <h3 class="vd-h3" id="vd-fechas">@TextosValidacion["Fechas"]</h3>
                     <dl class="vd-contexto" id="vd-fechas-original">
                         <div><dt>@TextosValidacion["Emision"]</dt><dd>@LogicaValidacionInbound.TextoFecha(doc.Emision)</dd></div>
@@ -263,9 +265,9 @@
                         <p class="vd-ayuda">@TextosValidacion["Vigencia", TextoVigencia(meses)]</p>
                     }
                     <p class="vd-ayuda" id="vd-ayuda-fechas">@TextosValidacion[doc.SoloConclusionAptitud ? "FechasCertificado" : FechasInvertidas ? "FechasInvertidas" : "FechasOriginal"]</p>
-                    @if (TextoFechaMala is { } fechaMala)
+                    @if (fechaMala is not null)
                     {
-                        <p class="vd-error" role="alert">@fechaMala</p>
+                        <p class="vd-error" id="vd-fecha-mala" role="alert">@fechaMala</p>
                     }
                 </section>
 
@@ -329,6 +331,7 @@
                     <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["QueFalta"]">
                         <h3 class="vd-h3">@TextosValidacion["QueFalta"]</h3>
                         <select class="vd-campo" aria-label="@TextosValidacion["QueFalta"]" value="@_falta" @onchange="e => _falta = e.Value?.ToString() ?? string.Empty">
+                            <option value="" selected="@(_falta.Length == 0)">@TextosValidacion["EligeFalta"]</option>
                             @foreach (var (falta, etiqueta) in Faltas)
                             {
                                 <option value="@falta" selected="@(falta == _falta)">@TextosValidacion[etiqueta]</option>
