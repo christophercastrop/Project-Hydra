@@ -1,3 +1,5 @@
+@using CaeManager.Application.Common
+@using CaeManager.Application.HerramientasPdf
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.AspNetCore.Components.Forms
@@ -11,11 +13,13 @@
    Inbound P2 (SubidaDocumentoTenantTecConBackend); las comprobaciones C0/C1 y el filtro de contenido de salud siguen siendo de
    B-20. Sin backend, «Subir» queda deshabilitado y lo dice. *@
 @{
+    var claves = new ClavesDeHermanos();
     var r = Requerimiento;
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
 }
-<DrawerFormulario Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
-                  HayCambios="HayCambios" Guardando="_subiendo" MensajeError="@_error"
+<DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
+                  CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
+                  HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@_error"
                   TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
                   OnGuardar="SubirAsync" MostrarGuardar="@(_respuesta is null && r is not null)"
                   MotivoGuardarDeshabilitado="@MotivoSinSubir">
@@ -34,7 +38,7 @@
                 }
                 @if (_seConvierte)
                 {
-                    <p class="det-sub">@Textos["SbConversion"]</p>
+                    <p class="det-sub">@TextoConversion</p>
                 }
                 <p class="det-sub">@(avisoEntrega ?? Textos["SbLoValidara", r.ClienteEmpresarial].Value)</p>
                 @if (!string.IsNullOrWhiteSpace(hecho.SiguientePendiente))
@@ -118,18 +122,50 @@
                 </section>
             }
 
-            <label class="sub-zona">
-                <span><strong>@(_archivo?.Name ?? Textos["SbZona"].Value)</strong></span>
-                <span class="det-sub">@Textos["SbFormatos"]</span>
-                <InputFile class="sub-oculto" accept=".pdf,.docx,.jpg,.jpeg,.png" OnChange="ElegirArchivo" />
-            </label>
-            <label class="sub-camara">
-                @Textos["SbCamara"]
-                <InputFile class="sub-oculto" accept="image/jpeg,image/png" capture="environment" OnChange="ElegirArchivo" />
-            </label>
+            @* Cada InputFile conserva los identificadores de su última selección. Se mantiene montado
+               mientras queden archivos suyos y se ofrece uno nuevo para añadir más, también con la cámara. *@
+            var clavesSelector = new ClavesDeHermanos();
+            @foreach (var selector in _selectores)
+            {
+                var anterior = selector != _selectores[0];
+                <div @key="clavesSelector.De(selector)" hidden="@anterior">
+                    <label class="sub-zona">
+                        <span><strong>@Textos["SbZona"]</strong></span>
+                        <span class="det-sub">@Textos["SbFormatos", LimitesArchivoSubido.TamanoMaximoMb, LimitesUnionPdf.MaximoFicheros, LimitesUnionPdf.TamanoMaximoTotalMb]</span>
+                        <InputFile @ref="selector.Entrada" class="sub-oculto" multiple accept=".pdf,.docx,.jpg,.jpeg,.png"
+                                   disabled="@(anterior || _subiendo)" OnChange="@AlElegir(selector)" />
+                    </label>
+                    <label class="sub-camara">
+                        @Textos["SbCamara"]
+                        <InputFile class="sub-oculto" accept="image/jpeg,image/png" capture="environment"
+                                   disabled="@(anterior || _subiendo)" OnChange="@AlElegir(selector)" />
+                    </label>
+                </div>
+            }
+            <span class="sub-anuncio" aria-live="polite" aria-atomic="true">@_anuncio</span>
+            <ol class="sub-archivos">
+                @{ var clavesArchivo = new ClavesDeHermanos(); }
+                @foreach (var adjunto in _archivos)
+                {
+                    <li @key="clavesArchivo.De(adjunto)" @ref="adjunto.Fila" tabindex="-1">
+                        <span>@adjunto.Archivo.Name</span>
+                        <div>
+                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, -1)"
+                                   aria-label="@Textos["SbAntesArchivo", adjunto.Archivo.Name]"
+                                   Deshabilitado="@(_subiendo || adjunto == _archivos[0])">@Textos["SbAntes"]</Boton>
+                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, 1)"
+                                   aria-label="@Textos["SbDespuesArchivo", adjunto.Archivo.Name]"
+                                   Deshabilitado="@(_subiendo || adjunto == _archivos[^1])">@Textos["SbDespues"]</Boton>
+                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="@Accion(adjunto, 0)"
+                                   aria-label="@Textos["SbQuitarArchivo", adjunto.Archivo.Name]"
+                                   Deshabilitado="_subiendo">@Textos["SbQuitar"]</Boton>
+                        </div>
+                    </li>
+                }
+            </ol>
             @if (_seConvierte)
             {
-                <p class="det-sub">@Textos["SbConversion"]</p>
+                <p class="det-sub">@TextoConversion</p>
             }
 
             <div class="sub-campos">
@@ -168,10 +204,33 @@
 </DrawerFormulario>
 
 @code {
-    private const long TamanoMaximo = CaeManager.Application.Common.LimitesArchivoSubido.TamanoMaximoBytes;
+    private const long TamanoMaximo = LimitesArchivoSubido.TamanoMaximoBytes;
     private static readonly string[] Extensiones = [".pdf", ".docx", ".jpg", ".jpeg", ".png"];
 
-    private IBrowserFile? _archivo;
+    private sealed class SelectorArchivo
+    {
+        public InputFile? Entrada { get; set; }
+    }
+
+    private sealed class Adjunto(SelectorArchivo selector, IBrowserFile archivo)
+    {
+        public SelectorArchivo Selector { get; } = selector;
+        public IBrowserFile Archivo { get; } = archivo;
+        public ElementReference Fila { get; set; }
+    }
+
+    private readonly List<Adjunto> _archivos = [];
+    private readonly List<SelectorArchivo> _selectores = [new()];
+    private string? _anuncio;
+    private bool _enfocarSelector;
+    private Adjunto? _filaParaEnfocar;
+    private int _versionPanel;
+    private int _version;
+    private int? _versionEnvio;
+
+    // Una subida del requerimiento anterior bloquea la siguiente, pero su espera y su «Hecho» no son de este formulario.
+    private bool SubidaPropia => _subiendo && _versionEnvio == _version;
+
     private DateOnly? _emision;
     private DateOnly? _vencimiento;
     private string _comentarios = string.Empty;
@@ -179,64 +238,162 @@
     private string? _error;
     private RespuestaSubidaTec? _respuesta;
     private Guid? _requerimientoVisto;
-    private bool _huboSubida;
+    // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
+    private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
     [Parameter] public bool Visible { get; set; }
 
-    /// <summary>Se cierra el drawer; el valor dice si se llegó a subir un documento (la lista se recarga).</summary>
-    [Parameter] public EventCallback<bool> OnCerrado { get; set; }
+    [Parameter] public EventCallback OnCerrado { get; set; }
+
+    [Parameter] public EventCallback OnSubidaTrasCierre { get; set; }
 
     /// <summary>«Continuar» con otro requerimiento pendiente a la vista: abre su «Subir documento».</summary>
     [Parameter] public EventCallback<Guid> OnSiguiente { get; set; }
 
-    private bool _seConvierte => _archivo is not null && !Path.GetExtension(_archivo.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+    private bool _seConvierte => _archivos.Count > 1 || (_archivos.Count == 1
+        && !Path.GetExtension(_archivos[0].Archivo.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase));
+    private string TextoConversion => Textos[_archivos.Count > 1 ? "SbCombinacion" : "SbConversion"];
 
     protected override void OnParametersSet()
     {
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
-            _huboSubida |= _respuesta is { Resultado: ResultadoSubidaTec.Subido };
-            _archivo = null;
-            _emision = null;
-            _vencimiento = null;
-            _comentarios = string.Empty;
-            _error = null;
-            _respuesta = null;
+            _versionPanel++;
+            ReiniciarFormulario();
+            if (Requerimiento is not null)
+                _respuesta = _subidas.GetValueOrDefault(Requerimiento.Id);
         }
     }
 
-    private bool HayCambios() => _respuesta is null && (_archivo is not null || _emision is not null || _vencimiento is not null || _comentarios.Length > 0);
-
-    private void ElegirArchivo(InputFileChangeEventArgs e)
+    internal bool HaySubidas
     {
-        _archivo = e.File;
+        get { return _subidas.Count != 0; }
+    }
+
+    internal void ListaRecargada()
+    {
+        _subidas.Clear();
+    }
+
+    private void ReiniciarFormulario()
+    {
+        _version++;
+        _archivos.Clear();
+        _selectores.Clear();
+        _selectores.Add(new());
+        _anuncio = null;
+        _enfocarSelector = false;
+        _filaParaEnfocar = null;
+        _emision = null;
+        _vencimiento = null;
+        _comentarios = string.Empty;
+        _error = null;
+        _respuesta = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var foco = _enfocarSelector ? _selectores[0].Entrada?.Element : _filaParaEnfocar?.Fila;
+        _enfocarSelector = false;
+        _filaParaEnfocar = null;
+        if (Visible && foco is { } elemento)
+        {
+            try
+            {
+                await elemento.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+            {
+                // El elemento o el circuito pueden desaparecer antes de recibir el foco.
+            }
+        }
+    }
+
+    private bool HayCambios() => _respuesta is null && (_archivos.Count != 0 || _emision is not null || _vencimiento is not null || _comentarios.Length > 0);
+
+    private EventCallback<InputFileChangeEventArgs> AlElegir(SelectorArchivo selector) =>
+        EventCallback.Factory.Create<InputFileChangeEventArgs>(this, e => ElegirArchivos(selector, e));
+
+    private void ElegirArchivos(SelectorArchivo selector, InputFileChangeEventArgs e)
+    {
+        if (_subiendo || _respuesta is not null || selector != _selectores[0] || e.FileCount == 0)
+            return;
+
+        if (e.FileCount > LimitesUnionPdf.MaximoFicheros - _archivos.Count)
+        {
+            _error = Textos["SbNoAnadidos", LimitesUnionPdf.MaximoFicheros];
+            _selectores[0] = new();
+            _enfocarSelector = true;
+            return;
+        }
+
+        foreach (var archivo in e.GetMultipleFiles(LimitesUnionPdf.MaximoFicheros))
+            _archivos.Add(new Adjunto(selector, archivo));
+
+        _selectores.Insert(0, new());
+        _enfocarSelector = true;
+        _anuncio = Textos["SbAnadidos", e.FileCount, _archivos.Count];
+        _error = null;
+    }
+
+    private EventCallback Accion(Adjunto adjunto, int desplazamiento) =>
+        EventCallback.Factory.Create(this, () => Modificar(adjunto, desplazamiento));
+
+    private void Modificar(Adjunto adjunto, int desplazamiento)
+    {
+        var indice = _archivos.IndexOf(adjunto);
+        var destino = indice + desplazamiento;
+        if (_subiendo || _respuesta is not null || indice < 0 || destino < 0 || destino >= _archivos.Count)
+            return;
+
+        _archivos.RemoveAt(indice);
+        if (desplazamiento != 0)
+        {
+            _archivos.Insert(destino, adjunto);
+            _anuncio = Textos["SbPosicion", adjunto.Archivo.Name, destino + 1, _archivos.Count];
+            if (destino == 0 || destino == _archivos.Count - 1)
+                _filaParaEnfocar = _archivos[indice];
+        }
+        else
+        {
+            _anuncio = Textos["SbQuitado", adjunto.Archivo.Name];
+            if (_archivos.Count == 0)
+                _enfocarSelector = true;
+            else
+                _filaParaEnfocar = _archivos[Math.Min(indice, _archivos.Count - 1)];
+            if (!_archivos.Any(a => a.Selector == adjunto.Selector))
+                _selectores.Remove(adjunto.Selector);
+        }
         _error = null;
     }
 
     private IReadOnlyList<(string Clase, string Signo, string Texto)> Comprobaciones()
     {
         var lista = new List<(string, string, string)>();
-        if (_archivo is null)
-        {
+        if (_archivos.Count == 0)
             lista.Add(("espera", "·", Textos["SbCheckEspera"]));
-        }
-        else
+
+        long total = 0;
+        for (var i = 0; i < _archivos.Count; i++)
         {
-            var extension = Path.GetExtension(_archivo.Name).ToLowerInvariant();
+            var archivo = _archivos[i].Archivo;
+            var extension = Path.GetExtension(archivo.Name).ToLowerInvariant();
+            var formato = extension.TrimStart('.').ToUpperInvariant();
+            string? error = null;
             if (!Extensiones.Contains(extension))
-            {
-                lista.Add(("error", "✕", Textos["SbCheckFormatoMal", extension.TrimStart('.').ToUpperInvariant()]));
-            }
-            else if (_archivo.Size > TamanoMaximo)
-            {
-                lista.Add(("error", "✕", Textos["SbCheckTamano"]));
-            }
-            else
-            {
-                lista.Add(("ok", "✓", Textos["SbCheckFormatoOk", extension.TrimStart('.').ToUpperInvariant()]));
-            }
+                error = Textos["SbCheckFormatoMal", formato];
+            else if (archivo.Size <= 0)
+                error = Textos["SbVacio"];
+            else if (archivo.Size > TamanoMaximo)
+                error = Textos["SbCheckTamano", LimitesArchivoSubido.TamanoMaximoMb];
+            else if ((total += archivo.Size) > LimitesUnionPdf.TamanoMaximoTotalBytes)
+                error = Textos["SbTotal", LimitesUnionPdf.TamanoMaximoTotalMb];
+
+            lista.Add(error is null
+                ? ("ok", "✓", Textos["SbCheckFormatoOk", formato])
+                : ("error", "✕", Textos["SbFalloArchivo", i + 1, archivo.Name, error]));
         }
 
         // El servidor rechaza una emisión futura: se dice aquí, antes de subir, en vez de un error al pulsar.
@@ -258,32 +415,58 @@
     // Por qué «Subir» no se puede pulsar, siempre con motivo: sin backend, sin archivo o con una comprobación en error.
     private string? MotivoSinSubir =>
         !Subida.Disponible ? Textos["SbNoDisponible"]
+        : _subiendo && !SubidaPropia ? Textos["SbOtraSubida"]
         : Comprobaciones().FirstOrDefault(c => c.Clase is "error" or "espera") is { Texto: { } motivo } ? motivo
         : null;
 
     private async Task SubirAsync()
     {
-        if (_subiendo || _archivo is null || Requerimiento is null || MotivoSinSubir is not null)
+        if (_subiendo || _respuesta is not null || !Visible || Requerimiento is null || MotivoSinSubir is not null)
         {
             return;
         }
 
+        var version = _version;
+        var id = Requerimiento.Id;
+        _versionEnvio = version;
         _subiendo = true;
         _error = null;
         try
         {
-            await using var contenido = _archivo.OpenReadStream(TamanoMaximo);
+            var archivos = _archivos.Select(a => new ArchivoSubidaTec(a.Archivo.Name, a.Archivo.Size,
+                ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
-                Requerimiento.Id, _archivo.Name, _archivo.ContentType, _archivo.Size, contenido, _emision, _vencimiento,
-                string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim()));
-            if (respuesta.Resultado is ResultadoSubidaTec.Subido or ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
+                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim()));
+
+            // La ruta puede haber cambiado incluso de A a B y de vuelta a A durante la espera.
+            if (_versionEnvio is null || !Visible)
+            {
+                if (respuesta.Resultado == ResultadoSubidaTec.Subido)
+                {
+                    _subidas[id] = respuesta;
+                    await OnSubidaTrasCierre.InvokeAsync();
+                    if (_subidas.ContainsKey(id) && Requerimiento?.Id == id)
+                        _respuesta = respuesta;
+                }
+                return;
+            }
+
+            if (respuesta.Resultado == ResultadoSubidaTec.Subido)
+            {
+                _subidas[id] = respuesta;
+                if (Requerimiento?.Id == id)
+                    _respuesta = respuesta;
+                return;
+            }
+
+            if (version != _version)
+                return;
+
+            if (respuesta.Resultado == ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
             {
                 _respuesta = respuesta;
-                if (respuesta.Resultado is ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
-                {
-                    // El rechazo es un error del formulario: lo pinta el kit (MensajeError), no un role="alert" escrito a mano.
-                    _error = Textos["SbNoGuardado", _archivo?.Name ?? string.Empty];
-                }
+                // El rechazo es un error del formulario: lo pinta el kit (MensajeError), no un role="alert" escrito a mano.
+                _error = Textos["SbNoGuardado", string.Join(", ", archivos.Select(a => a.NombreArchivo))];
             }
             else
             {
@@ -293,8 +476,9 @@
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
-            Registro.LogError(excepcion, "No se ha podido subir el documento del requerimiento {RequerimientoId}.", Requerimiento.Id);
-            _error = Textos["SbError"];
+            Registro.LogError(excepcion, "No se ha podido subir el documento del requerimiento {RequerimientoId}.", id);
+            if (version == _version && Visible)
+                _error = Textos["SbError"];
         }
         finally
         {
@@ -313,15 +497,23 @@
         await CerrarAsync(false);
     }
 
-    private Task CerrarAsync(bool visible) =>
-        visible ? Task.CompletedTask : CerrarConSubidasAsync();
-
-    // Con «Continuar» se encadenan requerimientos: la lista se recarga si se subió alguno desde que se abrió el drawer, no solo el último.
-    private async Task CerrarConSubidasAsync()
+    private Task CerrarAsync(bool visible)
     {
-        var huboSubida = _huboSubida || _respuesta is { Resultado: ResultadoSubidaTec.Subido };
-        _huboSubida = false;
-        _respuesta = null;
-        await OnCerrado.InvokeAsync(huboSubida);
+        if (visible)
+            return Task.CompletedTask;
+
+        CerrarFormulario();
+        return OnCerrado.InvokeAsync();
+    }
+
+    private void CerrarFormulario()
+    {
+        // El aviso consulta los campos antes de que el Router entregue la nueva ruta.
+        // Un envío pendiente sigue bloqueando otro, pero su resultado ya es para la lista.
+        _versionEnvio = null;
+        // Al vaciarse con el envío en curso, el panel lo tomaría por un guardado terminado y anunciaría «Guardado».
+        if (_subiendo)
+            _versionPanel++;
+        ReiniciarFormulario();
     }
 }

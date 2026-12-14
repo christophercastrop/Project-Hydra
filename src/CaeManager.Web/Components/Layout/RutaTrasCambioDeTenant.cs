@@ -77,21 +77,43 @@ public static class RutaTrasCambioDeTenant
     }
 
     /// <summary>
-    /// ¿La página registrada en <paramref name="ruta"/> (sin parámetros) se abre con papel Inbound? Pública para los
-    /// tests (sin InternalsVisibleTo en CaeManager.Web).
+    /// La plantilla literal tiene prioridad sobre una con parámetros opcionales omitidos.
+    /// Las fichas de la paleta se resuelven por su propio Id, nunca por la página del listado.
     /// </summary>
+    public static Type? PaginaDe(string ruta)
+    {
+        var camino = "/" + AdmisionDeDestinos.Normalizar(ruta);
+        if (Paginas.Value.TryGetValue(camino, out var exacta)) return exacta;
+
+        var barra = camino.LastIndexOf('/');
+        return Guid.TryParse(camino.AsSpan(barra + 1), out _)
+            ? Paginas.Value.GetValueOrDefault(camino[..barra] + "/{guid}")
+            : null;
+    }
+
     public static bool SeAbreConPapelInbound(string ruta) =>
-        PaginasSinParametros.Value.TryGetValue(ruta, out var pagina)
+        PaginaDe(ruta) is { } pagina
         && !NucleoCerradoConPapelInboundAuthorizationHandler.SeCierraConPapelInbound(pagina)
         && !PaginaDeOutboundPorPapelAuthorizationHandler.EsPaginaDeOutbound(pagina);
 
-    private static readonly Lazy<IReadOnlyDictionary<string, Type>> PaginasSinParametros = new(() =>
+    private static readonly Lazy<IReadOnlyDictionary<string, Type>> Paginas = new(() =>
     {
         var paginas = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+        var opcionales = new List<(string Ruta, Type Tipo)>();
         foreach (var tipo in typeof(RutaTrasCambioDeTenant).Assembly.GetTypes())
             foreach (var ruta in tipo.GetCustomAttributes<RouteAttribute>(inherit: false))
-                if (!ruta.Template.Contains('{'))
-                    paginas.TryAdd(ruta.Template.Length > 1 ? ruta.Template.TrimEnd('/') : ruta.Template, tipo);
+            {
+                var segmentos = ruta.Template.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                var primero = Array.FindIndex(segmentos, s => s.StartsWith('{'));
+                if (primero < 0)
+                    paginas.TryAdd("/" + string.Join('/', segmentos), tipo);
+                else if (primero == segmentos.Length - 1 && segmentos[primero].EndsWith(":guid}", StringComparison.OrdinalIgnoreCase))
+                    paginas.TryAdd("/" + string.Join('/', segmentos[..primero]) + "/{guid}", tipo);
+                else if (segmentos[primero..].All(s => s.StartsWith('{') && s.EndsWith("?}", StringComparison.Ordinal)))
+                    opcionales.Add(("/" + string.Join('/', segmentos[..primero]), tipo));
+            }
+        foreach (var grupo in opcionales.GroupBy(p => p.Ruta, StringComparer.OrdinalIgnoreCase))
+            if (grupo.Count() == 1) paginas.TryAdd(grupo.Key, grupo.Single().Tipo);
         return paginas;
     });
 

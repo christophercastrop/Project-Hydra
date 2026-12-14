@@ -254,8 +254,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         else
         {
             acciones.Should().BeEmpty();
-            cut.Find("button.req-nombre").Click();
-            cut.FindAll("[data-registro-no-disponible]").Should().ContainSingle();
+            cut.FindAll("button.req-nombre").Should().BeEmpty("el historial exige cuenta propia");
         }
         mediador.Enviadas.OfType<ObtenerQuienLeeQuery>().Should().ContainSingle();
         mediador.Enviadas.OfType<ObtenerAsignacionesSinContratoVisibleTecQuery>().Should().HaveCount(cuentaPropia ? 1 : 0);

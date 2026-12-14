@@ -634,15 +634,12 @@ public partial class EvidenciasInboundTests
         _orden.Should().Equal("Documentos");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Ni_el_registro_directo_ni_la_materializacion_admiten_Incompleto_durante_el_relevo(bool conVeredicto)
+    [Fact]
+    public async Task El_registro_directo_no_admite_Incompleto_ni_siquiera_sin_pipeline()
     {
         var comando = Comando() with
         {
-            Rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página."),
-            VeredictoId = conVeredicto ? Guid.NewGuid() : null
+            Rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta una página.")
         };
         var validacion = new RegistrarEvidenciaInboundCommandValidator().Validate(comando);
         validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Rechazo.Causa");

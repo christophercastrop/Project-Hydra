@@ -72,7 +72,7 @@ public class BuscadorGlobalIrAPorRolTests : BunitContext
         string[] ocultos =
         [
             "Cuadro de dirección", "Facturación", "Auditoría", "Roles", "Usuarios", "Configuración",
-            "Claves API", "Tipos de documento", "Importación", "Integraciones", "Retención", "Delegaciones",
+            "Claves API", "Tipos de documento", "Importación", "Integraciones", "Retención",
             "Indicadores de IA y BPO", "Visión de cartera",
         ];
         foreach (var titulo in ocultos)
@@ -85,7 +85,7 @@ public class BuscadorGlobalIrAPorRolTests : BunitContext
     {
         var destinos = await DestinosOfrecidosAsync(Roles.GestorCae);
 
-        foreach (var titulo in new[] { "Clientes", "Empresas", "Trabajadores", "Documentos", "Visitas", "Alertas", "Mi trabajo", "Comunicaciones" })
+        foreach (var titulo in new[] { "Clientes", "Empresas", "Trabajadores", "Documentos", "Visitas", "Alertas", "Mi trabajo", "Comunicaciones", "Delegaciones" })
             destinos.Should().Contain(d => d.Contains($"Ir a {titulo}", StringComparison.Ordinal), $"«{titulo}» es de su trabajo diario");
     }
 
@@ -122,6 +122,26 @@ public class AtajosGlobalesPorRolTests : BunitContext
     {
         AddAuthorization().SetAuthorized("usuaria-de-prueba").SetRoles(rol);
         return (Render<AtajosGlobales>(), Services.GetRequiredService<NavigationManager>());
+    }
+
+    [Theory]
+    [InlineData(Roles.ControlAcceso, false)]
+    [InlineData(Roles.Cliente, false)]
+    [InlineData(Roles.Consulta, true)]
+    [InlineData(Roles.GestorCae, true)]
+    public async Task La_tecla_u_y_la_ayuda_respetan_la_entrada_a_subida_masiva(string rol, bool admite)
+    {
+        var (cut, navegacion) = Con(rol);
+        var uriInicial = navegacion.Uri;
+
+        await cut.InvokeAsync(cut.Instance.AlternarAyuda);
+        var teclas = cut.FindAll("kbd").Select(k => k.TextContent).ToList();
+        teclas.Should().NotContain("n", "en Inicio no hay creación rápida");
+        teclas.Contains("u").Should().Be(admite);
+        await cut.InvokeAsync(cut.Instance.AlternarAyuda);
+
+        await cut.InvokeAsync(cut.Instance.IrASubir);
+        navegacion.Uri.Should().Be(admite ? navegacion.ToAbsoluteUri(CatalogoAtajos.RutaSubida).AbsoluteUri : uriInicial);
     }
 
     [Theory]

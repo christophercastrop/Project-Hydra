@@ -1002,6 +1002,8 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
 
         lectura.SetResult();
         await consulta;
+        cut.WaitForAssertion(() => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores"));
+        await VerPestanaAsync(cut, "Participaciones");
         cut.WaitForAssertion(() => cut.Find(Historial).TextContent.Should().Contain("Abrir consulta del historial"));
         _mediador.Enviadas.OfType<PuedeConsultarHistorialContratoQuery>().Select(q => q.ContratoAccesoId)
             .Should().Equal(anterior, _mediador.Contrato.Id);
@@ -1049,6 +1051,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         {
             cut.WaitForAssertion(() => _mediador.Enviadas.Should().ContainSingle(p => p.GetType() == comando));
             CambiarDeContrato(cut, volver);
+            await VerPestanaAsync(cut, pestana);
             await PulsarAsync(cut, "Finalizar", Cabecera);
         }
         finally
@@ -1081,6 +1084,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         var actividades = cut.FindComponent<PanelActividadesContrato>().Instance;
 
         CambiarDeContrato(cut, volver);
+        await VerPestanaAsync(cut, "Actividades");
         await cut.InvokeAsync(() => actividades.AlActualizar.InvokeAsync(id));
         await cut.InvokeAsync(() => actividades.AlReleer.InvokeAsync(id));
         cut.FindAll(Actividades).Should().ContainSingle();

@@ -34,7 +34,7 @@ public class RenovarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
+        var contrato = await repositorio.ReleerPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
 

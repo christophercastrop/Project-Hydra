@@ -5,6 +5,23 @@
     gap: var(--space-3);
 }
 
+.ct-ficha ::deep .cabecera-pagina-texto {
+    overflow-wrap: anywhere;
+}
+
+.ct-ficha ::deep .acciones-cabecera {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.ct-acciones-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
 .ct-motivo {
     color: var(--color-text-muted);
     font: var(--font-caption);

@@ -225,7 +225,7 @@ public class AltaTenantTceTests : BunitContext
         var cut = Render<AltaTenantTce>();
 
         cut.Markup.Should().Contain("Alta de Valida en la organización").And.Contain("Hace falta una Sesión Privilegiada de Aprovisionamiento");
-        cut.Find("a[href='/delegaciones']").Should().NotBeNull();
+        cut.Find("a[href='/plataforma/abrir-aprovisionamiento']").Should().NotBeNull();
         cut.FindAll("button").Select(b => b.TextContent.Trim())
             .Should().NotContain(["Dar de alta", "Dar de baja", "Editar", "Continuar"]);
         _mediator.Enviados.OfType<ObtenerTenantObjetivoSesionQuery>().Should().BeEmpty("sin sesión no lee el Tenant objetivo");

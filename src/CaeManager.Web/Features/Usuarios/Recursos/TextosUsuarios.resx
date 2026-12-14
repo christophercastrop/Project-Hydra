@@ -511,4 +511,55 @@
   <data name="EnlaceSinUrlPublica" xml:space="preserve">
     <value>No se ha generado ningún enlace ni se ha cambiado nada: falta la URL pública de la aplicación.</value>
   </data>
+  <data name="ResponsabilidadTitulo" xml:space="preserve">
+    <value>Responsabilidad sobre la documentación de empresas contratistas</value>
+  </data>
+  <data name="ResponsabilidadAyuda" xml:space="preserve">
+    <value>El cambio se aplica al momento. No modifica los permisos de acceso del equipo.</value>
+  </data>
+  <data name="ResponsabilidadAsignar" xml:space="preserve">
+    <value>Asignar responsabilidad</value>
+  </data>
+  <data name="ResponsabilidadRetirar" xml:space="preserve">
+    <value>Retirar responsabilidad</value>
+  </data>
+  <data name="ResponsabilidadConfirmar" xml:space="preserve">
+    <value>¿Quieres retirar a {0} la responsabilidad sobre la documentación de empresas contratistas en {1}?</value>
+  </data>
+  <data name="ResponsabilidadAsignada" xml:space="preserve">
+    <value>{0} ya se encarga de la documentación de empresas contratistas en {1}.</value>
+  </data>
+  <data name="ResponsabilidadRetirada" xml:space="preserve">
+    <value>{0} ya no se encarga de la documentación de empresas contratistas en {1}.</value>
+  </data>
+  <data name="ResponsabilidadError" xml:space="preserve">
+    <value>No hemos podido comprobar el estado de la responsabilidad. Vuelve a abrir la lista.</value>
+  </data>
+  <data name="Cartera.SinAutoridad" xml:space="preserve">
+    <value>Tu rol no permite asignar empresas a la cartera de un Gestor CAE.</value>
+  </data>
+  <data name="Cartera.GestorNoAlcanzable" xml:space="preserve">
+    <value>No encontramos a ese Gestor CAE en tu organización.</value>
+  </data>
+  <data name="Cartera.CuentaNoEsGestorCae" xml:space="preserve">
+    <value>Solo un Gestor CAE tiene empresas en su cartera.</value>
+  </data>
+  <data name="ResponsabilidadInbound.OrganizacionNoAsignable" xml:space="preserve">
+    <value>Tu organización ya no gestiona esa organización. Revisa la lista y vuelve a intentarlo.</value>
+  </data>
+  <data name="ResponsabilidadInbound.YaEsResponsable" xml:space="preserve">
+    <value>Ese Gestor CAE ya lleva esa organización.</value>
+  </data>
+  <data name="ResponsabilidadInbound.NoEsResponsable" xml:space="preserve">
+    <value>Ese Gestor CAE ya no lleva esa organización.</value>
+  </data>
+  <data name="ResponsabilidadInbound.GestorDesactivado" xml:space="preserve">
+    <value>Ese Gestor CAE tiene la cuenta desactivada. No se le puede asignar nada.</value>
+  </data>
+  <data name="ResponsabilidadInbound.NoGuardada" xml:space="preserve">
+    <value>No pudimos guardar el cambio. No se ha cambiado nada. Vuelve a intentarlo.</value>
+  </data>
+  <data name="Autorizacion.SoloLectura" xml:space="preserve">
+    <value>Tu rol solo permite consultar datos. No puedes crearlos, editarlos ni eliminarlos.</value>
+  </data>
 </root>

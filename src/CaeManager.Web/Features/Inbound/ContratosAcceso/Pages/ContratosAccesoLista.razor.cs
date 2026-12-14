@@ -11,7 +11,7 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
-/// Los nombres y el índice sin participaciones permiten filtrar y ordenar con la cultura de la pantalla.
+/// El índice incluye las razones sociales visibles y solo el CIF de la Empresa contratista principal visible.
 /// Solo se piden los contratos completos y la actividad de la página resultante.
 /// </summary>
 public partial class ContratosAccesoLista
@@ -146,7 +146,7 @@ public partial class ContratosAccesoLista
         _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
         var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery { SoloIndice = true });
         _proximosAVencer = null;
-        _todas = await Resolutor.ResolverAsync(contratos);
+        _todas = await Resolutor.ResolverAsync(contratos, incluirEmpresasParaBusqueda: true);
         _opcionesCentro = _todas
             .Where(f => f.CentroNombre is not null)
             .GroupBy(f => f.Contrato.CentroId)
@@ -174,7 +174,8 @@ public partial class ContratosAccesoLista
 
     private bool CumpleBusqueda(ContratoAccesoFila f) =>
         string.IsNullOrWhiteSpace(_busqueda)
-        || Contiene(f.EmpresaNombre) || Contiene(f.EmpresaCif) || Contiene(f.CentroNombre);
+        || Contiene(f.CentroNombre)
+        || f.EmpresasParaBusqueda.Any(e => Contiene(e.RazonSocial) || Contiene(e.Cif));
 
     private bool Contiene(string? texto) =>
         texto?.Contains(_busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase) == true;

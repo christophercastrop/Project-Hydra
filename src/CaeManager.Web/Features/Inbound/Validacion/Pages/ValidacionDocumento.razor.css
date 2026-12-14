@@ -1,4 +1,5 @@
 .vd-mut { color: var(--color-text-muted); }
+.vd ::deep .acciones-cabecera { flex-wrap: wrap; }
 .vd-posicion { font-size: 13px; color: var(--color-text-muted); }
 .vd-h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .vd-h3 { margin: 0 0 var(--space-2); font-size: 13px; font-weight: 600; }

@@ -1,4 +1,5 @@
 using System.Reflection;
+using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Conversion;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
@@ -72,7 +73,8 @@ public class TemporalesConversionWordTests : IDisposable
         var servicio = CrearServicio();
         var accion = () => servicio.ConvertirAPdfAsync([1, 2, 3]);
 
-        await accion.Should().ThrowAsync<InvalidOperationException>();
+        var fallo = await accion.Should().ThrowAsync<FalloConversionWordPdfException>();
+        fallo.Which.Motivo.Should().Be(MotivoFalloConversionWordPdf.EjecutableNoDisponible);
         Directory.GetDirectories(_raiz).Should().BeEmpty();
     }
 

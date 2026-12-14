@@ -1,0 +1,32 @@
+.acreditar-tec,
+.acreditar-tec-cuerpo {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.acreditar-tec ::deep .tarjeta {
+    max-width: 860px;
+}
+
+.acreditar-tec-cuerpo {
+    font: var(--font-body-md);
+}
+
+.acreditar-tec-cuerpo ::deep button {
+    align-self: flex-start;
+}
+
+.acreditar-tec-aviso,
+.acreditar-tec-confirmacion {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+}
+
+.acreditar-tec-aviso {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-warning-700);
+    background: var(--color-warning-50);
+}

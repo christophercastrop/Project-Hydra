@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -66,8 +67,13 @@ public sealed record PanoramaLecturaTec(
     AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora,
     EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false);
 
-/// <summary>Una lectura del registro. «Leído por» nombra al Cliente empresarial, nunca a una persona suya.</summary>
-public sealed record RegistroLecturaTec(DateTimeOffset Fecha, string Documento, string DeQuien, string LeidoPor);
+/// <summary>Una página de aperturas de una única organización, sin datos de la persona que abrió el Documento.</summary>
+public sealed record RegistroLecturaTec(
+    IReadOnlyDictionary<Guid, OpcionDocumentoTec> Documentos, IReadOnlyList<AperturaTec> Aperturas, CursorAperturas? Siguiente);
+
+public sealed record OpcionDocumentoTec(string Texto, int? Ordinal = null);
+
+public sealed record AperturaTec(Guid DocumentoId, string Fecha, string Documento, string TitularDocumento);
 
 /// <summary>
 /// Quién lee los documentos de la Empresa: autorización única, lectura por Cliente empresarial,
@@ -90,7 +96,8 @@ public interface IQuienLeeTenantTec
     /// <summary>El panorama; null si no está disponible o si quien lo pide no puede verlo.</summary>
     Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default);
 
-    Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+    /// <summary>Solo con cuenta administradora del propio Tenant TEC. Devuelve null si se deniega la consulta.</summary>
+    Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default);
 
     /// <summary>Envía la versión y la identificación de la Empresa propia que se mostraron al autorizar.</summary>
     Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
@@ -119,7 +126,7 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
 
     public Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default) => Task.FromResult<PanoramaLecturaTec?>(null);
 
-    public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+    public Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default) =>
         throw new NotSupportedException("Sin backend no hay registro de lecturas: RegistroDisponible es false.");
 
     public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
@@ -136,10 +143,11 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 }
 
-/// <summary>Un Centro del aviso. Lo que es null no lo da la lectura vinculada y el aviso no lo enseña.</summary>
-public sealed record CentroAvisoTec(string Nombre, string? Direccion, int? Cupo, int? Requisitos, IReadOnlyList<string> Propios);
+/// <summary>Un Centro del aviso. Si hay activos y pendientes, se muestra una fila por contrato con su estado y vigencia.</summary>
+public sealed record CentroAvisoTec(string Nombre, string? Direccion, int? Cupo, int? Requisitos, IReadOnlyList<string> Propios,
+    bool? PendienteDeConfirmar = null, string? Vigencia = null);
 
-/// <summary>Contratos de acceso en espera de un Tenant TCE con el que el par está sin decidir.</summary>
+/// <summary>Contratos de acceso activos o pendientes de confirmar de un Tenant TCE con el que el par está sin decidir.</summary>
 /// <remarks>Los campos que admiten null no los da todavía la lectura vinculada (<see cref="AvisoContratoTenantTecConBackend"/>): el aviso omite su fila en vez de inventarla.</remarks>
 public sealed record AvisoContratoTec(
     Guid ClienteEmpresarialId,
@@ -154,9 +162,10 @@ public sealed record AvisoContratoTec(
     string? Entran,
     IReadOnlyList<CentroAvisoTec> Centros,
     int? DocumentosAportados,
-    int? DocumentosPedidos);
+    int? DocumentosPedidos,
+    bool TienePendientes);
 
-/// <summary>Los contratos de acceso en espera de cada Tenant TCE con el que el par está sin decidir, y la confirmación de ese par.</summary>
+/// <summary>Los avisos de cada Tenant TCE con el que el par está sin decidir y la confirmación de ese par.</summary>
 /// <remarks>
 /// Con datos reales en <see cref="AvisoContratoTenantTecConBackend"/> (B-09b). No ofrece el rechazo del par (decisión de Chris, 2026-12-05) mientras la
 /// UI no lo pueda deshacer: <c>DecidirTenantTceCommand</c> con <c>Confirmar: false</c> se repondrá con la reversión.

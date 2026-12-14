@@ -365,16 +365,28 @@ public class CurrentUserServiceTests
         }));
         await dentro.Task;
 
-        var papel = servicio.ObtenerPapelActivoAsync();
-        await Task.WhenAny(papel, Task.Delay(TimeSpan.FromMilliseconds(500)));
-        // Se mide el acceso al catálogo, no solo que el método no termine: consultar fuera de la puerta y esperarla
-        // después también dejaría el método sin terminar, con la consulta ya hecha sobre el DbContext ajeno.
-        operaciones.Accesos.Should().Be(0,
-            "la consulta del papel no puede tocar el DbContext mientras otra operación del scope tiene la puerta");
-        papel.IsCompleted.Should().BeFalse();
+        Task<PapelActivo> papel;
+        try
+        {
+            // La paleta puede cancelar su espera sin soltar la puerta de la otra operación.
+            using var fuente = new CancellationTokenSource();
+            var lectura = servicio.ObtenerPapelActivoConCancelacionAsync(fuente.Token);
+            lectura.IsCompleted.Should().BeFalse();
+            fuente.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lectura.WaitAsync(TimeSpan.FromSeconds(5)));
+            operaciones.Accesos.Should().Be(0);
 
-        soltar.SetResult();
-        await otraOperacion;
+            papel = servicio.ObtenerPapelActivoAsync();
+            await Task.WhenAny(papel, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            operaciones.Accesos.Should().Be(0,
+                "la consulta del papel no puede tocar el DbContext mientras otra operación del scope tiene la puerta");
+            papel.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            soltar.SetResult();
+            await otraOperacion;
+        }
         (await papel).Should().Be(PapelActivo.Inbound);
         operaciones.Accesos.Should().BePositive("control positivo: el instrumento ve la consulta cuando la puerta queda libre");
     }

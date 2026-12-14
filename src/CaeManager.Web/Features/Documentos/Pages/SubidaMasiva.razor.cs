@@ -98,6 +98,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
     [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private IFileStorageService AlmacenamientoArchivos { get; set; } = default!;
+    [Inject] private ICombinadorPdfSubida Combinador { get; set; } = default!;
     [Inject] private IConversorWordPdfService ConversorWordPdf { get; set; } = default!;
     [Inject] private IRasterizadorPaginasPdfService Rasterizador { get; set; } = default!;
     [Inject] private ILogger<SubidaMasiva> Logger { get; set; } = default!;
@@ -683,10 +684,20 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         // conversión (OWASP API4:2023, ASVS 4.0.3 V12.1.1 y V5.2.1). Sin hueco el archivo se queda en
         // Error con el mismo mensaje que la lectura.
         IReadOnlyList<(byte[] Contenido, string NombreArchivo)> entrada = [(contenido, nombreArchivo)];
-        ReservaMemoriaDocumentos reservaDecodificacion;
+        byte[] contenidoPdf;
         try
         {
-            reservaDecodificacion = ConversorArchivosPdf.ReservarDecodificacion(PresupuestoMemoria, reservaLectura, entrada);
+            using (var decodificacion = ConversorArchivosPdf.ReservarDecodificacion(PresupuestoMemoria, reservaLectura, entrada))
+            {
+                contenidoPdf = await ConversorArchivosPdf.UnificarAsync(entrada, ConversorWordPdf, Combinador,
+                    reservaLectura, decodificacion, cancellationToken: token);
+            }
+
+            if (!EsVigente(carga)) return;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
         }
         catch (PresupuestoMemoriaAgotadoException)
         {
@@ -694,17 +705,6 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             MarcarError(item, Textos["ErrorSinEspacio"]);
             StateHasChanged();
             return;
-        }
-
-        byte[] contenidoPdf;
-        try
-        {
-            using (reservaDecodificacion)
-            {
-                contenidoPdf = await ConversorArchivosPdf.UnificarAsync(entrada, ConversorWordPdf);
-            }
-
-            if (!EsVigente(carga)) return;
         }
         catch (ConversionWordPdfOcupadaException)
         {

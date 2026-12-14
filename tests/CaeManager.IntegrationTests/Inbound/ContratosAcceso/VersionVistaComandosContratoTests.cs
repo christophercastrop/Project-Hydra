@@ -12,6 +12,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -118,6 +119,98 @@ public partial class ContratosAccesoBajoRuntimeTests
         (await lectura.HistorialVigenciaContratos.AnyAsync(h => h.ContratoAccesoId == _contratoVigente)).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Tras_el_conflicto_al_guardar_se_puede_recargar_la_ficha_y_renovar_en_el_mismo_contexto()
+    {
+        await using (var siembra = Contexto(_propietario.Id))
+        {
+            siembra.ProductosContratados.Add(ProductoInbound(DateTime.UtcNow));
+            await siembra.SaveChangesAsync();
+        }
+
+        var carrera = new CambiaNotasAlGuardar(() => Contexto(_propietario.Id, _administrador), _contratoVigente, _administrador);
+        await using var proveedor = AplicacionInvitaciones(TimeProvider.System, new TransporteInvitacion(this), interceptorDeGuardado: carrera);
+        await using var circuito = proveedor.CreateAsyncScope();
+        var mediador = circuito.ServiceProvider.GetRequiredService<ISender>();
+        var contexto = circuito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var ficha = new ObtenerContratoAccesoPorIdQuery(_contratoVigente);
+        var inicial = (await mediador.Send(ficha))!;
+        var fin = DiaDeNegocio.Hoy().AddDays(40);
+        var renovar = new RenovarContratoAccesoCommand(_contratoVigente, fin, inicial.Version);
+
+        var fallo = await mediador.Send(renovar);
+        fallo.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        contexto.ChangeTracker.HasChanges().Should().BeFalse();
+
+        var actual = (await mediador.Send(ficha))!;
+        actual.Version.Should().NotBe(inicial.Version);
+        actual.FechaFin.Should().Be(inicial.FechaFin);
+        (await mediador.Send(renovar with { Version = actual.Version })).EsExitoso.Should().BeTrue();
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var confirmado = await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        confirmado.Notas.Should().Be("Cambio concurrente");
+        confirmado.FechaFin.Should().Be(fin);
+        var cambio = await lectura.HistorialVigenciaContratos.SingleAsync(h => h.ContratoAccesoId == _contratoVigente);
+        cambio.FechaFinAnterior.Should().Be(inicial.FechaFin);
+        cambio.FechaFinNueva.Should().Be(fin);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renovar_o_cerrar_acepta_la_version_actual_aunque_el_contexto_siga_la_anterior(bool renovar)
+    {
+        await using var pantalla = Contexto(_propietario.Id, _administrador);
+        var seguido = await pantalla.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        var hoy = DiaDeNegocio.Hoy();
+        await using var otro = Contexto(_propietario.Id, _administrador);
+        (await CambiarFinAsync(otro, false, hoy.AddDays(40), seguido.Version)).EsExitoso.Should().BeTrue();
+        var version = await pantalla.ContratosAcceso.Where(c => c.Id == _contratoVigente).Select(c => c.Version).SingleAsync();
+        version.Should().NotBe(seguido.Version);
+
+        var resultado = renovar
+            ? await CambiarFinAsync(pantalla, true, hoy.AddDays(50), version)
+            : await CerrarAsync(pantalla, _propietario.Id, _administrador, new(_contratoVigente, hoy, version));
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Con_dos_participaciones_precargadas_si_otro_contexto_retira_una_no_se_puede_retirar_la_ultima()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using var pantalla = Contexto(_propietario.Id, _administrador);
+        var seguido = await pantalla.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+        var ultima = seguido.AnadirParticipacion(_segundaContratista, hoy.AddDays(-1));
+        await pantalla.SaveChangesAsync();
+
+        await using (var otro = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await otro.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.RetirarParticipacion(_contratista, hoy, _administrador, DateTime.UtcNow);
+            await otro.SaveChangesAsync();
+        }
+
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var cartera = new AlcanceDatosService(pantalla, usuario, tenant, new SesionPrivilegiadaAusente());
+        var permiso = new AutorizacionInbound(usuario);
+        var ficha = new ObtenerContratoAccesoPorIdQueryHandler(pantalla, cartera, PoliticaNotaInternaPruebas.Con(Roles.Administrador), permiso);
+        var actual = (await ficha.Handle(new(_contratoVigente), default))!;
+        actual.Version.Should().NotBe(seguido.Version);
+        actual.Participaciones.Single(p => p.Estado == EstadoParticipacionContrato.Activa).Id.Should().Be(ultima.Id);
+        pantalla.ParticipacionesContratoAcceso.Local.Count(p => p.ContratoAccesoId == _contratoVigente && p.EstaActiva).Should().Be(2);
+
+        var retirar = new RetirarParticipacionContratoAccesoCommandHandler(new ContratoAccesoRepository(pantalla),
+            cartera, pantalla, usuario, tenant, TimeProvider.System, permiso);
+        var resultado = await retirar.Handle(new(_contratoVigente, ultima.Id, hoy, actual.Version), default);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+        resultado.Error.Mensaje.Should().Contain("conserva al menos una Empresa contratista");
+        pantalla.ChangeTracker.HasChanges().Should().BeFalse();
+        (await ficha.Handle(new(_contratoVigente), default))!.Version.Should().Be(actual.Version);
+    }
+
     [Theory]
     [InlineData("condiciones")]
     [InlineData("cancelar")]
@@ -152,6 +245,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         await using var pantalla = Contexto(_propietario.Id, _administrador);
         var inicial = await pantalla.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == id);
         inicial.Version.Should().NotBeEmpty();
+        // TransaccionDeComando conserva el seguimiento tras confirmar un comando anterior.
+        await pantalla.ContratosAcceso.Include(c => c.Participaciones).Where(c => c.Id == id).LoadAsync();
         await using var otro = Contexto(_propietario.Id, _administrador);
         var editado = await otro.ContratosAcceso.SingleAsync(c => c.Id == id);
         editado.Actualizar(editado.FechaFin, CambioNotasContrato.Fijar("Cambio concurrente"), _administrador, DateTime.UtcNow);
@@ -184,10 +279,10 @@ public partial class ContratosAccesoBajoRuntimeTests
                 .Handle(new(id, version), CancellationToken.None),
             "vincular por CIF" => await new VincularTenantContratistaCommandHandler(repo, cartera, permiso,
                 new VinculoContratoPorCifEnBase(pantalla, new ActorAuditoriaFijoFalso()), cartera)
-                .Handle(new(id, version), CancellationToken.None),
+                .Handle(new(id, version, "B10380194"), CancellationToken.None),
             "vincular como en contrato" => await new VincularComoEnContratoCommandHandler(repo, pantalla, cartera, pantalla, permiso,
                 new TenantTecDeReferenciaElegibleEnBase(pantalla), new BloqueoEmpresaContratistaDelAtajoEnBase(pantalla), cartera)
-                .Handle(new(id, version), CancellationToken.None),
+                .Handle(new(id, version, "B10380194"), CancellationToken.None),
             "añadir participación" => await new AnadirParticipacionContratoAccesoCommandHandler(repo, pantalla, pantalla, cartera, usuario, tenant, pantalla, permiso)
                 .Handle(new(id, _segundaContratista, hoy, version), CancellationToken.None),
             "retirar participación" => await new RetirarParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso)
@@ -278,9 +373,16 @@ public partial class ContratosAccesoBajoRuntimeTests
 
     private sealed class CambiaNotasAlGuardar(Func<CaeManagerDbContext> abrir, Guid contratoId, Guid usuarioId) : SaveChangesInterceptor
     {
+        private bool _yaCambio;
+
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
+            if (_yaCambio || eventData.Context?.ChangeTracker.Entries<ContratoAcceso>()
+                .Any(e => e.Entity.Id == contratoId && e.State == EntityState.Modified) != true)
+                return result;
+
+            _yaCambio = true;
             await using var otro = abrir();
             var contrato = await otro.ContratosAcceso.SingleAsync(c => c.Id == contratoId, cancellationToken);
             contrato.Actualizar(contrato.FechaFin, CambioNotasContrato.Fijar("Cambio concurrente"), usuarioId, DateTime.UtcNow);

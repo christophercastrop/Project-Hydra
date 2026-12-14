@@ -175,6 +175,86 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
     // ---------- Página (2.1) ----------
 
+    private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar el contrato", StringComparison.Ordinal));
+
+    [Fact]
+    public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
+    {
+        var detalle = Detalle();
+        var doble = new AsignacionesDoble(detalle);
+        var cut = Pintar(doble);
+        cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("1");
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Pendiente de confirmar");
+
+        doble.Servidor = Detalle(asignaciones: detalle.Asignaciones.Select(a => a with { Confirmada = true }).ToList(),
+            puedeAsignar: false);
+        doble.PuedeRetirar = false;
+        Recargar(cut).Find("button").Click();
+
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").TextContent.Should().Contain("Asignado").And.NotContain("Pendiente de confirmar");
+        cut.Find(".tarjeta-metrica-valor").TextContent.Should().Be("0");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Asignar Trabajadores"));
+        BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Si_falla_la_recarga_manual_se_puede_reintentar()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        doble.FallaAlCargar = true;
+        Recargar(cut).Find("button").Click();
+        cut.FindAll("table").Should().BeEmpty();
+
+        doble.FallaAlCargar = false;
+        cut.Find(".ct-error button").Click();
+
+        doble.VecesObtenido.Should().Be(3);
+        cut.FindAll("[data-asignacion]").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Una_doble_recarga_solo_relee_una_vez_y_bloquea_asignar_y_retirar_mientras_espera()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        var retenida = new TaskCompletionSource<DetalleContratoTec?>();
+        doble.CargaRetenida = retenida.Task;
+        var recargar = Recargar(cut).Instance.OnClick;
+
+        var primera = cut.InvokeAsync(() => recargar.InvokeAsync());
+        var segunda = cut.InvokeAsync(() => recargar.InvokeAsync());
+        cut.WaitForAssertion(() => Recargar(cut).Find("button").HasAttribute("disabled").Should().BeTrue());
+        BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").HasAttribute("disabled").Should().BeTrue();
+
+        retenida.SetResult(Detalle());
+        await Task.WhenAll(primera, segunda);
+        doble.VecesObtenido.Should().Be(2);
+        Recargar(cut).Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_recarga_manual_no_interrumpe_el_dialogo_de_retirar_ni_el_de_asignar(bool retirar)
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        var recargar = Recargar(cut).Instance.OnClick;
+        if (retirar)
+            BotonRetirar(cut, AsignacionPendienteId).Click();
+        else
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Asignar Trabajadores").Click();
+
+        Recargar(cut).Find("button").HasAttribute("disabled").Should().BeTrue();
+        await cut.InvokeAsync(() => recargar.InvokeAsync());
+
+        doble.VecesObtenido.Should().Be(1);
+        cut.Find("[role=dialog]").TextContent.Should().Contain(retirar ? "Ana Ruiz Sanz" : "Asignar Trabajadores");
+    }
+
     [Fact]
     public void Mientras_carga_ensena_el_esqueleto_y_ninguna_tabla()
     {
@@ -191,14 +271,32 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var doble = new AsignacionesDoble(Detalle()) { FallaAlCargar = true };
         var cut = Pintar(doble);
 
-        cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
         cut.FindAll("table").Should().BeEmpty();
 
         doble.FallaAlCargar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar contratos").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar el contrato").Click();
 
         doble.VecesObtenido.Should().Be(2);
         cut.Find("table").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void En_catalan_el_error_de_la_ficha_es_singular_y_la_recarga_va_en_infinitivo()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var cut = Pintar(new AsignacionesDoble(Detalle()) { FallaAlCargar = true });
+
+            cut.Find(".ct-error").TextContent.Should().Contain("No s'ha pogut carregar el contracte d'accés");
+            cut.Find(".ct-error button").TextContent.Trim().Should().Be("Tornar a carregar el contracte");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -212,7 +310,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         carga.SetCanceled();
 
-        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se han podido cargar los contratos de acceso"));
+        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se ha podido cargar el contrato de acceso"));
         _registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Information);
         cut.FindAll("[aria-busy=true]").Should().BeEmpty();
         cut.Find(".ct-error button").Click();
@@ -551,7 +649,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
 
-        cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
             && m.Mensaje.StartsWith("Has retirado a Lucía Pérez Gil de este contrato."));
@@ -565,7 +663,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
 
-        cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
             && m.Mensaje == "No encontramos esta asignación. No se ha cambiado nada. Actualiza la página.");
     }
@@ -582,7 +680,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         posterior.SetCanceled();
 
-        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se han podido cargar los contratos de acceso"));
+        cut.WaitForAssertion(() => cut.Find(".ct-error").TextContent.Should().Contain("No se ha podido cargar el contrato de acceso"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
             && m.Mensaje.StartsWith("Has retirado a Lucía Pérez Gil de este contrato."));
@@ -796,7 +894,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         _registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Error);
         cut.FindAll(".ct-error").Should().BeEmpty("el detalle se leyó bien");
-        cut.Markup.Should().NotContain("No se han podido cargar los contratos de acceso");
+        cut.Markup.Should().NotContain("No se ha podido cargar el contrato de acceso");
         cut.Find("h1").TextContent.Should().Contain("Fábrica Vigo Bouzas");
         cut.FindAll("[data-asignacion]").Should().HaveCount(2);
         var motivo = cut.Find("[data-sin-autoridad-retirar]");

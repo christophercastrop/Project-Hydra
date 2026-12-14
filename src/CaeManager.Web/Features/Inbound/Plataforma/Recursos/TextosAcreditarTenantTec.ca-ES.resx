@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Acreditar una empresa contractista participant</value>
+  </data>
+  <data name="Kicker" xml:space="preserve">
+    <value>Plataforma · Organitzacions</value>
+  </data>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>Verifica que el CIF o NIF pertany a l’organització activa abans de registrar-lo a Valida.</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No hem pogut comprovar la Sessió Privilegiada. No s’ha executat cap acció.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Tornar a comprovar la sessió</value>
+  </data>
+  <data name="ImpersonacionTitulo" xml:space="preserve">
+    <value>No disponible durant una suplantació</value>
+  </data>
+  <data name="ImpersonacionTexto" xml:space="preserve">
+    <value>Surt de la suplantació abans d’acreditar l’organització.</value>
+  </data>
+  <data name="SinSesionTitulo" xml:space="preserve">
+    <value>Cal una Sessió Privilegiada d’Aprovisionament</value>
+  </data>
+  <data name="SinSesionTexto" xml:space="preserve">
+    <value>Obre la sessió sobre l’organització que vols acreditar.</value>
+  </data>
+  <data name="SinSesionEnlace" xml:space="preserve">
+    <value>Obrir una Sessió Privilegiada d’Aprovisionament</value>
+  </data>
+  <data name="TenantNoResueltoTitulo" xml:space="preserve">
+    <value>No trobem l’organització activa de la Sessió Privilegiada</value>
+  </data>
+  <data name="TenantNoResueltoTexto" xml:space="preserve">
+    <value>Tanca la sessió i torna a obrir-la sobre l’organització correcta.</value>
+  </data>
+  <data name="Organizacion" xml:space="preserve">
+    <value>Organització activa</value>
+  </data>
+  <data name="Cif" xml:space="preserve">
+    <value>CIF o NIF de l’organització</value>
+  </data>
+  <data name="AvisoCambio" xml:space="preserve">
+    <value>Un cop registrat, no podràs canviar el CIF o NIF des d’aquí.</value>
+  </data>
+  <data name="AvisoDniNie" xml:space="preserve">
+    <value>Pots registrar un DNI o NIE, però la cerca per CIF del contracte d’accés no trobarà l’organització amb aquest identificador.</value>
+  </data>
+  <data name="AvisoAcredita" xml:space="preserve">
+    <value>Després de l’acreditació, l’organització no podrà fer servir Acredita mentre no tingui una línia d’Acredita vigent.</value>
+  </data>
+  <data name="Confirmacion" xml:space="preserve">
+    <value>He verificat que el CIF o NIF indicat pertany a {0}.</value>
+  </data>
+  <data name="Acreditar" xml:space="preserve">
+    <value>Acreditar l’empresa contractista</value>
+  </data>
+  <data name="HechoTitulo" xml:space="preserve">
+    <value>Organització acreditada</value>
+  </data>
+  <data name="HechoTexto" xml:space="preserve">
+    <value>{0} ja consta com a empresa contractista participant a Valida. El pas següent el fa el Client des del contracte d’accés.</value>
+  </data>
+  <data name="VolverPlataforma" xml:space="preserve">
+    <value>Tornar a Administració global</value>
+  </data>
+  <data name="ErrorNoAutorizado" xml:space="preserve">
+    <value>Només una sessió d’aprovisionament de la plataforma sobre aquesta organització pot marcar-la com a empresa contractista participant.</value>
+  </data>
+  <data name="ErrorCifNoValido" xml:space="preserve">
+    <value>Indica un CIF o NIF vàlid de l’organització.</value>
+  </data>
+  <data name="ErrorCifNoCoincideConEmpresaPropia" xml:space="preserve">
+    <value>Comprova que l’organització tingui una sola empresa pròpia activa i que el CIF o NIF coincideixi amb el de la seva fitxa.</value>
+  </data>
+  <data name="ErrorCifYaDeclarado" xml:space="preserve">
+    <value>Aquest CIF ja consta com a identificador d’una organització. No s’ha modificat.</value>
+  </data>
+  <data name="ErrorCifYaDeclaradoEnLaOrganizacion" xml:space="preserve">
+    <value>Aquesta organització ja té un CIF declarat. No s’ha modificat i no es pot canviar des d’aquí.</value>
+  </data>
+  <data name="ErrorSesionNoVigente" xml:space="preserve">
+    <value>Aquesta sessió no permet fer l’acreditació. No s’ha desat res. Torna-la a obrir per a aquesta organització i recarrega la pàgina.</value>
+  </data>
+  <data name="ErrorSeleccionObsoleta" xml:space="preserve">
+    <value>No s’ha desat res. Recarrega la pàgina per continuar.</value>
+  </data>
+  <data name="ErrorOrganizacionSinCambios" xml:space="preserve">
+    <value>No s’ha desat res. Aquesta organització no admet canvis en aquest moment.</value>
+  </data>
+  <data name="ErrorInesperado" xml:space="preserve">
+    <value>No sabem si s’ha completat l’acreditació. Comprova el resultat abans de tornar-ho a provar.</value>
+  </data>
+</root>

@@ -10,22 +10,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 
-/// <summary>Un contrato de acceso Pendiente de confirmar del Tenant TCE del aviso, con lo que da la lectura vinculada.</summary>
+/// <summary>Un contrato de acceso activo o pendiente de confirmar del Tenant TCE del aviso, según la lectura vinculada.</summary>
 public sealed record ContratoAvisoDto(
-    Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, DateOnly FechaInicio, DateOnly? FechaFin);
+    Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, DateOnly FechaInicio, DateOnly? FechaFin, bool PendienteDeConfirmar);
 
 /// <summary>
 /// Un Tenant TCE que ha dado de alta contratos de acceso con el Tenant TEC y espera que el Administrador del Tenant TEC lo
 /// confirme o lo rechace (<c>DecidirTenantTceCommand</c>).
 /// </summary>
 /// <param name="Nombre">Razón social de la Empresa propia única del Tenant TCE; null si no la hay. La pantalla pone un texto neutro.</param>
-public sealed record AvisoContratoNuevoDto(Guid TenantTceId, string? Nombre, IReadOnlyList<ContratoAvisoDto> Contratos);
+public sealed record AvisoContratoNuevoDto(
+    Guid TenantTceId, string? Nombre, IReadOnlyList<ContratoAvisoDto> Contratos, bool TienePendientes);
 
 /// <summary>
-/// Los avisos de contrato nuevo del Tenant TEC (B-09b, PLAN-B09 § aviso de contrato nuevo): por cada Tenant TCE sin una
-/// confirmación del par vigente y con algún contrato de acceso Pendiente de confirmar, sus contratos pendientes. Un par
-/// ya decidido (Confirmado o Rechazado) no avisa: el aviso pregunta una vez, y un par rechazado no vuelve a preguntar
-/// aunque su Tenant TCE dé de alta otro contrato. Un contrato ya aceptado, rechazado (final) o dado de baja tampoco avisa.
+/// Los avisos de contrato nuevo del Tenant TEC (B-09b). Solo avisan los pares sin decisión ni revocación de lectura
+/// vigentes. Cuentan los contratos vinculados activos o pendientes de confirmar sin cierre real, hasta el último día
+/// incluido en hora peninsular. Solo los pares con algún pendiente abren el diálogo del Inicio.
 /// <para>
 /// Misma autoridad que <c>DecidirTenantTceCommand</c> (<see cref="AutoridadDecisionTenantTec"/>, B9-2): solo un
 /// Administrador con cuenta del propio Tenant TEC, sin Sesión Privilegiada ni impersonación. El Administrador de un
@@ -53,10 +53,12 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
     ITenantActual tenantActual,
     IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
-    IConsentimientoLecturaQueryContext contexto)
+    IConsentimientoLecturaQueryContext contexto,
+    TimeProvider reloj)
     : IRequestHandler<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>
 {
     private const string Pendiente = "PendienteDeConfirmar";
+    private const string Activo = "Activo";
 
     /// <summary>
     /// Las denegaciones de <see cref="AutoridadDecisionTenantTec"/> que solo dicen que esta persona no decide el par: se
@@ -82,29 +84,40 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
         if (tenantActual.TenantId is not { } tenantPropio)
             return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 
-        var pendientes = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
-            .Where(c => c.Estado == Pendiente && c.TenantTceId != tenantPropio)
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var candidatos = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
+            .Where(c => c.TenantTceId != tenantPropio && VigenteParaAvisar(c, hoy))
             .ToList();
-        if (pendientes.Count == 0)
+        if (candidatos.Count == 0)
             return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 
-        var decididos = (await contexto.ConfirmacionesTenantTce
+        var excluidos = (await contexto.ConfirmacionesTenantTce
                 .Where(c => c.SustituidaEnUtc == null)
                 .Select(c => c.TenantTceId)
+                .Union(contexto.RevocacionesLecturaTenantTce
+                    .Where(r => r.RestablecidaEnUtc == null)
+                    .Select(r => r.TenantTceId))
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
-        IReadOnlyList<AvisoContratoNuevoDto> avisos = pendientes
-            .Where(c => !decididos.Contains(c.TenantTceId))
+        IReadOnlyList<AvisoContratoNuevoDto> avisos = candidatos
+            .Where(c => !excluidos.Contains(c.TenantTceId))
             .GroupBy(c => c.TenantTceId)
             .Select(g => new AvisoContratoNuevoDto(
                 g.Key,
                 g.Select(c => c.NombreTce).FirstOrDefault(n => n is not null),
                 g.OrderBy(c => c.FechaInicio).ThenBy(c => c.ContratoAccesoId)
-                    .Select(c => new ContratoAvisoDto(c.ContratoAccesoId, c.CentroId, c.CentroNombre, c.FechaInicio, c.FechaFin))
-                    .ToList()))
+                    .Select(c => new ContratoAvisoDto(c.ContratoAccesoId, c.CentroId, c.CentroNombre, c.FechaInicio, c.FechaFin,
+                        PendienteDeConfirmar: c.Estado == Pendiente))
+                    .ToList(),
+                TienePendientes: g.Any(c => c.Estado == Pendiente)))
             .OrderBy(a => a.Contratos[0].FechaInicio).ThenBy(a => a.TenantTceId)
             .ToList();
         return Result.Exito(avisos);
     }
+
+    private static bool VigenteParaAvisar(ContratoVinculadoTecDto contrato, DateOnly hoy) =>
+        contrato.Estado is Pendiente or Activo
+        && contrato.FechaCierreReal is null
+        && (contrato.FechaFin is null || contrato.FechaFin >= hoy);
 }

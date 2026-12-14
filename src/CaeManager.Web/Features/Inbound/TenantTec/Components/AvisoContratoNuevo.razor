@@ -19,11 +19,11 @@
             <div class="av-cuerpo">
                 <div class="av-insignia">
                     <span class="av-iniciales" aria-hidden="true">@a.Iniciales</span>
-                    <Badge Tono="TonoBadge.Advertencia">@Textos["AvPendiente"]</Badge>
+                    <Badge Tono="TonoBadge.Advertencia">@Textos["McClienteSinConfirmar"]</Badge>
                 </div>
 
                 <div role="note" class="av-nota">
-                    <span><strong>@Textos["AvNotaB"]</strong>@Textos["AvNotaC"]</span>
+                    <span><strong>@Textos["AvNotaB"]</strong>@Textos["AvNotaC"]<a href="/inbound/mis-contratos-acceso">@Textos["McTitulo"]</a>.</span>
                 </div>
 
                 @* Lo que la lectura vinculada no da (null) no se enseña: una fila vacía o un cero afirmarían algo falso. *@
@@ -60,11 +60,19 @@
                                     <span class="det-sub">@Textos["AvRequisitos", requisitos]</span>
                                 }
                             </div>
+                            @if (centro.Vigencia is { } vigenciaContrato)
+                            {
+                                <span class="det-sub">@vigenciaContrato</span>
+                            }
                             @if (centro is { Direccion: { } direccion, Cupo: { } cupo })
                             {
                                 <span class="det-sub">@Textos["AvCentroLinea", direccion, cupo]</span>
                             }
                             <div class="av-propios">
+                                @if (centro.PendienteDeConfirmar is { } pendiente)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro">@(pendiente ? Textos["McEstadoPendiente"] : Textos["McEstadoActivo"])</Badge>
+                                }
                                 @foreach (var propio in centro.Propios)
                                 {
                                     <Badge Tamano="TamanoBadge.Pequeno">@propio</Badge>

@@ -386,6 +386,7 @@ var authenticationBuilder = builder.Services
         options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
     });
 authenticationBuilder.AddIdentityCookies();
+CaducidadSesion.ProtegerCookiesAuxiliares(builder.Services);
 
 // API pública (P3-29, Project-Hydra-Negocio/MATURITY_REVIEW.md) — todavía no
 // anunciada/publicada, pero completa: esquema propio para no heredar el

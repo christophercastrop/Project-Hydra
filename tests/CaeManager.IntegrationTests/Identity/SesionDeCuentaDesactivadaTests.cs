@@ -6,6 +6,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Domain.Seguridad;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Seguridad;
 using FluentAssertions;
@@ -14,10 +15,12 @@ using CaeManager.Web.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Options;
 using Xunit;
 using Xunit.Abstractions;
@@ -66,13 +69,16 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
 
         servicios.AddDbContext<CaeManagerDbContext>((sp, opciones) => opciones
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(sp.GetRequiredService<ContadorDeConsultas>()));
+            .AddInterceptors(sp.GetRequiredService<ContadorDeConsultas>(),
+                new TenantSelladoInterceptor(sp.GetRequiredService<ITenantActual>())));
         servicios.AddScoped<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
 
         // Los tipos REALES que registra InfrastructureServiceCollectionExtensions
         // (SignInManagerCuentaDesactivada y la fábrica de claims por tenant): sustituirlos
         // sería probar el test.
         servicios.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+        CaducidadSesion.ProtegerCookiesAuxiliares(servicios);
+        servicios.AddSingleton<ActividadSesiones>();
         servicios.AddIdentityCore<ApplicationUser>()
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<CaeManagerDbContext>()
@@ -333,6 +339,45 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
         (await ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>().EsVigenteAsync(usuario.Id, _tenant, sello)).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Activar_el_segundo_factor_o_cambiar_la_contrasena_reemite_sin_borrar_la_marca(bool segundoFactor)
+    {
+        ConfigurarCaducidad();
+        var usuario = await CrearUsuarioAsync("marca-credencial@x.test");
+        var anterior = $"Prueba1!{Guid.NewGuid():N}";
+        if (!segundoFactor)
+        {
+            using var alta = _servicios.CreateScope();
+            var cuentas = alta.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var inicial = await cuentas.FindByIdAsync(usuario.Id.ToString());
+            (await cuentas.AddPasswordAsync(inicial!, anterior)).Succeeded.Should().BeTrue();
+        }
+
+        var cookie = (await EmitirCookieAsync(usuario.Id, refrescar: false, cookiePrevia: null)).Split(';')[0];
+        var senal = await EnviarSenalAsync(cookie);
+        senal.Autenticada.Should().BeTrue();
+        var marca = senal.Cookies.Single().Split(';')[0];
+        marca.Should().StartWith("Talveg.ActividadSesion=");
+
+        using var ambito = _servicios.CreateScope();
+        var contexto = new DefaultHttpContext { RequestServices = ambito.ServiceProvider };
+        contexto.Request.Headers.Cookie = cookie + "; " + marca;
+        ambito.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = contexto;
+        var usuarios = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var cuenta = (await usuarios.FindByIdAsync(usuario.Id.ToString()))!;
+        var resultado = segundoFactor
+            ? await usuarios.SetTwoFactorEnabledAsync(cuenta, true)
+            : await usuarios.ChangePasswordAsync(cuenta, anterior, $"Nueva1!{Guid.NewGuid():N}");
+        resultado.Succeeded.Should().BeTrue();
+        await ambito.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>().RefreshSignInAsync(cuenta);
+
+        contexto.Response.Headers.SetCookie.ToString().Should().NotContain("Talveg.ActividadSesion=");
+        var renovada = PrincipalDeLaCookie(CookieDeAplicacionEmitida(contexto));
+        SignInManagerCuentaDesactivada.LeerSid(renovada).Should().Be(SignInManagerCuentaDesactivada.LeerSid(PrincipalDeLaCookie(cookie)));
+    }
+
     [Fact]
     public async Task Iniciar_sesion_con_una_cuenta_cargada_antes_del_cambio_de_credencial_no_emite()
     {
@@ -347,6 +392,107 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
         await ambito.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>().SignInAsync(cargada!, isPersistent: false);
 
         contexto.Response.Headers.SetCookie.ToString().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_senal_que_termina_tras_el_cambio_de_sello_no_sustituye_ni_borra_la_cookie(bool validaAntes)
+    {
+        ConfigurarCaducidad();
+        var usuario = await CrearUsuarioAsync("senal@x.test");
+        var anterior = (await EmitirCookieAsync(usuario.Id, refrescar: false, cookiePrevia: null)).Split(';')[0];
+        var sid = SignInManagerCuentaDesactivada.LeerSid(PrincipalDeLaCookie(anterior))!.Value;
+        string? nueva = null;
+        if (!validaAntes)
+            nueva = await RefrescarTrasRotarAsync(usuario.Id, anterior);
+
+        var senal = await EnviarSenalAsync(anterior, async () =>
+        {
+            if (validaAntes)
+                nueva = await RefrescarTrasRotarAsync(usuario.Id, anterior);
+        });
+
+        senal.Autenticada.Should().Be(validaAntes);
+        senal.Cookies.Should().HaveCount(validaAntes ? 1 : 0);
+        if (validaAntes)
+            senal.Cookies.Single().Should().StartWith("Talveg.ActividadSesion=");
+        _servicios.GetRequiredService<ActividadSesiones>().Leer(sid).HasValue.Should().Be(validaAntes);
+        SignInManagerCuentaDesactivada.LeerSid(PrincipalDeLaCookie(nueva!)).Should().Be(sid);
+        var vigente = await EnviarSenalAsync(nueva!.Split(';')[0]);
+        vigente.Autenticada.Should().BeTrue("el sello nuevo sigue vigente");
+        var obsoleta = await EnviarSenalAsync(anterior + "; " + vigente.Cookies.Single().Split(';')[0]);
+        obsoleta.Autenticada.Should().BeFalse("ni la actividad nueva del mismo sid legitima el sello anterior");
+        obsoleta.Cookies.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_senal_revalida_la_cuenta_y_la_sesion_aunque_la_cookie_se_acabe_de_emitir(bool desactivar)
+    {
+        ConfigurarCaducidad();
+        var usuario = await CrearUsuarioAsync("senal-rechazada@x.test");
+        var cookie = await EmitirCookieAsync(usuario.Id, refrescar: false, cookiePrevia: null);
+        var sid = SignInManagerCuentaDesactivada.LeerSid(PrincipalDeLaCookie(cookie))!.Value;
+        if (desactivar)
+            await DesactivarSinRotarStampAsync(usuario.Id);
+        else
+        {
+            using var ambito = _servicios.CreateScope();
+            (await ambito.ServiceProvider.GetRequiredService<IRegistroSesionesUsuario>()
+                .RevocarAsync(usuario.Id, sid)).Should().BeTrue();
+
+            using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+            var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var sesion = await contexto.SesionesUsuario.AsNoTracking()
+                .SingleAsync(s => s.UsuarioId == usuario.Id && s.Sid == sid);
+            sesion.RevocadaEnUtc.Should().NotBeNull();
+        }
+
+        _consultas.Reiniciar();
+        var senal = await EnviarSenalAsync(cookie.Split(';')[0]);
+
+        if (!desactivar)
+            _consultas.Textos.Should().Contain(t => t.Contains("app_sesion_vigente"),
+                "la señal solo consulta la sesión tras superar la caducidad y validar el sello");
+        senal.Autenticada.Should().BeFalse();
+        senal.Cookies.Should().BeEmpty();
+        _servicios.GetRequiredService<ActividadSesiones>().Leer(sid).Should().BeNull();
+    }
+
+    private void ConfigurarCaducidad() =>
+        CaducidadSesion.Configurar(_servicios.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme), new HostingEnvironment { EnvironmentName = "Production" });
+
+    private async Task<(bool Autenticada, string[] Cookies)> EnviarSenalAsync(string cookie, Func<Task>? antesDeResponder = null)
+    {
+        using var ambito = _servicios.CreateScope();
+        var contexto = new DefaultHttpContext { RequestServices = ambito.ServiceProvider };
+        var respuesta = new RespuestaDiferida();
+        contexto.Features.Set<IHttpResponseFeature>(respuesta);
+        contexto.Request.Method = HttpMethods.Post;
+        contexto.Request.Path = CaducidadSesion.RutaSenalInteraccion;
+        contexto.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+        contexto.Request.Headers.Cookie = cookie;
+        ambito.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = contexto;
+        var resultado = await contexto.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+        if (antesDeResponder is not null)
+            await antesDeResponder();
+        await respuesta.EmpezarAsync();
+        return (resultado.Succeeded, contexto.Response.Headers.SetCookie.OfType<string>().ToArray());
+    }
+
+    // DefaultHttpContext no ejecuta OnStarting. Ahí es donde el manejador real emite la renovación.
+    private sealed class RespuestaDiferida : HttpResponseFeature
+    {
+        private readonly Stack<Func<Task>> _pendientes = new();
+        public override void OnStarting(Func<object, Task> callback, object state) => _pendientes.Push(() => callback(state));
+        public async Task EmpezarAsync()
+        {
+            while (_pendientes.TryPop(out var pendiente))
+                await pendiente();
+        }
     }
 
     private async Task RotarSelloAsync(Guid usuarioId)
@@ -791,9 +937,6 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
                 var parametros = new CaeManager.Domain.Configuracion.ParametroSistema(30, 15);
                 parametros.ActualizarSeguridadAcceso(30, exigeSegundoFactorTodosLosPerfiles: true);
                 contexto.ParametrosSistema.Add(parametros);
-                // Este contexto no lleva TenantSelladoInterceptor: sin sellar a mano, la fila quedaría
-                // con TenantId vacío, la fábrica no la vería y regirían los valores por defecto.
-                contexto.Entry(parametros).Property(p => p.TenantId).CurrentValue = _tenant;
                 await contexto.SaveChangesAsync();
             }
 

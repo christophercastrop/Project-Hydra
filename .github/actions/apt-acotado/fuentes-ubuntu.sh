@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Garantiza que apt ve fuentes de Ubuntu activas para el codename dado y para su
-# pocket de security y, si le falta alguna, la escribe en ubuntu.sources.
-# Termina con 0 si apt ve (o vuelve a ver) las dos, y con 1 si no.
+# En cada ejecución, apt-acotado prepara una carpeta de fuentes aislada y vacía.
+# Este guion escribe allí las fuentes firmadas de Ubuntu y comprueba con apt
+# que estén activos el codename y su -security. Si falta alguno, falla.
 #
 # Uso: fuentes-ubuntu.sh <codename>     (p. ej. resolute)
 #
@@ -13,9 +13,10 @@
 # locate package» y apuntar_fuentes_a (action.yml) no encuentra ningún URIs: que
 # reescribir (runs 48630739015 y 48632023822).
 #
-# Qué es «apt ve Ubuntu»: se pregunta a apt, sin red y sin root, qué índices
-# descargaría (`apt-get indextargets`). Así cuentan solo las fuentes activas de
-# sources.list y de sources.list.d/*.{list,sources} (una estrofa con
+# La acción deja fuera los repositorios de terceros para que un 403 de
+# packages.microsoft.com no bloquee la instalación de paquetes de Ubuntu.
+# Se pregunta a apt, sin red y sin root, qué índices descargaría
+# (`apt-get indextargets`). Así cuentan solo las fuentes activas (una estrofa con
 # `Enabled: no` o una línea comentada no cuentan), y solo las de origen Ubuntu:
 # archive.ubuntu.com y sus espejos regionales (azure., us-west-2.ec2., …),
 # security.ubuntu.com, el mirror+file de la imagen o un espejo de reserva de
@@ -23,9 +24,10 @@
 # de terceros, aunque sirva la misma suite, no cuenta. Hacen falta las dos
 # suites: el codename y su -security.
 #
-# Qué se escribe: solo lo que no sirve ningún otro fichero, para no duplicar
-# una suite con un Signed-By distinto. Las estrofas son las que la misma imagen
-# trae en una máquina sana (mismo mirror+file, suites, componentes y Signed-By),
+# Si se reutiliza el guion con fuentes existentes, solo se escribe lo que no
+# sirve otro fichero para no duplicar una suite con un Signed-By distinto.
+# Las estrofas son las de la imagen en una máquina sana (mismo mirror+file,
+# suites, componentes y Signed-By),
 # así que apt sigue verificando cada InRelease con el llavero de Ubuntu de la
 # imagen. Ni trusted ni verificación desactivada (AptAcotadoEnCiTests lo
 # vigila). Después se vuelve a preguntar a apt: tiene que ver las dos suites
@@ -35,8 +37,8 @@
 # Tests: fuentes-ubuntu.tests.sh, con apt de verdad sobre un directorio temporal
 # y junto con apuntar_fuentes_a de action.yml.
 #
-# Variables para los tests (en el CI van con su valor por defecto):
-# FUENTES_UBUNTU, ESPEJOS_UBUNTU, LLAVERO_UBUNTU, SUDO (orden para escribir el
+# La acción fija FUENTES_UBUNTU en la carpeta aislada. Los tests también
+# ajustan ESPEJOS_UBUNTU, LLAVERO_UBUNTU, SUDO (orden para escribir el
 # fichero, «sudo» por defecto) y APT_CONFIG (la de apt).
 set -uo pipefail
 
@@ -115,7 +117,7 @@ if ! sirve "$otros" "${codename}-security"; then
 fi
 n=$(( ${#estrofas[@]} / 6 ))
 
-echo "::warning::apt no ve las fuentes de Ubuntu de ${codename} y ${codename}-security (actions/runner-images#15501): se rehace ${fuentes} con ${n} estrofa(s) de ${uri}."
+echo "Se escriben las fuentes firmadas de Ubuntu en la carpeta aislada ${fuentes%/*}."
 printf '%s\n' "${estrofas[@]}" | $sudo tee "$fuentes" > /dev/null || fallar "No se pudo escribir ${fuentes}."
 cat "$fuentes"
 

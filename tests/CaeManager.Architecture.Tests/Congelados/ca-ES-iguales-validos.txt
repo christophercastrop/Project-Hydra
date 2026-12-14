@@ -89,3 +89,6 @@ Valor anterior
 Regla creada
 Regla modificada
 Regla eliminada
+#
+# 2026-12-13 (Plataforma TALVEG, alta de organización): Primer Administrador se escribe igual en catalan; no hay nada que traducir.
+Primer Administrador

@@ -6,7 +6,12 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearDelegacionTenant;
 using CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
+using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Auditing;
@@ -156,13 +161,108 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
         llegoAbierto.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task El_comando_de_plataforma_marca_el_Tenant_bajo_aprovisionamiento()
+    [Theory]
+    [InlineData("distinto")]
+    [InlineData("sin propia")]
+    [InlineData("eliminada")]
+    [InlineData("dos propias")]
+    [InlineData("sin CIF")]
+    public async Task Sin_una_unica_Empresa_propia_viva_con_ese_CIF_no_queda_ninguna_escritura(string caso)
     {
-        (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse("control");
+        var propia = new Empresa("Empresa propia", "B12345674");
+        if (caso == "eliminada")
+            propia.MarcarComoEliminado(_administrador);
+
+        Empresa[] empresas = caso switch
+        {
+            "distinto" => [new Empresa("Empresa propia", "B10380194")],
+            "sin propia" => [Empresa.CrearComoContraparte("Empresa contraparte", "B12345674")],
+            "eliminada" => [propia],
+            "dos propias" => [propia, new Empresa("Segunda propia", "B10380194")],
+            "sin CIF" => [new Empresa("Empresa propia")],
+            _ => throw new ArgumentOutOfRangeException(nameof(caso)),
+        };
+        await SembrarEmpresasAsync(_sinMarcar.Id, empresas);
+        await ComprobarRechazoSinEscriturasAsync("B12345674");
+    }
+
+    private async Task SembrarEmpresasAsync(Guid tenantId, params Empresa[] empresas)
+    {
+        await using var contexto = CrearContexto(tenantId, new Seleccion(tenantId, null));
+        contexto.Empresas.AddRange(empresas);
+        await contexto.SaveChangesAsync();
+    }
+
+    private async Task ComprobarRechazoSinEscriturasAsync(string cif)
+    {
+        await using var proveedor = ConstruirProveedor(_sinMarcar.Id, _sesionDeAprovisionamiento, rol: null, _plataforma.Id);
+        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand(cif));
+        resultado.Error!.Codigo.Should().Be(ErroresMarcarParticipanteTec.CifNoCoincideConEmpresaPropia.Codigo);
+
+        // Ni siquiera el siguiente guardado del circuito debe arrastrar la marca, el CIF o su auditoría.
+        await proveedor.GetRequiredService<CaeManagerDbContext>().SaveChangesAsync();
+        (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse();
+        (await CifComoPropietarioAsync(_sinMarcar.Id)).Should().BeNull();
+        await SinAuditoriaDeAcreditacionAsync();
+    }
+
+    private async Task SinAuditoriaDeAcreditacionAsync()
+    {
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM "RegistrosAuditoria"
+            WHERE "EntidadId" = @id AND "EntidadTipo" IN ('Tenant', 'CifPropietarioTenant')
+            """, conexion);
+        comando.Parameters.AddWithValue("id", _sinMarcar.Id);
+        (await comando.ExecuteScalarAsync()).Should().Be(0L);
+    }
+
+    [Fact]
+    public async Task Si_la_edicion_del_CIF_esta_en_curso_espera_y_rechaza_el_CIF_anterior()
+    {
+        await SembrarEmpresasAsync(_sinMarcar.Id, new Empresa("Empresa propia", "B12345674"));
+        await using var edicion = CrearContexto(_sinMarcar.Id, new Seleccion(_sinMarcar.Id, null));
+        await using var transaccion = await edicion.Database.BeginTransactionAsync();
+        var propia = await edicion.Empresas.SingleAsync(e => e.EsPropia);
+        propia.Actualizar(propia.RazonSocial, "B10380194");
+        await edicion.SaveChangesAsync();
+
+        var intento = ComprobarRechazoSinEscriturasAsync("B12345674");
+        await using var observadora = new NpgsqlConnection(_cadenaConexion);
+        await observadora.OpenAsync();
+        await using var espera = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND @editor = ANY(pg_blocking_pids(pid)))",
+            observadora);
+        espera.Parameters.AddWithValue("editor", ((NpgsqlConnection)edicion.Database.GetDbConnection()).ProcessID);
+        var limite = DateTime.UtcNow.AddSeconds(15);
+        while ((bool)(await espera.ExecuteScalarAsync())! == false)
+        {
+            if (intento.IsCompleted)
+            {
+                await intento;
+                throw new InvalidOperationException("La acreditación terminó sin esperar la edición del CIF.");
+            }
+            DateTime.UtcNow.Should().BeBefore(limite, "la lectura debe esperar el bloqueo de la fila de la Empresa propia");
+            await Task.Delay(20);
+        }
+
+        await transaccion.CommitAsync();
+        await intento;
+    }
+
+    [Theory]
+    [InlineData("B12345674")]
+    [InlineData(" b-1234567-4 ")]
+    public async Task El_comando_de_plataforma_solo_marca_con_el_CIF_propio_normalizado(string cif)
+    {
+        await SembrarEmpresasAsync(_sinMarcar.Id, new Empresa("Empresa propia", "B12345674"),
+            Empresa.CrearComoContraparte("Empresa contraparte", "B10380194"));
+        await ComprobarRechazoSinEscriturasAsync("B10380194");
 
         await using var proveedor = ConstruirProveedor(_sinMarcar.Id, _sesionDeAprovisionamiento, rol: null, _plataforma.Id);
-        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand(" b-1234567-4 "));
+        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand(cif));
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
         (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeTrue();
@@ -177,10 +277,73 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_CIF_de_B_no_acredita_A_y_el_contrato_del_Cliente_empresarial_se_vincula_solo_a_B()
+    {
+        const string cifB = "B10380194";
+        await SembrarEmpresasAsync(_sinMarcar.Id, new Empresa("Empresa propia de A", "B12345674"));
+        await SembrarEmpresasAsync(_tec.Id, new Empresa("Empresa propia de B", cifB));
+        var contrato = await CrearContratoDeBAsync(cifB);
+
+        await ComprobarRechazoSinEscriturasAsync(cifB);
+        (await VincularComoRuntimeAsync(contrato)).Should().Be("SinCoincidencia");
+
+        await using var proveedor = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id);
+        var alta = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand(cifB));
+        alta.EsExitoso.Should().BeTrue();
+        (await CifComoPropietarioAsync(_tec.Id)).Should().Be(cifB);
+        (await VincularComoRuntimeAsync(contrato)).Should().Be("Vinculado");
+
+        await using var lectura = CrearContexto(_otro.Id, new Seleccion(_otro.Id, null));
+        (await lectura.ContratosAcceso.SingleAsync(c => c.Id == contrato.Id)).TenantContratistaId.Should().Be(_tec.Id);
+    }
+
+    private async Task<ContratoAcceso> CrearContratoDeBAsync(string cifB)
+    {
+        // La identidad propietaria prepara la línea y el contrato del Tenant del Cliente empresarial.
+        var tenant = new TenantActualAmbiental { TenantId = _otro.Id };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(_cadenaConexion)
+            .AddInterceptors(new TenantSelladoInterceptor(tenant)).Options;
+        await using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+        contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_Pagador",
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow));
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var contraparte = Empresa.CrearComoContraparte("Empresa contratista B", cifB);
+        contexto.Empresas.AddRange(cliente, contraparte);
+        var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contraparte.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
+        contexto.ContratosAcceso.Add(contrato);
+        await contexto.SaveChangesAsync();
+        return contrato;
+    }
+
+    private async Task<string?> VincularComoRuntimeAsync(ContratoAcceso contrato)
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _otro.Id, tenantOrigenId: _otro.Id, usuarioId: _administrador,
+            local: true, transaccion: transaccion);
+        await using var comando = new NpgsqlCommand(
+            "SELECT app_inbound_vincular_contrato_por_cif(@contrato, @version)", conexion, transaccion);
+        comando.Parameters.AddWithValue("contrato", contrato.Id);
+        comando.Parameters.AddWithValue("version", contrato.Version);
+        var resultado = (string?)await comando.ExecuteScalarAsync();
+        await transaccion.CommitAsync();
+        return resultado;
+    }
+
+    [Fact]
     public async Task Un_CIF_ya_declarado_por_otro_Tenant_no_marca_ni_guarda_nada()
     {
-        await EjecutarComoPropietarioAsync(
-            $"""INSERT INTO "CifsPropietarioTenant" ("TenantId", "Cif") VALUES ('{_otro.Id}', 'B12345674');""");
+        await SembrarEmpresasAsync(_sinMarcar.Id, new Empresa("Empresa propia de A", "B12345674"));
+        await SembrarEmpresasAsync(_tec.Id, new Empresa("Empresa propia de B", "B12345674"));
+        await using (var otro = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id))
+        {
+            var alta = await otro.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
+            alta.EsExitoso.Should().BeTrue();
+        }
 
         await using var proveedor = ConstruirProveedor(_sinMarcar.Id, _sesionDeAprovisionamiento, rol: null, _plataforma.Id);
         var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
@@ -192,11 +355,13 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
         // El contexto del circuito queda vacío: un guardado posterior no escribe la marca rechazada.
         await proveedor.GetRequiredService<CaeManagerDbContext>().SaveChangesAsync();
         (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse();
+        await SinAuditoriaDeAcreditacionAsync();
     }
 
     [Fact]
     public async Task Un_Tenant_ya_marcado_sin_CIF_lo_recibe_y_con_CIF_no_lo_cambia()
     {
+        await SembrarEmpresasAsync(_tec.Id, new Empresa("Empresa propia", "12345678Z"));
         await using (var proveedor = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id))
         {
             var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("12345678Z"));
@@ -205,6 +370,19 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
 
         (await CifComoPropietarioAsync(_tec.Id)).Should().Be("12345678Z");
 
+        await using (var proveedor = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id))
+        {
+            var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
+            resultado.Error!.Codigo.Should().Be(ErroresMarcarParticipanteTec.CifNoCoincideConEmpresaPropia.Codigo);
+        }
+
+        // Incluso si la Empresa propia cambia después, la clave del Tenant impide sustituir la declaración.
+        await using (var edicion = CrearContexto(_tec.Id, new Seleccion(_tec.Id, null)))
+        {
+            var propia = await edicion.Empresas.SingleAsync(e => e.EsPropia);
+            propia.Actualizar(propia.RazonSocial, "B12345674");
+            await edicion.SaveChangesAsync();
+        }
         await using (var proveedor = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id))
         {
             var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
@@ -317,8 +495,10 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
             tenantActual, seleccion,
             currentUserService ?? new CurrentUserServiceFalso(_actorPlataforma, rol: null, tenantOrigenId: tenantId),
             BaseDatosPostgresDePruebas.FirmanteContextoRls);
+        // El proveedor de comandos entra como runtime y el interceptor eleva la sesión de aprovisionamiento.
+        var cadena = currentUserService is null ? _cadenaConexion : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion);
         var constructor = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            .UseNpgsql(cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         if (actorAuditoria is null)
             constructor.AddInterceptors(new TenantSelladoInterceptor(tenantActual), rls);
         else
