@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
@@ -464,6 +465,13 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             "seis «Modificar», dos «Incluir», una Actividad cerrada, una anulada y dos «No aplica» por requisito, para todos y para Pilar");
 
         (_espana, _francia, _sinPais, _delOtroTec, _sinEmpezar) = (espana.Id, francia.Id, sinPais.Id, delOtroTec.Id, sinEmpezar.Id);
+
+        // También los «No aplica» vencidos y borrados se prueban con Pilar asignada al contrato.
+        await using var tec = Contexto(_tec.Id);
+        foreach (var trabajador in new[] { _pilar, _jorge })
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _espana, centro.Id, trabajador, _usuarioTec, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);

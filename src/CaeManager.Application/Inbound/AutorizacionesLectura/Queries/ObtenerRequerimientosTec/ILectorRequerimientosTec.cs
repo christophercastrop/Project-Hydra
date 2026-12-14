@@ -92,8 +92,9 @@ public interface ILectorRequerimientosTec
 /// </param>
 /// <param name="NoAplicaSujetoIds">
 /// Trabajadores no eliminados ni anonimizados del Tenant TEC a los que un «No aplica» vigente quita este nivel
-/// en el contrato, con independencia de su asignación. Vacío
-/// en los requisitos que no son de Trabajador, en los N1 y en los niveles incluidos. Nunca trae el motivo ni quién lo autorizó.
+/// en el contrato. Solo se incluyen si su asignación al contrato y a su Centro está pendiente de confirmar o confirmada
+/// y no se ha retirado. Vacío en los requisitos que no son de Trabajador, en los N1 y en los niveles incluidos.
+/// Nunca trae el motivo ni quién lo autorizó.
 /// </param>
 /// <param name="TiposEquivalentesNombres">
 /// Los nombres, en el catálogo del Tenant TCE, de los tipos de las equivalencias activas del requisito además del suyo,
