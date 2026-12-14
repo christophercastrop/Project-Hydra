@@ -115,17 +115,27 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         var reloj = await PrepararCorreoAsync([await CrearGestorCaeAsync(_tceX.Id)]);
         var intentos = new List<Guid?>();
+        var consultasSinLinea = 0;
         await using var proveedor = ServiciosDeCorreo(reloj, new CorreoDePrueba(), s =>
+        {
+            s.AddScoped<ILineaInboundQueryContext>(sp =>
+            {
+                if (AmbitoTenantExplicito.TenantIdActual == _tceY.Id)
+                    consultasSinLinea++;
+                return sp.GetRequiredService<CaeManagerDbContext>();
+            });
             s.AddScoped<EjecutorAvisosInternosInbound>(_ =>
             {
                 intentos.Add(AmbitoTenantExplicito.TenantIdActual);
                 throw new InvalidOperationException("Fallo simulado del ejecutor.");
-            }));
+            });
+        });
         using var servicio = ServicioDeAvisos(proveedor, reloj);
 
         (await servicio.ProcesarAsync(CancellationToken.None)).Should().ContainKey(_tceX.Id);
         (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty();
         intentos.Should().Equal(_tceX.Id, _tceX.Id);
+        consultasSinLinea.Should().Be(1, "el Tenant sin línea no se vuelve a consultar para los avisos");
     }
 
     [Fact]
@@ -144,10 +154,10 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                     reloj.Ahora = reloj.Ahora.AddMinutes(2);
                 return CrearEmisor(sp, reloj);
             });
-            servicios.AddScoped<ILineaInboundQueryContext>(sp =>
+            servicios.AddScoped<EjecutorAvisosInternosInbound>(sp =>
             {
                 alIniciarAvisos.Add(emisiones.Count);
-                return sp.GetRequiredService<CaeManagerDbContext>();
+                return ActivatorUtilities.CreateInstance<EjecutorAvisosInternosInbound>(sp);
             });
         });
         using var servicio = ServicioDeAvisos(proveedor, reloj);
@@ -156,7 +166,9 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
         resultados.Keys.Should().Contain([_tceX.Id, _tceY.Id]);
         alIniciarAvisos.Should().BeEmpty();
-        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().Contain([_tceX.Id, _tceY.Id]);
+        (await servicio.ProcesarAsync(CancellationToken.None)).Should()
+            .NotContainKey(_tceY.Id, "la ausencia de línea se recuerda una hora aunque cambie el día de Madrid")
+            .And.ContainKey(_tceX.Id);
         alIniciarAvisos.Should().NotBeEmpty().And.OnlyContain(n => n == emisiones.Count);
         await using var datos = Contexto(_tceX.Id);
         (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy.AddDays(1));
@@ -223,6 +235,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
     private async Task<RelojDeCorreo> PrepararCorreoAsync(Guid[] cuentas, bool inicioSesion = false)
     {
+        // El cruce de medianoche pasa de ayer a hoy dentro de la ventana de PostgreSQL.
+        _relojAvisos.Ahora = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(DiaDeNegocio.De(DateTime.UtcNow))).AddHours(-12);
         await PrepararEjecucionAsync(_tceX.Id, _usuarioX, _tceY.Id, cuentas);
         await using var datos = Contexto(_tceX.Id, _usuarioX);
         var regla = await datos.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie);
