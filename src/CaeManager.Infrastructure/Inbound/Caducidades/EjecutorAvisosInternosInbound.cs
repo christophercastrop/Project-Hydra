@@ -237,10 +237,28 @@ internal sealed class EjecutorAvisosInternosInbound(
         if (reglas.Count == 0)
             return;
 
-        // Solo una edición que afecta a la programación vuelve a abrir un día completado.
+        // La huella reabre el día. Solo el historial de C-1 fecha la activación, incluso si cambiaron reglas.
+        var ajuste = CambioConfiguracionInbound.CodigoDe(CadenaInbound.DocumentoCaducado);
+        var activa = reglas.Values.Any(r => r.Disparador == DisparadorAvisoInbound.Vencimiento)
+            ? await db.ConfiguracionesInboundTenant
+                .Where(c => c.TenantId == tenantId && c.ModoDocumentoCaducado == ModoCadena.Activa)
+                .Select(c => new
+                {
+                    Ultima = c.Historial.Where(h => h.Ajuste == ajuste && h.ValorNuevo == nameof(ModoCadena.Activa))
+                        .OrderByDescending(h => h.VersionNueva)
+                        .Select(h => new { h.VersionNueva, h.CambiadoEnUtc }).FirstOrDefault()
+                }).SingleOrDefaultAsync(ct)
+            : null;
+        var activas = activa is not null;
+        // Sin historial se conserva la ventana de recuperación completa.
+        // Si C-1 se activa después de la última pasada del día, la activación cuenta desde ese mismo día.
+        DateOnly? inicioActivacion = activa?.Ultima?.CambiadoEnUtc is { } instante ? DiaDeNegocio.De(instante) : null;
         var versiones = string.Join(",", reglas.Values.OrderBy(r => r.Id)
             .Select(r => FormattableString.Invariant($"{r.Id:N}/{r.RevisionProgramacion}")));
-        var huella = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(versiones)));
+        static string Huella(string valor) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(valor)));
+        // Dos activaciones pueden tener la misma fecha y no haber ninguna pasada mientras C-1 está apagada.
+        var marca = activa?.Ultima is { } ultima ? FormattableString.Invariant($"/C-1/{ultima.VersionNueva}") : "/C-1";
+        var huella = Huella(activas ? versiones + marca : versiones);
         if (grupo.UltimaPasadaCompletada >= hoy && grupo.HuellaReglasCompletadas == huella)
             return;
         var desde = grupo.UltimaPasadaCompletada ?? grupo.PrimeraPasadaIntentada!.Value;
@@ -258,7 +276,6 @@ internal sealed class EjecutorAvisosInternosInbound(
         var existentes = (await validos.Where(a => a.DiaPrevisto >= desde)
             .Select(a => new ClaveAvisoInbound(a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto))
             .ToListAsync(ct)).ToHashSet();
-        var activas = await AvisosInboundRepository.CaducidadesActivasAsync(db, tenantId, ct);
         var motor = reglas.Values.Select(r => r.ParaMotor()).ToArray();
         pasada.Excluir("PendienteDeSubirSinFecha", motor.Count(r => r.Pauta.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)));
         var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, ahora, null, ct);
@@ -291,6 +308,9 @@ internal sealed class EjecutorAvisosInternosInbound(
                     foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, inicio, grupo.Id, motor, hecho, activas))
                     {
                         var clave = aviso.Clave;
+                        if (clave.DiaPrevisto < inicioActivacion
+                            && reglas[clave.ReglaId].Disparador == DisparadorAvisoInbound.Vencimiento)
+                            continue;
                         if (existentes.Contains(clave) || (clave.DiaPrevisto < desde && !recuperar.Contains(clave)))
                             continue;
                         if (!resumenes.TryGetValue(clave, out var candidato))

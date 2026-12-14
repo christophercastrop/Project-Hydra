@@ -223,7 +223,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var sinValorar = 0;
         var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
-            soloTrabajadoresConfirmados: true, cancellationToken, registroVinculos: registro, informarSinValorar: total => sinValorar = total);
+            cancellationToken, registroVinculos: registro, informarSinValorar: total => sinValorar = total);
         var subidosSinValidar = await SubidosSinValidarAsync(
             centros.SelectMany(c => c.Contratos).Select(c => c.Id).ToList(), cancellationToken);
         foreach (var centro in centros)

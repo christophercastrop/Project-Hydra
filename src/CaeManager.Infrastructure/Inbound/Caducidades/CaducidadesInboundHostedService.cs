@@ -36,9 +36,12 @@ namespace CaeManager.Infrastructure.Inbound.Caducidades;
 /// </para>
 ///
 /// <para>
-/// <b>Una pasada por Tenant y día.</b> Tras una pasada correcta el servicio apunta, en memoria, el día en que la hizo y no la
-/// repite hasta el día siguiente; un fallo la deja para el primer ciclo (cada <see cref="IntervaloMaximo"/>) que caiga pasada
-/// la espera progresiva de ese Tenant (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
+/// <b>Una pasada por Tenant propietario y día.</b> Con C-1 apagada no se marca la pasada. La primera pasada con C-1
+/// activa de cada día de Madrid emite los hechos de Empresa incluso si falta la línea Inbound o falla su consulta.
+/// Solo se cierra el día si la línea está vigente antes y después de emitir. Si falta tras la emisión, se comprueba
+/// cada hora si se ha recontratado para recuperar los hechos de Trabajadores. Si falla cualquiera de las consultas,
+/// se conserva lo emitido y se respeta la espera del Tenant incluso con C-1 apagada
+/// (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
 /// líder o se reinicia el proceso, la pasada de ese día se repite entera, y es inocua: los hechos llevan clave determinista y
 /// no se registran dos veces.
 /// </para>
@@ -70,8 +73,9 @@ public sealed class CaducidadesInboundHostedService(
     private readonly EsperaCentrosAvisos _esperaCentros = new();
     private Guid? _ultimoTenantDeAvisos;
 
-    // Último día de negocio con pasada correcta, por Tenant (memoria de esta ranura: si cambia el líder, la otra repite una vez).
-    private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
+    // Solo una pasada correcta con C-1 encendida y línea Inbound vigente cierra el día.
+    private readonly Dictionary<Guid, (DateOnly Dia, bool Cerrado)> _ultimaPasada = [];
+    private readonly Dictionary<Guid, DateTimeOffset> _sinLineaHasta = [];
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaDeRecalculoPublicado = [];
 
     // Fallos seguidos por Tenant y antes de cuándo no se reintenta (misma memoria de ranura que arriba).
@@ -198,7 +202,9 @@ public sealed class CaducidadesInboundHostedService(
         {
             await PublicarRecalculoAsync(tenantId, hoy, stoppingToken);
 
-            if (_ultimoDiaHecho.TryGetValue(tenantId, out var hecho) && hecho >= hoy)
+            // La espera horaria de ayer no puede retrasar la primera emisión de hoy.
+            var pasadaHoy = _ultimaPasada.TryGetValue(tenantId, out var pasada) && pasada.Dia >= hoy;
+            if (pasadaHoy && (pasada.Cerrado || SinLinea(tenantId)))
                 return;
 
             // Tras un fallo, el Tenant espera 5, 10, 20… minutos (como mucho una hora) antes del reintento: un fallo que se
@@ -209,17 +215,44 @@ public sealed class CaducidadesInboundHostedService(
             try
             {
                 using var ambito = ambitoFactory.CreateScope();
-                var resultado = await ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>()
-                    .EmitirAsync(hoy, stoppingToken);
-                resultados[tenantId] = resultado;
-                _ultimoDiaHecho[tenantId] = hoy;
-                _fallos.Remove(tenantId);
-                if (resultado.Caducados + resultado.PorVencer > 0)
+                var emisor = ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>();
+                // Una recontratación durante la emisión no debe cerrar el día sin los hechos de Trabajadores.
+                bool? lineaVigente = null;
+                try
                 {
-                    logger.LogInformation(
-                        "Caducidades de Inbound del Tenant propietario {TenantId}: {Caducados} caducados y {PorVencer} por vencer emitidos ({YaEmitidos} ya estaban).",
-                        tenantId, resultado.Caducados, resultado.PorVencer, resultado.YaEmitidos);
+                    lineaVigente = await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken);
                 }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(
+                        "Falló la consulta de la línea Inbound del Tenant propietario {TenantId}. {Diagnostico}",
+                        tenantId, DiagnosticoExcepcion.Describir(ex));
+                }
+
+                if (!pasadaHoy || lineaVigente == true)
+                {
+                    var resultado = await emisor.EmitirAsync(hoy, stoppingToken);
+                    resultados[tenantId] = resultado;
+                    if (resultado.Caducados + resultado.PorVencer > 0)
+                    {
+                        logger.LogInformation(
+                            "Caducidades de Inbound del Tenant propietario {TenantId}: {Caducados} caducados y {PorVencer} por vencer emitidos ({YaEmitidos} ya estaban).",
+                            tenantId, resultado.Caducados, resultado.PorVencer, resultado.YaEmitidos);
+                    }
+
+                    if (!resultado.CadenaApagada)
+                    {
+                        // La pasada de Empresa queda registrada aunque falle la comprobación posterior.
+                        _ultimaPasada[tenantId] = (hoy, false);
+                        if (lineaVigente == true && await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken))
+                            _ultimaPasada[tenantId] = (hoy, true);
+                    }
+                }
+
+                if (lineaVigente is null)
+                    RegistrarFallo();
+                else
+                    _fallos.Remove(tenantId);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -227,13 +260,38 @@ public sealed class CaducidadesInboundHostedService(
             }
             catch (Exception ex)
             {
-                var fallos = (_fallos.TryGetValue(tenantId, out var previo) ? previo.Fallos : 0) + 1;
-                _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
+                var fallos = RegistrarFallo();
                 logger.LogError(
                     "Falló el servicio de caducidades de Inbound del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto y se reintenta pasada la espera. {Diagnostico}",
                     tenantId, fallos, DiagnosticoExcepcion.Describir(ex));
             }
+
+            int RegistrarFallo()
+            {
+                var fallos = fallo.Fallos + 1;
+                _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
+                return fallos;
+            }
         }
+    }
+
+    private bool SinLinea(Guid tenantId) =>
+        _sinLineaHasta.TryGetValue(tenantId, out var hasta) && reloj.GetUtcNow() < hasta;
+
+    private async Task<bool> ComprobarLineaAsync(IServiceProvider servicios, Guid tenantId, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow();
+        var vigente = await LineaInboundVigenteQueryHandler.TieneLineaVigenteAsync(
+            servicios.GetRequiredService<ILineaInboundQueryContext>(), tenantId, ahora.UtcDateTime, ct);
+        if (vigente)
+            _sinLineaHasta.Remove(tenantId);
+        else
+        {
+            if (_ultimaPasada.TryGetValue(tenantId, out var pasada) && pasada.Cerrado)
+                _ultimaPasada[tenantId] = (pasada.Dia, false);
+            _sinLineaHasta[tenantId] = ahora.AddHours(1);
+        }
+        return vigente;
     }
 
     private bool AvisosHabilitados() =>
@@ -244,13 +302,13 @@ public sealed class CaducidadesInboundHostedService(
     {
         try
         {
-            if (!AvisosHabilitados())
+            // Solo se recuerda la ausencia de línea. Antes de ejecutar avisos siempre se comprueba la vigencia.
+            if (!AvisosHabilitados() || SinLinea(tenantId))
                 return;
 
             await using var ambito = ambitoFactory.CreateAsyncScope();
             var servicios = ambito.ServiceProvider;
-            if (!await LineaInboundVigenteQueryHandler.TieneLineaVigenteAsync(
-                servicios.GetRequiredService<ILineaInboundQueryContext>(), tenantId, reloj.GetUtcNow().UtcDateTime, stoppingToken))
+            if (!await ComprobarLineaAsync(servicios, tenantId, stoppingToken))
                 return;
 
             var resultado = await servicios.GetRequiredService<EjecutorAvisosInternosInbound>()

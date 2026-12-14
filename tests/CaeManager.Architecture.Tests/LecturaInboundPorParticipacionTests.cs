@@ -175,9 +175,9 @@ public class LecturaInboundPorParticipacionTests
         // comprueba la prueba de abajo. EndureceFuncionesDefinerInbound también es posterior: reescribe los ingresos y las
         // credenciales desde PorParticipacion y solo retira EXECUTE de los veredictos; lo fija EndureceFuncionesDefinerInboundTests.
         definidoras.Should().BeEquivalentTo(
-            nameof(AnadeAsignacionYCorteLecturaInbound), nameof(ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec),
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
-            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
+            nameof(AnadeLecturaIngresosTec), nameof(AnadeAsignacionYCorteLecturaInbound),
+            nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
             nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato),
             // IN-43b, PR 1: parte de la definición de RetirarConFechaAjustesYActividadesContrato (por participación) y solo
             // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
@@ -195,12 +195,13 @@ public class LecturaInboundPorParticipacionTests
             // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
             // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
             nameof(ExcluyeCentrosDeBajaDelCarneTec),
-            // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
-            nameof(ContrastaIdentidadCredencialAcceso),
+            nameof(ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec),
             // Posterior (IN-48): parte de las últimas definiciones por participación y solo añade el corte a los
             // veredictos y sus dos columnas a los requerimientos; lo fija la prueba de abajo.
             nameof(AnadeTratamientoRequisitosReingresoInbound),
-            nameof(RestringeNoAplicaALasAsignacionesDelContratoTec));
+            nameof(RestringeNoAplicaALasAsignacionesDelContratoTec),
+            // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
+            nameof(ContrastaIdentidadCredencialAcceso));
     }
 
     [Fact]
