@@ -344,7 +344,7 @@ public class CentroInboundPantallasTests : BunitContext
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
         cut.Find("[data-pieza=aptos-hoy] tbody tr").TextContent.Should().Contain("No apto")
-            .And.Contain("La credencial de acceso ya no permite entrar. Emite otra o revócala.")
+            .And.Contain("La credencial de acceso ya no permite entrar. Revócala o regenérala.")
             .And.NotContain("Sin requisitos que impidan la entrada").And.NotContain("Todo validado").And.NotContain("12345678Z");
     }
 

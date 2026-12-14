@@ -12,7 +12,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     private const string NombreInicial = "Laura Gimeno Royo";
     private const string NombreCorregido = "Elena Gimeno Royo";
     private const string Formacion = "Formación PRL del puesto";
-    private const string Reemision = "La credencial de acceso ya no permite entrar. Emite otra o revócala.";
+    private const string Reemision = "La credencial de acceso ya no permite entrar. Revócala o regenérala.";
     private const string Regenerar = "Regenerar credencial";
     private const int EsperaMs = 30_000;
 
