@@ -32,6 +32,7 @@ public class HerramientasPdfAbrenEnProcesoAparteTests
         "src/CaeManager.Application/HerramientasPdf",
         "src/CaeManager.Infrastructure/HerramientasPdf",
         "src/CaeManager.Web/Features/HerramientasPdf",
+        "src/CaeManager.Web/Documentos",
     ];
 
     private static string RaizDelRepositorio()
@@ -132,11 +133,12 @@ public class HerramientasPdfAbrenEnProcesoAparteTests
     }
 
     [Fact]
-    public void Unir_y_Dividir_solo_tienen_la_implementacion_que_manda_el_PDF_al_proceso_aparte()
+    public void Unir_Dividir_y_las_subidas_solo_tienen_la_implementacion_que_manda_el_PDF_al_proceso_aparte()
     {
         var fuentes = Fuentes(["src"]);
 
         Implementaciones(fuentes, "IUnidorPdf").Should().Equal("UnidorPdfEnProcesoAparte");
         Implementaciones(fuentes, "IDivisorPdf").Should().Equal("DivisorPdfEnProcesoAparte");
+        Implementaciones(fuentes, "ICombinadorPdfSubida").Should().Equal("CombinadorPdfSubida");
     }
 }

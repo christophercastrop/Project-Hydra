@@ -218,9 +218,8 @@ public static class InfrastructureServiceCollectionExtensions
         // cambiar el texto y cambiar la vigencia, lo correcto es que el sistema
         // haga lo que dice, no que diga lo que hace.
         //
-        // Si se cambia aquí, hay que cambiarlo también en las dos constantes
-        // que lo anuncian al usuario: OlvideContrasena.MinutosCaducidad y
-        // Usuarios.MinutosCaducidadActivacion.
+        // Si cambia la vigencia, actualizar también OlvideContrasena.MinutosCaducidad,
+        // Usuarios.MinutosCaducidadActivacion y EnlacesPublicos.MinutosCaducidadActivacion.
         services.Configure<DataProtectionTokenProviderOptions>(
             opciones => opciones.TokenLifespan = TimeSpan.FromMinutes(60));
 
@@ -480,10 +479,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IClasificadorDocumentoService, PdfSharpClasificadorDocumentoService>();
         services.AddSingleton<IExtractorTextoDigitalService, PdfSharpExtractorTextoDigitalService>();
         services.AddSingleton<CaeManager.Application.Trabajadores.Extraccion.IExtractorPalabrasPdf, PdfPigExtractorPalabrasPdf>();
-        // Unir y Dividir abren PDF ajenos en un proceso aparte con límite de memoria y de tiempo, de uno en uno y con el mismo
-        // limitador para las dos: el techo que añade al contenedor es un proceso por su límite
-        // (OpcionesProcesoHerramientasPdf.MemoriaMaximaBytes).
-        services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf());
+        // Unir y Dividir ocupan el turno entero. Las subidas se reparten ese mismo turno y su límite de montón.
+        services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf
+        {
+            TurnosSubida = Math.Clamp(configuration.GetValue("HerramientasPdf:TurnosSubida", 2), 1, 4),
+        });
+        services.AddSingleton<CaeManager.Application.Common.ICombinadorPdfSubida, CaeManager.Infrastructure.HerramientasPdf.CombinadorPdfSubida>();
         services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.LimitadorProcesosAislados(capacidad: 1));
         services.AddSingleton<CaeManager.Infrastructure.HerramientasPdf.ILanzadorProcesoAislado, CaeManager.Infrastructure.HerramientasPdf.LanzadorProcesoAislado>();
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IUnidorPdf, CaeManager.Infrastructure.HerramientasPdf.UnidorPdfEnProcesoAparte>();
@@ -716,6 +717,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Operaciones.IOperacionesQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Tenants.IEncargosAdministracionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Plataforma.IPlataformaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         // Revalida contra la base la sesión privilegiada que el token nombre —
         // sesión abierta y en ventana, concesión vigente, tenant en alcance —
         // y la memoiza por petición. Scoped y no singleton porque su respuesta

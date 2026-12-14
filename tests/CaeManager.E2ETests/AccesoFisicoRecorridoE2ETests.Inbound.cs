@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -68,7 +69,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         // 3. La autorización única de lectura sigue apagada en la interfaz hasta la aprobación legal.
         // InboundDemoSeeder.LecturaAsync ya otorga el consentimiento del Administrador propio de Moncayo.
         // 4. Huesca no tiene plantilla de Centro en la siembra. Se exige un documento GeneralTec sin tolerancia.
-        await PublicarYAcusarAsync(gestora, moncayo);
+        await PublicarYAcusarAsync(gestora, moncayo, CentroHuesca, "Riesgos de las cubiertas de Huesca", "Información de riesgos");
         await ExigirTrabajosEnAlturaAsync(gestora);
 
         // 5 y 6. Javier sigue pendiente en este contrato durante todo el recorrido.
@@ -153,7 +154,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await BotonDelDialogo(gestora, "Continuar").ClickAsync();
 
         var centros = await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{CentroHuesca} · Logística Delta Sur S.A." });
+            new SelectOptionValue { Label = $"{CentroHuesca} · Centros Delta Sur S.A." });
         var hoy = Ayudas.HoyDeNegocio();
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddMonths(6));
@@ -199,41 +200,52 @@ public partial class AccesoFisicoRecorridoE2ETests
             .ToBeVisibleAsync();
     }
 
-    private async Task PublicarYAcusarAsync(IPage gestora, IPage moncayo)
+    private async Task PublicarYAcusarAsync(IPage gestora, IPage moncayo, string centro, string titulo, string tipo)
     {
-        const string titulo = "Riesgos de las cubiertas de Huesca";
         await AbrirAsync(gestora, "informacion-centro");
-        await gestora.Locator("[data-accion=anadir-documento]").ClickAsync();
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Añadir documento", Exact = true }).ClickAsync();
         var alta = gestora.GetByRole(AriaRole.Dialog);
-        await alta.Locator("[data-campo=centro] select").SelectOptionAsync(new SelectOptionValue { Label = CentroHuesca });
-        await alta.Locator("input[data-campo=titulo]").FillAsync(titulo);
-        var pdf = Ayudas.GenerarPdfDePruebaEnDisco("riesgos.pdf");
-        try
-        {
-            var archivo = alta.Locator("[data-campo=pdf]");
-            await archivo.Locator("input[type=file]").SetInputFilesAsync(pdf);
-            await Expect(archivo).ToContainTextAsync(Path.GetFileName(pdf), new() { Timeout = EsperaMs });
-            await BotonDelDialogo(gestora, "Añadir documento").ClickAsync();
-            var detalle = gestora.Locator("[data-pieza=detalle-documento]");
-            await Expect(detalle.Locator("h2")).ToHaveTextAsync(titulo, new() { Timeout = EsperaMs });
-            await Expect(detalle).ToContainTextAsync(CentroHuesca, new() { Timeout = EsperaMs });
-        }
-        finally
-        {
-            File.Delete(pdf);
-        }
+        await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = centro });
+        await alta.GetByLabel("Título *").FillAsync(titulo);
+        await alta.GetByLabel("Tipo *").SelectOptionAsync(new SelectOptionValue { Label = tipo });
+        await alta.GetByRole(AriaRole.Radio, new() { Name = "Firmado", Exact = true }).CheckAsync();
+        var pdf = PdfDemo("informacion.pdf", $"{titulo} · {centro}");
+        await alta.GetByLabel("Subir documento PDF").SetInputFilesAsync(pdf);
+        await Expect(alta).ToContainTextAsync(pdf.Name, new() { Timeout = EsperaMs });
+        await BotonDelDialogo(gestora, "Añadir documento").ClickAsync();
+        var detalle = gestora.GetByRole(AriaRole.Complementary, new() { Name = "Detalle del documento", Exact = true });
+        await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = titulo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(detalle).ToContainTextAsync(centro);
+        var acuses = detalle.Locator(".icn-it");
+        var empresa = Regex.Escape(EmpresaContratista);
+        await ComprobarAcuseAsync(acuses.Locator(".icn-it-t"), new Regex($@"^\s*{empresa}\s*Sin firmar\s*$"));
 
         await AbrirAsync(moncayo, "informacion-centro-tec");
-        var documento = moncayo.Locator($"section[data-version][aria-label='{titulo}']");
-        await Expect(documento.Locator("[data-pieza=centro]")).ToContainTextAsync(CentroHuesca, new() { Timeout = EsperaMs });
-        var estado = documento.Locator("[data-pieza=estado-acuse]");
-        await Expect(estado).ToContainTextAsync("Pendiente de firmar", new() { Timeout = EsperaMs });
-        await documento.Locator("input[data-campo=nombre]").FillAsync("Ana Montes");
-        await documento.Locator("input[data-campo=cargo]").FillAsync("Gerente");
-        await documento.Locator("[data-campo=leido]").CheckAsync();
-        await documento.Locator("[data-accion=acusar]").ClickAsync();
-        await Expect(estado).ToContainTextAsync("por Ana Montes, Gerente", new() { Timeout = EsperaMs });
-        await Expect(documento.Locator("[data-pieza=formulario-acuse]")).ToHaveCountAsync(0);
+        await moncayo.GetByRole(AriaRole.Tab, new() { Name = $"{tipo} · versión 1" }).ClickAsync();
+        var documento = moncayo.GetByRole(AriaRole.Region, new() { Name = titulo, Exact = true });
+        await Expect(documento).ToContainTextAsync(centro, new() { Timeout = EsperaMs });
+        await Expect(documento).ToContainTextAsync("Pendiente de firmar");
+        await ComprobarPdfAsync(moncayo, documento.GetByRole(AriaRole.Button, new() { Name = "Descargar" }), pdf.Buffer);
+        await documento.GetByLabel("Nombre de quien firma").FillAsync("Ana Montes");
+        await documento.GetByLabel("Cargo").FillAsync("Gerente");
+        await documento.GetByRole(AriaRole.Checkbox, new() { Name = "He leído y recibido la información" }).CheckAsync();
+        var firmar = documento.GetByRole(AriaRole.Button, new() { Name = "Firmar información" });
+        await firmar.ClickAsync();
+        await Expect(documento).ToContainTextAsync("por Ana Montes, Gerente", new() { Timeout = EsperaMs });
+        await Expect(firmar).ToHaveCountAsync(0);
+
+        await AbrirAsync(gestora, "informacion-centro");
+        await gestora.GetByRole(AriaRole.Button, new() { Name = titulo, Exact = true }).ClickAsync();
+        await Expect(detalle.GetByRole(AriaRole.Heading, new() { Name = titulo, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(detalle).ToContainTextAsync(centro);
+        var firmado = new Regex($@"^\s*{empresa}\s*Firmado \d{{2}}/\d{{2}}/\d{{4}}\s*Firmó Ana Montes, Gerente ·");
+        await ComprobarAcuseAsync(acuses, firmado);
+
+        async Task ComprobarAcuseAsync(ILocator entradas, Regex esperado)
+        {
+            await Expect(entradas).ToContainTextAsync(new[] { esperado }, new() { Timeout = EsperaMs });
+            Assert.Single(await entradas.Locator(".icn-trunc").AllTextContentsAsync(), nombre => nombre == EmpresaContratista);
+        }
     }
 
     private async Task ExigirTrabajosEnAlturaAsync(IPage gestora)
@@ -279,7 +291,8 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task AbrirTrabajadoresAsync(IPage gestora, string contrato)
     {
         await AbrirAsync(gestora, $"contratos/{contrato}");
-        await gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }).ClickAsync();
+        await Expect(gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }))
+            .ToHaveAttributeAsync("aria-selected", "true", new() { Timeout = EsperaMs });
     }
 
     private async Task<ILocator> RequerimientoDeMarinaAsync(IPage moncayo)
@@ -328,14 +341,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var aviso = gestora.Locator(".avd-mensaje");
         foreach (var tipo in tipos)
         {
-            await AbrirAsync(gestora, "validacion");
-            await gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }).ClickAsync();
-            var fila = gestora.GetByRole(AriaRole.Row, new() { Name = tipo })
-                .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = CentroHuesca, Exact = true }) });
-            await Expect(fila).ToContainTextAsync(tipo == Altura ? Marina : EmpresaContratista, new() { Timeout = EsperaMs });
-            await fila.Locator("a.dpv-titular").ClickAsync();
-            await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(tipo, new() { Timeout = EsperaMs });
-            await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
+            await AbrirDocumentoAsync(gestora, CentroHuesca, tipo, tipo == Altura ? Marina : EmpresaContratista);
             await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
             await BotonDelDialogo(gestora, "Validar").ClickAsync();
             await Expect(aviso).ToHaveTextAsync("Validado tras confirmarlo", new() { Timeout = EsperaMs });
@@ -358,7 +364,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = gestora.Locator("[data-pieza=aptos-hoy]").GetByRole(AriaRole.Row, new() { Name = Marina });
         await Expect(fila).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
         await Expect(fila).ToContainTextAsync(apta ? "Puede entrar hoy" : "No puede entrar hoy", new() { Timeout = EsperaMs });
-        await Expect(fila).ToContainTextAsync(apta ? "Todo validado" : Altura, new() { Timeout = EsperaMs });
+        await Expect(fila).ToContainTextAsync(apta ? "Sin requisitos que impidan la entrada" : Altura, new() { Timeout = EsperaMs });
     }
 
     private async Task<string> EmitirYDescargarAsync(IPage gestora, IPage moncayo, string contrato)

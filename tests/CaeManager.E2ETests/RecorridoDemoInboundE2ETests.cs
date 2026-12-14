@@ -1,0 +1,498 @@
+﻿using System.Globalization;
+using System.Text.RegularExpressions;
+using CaeManager.Infrastructure.Persistence.Seed;
+using Microsoft.Playwright;
+using PdfSharp.Pdf.IO;
+using static Microsoft.Playwright.Assertions;
+
+namespace CaeManager.E2ETests;
+
+public partial class AccesoFisicoRecorridoE2ETests
+{
+    private const string CentroTeruel = "Centro de cross-docking Teruel";
+    private const string TrabajadoraTeruel = "Inés Valero Gil";
+    private const string FaltaFirma = "Falta la firma o el sello";
+    private const string ExplicacionFirma = "Debe firmar la entidad formadora en la última página.";
+    private const string MotivoSeguro = "Falta la póliza con cobertura de 600.000 € por siniestro.";
+    private const string CriterioSeguro = "Cobertura mínima de 600.000 € por siniestro.";
+
+    [Fact]
+    public async Task Tras_subsanar_el_documento_incompleto_se_registran_entrada_y_salida_y_al_finalizar_el_contrato_el_carne_deja_de_dar_acceso()
+    {
+        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        await using var contextoMoncayo = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
+        var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
+        var moncayo = await EntrarAsync(contextoMoncayo, EmailUsuarioMoncayo);
+
+        // El par ya tiene confirmación y consentimiento. Teruel no tiene plantilla de Centro y su contrato sembrado no está vinculado.
+        var (contrato, centro) = await CrearContratoDeTeruelAsync(gestora);
+        await ExigirAlturaEnTeruelAsync(gestora);
+        await PublicarYAcusarAsync(gestora, moncayo, CentroTeruel, "Normas de acceso", "Otra instrucción");
+        await DarDeAltaYAsignarAsync(moncayo, gestora, contrato);
+
+        var hoy = Ayudas.HoyDeNegocio();
+        await RenovarDocumentosDeEmpresaAsync(gestora, moncayo, hoy);
+        var pendiente = await ConsultarAlturaAsync(moncayo, "Pendiente de subir");
+        await SubirDocumentoAsync(pendiente, moncayo, PdfDemo("altura-sin-firma.pdf", "Altura sin firma"), hoy.AddDays(-5), hoy.AddMonths(2));
+        await AbrirDocumentoAsync(gestora, CentroTeruel, Altura, TrabajadoraTeruel);
+        var urlAltura = gestora.Url;
+        await MarcarIncompletoAsync(gestora);
+        await AvisoVeredicto(gestora).GetByRole(AriaRole.Button, new() { Name = "Deshacer" }).ClickAsync();
+        await Expect(AvisoVeredicto(gestora)).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await Expect(BotonMarcarIncompleto(gestora), "Tras pulsar «Deshacer», «Marcar incompleto» debe volver a estar habilitado.")
+            .ToBeEnabledAsync(new() { Timeout = EsperaMs });
+
+        // Volver a abrir desde la cola comprueba que se recuperó el mismo documento del contrato.
+        await AbrirDocumentoAsync(gestora, CentroTeruel, Altura, TrabajadoraTeruel);
+        await Expect(gestora).ToHaveURLAsync(urlAltura, new() { Timeout = EsperaMs });
+        var sinVeredicto = await ConsultarAlturaAsync(moncayo, "Pendiente de validar");
+        await Expect(sinVeredicto).Not.ToContainTextAsync("Motivo:");
+        await Expect(sinVeredicto).Not.ToContainTextAsync("Rechazado");
+        await Expect(sinVeredicto).Not.ToContainTextAsync("Incompleto");
+
+        await MarcarIncompletoAsync(gestora);
+        await EsperarVeredictoFirmeAsync(gestora);
+        var incompleto = await ConsultarAlturaAsync(moncayo, "Incompleto");
+        await Expect(incompleto.Locator(".req-motivo")).ToHaveTextAsync($"Motivo: {FaltaFirma}. {ExplicacionFirma}", new() { Timeout = EsperaMs });
+        var vencimiento = hoy.AddMonths(4);
+        await SubirDocumentoAsync(incompleto, moncayo, PdfDemo("altura-firmada.pdf", "Altura con firma simulada"), hoy.AddDays(-5), vencimiento);
+
+        await ValidarDocumentosDeTeruelAsync(gestora, hoy);
+        var validado = await ConsultarAlturaAsync(moncayo, "Validado");
+        await Expect(validado).ToContainTextAsync($"hasta {vencimiento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", new() { Timeout = EsperaMs });
+        await Expect(validado).Not.ToContainTextAsync(ExplicacionFirma, new() { Timeout = EsperaMs });
+        await Expect(validado).Not.ToContainTextAsync(FaltaFirma, new() { Timeout = EsperaMs });
+        await ComprobarDocumentosDeEmpresaAsync(moncayo, hoy, "Validado");
+
+        var token = await EmitirCarneDeTeruelAsync(gestora, moncayo, contrato, centro);
+        await using var contextoAdministracion = await fixture.Browser.NewContextAsync();
+        var administracion = await EntrarAsync(contextoAdministracion, "admin.deltasur.inbound@caemanager.local");
+        await CambiarTeruelEnPorteriaAsync(administracion, asignar: true);
+        try
+        {
+            await using var contextoPorteria = await fixture.Browser.NewContextAsync();
+            var porteria = await EntrarAsync(contextoPorteria, EmailPorteriaTce);
+            await RegistrarVisitaAsync(porteria, centro, token);
+            await ComprobarRegistrosAsync(gestora, moncayo);
+            await FinalizarYComprobarCierreAsync(gestora, moncayo, porteria, contrato, centro, token);
+        }
+        finally
+        {
+            await CambiarTeruelEnPorteriaAsync(administracion, asignar: false);
+        }
+    }
+
+    private async Task<(string Contrato, string Centro)> CrearContratoDeTeruelAsync(IPage gestora)
+    {
+        const string notas = "Revisión de lucernarios en Teruel";
+        await AbrirAsync(gestora, "contratos");
+        await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Dar de alta" }).ClickAsync();
+        var alta = gestora.GetByRole(AriaRole.Dialog);
+        await alta.GetByLabel("Empresa contratista", new() { Exact = true }).SelectOptionAsync(
+            new SelectOptionValue { Label = $"{EmpresaContratista} ({Ayudas.GenerarCifValido(8_300_001)})" });
+        var contacto = alta.Locator("[data-pieza=contacto-contratista]");
+        await contacto.GetByLabel("Nombre y apellidos").FillAsync("Ana Montes");
+        await contacto.GetByLabel("Correo").FillAsync(EmailUsuarioMoncayo);
+        await BotonDelDialogo(gestora, "Continuar").ClickAsync();
+        var centros = await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
+            new SelectOptionValue { Label = $"{CentroTeruel} · Centros Delta Sur S.A." });
+        var hoy = Ayudas.HoyDeNegocio();
+        var fin = hoy.AddMonths(6);
+        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
+        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), fin);
+        await alta.GetByLabel("Notas").FillAsync(notas);
+        await BotonDelDialogo(gestora, "Continuar").ClickAsync();
+        await BotonDelDialogo(gestora, "Dar de alta contrato de acceso").ClickAsync();
+        await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+
+        // El otro contrato activo de la misma Empresa en Teruel es indefinido, y otra Empresa contratista tiene uno con el mismo fin.
+        var fila = gestora.GetByRole(AriaRole.Row, new() { Name = CentroTeruel })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }) })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = fin.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) }) });
+        await Expect(fila).ToContainTextAsync("Activo", new() { Timeout = EsperaMs });
+        var id = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
+        await fila.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }).ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=notas-contrato]")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Vincular contrato" }).ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=dialogo-vincular][data-fase=Atajo]")).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
+        await BotonDelDialogo(gestora, "Vincular contrato").ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Vinculado", new() { Timeout = EsperaMs });
+        return (id, Assert.Single(centros));
+    }
+
+    private async Task ExigirAlturaEnTeruelAsync(IPage gestora)
+    {
+        await AbrirAsync(gestora, "plantillas");
+        await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Añadir" }).ClickAsync();
+        var alta = gestora.GetByRole(AriaRole.Dialog);
+        await alta.GetByRole(AriaRole.Radio, new() { Name = "Centro", Exact = true }).CheckAsync();
+        await alta.GetByRole(AriaRole.Combobox).SelectOptionAsync(new SelectOptionValue { Label = CentroTeruel });
+        await BotonDelDialogo(gestora, "Añadir").ClickAsync();
+        await Expect(gestora.GetByRole(AriaRole.Heading, new() { Name = CentroTeruel })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await gestora.GetByRole(AriaRole.Link, new() { Name = "Añadir", Exact = true }).ClickAsync();
+        await alta.GetByRole(AriaRole.Searchbox).FillAsync(Altura);
+        await alta.GetByRole(AriaRole.Option, new() { Name = Altura }).ClickAsync();
+        await BotonDelDialogo(gestora, "Guardar").ClickAsync();
+        await Expect(gestora.Locator("[data-requisito]")).ToContainTextAsync(Altura, new() { Timeout = EsperaMs });
+    }
+
+    private async Task DarDeAltaYAsignarAsync(IPage moncayo, IPage gestora, string contrato)
+    {
+        await Ayudas.NavegarYEsperarAsync(moncayo, $"{fixture.BaseUrl}/trabajadores");
+        await moncayo.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "+ Nuevo trabajador" }).ClickAsync();
+        var alta = moncayo.GetByRole(AriaRole.Dialog);
+        await Expect(alta.GetByLabel("Nombre", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var empresa = alta.GetByRole(AriaRole.Combobox, new() { Name = "Empresa" });
+        if (await empresa.IsVisibleAsync())
+            await empresa.SelectOptionAsync(new SelectOptionValue { Label = EmpresaContratista });
+        else
+            await Expect(alta).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
+        await alta.GetByLabel("Documento de identidad (DNI, NIE, TIE o pasaporte)").FillAsync(Ayudas.GenerarDniValido(88_100_973));
+        await alta.GetByLabel("Nombre", new() { Exact = true }).FillAsync("Inés");
+        await alta.GetByLabel("Apellidos").FillAsync("Valero Gil");
+        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fecha de nacimiento"), new DateOnly(1992, 4, 17));
+        await BotonDelDialogo(moncayo, "Guardar y terminar").ClickAsync();
+        await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+
+        await AbrirAsync(moncayo, "mis-contratos-acceso");
+        await Expect(moncayo.GetByRole(AriaRole.Row, new() { Name = "Logística Delta Sur S.A." })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var propio = moncayo.Locator($"[data-contrato='{contrato}'][data-estado=Activo]");
+        await Expect(propio).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
+        await propio.Locator("[data-enlace-contrato]").ClickAsync();
+        var asignar = moncayo.GetByRole(AriaRole.Button, new() { Name = "Asignar Trabajadores" });
+        await Expect(asignar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var ventana = moncayo.ViewportSize!;
+        await moncayo.SetViewportSizeAsync(375, 812);
+        Assert.True(await moncayo.Locator(".ct-ficha header[data-pieza=cabecera-identidad]").EvaluateAsync<bool>("""
+            cabecera => {
+                const [recargar, asignar] = cabecera.querySelectorAll('button');
+                return cabecera.scrollWidth <= cabecera.clientWidth && cabecera.getBoundingClientRect().right <= innerWidth
+                    && asignar.getBoundingClientRect().top >= recargar.getBoundingClientRect().bottom;
+            }
+            """), "A 375 px la cabecera debe caber y las acciones deben quedar en líneas distintas.");
+        await moncayo.SetViewportSizeAsync(ventana.Width, ventana.Height);
+        await asignar.ClickAsync();
+        await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {TrabajadoraTeruel}" }).CheckAsync();
+        await BotonDelDialogo(moncayo, "Asignar 1 Trabajador").ClickAsync();
+        await Expect(moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
+
+        await AbrirTrabajadoresAsync(gestora, contrato);
+        var fila = gestora.Locator("[data-pieza=asignaciones]").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await fila.GetByRole(AriaRole.Button, new() { Name = $"Confirmar asignación de {TrabajadoraTeruel}" }).ClickAsync();
+        await Expect(fila).ToContainTextAsync("Confirmada", new() { Timeout = EsperaMs });
+    }
+
+    private async Task<ILocator> ConsultarAlturaAsync(IPage moncayo, string estado)
+    {
+        await AbrirAsync(moncayo, "requerimientos");
+        var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })
+            .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = Altura, Exact = true }) });
+        await Expect(fila).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
+        await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = estado, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        return fila;
+    }
+
+    private static FilePayload PdfDemo(string nombre, string texto) =>
+        new() { Name = nombre, MimeType = "application/pdf", Buffer = InboundDemoPdf.Generar($"Demo · {texto}") };
+
+    private static async Task ComprobarPdfAsync(IPage pagina, ILocator descargar, byte[] esperado)
+    {
+        var descarga = await pagina.RunAndWaitForDownloadAsync(() => descargar.ClickAsync(), new() { Timeout = EsperaMs });
+        var ruta = await descarga.PathAsync() ?? throw new InvalidOperationException("No se descargó el PDF.");
+        // La subida unifica PDF y regenera los metadatos. Comparamos el contenido de la página.
+        Assert.Equal(ContenidoPagina(esperado), ContenidoPagina(await File.ReadAllBytesAsync(ruta)));
+
+        static byte[] ContenidoPagina(byte[] pdf)
+        {
+            using var flujo = new MemoryStream(pdf);
+            using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+            Assert.Equal(1, documento.PageCount);
+            return documento.Pages[0].Contents.CreateSingleContent().Stream!.Value;
+        }
+    }
+
+    private async Task RenovarDocumentosDeEmpresaAsync(IPage gestora, IPage moncayo, DateOnly hoy)
+    {
+        await AbrirDocumentoAsync(gestora, CentroTeruel, SeguroResponsabilidadCivil, EmpresaContratista);
+        await ComprobarPdfAsync(gestora, gestora.GetByRole(AriaRole.Link, new() { Name = "Descargar" }),
+            InboundDemoPdf.Generar(InboundDemoPdf.TextoGeneral));
+        await RechazarAsync(gestora, "Documento equivocado", MotivoSeguro);
+
+        await AbrirAsync(moncayo, "requerimientos");
+        var seguro = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguroResponsabilidadCivil, "Rechazado");
+        await Expect(seguro).ToContainTextAsync($"Motivo: {MotivoSeguro}");
+        await SubirDocumentoAsync(seguro, moncayo, SeguroNuevo(), hoy, hoy.AddYears(1), CriterioSeguro);
+
+        await VencerCertificadoDeMoncayoAsync(hoy);
+        await AbrirAsync(moncayo, "requerimientos");
+        var certificado = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguridadSocial, "Pendiente de subir");
+        await SubirDocumentoAsync(certificado, moncayo, CertificadoNuevo(), hoy, hoy.AddMonths(1));
+        await AbrirAsync(moncayo, "requerimientos");
+        await ComprobarDocumentosDeEmpresaAsync(moncayo, hoy, "Pendiente de validar");
+    }
+
+    private async Task VencerCertificadoDeMoncayoAsync(DateOnly hoy)
+    {
+        // AccesoFisicoDemoSeeder deja vigente el certificado para el verde de Zaragoza. Simulamos
+        // el vencimiento solo en el original de Moncayo, sin cambiar las evidencias de otros contratos.
+        var filas = await fixture.EjecutarSqlAsync(
+            """
+            UPDATE "Documentos" d SET "FechaVencimiento" = CAST(@ayer AS date)
+              FROM "EvidenciasInbound" e
+              JOIN "ContratosAcceso" c ON c."Id" = e."ContratoAccesoId"
+              JOIN "Centros" centro ON centro."Id" = c."CentroId"
+              JOIN "TiposDocumento" t ON t."Id" = e."TipoDocumentoId"
+             WHERE d."TenantId" = e."TenantOrigenId" AND d."Id" = e."DocumentoOrigenId"
+               AND e."TrabajadorOrigenId" IS NULL AND centro."Nombre" = @centro AND t."Nombre" = @tipo
+               AND d."EmpresaId" IN (SELECT "Id" FROM "Empresas" WHERE "EsPropia" AND "RazonSocial" = @empresa)
+            """,
+            ("ayer", hoy.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("centro", CentroZaragoza), ("tipo", SeguridadSocial), ("empresa", EmpresaContratista));
+        Assert.Equal(1, filas);
+    }
+
+    private static FilePayload SeguroNuevo() => PdfDemo("seguro-rc.pdf", "Seguro RC · Cobertura de 600.000 EUR por siniestro");
+    private static FilePayload CertificadoNuevo() => PdfDemo("seguridad-social.pdf", "Certificado renovado de la Seguridad Social");
+
+    private static async Task<ILocator> ConsultarDocumentoDeEmpresaAsync(IPage moncayo, string tipo, string estado)
+    {
+        var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = EmpresaContratista })
+            .Filter(new() { Has = moncayo.GetByRole(AriaRole.Cell, new() { Name = CentroTeruel, Exact = true }) })
+            .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = tipo, Exact = true }) });
+        await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = estado, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        return fila;
+    }
+
+    private static async Task ComprobarDocumentosDeEmpresaAsync(IPage moncayo, DateOnly hoy, string estado)
+    {
+        var seguro = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguroResponsabilidadCivil, estado);
+        await Expect(seguro).ToContainTextAsync($"hasta {Fecha(hoy.AddYears(1))}");
+        await Expect(seguro).Not.ToContainTextAsync(MotivoSeguro);
+        var certificado = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguridadSocial, estado);
+        await Expect(certificado).ToContainTextAsync($"hasta {Fecha(hoy.AddMonths(1))}");
+    }
+
+    private static string Fecha(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    private static async Task SubirDocumentoAsync(
+        ILocator fila, IPage moncayo, FilePayload pdf, DateOnly emision, DateOnly vencimiento, string? criterio = null)
+    {
+        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir", Exact = true }).ClickAsync();
+        var subida = moncayo.GetByRole(AriaRole.Dialog);
+        if (criterio is not null)
+            await Expect(subida).ToContainTextAsync(criterio, new() { Timeout = EsperaMs });
+        await subida.GetByLabel("Añadir archivos").SetInputFilesAsync(pdf);
+        await Expect(subida).ToContainTextAsync(pdf.Name, new() { Timeout = EsperaMs });
+        await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        await BotonDelDialogo(moncayo, "Subir").ClickAsync();
+        await Expect(subida.GetByRole(AriaRole.Heading, new() { Name = "Documento subido" })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(subida).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
+    }
+
+    private static ILocator EnlacesDeLaCola(IPage gestora, string centro, string tipo, string sujeto) =>
+        gestora.GetByRole(AriaRole.Row, new() { Name = tipo })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = centro, Exact = true }) })
+            .GetByRole(AriaRole.Link, new() { Name = sujeto, Exact = true });
+
+    private async Task AbrirDocumentoAsync(IPage gestora, string centro, string tipo, string sujeto)
+    {
+        await AbrirAsync(gestora, "validacion");
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }).ClickAsync();
+        var enlaces = EnlacesDeLaCola(gestora, centro, tipo, sujeto);
+        if (tipo == SeguridadSocial)
+            await AbrirCertificadoVigenteAsync(gestora, enlaces);
+        else
+            await enlaces.ClickAsync();
+        await Expect(gestora.GetByRole(AriaRole.Region, new() { Name = "Documento", Exact = true })).ToContainTextAsync(tipo, new() { Timeout = EsperaMs });
+        await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
+    }
+
+    private static async Task<DateOnly> LeerFechaDelOriginalAsync(IPage gestora, string termino)
+    {
+        // Cada div agrupa el término y su fecha, independientemente del orden de los pares.
+        var pares = gestora.Locator("#vd-fechas-original > div");
+        var patron = new Regex($@"^\s*{Regex.Escape(termino)}\s*(?<fecha>\d{{2}}/\d{{2}}/\d{{4}})\s*$");
+        await Expect(pares).ToContainTextAsync(new[] { patron }, new() { Timeout = EsperaMs });
+        var par = Assert.Single(await pares.AllTextContentsAsync(), texto => patron.IsMatch(texto));
+        return DateOnly.ParseExact(patron.Match(par).Groups["fecha"].Value, "dd/MM/yyyy", CultureInfo.InvariantCulture);
+    }
+
+    private async Task AbrirCertificadoVigenteAsync(IPage gestora, ILocator enlaces)
+    {
+        // El certificado vencido sigue en la cola junto a la renovación, también si Huesca se ejecuta después.
+        // La cola ya muestra el vencimiento. Comprobamos la fecha del original en la ficha sin depender del orden de la cola.
+        await Expect(enlaces).Not.ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+        var rutas = new List<string>();
+        foreach (var enlace in await enlaces.AllAsync())
+            rutas.Add(await enlace.GetAttributeAsync("href") ?? throw new InvalidOperationException("Falta el enlace al certificado."));
+
+        foreach (var ruta in rutas)
+        {
+            await Ayudas.NavegarYEsperarAsync(gestora, $"{fixture.BaseUrl}{ruta}");
+            var vencimiento = await LeerFechaDelOriginalAsync(gestora, "Vencimiento");
+            if (vencimiento >= Ayudas.HoyDeNegocio())
+                return;
+        }
+        throw new InvalidOperationException("Falta el certificado vigente de la Seguridad Social en la cola.");
+    }
+
+    private async Task RechazarAsync(IPage gestora, string causa, string motivo)
+    {
+        var rechazar = gestora.GetByRole(AriaRole.Button, new() { Name = "Rechazar", Exact = true });
+        await rechazar.ClickAsync();
+        await gestora.GetByRole(AriaRole.Combobox, new() { Name = "Motivo de rechazo" }).SelectOptionAsync(causa);
+        await gestora.GetByLabel("Qué tiene que corregir").FillAsync(motivo);
+        await rechazar.ClickAsync();
+        await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Rechazado, vuelve a la Empresa contratista", new() { Timeout = EsperaMs });
+        await EsperarVeredictoFirmeAsync(gestora);
+    }
+
+    private static ILocator BotonMarcarIncompleto(IPage gestora) =>
+        gestora.GetByRole(AriaRole.Button, new() { Name = "Marcar incompleto", Exact = true });
+
+    private static async Task MarcarIncompletoAsync(IPage gestora)
+    {
+        var marcar = BotonMarcarIncompleto(gestora);
+        await marcar.ClickAsync();
+        await gestora.GetByRole(AriaRole.Combobox, new() { Name = "Qué falta", Exact = true })
+            .SelectOptionAsync(new SelectOptionValue { Label = FaltaFirma });
+        await gestora.GetByLabel("Qué tiene que completar").FillAsync(ExplicacionFirma);
+        await marcar.ClickAsync();
+        await Expect(AvisoVeredicto(gestora)).ToContainTextAsync(
+            $"Marcado como incompleto, vuelve a la Empresa contratista. {FaltaFirma}", new() { Timeout = EsperaMs });
+    }
+
+    private async Task ValidarDocumentosDeTeruelAsync(IPage gestora, DateOnly hoy)
+    {
+        foreach (var tipo in new[] { SeguroResponsabilidadCivil, SeguridadSocial, Altura })
+        {
+            await AbrirDocumentoAsync(gestora, CentroTeruel, tipo, tipo == Altura ? TrabajadoraTeruel : EmpresaContratista);
+            if (tipo != Altura)
+            {
+                var seguro = tipo == SeguroResponsabilidadCivil;
+                Assert.Equal(hoy, await LeerFechaDelOriginalAsync(gestora, "Emisión"));
+                Assert.Equal(seguro ? hoy.AddYears(1) : hoy.AddMonths(1), await LeerFechaDelOriginalAsync(gestora, "Vencimiento"));
+                await ComprobarPdfAsync(gestora, gestora.GetByRole(AriaRole.Link, new() { Name = "Descargar" }),
+                    (seguro ? SeguroNuevo() : CertificadoNuevo()).Buffer);
+            }
+            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
+            await BotonDelDialogo(gestora, "Validar").ClickAsync();
+            await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Validado tras confirmarlo", new() { Timeout = EsperaMs });
+        }
+        await EsperarVeredictoFirmeAsync(gestora);
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }).ClickAsync();
+        // Queda pendiente el certificado antiguo. «Aptos hoy» comprueba el efecto de los tres veredictos.
+        await Expect(EnlacesDeLaCola(gestora, CentroTeruel, SeguridadSocial, EmpresaContratista)).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
+        await Expect(EnlacesDeLaCola(gestora, CentroTeruel, SeguroResponsabilidadCivil, EmpresaContratista)).ToHaveCountAsync(0);
+        await Expect(EnlacesDeLaCola(gestora, CentroTeruel, Altura, TrabajadoraTeruel)).ToHaveCountAsync(0);
+    }
+
+    private static ILocator AvisoVeredicto(IPage gestora) =>
+        gestora.GetByRole(AriaRole.Status).Filter(new() { Has = gestora.GetByRole(AriaRole.Button, new() { Name = "Deshacer" }) });
+
+    private async Task EsperarVeredictoFirmeAsync(IPage gestora)
+    {
+        await Expect(AvisoVeredicto(gestora)).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        // La lectura de la cola materializa las decisiones cuyo plazo de Deshacer ya venció.
+        await AbrirAsync(gestora, "validacion");
+        await Expect(gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+    }
+
+    private async Task<string> EmitirCarneDeTeruelAsync(IPage gestora, IPage moncayo, string contrato, string centro)
+    {
+        await AbrirAsync(gestora, $"centros/{centro}");
+        var aptitud = gestora.Locator("[data-pieza=aptos-hoy]").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await Expect(aptitud).ToContainTextAsync("Puede entrar hoy", new() { Timeout = EsperaMs });
+        await Expect(aptitud).ToContainTextAsync("Sin requisitos que impidan la entrada", new() { Timeout = EsperaMs });
+
+        await AbrirTrabajadoresAsync(gestora, contrato);
+        var fila = gestora.Locator("[data-pieza=credenciales-contrato]").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await fila.GetByRole(AriaRole.Button, new() { Name = "Emitir credencial" }).ClickAsync();
+        await BotonDelDialogo(gestora, "Emitir credencial").ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=credencial-emitida]")).ToContainTextAsync(TrabajadoraTeruel, new() { Timeout = EsperaMs });
+
+        await AbrirAsync(moncayo, "credenciales");
+        var carne = moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await Expect(carne).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
+        return await LeerQrAsync(moncayo, carne);
+    }
+
+    private async Task CambiarTeruelEnPorteriaAsync(IPage administracion, bool asignar)
+    {
+        await Ayudas.NavegarYEsperarAsync(administracion, $"{fixture.BaseUrl}/usuarios");
+        var cuenta = administracion.GetByRole(AriaRole.Row, new() { Name = EmailPorteriaTce });
+        await cuenta.GetByRole(AriaRole.Button, new() { Name = "Más acciones" }).ClickAsync();
+        await cuenta.GetByRole(AriaRole.Menuitem, new() { Name = "Asignar Centros" }).ClickAsync();
+        await Expect(administracion.GetByRole(AriaRole.Checkbox, new() { Name = CentroZaragoza })).ToBeCheckedAsync(new() { Timeout = EsperaMs });
+        var teruel = administracion.GetByRole(AriaRole.Checkbox, new() { Name = CentroTeruel });
+        await Expect(teruel).ToBeCheckedAsync(new() { Checked = !asignar, Timeout = EsperaMs });
+        await teruel.SetCheckedAsync(asignar);
+        await BotonDelDialogo(administracion, "Guardar").ClickAsync();
+        await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
+    }
+
+    private async Task RegistrarVisitaAsync(IPage porteria, string centro, string token)
+    {
+        var resultado = await LeerEnPorteriaAsync(porteria, centro, token);
+        await Expect(resultado).ToHaveAttributeAsync("data-estado", "verde", new() { Timeout = EsperaMs });
+        await Expect(resultado.Locator("[data-dato=nombre]")).ToHaveTextAsync(TrabajadoraTeruel, new() { Timeout = EsperaMs });
+        var confirmacion = porteria.Locator("[data-pieza=porteria-confirmacion]");
+        await porteria.Locator("[data-accion=registrar-entrada]").ClickAsync();
+        await Expect(confirmacion).ToHaveTextAsync($"Entrada de {TrabajadoraTeruel} registrada.", new() { Timeout = EsperaMs });
+
+        await LeerEnPorteriaAsync(porteria, centro, token);
+        await porteria.Locator("[data-accion=registrar-salida]").ClickAsync();
+        await Expect(confirmacion).ToHaveTextAsync($"Salida de {TrabajadoraTeruel} registrada.", new() { Timeout = EsperaMs });
+    }
+
+    private static ILocator VisitaDeTeruel(IPage moncayo) =>
+        moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })
+            .Filter(new() { Has = moncayo.GetByRole(AriaRole.Cell, new() { Name = CentroTeruel, Exact = true }) });
+
+    private async Task ComprobarRegistrosAsync(IPage gestora, IPage moncayo)
+    {
+        await AbrirAsync(gestora, "bitacora");
+        var registro = gestora.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await Expect(registro).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
+        await Expect(registro).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
+        var horas = registro.GetByRole(AriaRole.Cell, new() { NameRegex = new Regex(@"^\d{2}:\d{2}$") });
+        await Expect(horas).ToHaveCountAsync(2, new() { Timeout = EsperaMs });
+        var entradaYSalida = await horas.AllInnerTextsAsync();
+
+        await AbrirAsync(moncayo, "mis-ingresos");
+        var propio = VisitaDeTeruel(moncayo);
+        await Expect(propio).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        // Ambas vistas dan la hora peninsular. La salida puede ser de otro día si se cruza la medianoche.
+        var marcas = propio.GetByRole(AriaRole.Cell, new() { Name = "Portería" });
+        var esperadas = entradaYSalida.Select(hora => new Regex(@"^\d{2}\x2F\d{2}\x2F\d{4} · " + hora + @"\s*Portería$"));
+        await Expect(marcas).ToHaveTextAsync(esperadas, new() { UseInnerText = true, Timeout = EsperaMs });
+    }
+
+    private async Task FinalizarYComprobarCierreAsync(IPage gestora, IPage moncayo, IPage porteria, string contrato, string centro, string token)
+    {
+        // Tras la salida todavía puede volver a entrar. Solo cambia el estado del contrato entre las dos lecturas.
+        var antes = await LeerEnPorteriaAsync(porteria, centro, token);
+        await Expect(antes).ToHaveAttributeAsync("data-estado", "verde", new() { Timeout = EsperaMs });
+        await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToBeEnabledAsync(new() { Timeout = EsperaMs });
+
+        await AbrirAsync(gestora, $"contratos/{contrato}");
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Finalizar", Exact = true }).ClickAsync();
+        await BotonDelDialogo(gestora, "Finalizar").ClickAsync();
+        await Expect(gestora.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
+
+        var resultado = await LeerEnPorteriaAsync(porteria, centro, token);
+        await Expect(resultado).ToHaveAttributeAsync("data-estado", "rojo", new() { Timeout = EsperaMs });
+        await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+
+        await AbrirAsync(moncayo, "mis-contratos-acceso");
+        var finalizado = moncayo.Locator($"[data-contrato='{contrato}'][data-estado=Finalizado]");
+        await Expect(finalizado).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
+        await Expect(finalizado).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
+
+        await AbrirAsync(moncayo, "mis-ingresos");
+        // El contador solo aparece tras una consulta correcta, también si quedan visitas de otros Centros.
+        await Expect(moncayo.Locator(".cabecera-listado-contador")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(VisitaDeTeruel(moncayo)).ToHaveCountAsync(0);
+    }
+}

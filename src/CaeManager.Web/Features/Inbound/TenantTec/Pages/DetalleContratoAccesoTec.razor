@@ -23,18 +23,18 @@
 <PageTitle>@TituloPagina — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{TituloPagina} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina lista-design">
+<div class="contenedor-pagina lista-design ct-ficha">
     <Breadcrumb Elementos="Migas" ElementoSeleccionadoChanged="_ => Navegacion.NavigateTo(RutaLista)" />
 
-    @if (_cargando)
+    @if (_cargando && (_detalle is null || _errorCarga))
     {
         <EstadoCargando Filas="6" />
     }
     else if (_errorCarga)
     {
         <div class="ct-error">
-            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
-            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton>
+            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaContratoTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" OnClick="RecargarAsync">@Textos["McRecargarContrato"]</Boton>
         </div>
     }
     else if (_detalle is null)
@@ -51,20 +51,24 @@
                 <Badge Tono="TonoBadge.Neutro">@TextoEstado(d.Estado)</Badge>
             </Descripcion>
             <Acciones>
-                @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo) o con un contrato
-                   que no admite asignaciones (Participación retirada o anulada, contrato cerrado), sin la acción. *@
-                @if (d.PuedeAsignar)
-                {
-                    @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. Es una
-                       restricción de pantalla (decisión de la coordinación, hueco declarado en la PR #483): los Commands también
-                       admiten Pendiente de confirmar y Suspendido, pero la maqueta no tiene la acción habilitada en esos estados. *@
-                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(d.Estado != EstadoContratoTec.Activo)"
-                           OnClick="() => _drawerAbierto = true">@Textos["AcAsignarTrabajadores"]</Boton>
-                    @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)
+                <div class="ct-acciones-cabecera">
+                    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" Cargando="_cargando"
+                           OnClick="RecargarAsync">@Textos["McRecargarContrato"]</Boton>
+                    @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo) o con un contrato
+                       que no admite asignaciones (Participación retirada o anulada, contrato cerrado), sin la acción. *@
+                    @if (d.PuedeAsignar)
                     {
-                        <span class="ct-motivo" data-acepta-antes>@Textos["AcAceptaAntes"]</span>
+                        @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. Es una
+                           restricción de pantalla (decisión de la coordinación, hueco declarado en la PR #483): los Commands también
+                           admiten Pendiente de confirmar y Suspendido, pero la maqueta no tiene la acción habilitada en esos estados. *@
+                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_cargando || d.Estado != EstadoContratoTec.Activo)"
+                               OnClick="AbrirAsignar">@Textos["AcAsignarTrabajadores"]</Boton>
+                        @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)
+                        {
+                            <span class="ct-motivo" data-acepta-antes>@Textos["AcAceptaAntes"]</span>
+                        }
                     }
-                }
+                </div>
             </Acciones>
         </CabeceraPagina>
 
@@ -130,7 +134,7 @@
                                 else
                                 {
                                     <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-retirar"
-                                           Deshabilitado="@(!_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
+                                           Deshabilitado="@(_cargando || !_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
                                            aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
                                            OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
                                 }
@@ -211,6 +215,10 @@
 
     protected override Task OnParametersSetAsync() => CargarAsync();
 
+    private bool RecargaBloqueada => _cargando || _drawerAbierto || _aRetirar is not null || Retirando;
+
+    private Task RecargarAsync() => RecargaBloqueada ? Task.CompletedTask : CargarAsync();
+
     /// <summary>
     /// Carga el contrato. Empieza invalidando la selección de retirar (cierra el diálogo): lo que se iba a retirar pertenecía al
     /// detalle anterior. Con otro contrato, además, no se enseña nada del anterior mientras llega el nuevo. Una respuesta de una
@@ -227,8 +235,7 @@
             _drawerAbierto = false;
         }
 
-        _cargando = _detalle is null;
-        _errorCarga = false;
+        _cargando = true;
         try
         {
             var detalle = await Asignaciones.ObtenerAsync(ContratoAccesoId);
@@ -243,6 +250,7 @@
                 return;
             }
 
+            _errorCarga = false;
             _detalle = detalle;
             _puedeRetirar = puedeRetirar;
             _autoridadNoComprobada = noComprobada;
@@ -311,10 +319,18 @@
         _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
     }
 
+    private void AbrirAsignar()
+    {
+        if (!_cargando && _detalle is { PuedeAsignar: true, Estado: EstadoContratoTec.Activo })
+        {
+            _drawerAbierto = true;
+        }
+    }
+
     private void AbrirRetirar(AsignacionTec asignacion)
     {
         // Solo una fila del contrato que se está mostrando, y la de ese detalle (no la que capturó un pintado anterior).
-        if (Retirando || _detalle is not { } detalle
+        if (_cargando || Retirando || _detalle is not { } detalle
             || detalle.Asignaciones.FirstOrDefault(a => a.AsignacionId == asignacion.AsignacionId) is not { } fila)
         {
             return;

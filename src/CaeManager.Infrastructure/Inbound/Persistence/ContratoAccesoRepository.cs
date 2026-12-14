@@ -13,6 +13,34 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ContratosAcceso.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public Task<ContratoAcceso?> ReleerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        SoltarContratoYParticipaciones(id);
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
+
+    public Task<ContratoAcceso?> ReleerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        SoltarContratoYParticipaciones(id);
+        return ObtenerConParticipacionesPorIdAsync(id, cancellationToken);
+    }
+
+    // EF volvería a asociar las participaciones seguidas a la nueva instancia del contrato.
+    // Duplicación deliberada para que VinculoContratoPorCifEnBase mantenga todo acceso a su contexto dentro de la clase guardada.
+    private void SoltarContratoYParticipaciones(Guid id)
+    {
+        var contrato = dbContext.ChangeTracker.Entries<ContratoAcceso>().FirstOrDefault(e => e.Entity.Id == id);
+        var participaciones = dbContext.ChangeTracker.Entries<ParticipacionContratoAcceso>()
+            .Where(e => e.Entity.ContratoAccesoId == id).ToList();
+        if (contrato is { State: not EntityState.Unchanged } || participaciones.Any(e => e.State != EntityState.Unchanged))
+            throw new InvalidOperationException("El contrato de acceso o sus participaciones tienen cambios sin guardar y no se pueden releer.");
+
+        foreach (var participacion in participaciones)
+            participacion.State = EntityState.Detached;
+        if (contrato is not null)
+            contrato.State = EntityState.Detached;
+    }
+
     // FOR SHARE y no FOR UPDATE: dos escritores del mismo contrato no se esperan entre sí, y el FOR KEY SHARE de las claves
     // foráneas de sus filas nuevas tampoco. Sí espera cualquier UPDATE del contrato, en los dos sentidos. Mismo patrón que
     // BloqueoEmpresaContratistaDelAtajoEnBase: la RLS del Tenant activo acota la fila bloqueada.

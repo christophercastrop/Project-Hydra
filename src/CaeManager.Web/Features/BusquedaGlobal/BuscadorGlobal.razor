@@ -126,7 +126,10 @@
         @<div class="buscador-vacio">
             <span class="buscador-vacio-icono" aria-hidden="true"><Icono Nombre="vacio" Tamano="TamanoIcono.Grande" /></span>
             <span class="buscador-vacio-texto" role="status">@texto</span>
-            <a class="buscador-vacio-enlace" href="@UrlBuscarEnDocumentos"
-               @onclick="() => NavegarFueraDeLista(UrlBuscarEnDocumentos)" @onclick:preventDefault="true">@Texto("BuscarEnDocumentos")</a>
+            @if (_admiteDestino?.Invoke("/documentos") == true)
+            {
+                <a class="buscador-vacio-enlace" href="@UrlBuscarEnDocumentos"
+                   @onclick="() => NavegarFueraDeLista(UrlBuscarEnDocumentos)" @onclick:preventDefault="true">@Texto("BuscarEnDocumentos")</a>
+            }
         </div>;
 }

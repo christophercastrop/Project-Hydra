@@ -7,10 +7,8 @@ namespace CaeManager.Web.Features.Usuarios.Recursos;
 /// (<c>LocalizacionRecursosYRegistroTests</c>, Architecture.Tests).
 ///
 /// <para>
-/// Por ahora solo lleva los textos del restablecimiento de la verificación en
-/// dos pasos (P0-8); el resto de la pantalla sigue congelado en
-/// <c>TextosSinLocalizarCongeladosTests</c>. Los mensajes de <c>Result.Error</c>
-/// que llegan de Application no pasan por aquí: se muestran tal cual.
+/// Para asignar o retirar la responsabilidad del Gestor CAE, el código
+/// de <c>Result.Error</c> identifica el mensaje traducido.
 /// </para>
 /// </summary>
 public sealed class TextosUsuarios;

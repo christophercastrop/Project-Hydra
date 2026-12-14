@@ -1,11 +1,13 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Documentos;
+using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using FluentValidation;
 using MediatR;
-using ValidadorFirmaArchivoAplicacion = CaeManager.Application.Common.Archivos.ValidadorFirmaArchivo;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -16,7 +18,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <see cref="SubirDocumentoRequerimientoTecCommand"/>, que lo revalida entero en el servidor: el Id no es autoridad.
 ///
 /// <para>
-/// El archivo sigue el camino del alta individual (<c>DrawerGestionDocumento</c>): lectura con reserva del presupuesto de
+/// El conjunto sigue el camino del alta individual (<c>DrawerGestionDocumento</c>): lectura con reserva del presupuesto de
 /// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Ante un rechazo solo se intenta borrar
 /// el archivo huérfano. Se conserva el PDF si la clave ya está en uso o si algún intento pudo confirmar y el comando
 /// no puede comprobarlo. Sin emisión se toma hoy, como el alta individual.
@@ -27,8 +29,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     IMediator mediator,
     IFileStorageService almacenamiento,
     IConversorWordPdfService conversorWord,
+    ICombinadorPdfSubida combinador,
     IPresupuestoMemoriaDocumentos presupuesto,
-    ILogger<SubidaDocumentoTenantTecConBackend> registro)
+    ILogger<SubidaDocumentoTenantTecConBackend> registro,
+    IStringLocalizer<TextosInboundTenantTec> textos)
     : ISubidaDocumentoTenantTec
 {
     private const int FactorMemoriaLectura = ArchivoSubidoReservado.FactorMemoriaLectura;
@@ -44,8 +48,28 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         if (requerimiento is null)
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje);
 
-        if (await GuardarPdfAsync(solicitud, ct) is not { } archivoUrl)
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: ValidadorFirmaArchivoAplicacion.MensajeDocumentoNoValido);
+        string? archivoUrl;
+        try
+        {
+            string? error;
+            (archivoUrl, error) = await GuardarPdfAsync(solicitud.RequerimientoId, solicitud.Archivos, ct);
+            if (archivoUrl is null)
+                return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: error);
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbServidorOcupado"]);
+        }
+        catch (ConversionWordPdfOcupadaException)
+        {
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbWordOcupado"]);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            registro.LogError("No se ha podido preparar el documento del requerimiento {RequerimientoId}. {Diagnostico}",
+                solicitud.RequerimientoId, DiagnosticoExcepcion.Describir(ex));
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbError"]);
+        }
 
         Result<Guid> resultado;
         try
@@ -133,43 +157,82 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
     }
 
-    /// <summary>Lee, comprueba, convierte y guarda el archivo; null si no es un documento válido.</summary>
-    private async Task<string?> GuardarPdfAsync(SolicitudSubidaTec solicitud, CancellationToken ct)
+    private async Task<(string? Clave, string? Error)> GuardarPdfAsync(
+        Guid requerimientoId, IReadOnlyList<ArchivoSubidaTec> archivos, CancellationToken ct)
     {
-        if (solicitud.Tamano <= 0 || solicitud.Tamano > LimitesArchivoSubido.TamanoMaximoBytes)
-            return null;
+        if (archivos.Count == 0)
+            return (null, textos["SbCheckEspera"]);
+        if (archivos.Count > LimitesUnionPdf.MaximoFicheros)
+            return (null, textos["SbCantidad", LimitesUnionPdf.MaximoFicheros]);
+
+        string Fallo(int indice, string motivo) =>
+            textos["SbFalloArchivo", indice + 1, archivos[indice].NombreArchivo, motivo];
+
+        long total = 0;
+        for (var i = 0; i < archivos.Count; i++)
+        {
+            var tamano = archivos[i].Tamano;
+            if (tamano <= 0)
+                return (null, Fallo(i, textos["SbVacio"]));
+            if (tamano > LimitesArchivoSubido.TamanoMaximoBytes)
+                return (null, Fallo(i, textos["SbCheckTamano", LimitesArchivoSubido.TamanoMaximoMb]));
+            total += tamano;
+            if (total > LimitesUnionPdf.TamanoMaximoTotalBytes)
+                return (null, Fallo(i, textos["SbTotal", LimitesUnionPdf.TamanoMaximoTotalMb]));
+        }
 
         byte[] pdf;
-        var reserva = await presupuesto.ReservarAsync(solicitud.Tamano * FactorMemoriaLectura, ct);
-        try
+        // El almacenamiento reserva por su cuenta. Antes de guardar se libera toda la reserva del lote.
+        using (var reserva = await presupuesto.ReservarAsync(total * FactorMemoriaLectura, ct))
         {
-            var contenido = new byte[solicitud.Tamano];
-            await solicitud.Contenido.ReadExactlyAsync(contenido, ct);
-            // Un flujo que trae más de lo que declaró no se trunca en silencio: se rechaza.
-            if (await solicitud.Contenido.ReadAsync(new byte[1], ct) > 0)
-                return null;
-
-            // La extensión la eligió quien sube: se comprueba la firma del contenido real antes de convertir o guardar.
-            if (!ValidadorFirmaArchivo.EsDocumentoValido(contenido, solicitud.NombreArchivo))
-                return null;
-
-            List<(byte[] Contenido, string NombreArchivo)> contenidos = [(contenido, solicitud.NombreArchivo)];
-            using (ConversorArchivosPdf.ReservarDecodificacion(presupuesto, reserva, contenidos))
+            var contenidos = new List<(byte[] Contenido, string NombreArchivo)>();
+            for (var i = 0; i < archivos.Count; i++)
             {
-                pdf = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord, ct);
+                var archivo = archivos[i];
+                var contenido = new byte[archivo.Tamano];
+                try
+                {
+                    await using var flujo = archivo.Abrir(ct);
+                    await flujo.ReadExactlyAsync(contenido, ct);
+                    if (await flujo.ReadAsync(new byte[1], ct) > 0)
+                        return (null, Fallo(i, textos["SbLongitud"]));
+                }
+                catch (EndOfStreamException)
+                {
+                    return (null, Fallo(i, textos["SbLongitud"]));
+                }
+
+                if (!ValidadorFirmaArchivo.EsDocumentoValido(contenido, archivo.NombreArchivo))
+                    return (null, Fallo(i, textos["SbFirma"]));
+                contenidos.Add((contenido, archivo.NombreArchivo));
             }
-        }
-        catch (EndOfStreamException)
-        {
-            return null;
-        }
-        finally
-        {
-            // Antes de guardar: el almacenamiento reserva por su cuenta y esperaría a esta reserva.
-            reserva.Dispose();
+
+            using var decodificacion = ConversorArchivosPdf.ReservarDecodificacion(presupuesto, reserva, contenidos);
+            int? origen = null;
+            try
+            {
+                pdf = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord, combinador, reserva, decodificacion,
+                    indice => origen = indice, exigirPaginas: true, ct);
+            }
+            catch (FalloConversionWordPdfException ex) when (origen is int indice
+                && ex.Motivo is MotivoFalloConversionWordPdf.Contenido or MotivoFalloConversionWordPdf.TiempoAgotado)
+            {
+                registro.LogWarning(
+                    "Ha fallado la conversión de Word del requerimiento {RequerimientoId}: {Motivo}. {Diagnostico}",
+                    requerimientoId, ex.Motivo, DiagnosticoExcepcion.Describir(ex));
+                var motivo = ex.Motivo == MotivoFalloConversionWordPdf.TiempoAgotado
+                    ? textos["SbWordTiempoAgotado"] : textos["SbNoConvertido"];
+                return (null, Fallo(indice, motivo));
+            }
+            catch (Exception ex) when (origen is int indice
+                && (ex is InvalidDataException || !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo))
+                && ex is not (OperationCanceledException or OutOfMemoryException or PresupuestoMemoriaAgotadoException))
+            {
+                return (null, Fallo(indice, textos["SbNoConvertido"]));
+            }
         }
 
         using var flujoPdf = new MemoryStream(pdf);
-        return await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct);
+        return (await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct), null);
     }
 }

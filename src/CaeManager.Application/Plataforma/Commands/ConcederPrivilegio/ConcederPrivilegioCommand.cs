@@ -4,6 +4,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 
@@ -33,8 +34,7 @@ namespace CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 /// tenant concreto y nunca <c>AdminPlataforma</c> ni <c>BreakGlass</c> ni
 /// <c>SoporteLectura</c>. La matriz cerrada de auto-concesión
 /// (<see cref="IAutorizacionAutoConcesion"/>) NO se toca: sigue rechazando las dos
-/// para cualquiera, incluida la raíz de bootstrap. Para el restablecimiento de 2FA
-/// eso es lo que da los cuatro ojos: quien la ejerce nunca es quien la concede.
+/// para cualquiera, incluida la raíz de bootstrap.
 /// </para>
 ///
 /// <para>
@@ -48,10 +48,9 @@ namespace CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 /// </para>
 ///
 /// <para>
-/// Beneficiario ≠ concedente: quien quiera concederse algo a sí mismo usa la
-/// vía de autoconcesión, con su propia matriz y su propio contrato. Mezclar
-/// los dos caminos en una sola operación diluiría la garantía de "yo → otro"
-/// de aquella.
+/// Se exigen cuentas distintas. Solo para Aprovisionamiento, la cuenta beneficiaria
+/// debe estar activa, haber completado la activación y tener un rol con escritura
+/// en el Tenant de origen. Esto no acredita que las cuentas pertenezcan a personas distintas.
 /// </para>
 /// </summary>
 /// <param name="UsuarioPlataformaBeneficiarioId">A quién se concede.</param>
@@ -59,7 +58,7 @@ namespace CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 /// <param name="DiasDeVigencia">Cuánto vive la concesión.</param>
 /// <param name="Motivo">Por qué se concede — obligatorio, a diferencia de la
 /// auto-concesión: aquí el motivo no es "equipo unipersonal", es una decisión
-/// que involucra a otra persona y tiene que quedar dicha.</param>
+/// que involucra a otra cuenta y tiene que quedar dicha.</param>
 /// <param name="Capacidad">Qué se concede: <see cref="CapacidadesConcedibles"/>.</param>
 [AreaDelEncargo("Plataforma")]
 public record ConcederPrivilegioCommand(
@@ -93,7 +92,7 @@ public class ConcederPrivilegioCommandValidator : AbstractValidator<ConcederPriv
         RuleFor(c => c.TenantObjetivoId).NotEmpty();
         RuleFor(c => c.Capacidad)
             .Must(ConcederPrivilegioCommand.CapacidadesConcedibles.Contains)
-            .WithMessage("Solo se conceden a otra persona el aprovisionamiento, el restablecimiento de la verificación en dos pasos, la revocación del acceso de un Operador CAE externo, la concesión de Administrador y el ajuste de la verificación en dos pasos de la organización.");
+            .WithMessage("Solo se conceden a otra cuenta el aprovisionamiento, el restablecimiento de la verificación en dos pasos, la revocación del acceso de un Operador CAE externo, la concesión de Administrador y el ajuste de la verificación en dos pasos de la organización.");
 
         RuleFor(c => c.DiasDeVigencia)
             .InclusiveBetween(1, ConcesionPrivilegio.MaximoDiasDeVigencia)
@@ -112,6 +111,7 @@ public class ConcederPrivilegioCommandHandler(
     IAutorizacionAdminPlataforma autorizacionAdminPlataforma,
     ICurrentUserService currentUserService,
     IDirectorioUsuariosService directorioUsuarios,
+    IConcesionesAprovisionamientoQueryContext contexto,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ConcederPrivilegioCommand, Result<Guid>>
 {
@@ -174,6 +174,13 @@ public class ConcederPrivilegioCommandHandler(
                 return Result.Fallo<Guid>(Error.Crear(
                     "ConcesionPrivilegio.BeneficiarioNoEsDePlataforma",
                     "Esta capacidad solo se concede a personas de Soporte TALVEG."));
+
+            if (request.Capacidad == CapacidadPrivilegio.Aprovisionamiento
+                && !await contexto.BeneficiariasDeAprovisionamiento(tenantOrigenId.Value)
+                    .AnyAsync(c => c.Id == request.UsuarioPlataformaBeneficiarioId, cancellationToken))
+                return Result.Fallo<Guid>(Error.Crear(
+                    "ConcesionPrivilegio.CuentaNoApta",
+                    "Elige una cuenta activa que haya completado la activación y tenga permisos de escritura."));
         }
 
         var ahora = DateTime.UtcNow;

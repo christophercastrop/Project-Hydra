@@ -16,16 +16,7 @@ namespace CaeManager.Application.Common;
 /// la única forma de no pagar ESE coste (sea cual sea el modo) es no
 /// invocar <c>PdfReader.Open</c> en absoluto para decidir el rechazo.
 ///
-/// GEMELO DELIBERADO, NO COMPARTIDO, de
-/// <c>CaeManager.Web.Documentos.ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir</c>
-/// (REC-176): misma lógica exacta, duplicada aquí a propósito porque
-/// ConversorArchivosPdf vive en CaeManager.Web y este tope aplica también a
-/// sitios de CaeManager.Infrastructure, que no puede depender de Web
-/// (Web → Infrastructure → Application → Domain, nunca al revés). El
-/// encargo de REC-186 (HO-186-01 § 9) prohíbe explícitamente tocar
-/// ConversorArchivosPdf, así que la alternativa es esta clase hermana en
-/// Application — capa visible tanto desde Infrastructure como desde Web —
-/// en vez de mover o compartir código con el sitio ya cerrado.
+/// El proceso aparte de las subidas usa esta lectura antes de abrir cada PDF.
 ///
 /// Cota exacta para la forma "clásica" de PDF (trailer, Root, Pages y Count
 /// en texto plano, sin xref comprimida ni object streams) y ABSTENCIÓN
@@ -127,12 +118,7 @@ public static class LectorRecuentoPaginasPdfSinAbrir
             // cae a la comprobación de siempre en el sitio que llama) y
             // cualquier forma en que un texto adversario pueda violar un
             // supuesto de este pre-escaneo (regex con tiempo agotado,
-            // índices fuera de rango...) debe terminar igual aquí. Mismo
-            // contrato y mismos casos límite que
-            // ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir
-            // (REC-176), verificados ahí — ver
-            // LectorRecuentoPaginasPdfSinAbrirTests para la cobertura
-            // equivalente sobre este gemelo.
+            // índices fuera de rango...) debe terminar igual aquí.
         }
 
         return null;

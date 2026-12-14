@@ -46,7 +46,7 @@
     <value>El alta de Valida solo se hace dentro de una Sesión Privilegiada de Aprovisionamiento abierta sobre la organización para la que se contrata el Producto Contratado.</value>
   </data>
   <data name="SinSesionEnlace" xml:space="preserve">
-    <value>Abrir una Sesión Privilegiada desde Organizaciones externas</value>
+    <value>Abrir una Sesión Privilegiada de Aprovisionamiento</value>
   </data>
   <data name="HechoTitulo" xml:space="preserve">
     <value>{0} dado de alta</value>

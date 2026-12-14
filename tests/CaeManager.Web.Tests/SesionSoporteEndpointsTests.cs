@@ -66,13 +66,15 @@ public class SesionSoporteEndpointsTests
         CookieEmitida(contexto).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Un_comando_fallido_no_deja_cookie()
+    [Theory]
+    [InlineData("SesionPrivilegiada.SinDobleFactor")]
+    [InlineData("Autorizacion.SoloLectura")]
+    public async Task Un_comando_fallido_no_deja_cookie_y_devuelve_el_codigo_de_rechazo(string codigo)
     {
         var contexto = new DefaultHttpContext();
         var mediator = new MediatorFalso
         {
-            Respuesta = Result.Fallo<Guid>(Error.Crear("SesionPrivilegiada.SinDobleFactor", "sin 2FA")),
+            Respuesta = Result.Fallo<Guid>(Error.Crear(codigo, "Detalle interno")),
         };
 
         var resultado = await Invocar(contexto, mediator);
@@ -82,7 +84,7 @@ public class SesionSoporteEndpointsTests
             "rechace no sirve de nada si el endpoint abre el contexto igualmente");
 
         resultado.Should().BeOfType<RedirectHttpResult>()
-            .Which.Url.Should().Contain("errorSoporte=SesionPrivilegiada.SinDobleFactor",
+            .Which.Url.Should().Contain($"errorSoporte={codigo}",
                 "la pantalla traduce el código; no se filtra el texto de la excepción");
     }
 

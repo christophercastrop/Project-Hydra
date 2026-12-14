@@ -21,6 +21,17 @@
     background: var(--color-warning-50);
 }
 
+.sub-archivos {
+    padding-inline-start: 24px;
+    overflow-wrap: anywhere;
+}
+
+.sub-archivos li > div {
+    display: flex;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
 .sub-zona {
     display: flex;
     flex-direction: column;
@@ -57,11 +68,14 @@
     background-color: var(--color-surface-hover);
 }
 
+.sub-zona:focus-within,
+.sub-archivos li:focus,
 .sub-camara:focus-within {
     outline: var(--border-focus);
     outline-offset: 2px;
 }
 
+.sub-anuncio,
 .sub-zona ::deep input[type="file"],
 .sub-camara ::deep input[type="file"] {
     position: absolute;

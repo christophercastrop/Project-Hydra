@@ -180,8 +180,8 @@
   <data name="PuedeEntrar" xml:space="preserve">
     <value>Pot entrar avui</value>
   </data>
-  <data name="TodoValidado" xml:space="preserve">
-    <value>Tot validat</value>
+  <data name="SinRequisitosQueImpidanLaEntrada" xml:space="preserve">
+    <value>Sense requisits que impedeixin l'entrada</value>
   </data>
   <data name="SinContratos" xml:space="preserve">
     <value>Aquest Centre no té contractes d'accés</value>

@@ -1,4 +1,5 @@
 using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -52,16 +53,16 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
     {
         var primero = new Tenant("Primero " + Guid.NewGuid());
         var segundo = new Tenant("Segundo " + Guid.NewGuid());
-        await using (var contexto = CrearContexto())
+        await using (var contexto = CrearContexto(primero.Id))
         {
             contexto.Tenants.AddRange(primero, segundo);
-            contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(primero.Id, "B12345674"));
+            AñadirEmpresaYDeclaracion(contexto, primero, "B12345674");
             await contexto.SaveChangesAsync();
         }
 
-        await using (var contexto = CrearContexto())
+        await using (var contexto = CrearContexto(segundo.Id))
         {
-            contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(segundo.Id, "b-1234567-4"));
+            AñadirEmpresaYDeclaracion(contexto, segundo, "b-1234567-4");
 
             var guardar = () => contexto.SaveChangesAsync();
 
@@ -75,10 +76,10 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
     public async Task Borrar_un_Tenant_borra_su_CIF_propietario()
     {
         var tenant = new Tenant("Con CIF " + Guid.NewGuid());
-        await using (var contexto = CrearContexto())
+        await using (var contexto = CrearContexto(tenant.Id))
         {
             contexto.Tenants.Add(tenant);
-            contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, "12345678Z"));
+            AñadirEmpresaYDeclaracion(contexto, tenant, "12345678Z");
             await contexto.SaveChangesAsync();
         }
 
@@ -233,10 +234,10 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
     {
         await GuardarPendientePagoAsync($"{rol}.{tabla}@ejemplo.es", "cs_test_" + Guid.NewGuid().ToString("N"));
         var tenant = new Tenant("Cerrada " + Guid.NewGuid());
-        await using (var contexto = CrearContexto())
+        await using (var contexto = CrearContexto(tenant.Id))
         {
             contexto.Tenants.Add(tenant);
-            contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, "B12345674"));
+            AñadirEmpresaYDeclaracion(contexto, tenant, "B12345674");
             await contexto.SaveChangesAsync();
         }
 
@@ -296,10 +297,10 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
         var propio = new Tenant("Propio " + Guid.NewGuid());
         var ajeno = new Tenant("Ajeno " + Guid.NewGuid());
         var conCif = new Tenant("Con CIF " + Guid.NewGuid());
-        await using (var contexto = CrearContexto())
+        await using (var contexto = CrearContexto(conCif.Id))
         {
             contexto.Tenants.AddRange(propio, ajeno, conCif);
-            contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(conCif.Id, "12345678Z"));
+            AñadirEmpresaYDeclaracion(contexto, conCif, "12345678Z");
             await contexto.SaveChangesAsync();
         }
 
@@ -511,12 +512,21 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
         return conexion;
     }
 
-    private CaeManagerDbContext CrearContexto()
+    private static void AñadirEmpresaYDeclaracion(CaeManagerDbContext contexto, Tenant tenant, string cif)
     {
-        var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .Options;
+        var declaracion = CifPropietarioTenant.Declarar(tenant.Id, cif);
+        contexto.Empresas.Add(new Empresa(tenant.Nombre, declaracion.Cif));
+        contexto.CifsPropietarioTenant.Add(declaracion);
+    }
 
-        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = Guid.NewGuid() });
+    private CaeManagerDbContext CrearContexto(Guid? tenantId = null)
+    {
+        var actual = new TenantActualAmbiental { TenantId = tenantId ?? Guid.NewGuid() };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (tenantId.HasValue)
+            opciones.AddInterceptors(new TenantSelladoInterceptor(actual));
+
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), actual);
     }
 }

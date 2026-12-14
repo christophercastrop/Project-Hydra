@@ -537,7 +537,9 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         var panorama = new QuienLeeDto(null,
             [Par(ConservasId, "Conservas Rías Altas S.A.", EstadoConfirmacionPar.SinDecidir,
-                ContratoLeido(VigoId, "Fábrica Vigo Bouzas", nameof(EstadoContratoAcceso.PendienteDeConfirmar)))], cuentaPropia);
+                ContratoLeido(VigoId, "Fábrica Vigo Bouzas", nameof(EstadoContratoAcceso.PendienteDeConfirmar))),
+             Par(DeltaId, "Logística Delta Sur S.A.", EstadoConfirmacionPar.SinDecidir,
+                ContratoLeido(AlcalaId, "Centro Logístico Alcalá", nameof(EstadoContratoAcceso.Activo)))], cuentaPropia);
         var mediador = new MediadorFijo(panorama: panorama);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
@@ -549,6 +551,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         if (cuentaPropia)
         {
             Botones(grupo).Should().Equal("Confirmar Cliente");
+            Botones(Grupo(cut, DeltaId)).Should().Equal("Confirmar Cliente");
             Botones(fila).Should().Equal("Aceptar contrato");
             cut.FindAll("tbody button[disabled]").Should().BeEmpty();
         }
@@ -556,6 +559,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         {
             cut.FindAll("[data-sin-permiso]").Should().ContainSingle();
             Botones(grupo).Should().BeEmpty();
+            Botones(Grupo(cut, DeltaId)).Should().BeEmpty();
             Botones(fila).Should().BeEmpty();
         }
         mediador.Recibidos.Should().ContainSingle().Which.Should().BeOfType<ObtenerQuienLeeQuery>();
@@ -655,7 +659,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
                 [new LecturaClienteTec(ConservasId, "Conservas Rías Altas S.A.", 1, ["Fábrica Vigo Bouzas"], 0, 0, null, null, EstadoLecturaClienteTec.SinConfirmar)],
                 TieneCuentaPropiaAdministradora: true));
 
-        public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        public Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(

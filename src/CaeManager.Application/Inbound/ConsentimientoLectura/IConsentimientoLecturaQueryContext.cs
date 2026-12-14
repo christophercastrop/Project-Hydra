@@ -4,6 +4,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 
+public sealed record DocumentoDelRegistroTec
+{
+    public required Guid DocumentoId { get; init; }
+    public string? Tipo { get; init; }
+    public DateOnly? FechaEmision { get; init; }
+    public string? TitularDocumento { get; init; }
+}
+
 public sealed record EmpresaAutorizanteTec(string RazonSocial, string? Cif)
 {
     internal static async Task<EmpresaAutorizanteTec?> ResolverAsync(
@@ -35,6 +43,9 @@ public interface IConsentimientoLecturaQueryContext
     IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce { get; }
 
     IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso { get; }
+
+    /// <summary>Solo los datos del Documento necesarios para distinguir las aperturas del Tenant propietario.</summary>
+    IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro { get; }
 
     /// <summary>La traza de lecturas que la base deja en el Tenant TEC (solo la escribe la base).</summary>
     IQueryable<AccesoLecturaInbound> AccesosLecturaInbound { get; }

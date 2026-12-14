@@ -11,6 +11,10 @@ internal sealed class ResponsabilidadInboundSinCarteras : IResponsabilidadInboun
 {
     public static readonly ResponsabilidadInboundSinCarteras Instancia = new();
 
+    public Task<IReadOnlyList<TenantEnCarteraDeGestor>> ObtenerAsignablesAsync(
+        Guid operadorTenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TenantEnCarteraDeGestor>>([]);
+
     public Task<bool> TieneOperacionVigenteAsync(Guid operadorTenantId, Guid propietarioTenantId, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
     public Task<ResultadoAsignacionResponsabilidadInbound> AsignarAsync(Guid propietarioTenantId, Guid operadorTenantId, Guid gestorUsuarioId, Guid actorUsuarioId, CancellationToken cancellationToken = default) =>

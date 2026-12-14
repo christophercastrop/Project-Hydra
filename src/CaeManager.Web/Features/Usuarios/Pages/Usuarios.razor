@@ -539,11 +539,14 @@
    «Guardar» queda deshabilitado con el motivo a la vista (antes, mudo) mientras carga, no haya empresas o no se haya cambiado nada. *@
 <ModalFormulario Visible="@(_usuarioAAsignarEmpresas is not null)" VisibleChanged="@(v => { if (!v) CerrarAsignarEmpresas(); })"
                  Titulo="@TextosUsuarios["AsignarEmpresasTitulo", _usuarioAAsignarEmpresas?.NombreCompleto ?? string.Empty]"
-                 HayCambios="() => HayCambiosEnEmpresasDelGestor" Guardando="_guardandoEmpresasDelGestor" MensajeError="@_errorEmpresasDelGestor"
+                 HayCambios="() => HayCambiosEnEmpresasDelGestor" Guardando="@(_guardandoEmpresasDelGestor || _cambiandoResponsabilidad is not null)" MensajeError="@_errorEmpresasDelGestor"
                  Cargando="_cargandoEmpresasDelGestor" MotivoCargando="@TextosUsuarios["AsignarEmpresasCargando"].Value"
-                 SinContenido="@(_empresasDelGestor.Count == 0 ? SinEmpresasAsignables : null)"
+                 SinContenido="@(_empresasDelGestor.Count == 0 && _responsabilidades.Count == 0 ? SinEmpresasAsignables : null)"
+                 MostrarGuardar="@(_empresasDelGestor.Count > 0 || _responsabilidades.Count == 0)"
                  MotivoGuardarDeshabilitado="@MotivoGuardarEmpresasDeshabilitado"
                  OnGuardar="GuardarEmpresasDelGestorAsync" TextoGuardar="@TextosUsuarios["AsignarEmpresasGuardar"]" TextoCancelar="@TextosUsuarios["AsignarEmpresasVolver"]">
+        @if (_empresasDelGestor.Count > 0)
+        {
             <div class="campo" role="group">
                 @* Altura natural (D-31): con una caja de 200 px y barra de desplazamiento, 6 filas
                    dejaban cortado el texto de ayuda; el propio diálogo desplaza si no cabe. *@
@@ -565,7 +568,7 @@
                                 @if (responsable.SePuedeDesignar)
                                 {
                                     <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno"
-                                           Deshabilitado="@(_guardandoEmpresasDelGestor || _designandoPrincipalEn is not null)"
+                                           Deshabilitado="@(_guardandoEmpresasDelGestor || _designandoPrincipalEn is not null || _cambiandoResponsabilidad is not null)"
                                            Cargando="@(_designandoPrincipalEn == empresa.TenantId)"
                                            OnClick="() => DesignarPrincipalAsync(empresa)">
                                         @TextosUsuarios["PrincipalDesignar"]
@@ -597,7 +600,32 @@
                 </div>
                 <p class="texto-ayuda-campo">@TextosUsuarios["AsignarEmpresasAyuda"]</p>
             </div>
+        }
+        @if (_responsabilidades.Count > 0)
+        {
+            <div class="campo" role="group" aria-labelledby="responsabilidad-validacion">
+                <strong id="responsabilidad-validacion">@TextosUsuarios["ResponsabilidadTitulo"]</strong>
+                <p class="texto-ayuda-campo">@TextosUsuarios["ResponsabilidadAyuda"]</p>
+                @foreach (var fila in _responsabilidades)
+                {
+                    <p class="responsable-empresa" data-responsabilidad="@fila.TenantId">
+                        <span id="@($"empresa-responsable-{fila.TenantId}")">@fila.Nombre</span>
+                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" aria-describedby="@($"empresa-responsable-{fila.TenantId}")"
+                               Deshabilitado="@(_guardandoEmpresasDelGestor || _designandoPrincipalEn is not null || _cambiandoResponsabilidad is not null)"
+                               Cargando="@(_cambiandoResponsabilidad == fila.TenantId)" OnClick="() => CambiarResponsabilidadAsync(fila)">
+                            @(fila.EsResponsable ? TextosUsuarios["ResponsabilidadRetirar"] : TextosUsuarios["ResponsabilidadAsignar"])
+                        </Boton>
+                    </p>
+                }
+            </div>
+        }
 </ModalFormulario>
+
+<DialogoConfirmacion Visible="@(_retiradaPendiente is not null)" VisibleChanged="@(v => { if (!v) _retiradaPendiente = null; })"
+                     Titulo="@TextosUsuarios["ResponsabilidadRetirar"]"
+                     Mensaje="@TextosUsuarios["ResponsabilidadConfirmar", _usuarioAAsignarEmpresas?.NombreCompleto ?? string.Empty, _retiradaPendiente?.Nombre ?? string.Empty]"
+                     TextoBotonConfirmar="@TextosUsuarios["ResponsabilidadRetirar"]" TextoBotonDescartar="@TextosUsuarios["FormularioCancelar"]"
+                     EnProgreso="@(_cambiandoResponsabilidad is not null)" OnConfirmar="() => CambiarResponsabilidadAsync(_retiradaPendiente, confirmar: true)" />
 
 <DialogoConfirmacion Visible="@(_usuarioAEliminar is not null)" VisibleChanged="CerrarEliminacion"
                       Titulo="Eliminar usuario" Mensaje="@MensajeEliminacion"

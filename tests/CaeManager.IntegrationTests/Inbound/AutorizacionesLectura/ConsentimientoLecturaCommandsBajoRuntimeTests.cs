@@ -14,9 +14,11 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -306,6 +308,87 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
             "ni se dio otro consentimiento ni se revocó el de TEC");
         (await RevocacionesAsync(_tec.Id)).Should().Be(0, "no se revocó a ningún Tenant TCE");
         await LeeAsync("la lectura que da TEC sigue igual");
+    }
+
+    [Fact]
+    public async Task El_registro_bajo_RLS_solo_pagina_aperturas_propias_sin_identificar_a_la_persona_lectora_ni_generar_lecturas()
+    {
+        await SembrarPropiaDelOtroTecAsync();
+        await using var otro = Contexto(_otroTec.Id, _usuarioOtroTec);
+        otro.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Rechazar(_tce.Id, _usuarioOtroTec, DateTime.UtcNow));
+        await otro.SaveChangesAsync();
+
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var consulta = Quien(tec, Usuario(_tec.Id, _usuarioTec), _tec.Id);
+        var filtro = new FiltroAperturas(_tce.Id);
+        var solicitud = new ObtenerQuienLeeQuery { Registro = filtro };
+        await using var tce = Contexto(_tce.Id, _usuarioTce);
+        var lector = new LectorDocumentosInboundEnBase(tce);
+        (await lector.DocumentosAutorizadosAsync(_contrato)).Should().ContainSingle();
+        var listado = (await consulta.Handle(solicitud, default))!.Registro!;
+        listado.Aperturas.Should().BeEmpty();
+        listado.Documentos.Should().BeEmpty();
+
+        for (var i = 0; i < 21; i++)
+            (await lector.ArchivoAutorizadoAsync(_contrato, _deEmpresa)).Should().NotBeNull();
+
+        var esperadas = await tec.AccesosLecturaInbound.Where(a => a.Tipo == TipoAccesoLecturaInbound.Apertura)
+            .OrderByDescending(a => a.MomentoUtc).ThenByDescending(a => a.Id).Select(a => a.Id).ToListAsync();
+        esperadas.Should().HaveCount(21);
+        var primera = (await consulta.Handle(solicitud, default))!.Registro!;
+        primera.Documentos.Should().ContainSingle(d => d.DocumentoId == _deEmpresa && d.Tipo == "Seguro de responsabilidad civil")
+            .Which.TitularDocumento.Should().Be("Empresa contratista");
+        primera.Siguiente.Should().NotBeNull();
+        var siguiente = solicitud with { Registro = filtro with { DespuesDe = primera.Siguiente } };
+        var segunda = (await consulta.Handle(siguiente, default))!.Registro!;
+        segunda.Siguiente.Should().BeNull();
+        primera.Aperturas.Concat(segunda.Aperturas).Select(a => a.AccesoId).Should().Equal(esperadas);
+        System.Text.Json.JsonSerializer.Serialize(primera).Should().NotContain(_usuarioTce.ToString()).And.NotContain("Usuario");
+        (await tec.AccesosLecturaInbound.CountAsync()).Should().Be(22, "consultar el historial no crea lecturas");
+
+        var consultaOtra = Quien(otro, Usuario(_otroTec.Id, _usuarioOtroTec), _otroTec.Id);
+        var ajena = (await consultaOtra.Handle(solicitud, default))!.Registro!;
+        ajena.Aperturas.Should().BeEmpty();
+        ajena.Documentos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_registro_bajo_RLS_conserva_la_apertura_y_el_tipo_pero_no_el_nombre_del_Trabajador_de_baja()
+    {
+        await using var siembra = Contexto(_tec.Id);
+        var empresa = await siembra.Empresas.SingleAsync(e => e.EsPropia);
+        var ana = Trabajador.DeEmpresa(empresa.Id, "Ana", "Pérez", "12345678Z");
+        var tipo = new TipoDocumento("Formación PRL", null, false, 2, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        siembra.Trabajadores.Add(ana);
+        siembra.TiposDocumento.Add(tipo);
+        await siembra.SaveChangesAsync();
+        var documento = Documento.DeTrabajador(ana.Id, tipo.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/ana.pdf");
+        siembra.Documentos.Add(documento);
+        await siembra.SaveChangesAsync();
+
+        await using var tce = Contexto(_tce.Id, _usuarioTce);
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var centro = await tce.ContratosAcceso.Where(c => c.Id == _contrato).Select(c => c.CentroId).SingleAsync();
+        tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            _tce.Id, _contrato, centro, ana.Id, _usuarioTec, DateTime.UtcNow));
+        await tec.SaveChangesAsync();
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
+        var lector = new LectorDocumentosInboundEnBase(tce);
+        (await lector.ArchivoAutorizadoAsync(_contrato, documento.Id)).Should().NotBeNull();
+
+        var consulta = Quien(tec, Usuario(_tec.Id, _usuarioTec), _tec.Id);
+        var solicitud = new ObtenerQuienLeeQuery { Registro = new FiltroAperturas(_tce.Id, documento.Id) };
+        var antes = (await consulta.Handle(solicitud, default))!.Registro!;
+        antes.Documentos.Should().ContainSingle().Which.TitularDocumento.Should().Be("Ana Pérez");
+        var apertura = antes.Aperturas.Should().ContainSingle().Which;
+
+        ana.MarcarComoEliminado(_usuarioTec);
+        await siembra.SaveChangesAsync();
+        var despues = (await consulta.Handle(solicitud, default))!.Registro!;
+        despues.Aperturas.Should().ContainSingle().Which.Should().Be(apertura);
+        despues.Documentos.Should().ContainSingle(d => d.DocumentoId == documento.Id && d.Tipo == "Formación PRL")
+            .Which.TitularDocumento.Should().BeNull();
     }
 
     /// <summary>

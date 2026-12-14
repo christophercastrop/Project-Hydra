@@ -2160,13 +2160,18 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     // para las funciones que aún no conceden EXECUTE a cae_app_runtime (app_inbound_perfiles_del_contrato hasta la PR 2b).
     private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null,
         bool propietarioFirmado = false, IInterceptor? interceptor = null, List<string>? consultas = null,
-        IActorAuditoria? actorAuditoria = null)
+        IActorAuditoria? actorAuditoria = null, bool conReintentos = false)
     {
         usuarioActual ??= usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (conReintentos)
+                    n.EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(30), errorCodesToAdd: null);
+            });
         if (actorAuditoria is not null)
             opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(actorAuditoria));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));

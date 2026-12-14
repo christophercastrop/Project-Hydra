@@ -12,8 +12,9 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <inheritdoc cref="IVinculoContratoPorCif" />
 /// <remarks>
 /// Por la función <c>SECURITY DEFINER</c> de la migración <c>AnadeVinculoContratoPorCifInbound</c> y no por EF, con el patrón de
-/// <see cref="CotejoCifInboundEnBase"/>: solo pasa el contrato y su Version; el Tenant TCE, el Usuario y el CIF los toma la
-/// función. Se rechazan las transacciones del llamante para que no pueda deshacer la traza ni el contador. Una
+/// <see cref="CotejoCifInboundEnBase"/>. El adaptador compara el CIF confirmado con el de la Empresa contratista local
+/// bloqueada bajo RLS. Solo si coincide llama a la función, que sigue resolviendo el CIF por el contrato y su Version.
+/// Se rechazan las transacciones del llamante para que no pueda deshacer la traza ni el contador. Una
 /// transacción propia conserva el bloqueo hasta revalidar la visibilidad del contrato y confirma también los cotejos sin
 /// coincidencia. Si el contrato dejó de ser visible, se deshace todo sin revelar el resultado del cotejo. El adaptador
 /// traduce solo los errores de la consulta de vínculo, 54000 a <see cref="ResultadoVinculoPorCif.LimiteSuperado"/>
@@ -35,7 +36,7 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
     private const string LimiteSuperado = "54000";
     private const string SinPermiso = "42501";
 
-    public async Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version,
+    public async Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, string cifConfirmado,
         Func<CancellationToken, Task<bool>> revalidarCartera, CancellationToken cancellationToken = default)
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
@@ -43,11 +44,39 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
                 "El vínculo por CIF deja la traza y el contador del cotejo en ConsultasCifInbound y no admite una " +
                 "transacción del llamante: un rollback del llamante borraría la traza. Llámalo fuera de la transacción.");
 
+        // La función cambia la versión y el disparador copia el vínculo a las participaciones fuera de EF.
+        // Soltar antes del bloqueo: también si otra persona se adelantó, el siguiente comando debe releer.
+        var contrato = dbContext.ChangeTracker.Entries<ContratoAcceso>().FirstOrDefault(e => e.Entity.Id == contratoAccesoId);
+        var participaciones = dbContext.ChangeTracker.Entries<ParticipacionContratoAcceso>()
+            .Where(e => e.Entity.ContratoAccesoId == contratoAccesoId).ToList();
+        if (contrato is { State: not EntityState.Unchanged } || participaciones.Any(e => e.State != EntityState.Unchanged))
+            throw new InvalidOperationException("El contrato de acceso o sus participaciones tienen cambios sin guardar y no se pueden releer.");
+
+        foreach (var participacion in participaciones)
+            participacion.State = EntityState.Detached;
+        if (contrato is not null)
+            contrato.State = EntityState.Detached;
+
         PostgresException? falloDeConsulta = null;
         try
         {
+            // Igual que al editar el CIF, primero la Empresa y después el contrato (FOR UPDATE de la función).
+            // En READ COMMITTED la subconsulta devuelve la fila tras la espera y la mantiene bloqueada hasta el COMMIT.
             var consulta = dbContext.Database
-                .SqlQuery<string>($"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version}) AS \"Value\"")
+                .SqlQuery<string>($"""
+                    SELECT COALESCE((
+                        SELECT CASE WHEN bloqueada."Cif" = {cifConfirmado}
+                                    THEN public.app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version})
+                                    ELSE 'CifModificado' END
+                          FROM (
+                              SELECT e."Cif"
+                                FROM public."ContratosAcceso" c
+                                JOIN public."Empresas" e ON e."Id" = c."EmpresaContratistaId" AND e."TenantId" = c."TenantId"
+                               WHERE c."Id" = {contratoAccesoId} AND NOT c."EstaEliminado" AND NOT e."EstaEliminado"
+                                 FOR SHARE OF e
+                          ) AS bloqueada
+                    ), 'SinCoincidencia') AS "Value"
+                    """)
                 .TagWith("Vínculo por CIF bajo bloqueo del contrato");
             return await dbContext.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
                 async ct =>

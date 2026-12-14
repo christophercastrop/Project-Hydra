@@ -1,7 +1,11 @@
 using Bunit;
+using Bunit.TestDoubles;
+using CaeManager.Application.Common;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.AtajosGlobales;
 using CaeManager.Web.Features.AtajosGlobales.Recursos;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -159,27 +163,41 @@ public class AtajosGlobalesTests : BunitContext
             .And.NotContain("SeccionFicha").And.NotContain("FichaCambiarPestana");
     }
 
-    [Fact]
-    public void CrearAqui_anade_accion_crear_en_una_pagina_con_creacion_rapida()
+    private void PrepararCreacion(string rol = Roles.GestorCae)
     {
+        this.ConRolDeEscritura(rol);
+        Services.AddSingleton<IMediator>(new BuscadorGlobalExportarTrabajadoresEstado4aTests.MediatorFalso([]));
+        Services.AddSingleton<ITenantActual>(new TenantActualDePaletaFalso());
+    }
+
+    [Theory]
+    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.Consulta, false)]
+    public async Task CrearAqui_y_la_ayuda_exigen_escritura_en_la_lista(string rol, bool crea)
+    {
+        PrepararCreacion(rol);
         var navegacion = Services.GetRequiredService<NavigationManager>();
         navegacion.NavigateTo("clientes");
         var cut = Render<AtajosGlobales>();
 
-        cut.Instance.CrearAqui();
+        await cut.InvokeAsync(cut.Instance.AlternarAyuda);
+        cut.FindAll("kbd").Any(k => k.TextContent == "n").Should().Be(crea);
+        await cut.InvokeAsync(cut.Instance.AlternarAyuda);
+        await cut.InvokeAsync(cut.Instance.CrearAqui);
 
-        navegacion.Uri.Should().EndWith("/clientes?accion=crear");
+        navegacion.Uri.Should().EndWith(crea ? "/clientes?accion=crear" : "/clientes");
     }
 
     [Fact]
-    public void CrearAqui_no_hace_nada_fuera_de_una_pagina_con_creacion_rapida()
+    public async Task CrearAqui_no_hace_nada_fuera_de_una_pagina_con_creacion_rapida()
     {
+        PrepararCreacion();
         var navegacion = Services.GetRequiredService<NavigationManager>();
         navegacion.NavigateTo("dashboard-ejecutivo");
         var cut = Render<AtajosGlobales>();
         var uriOriginal = navegacion.Uri;
 
-        cut.Instance.CrearAqui();
+        await cut.Instance.CrearAqui();
 
         navegacion.Uri.Should().Be(uriOriginal);
     }
@@ -201,14 +219,15 @@ public class AtajosGlobalesTests : BunitContext
     [InlineData("documentos/revision-ia")]
     [InlineData("documentos/subida-masiva")]
     [InlineData("documentos/importar")]
-    public void CrearAqui_no_hace_nada_en_una_subruta_de_una_base_con_creacion_rapida(string ruta)
+    public async Task CrearAqui_no_hace_nada_en_una_subruta_de_una_base_con_creacion_rapida(string ruta)
     {
+        PrepararCreacion();
         var navegacion = Services.GetRequiredService<NavigationManager>();
         navegacion.NavigateTo(ruta);
         var cut = Render<AtajosGlobales>();
         var uriOriginal = navegacion.Uri;
 
-        cut.Instance.CrearAqui();
+        await cut.Instance.CrearAqui();
 
         navegacion.Uri.Should().Be(uriOriginal);
     }
@@ -225,15 +244,17 @@ public class AtajosGlobalesTests : BunitContext
     [InlineData("centros?q=nave&estado=Activo", "/centros?accion=crear")]
     [InlineData("trabajadores", "/trabajadores?accion=crear")]
     [InlineData("documentos", "/documentos?accion=crear")]
-    public void CrearAqui_sigue_disparando_sobre_la_base_exacta(string ruta, string esperado)
+    public async Task CrearAqui_navega_sin_forzar_la_recarga_sobre_la_base_exacta(string ruta, string esperado)
     {
-        var navegacion = Services.GetRequiredService<NavigationManager>();
+        PrepararCreacion();
+        var navegacion = Services.GetRequiredService<BunitNavigationManager>();
         navegacion.NavigateTo(ruta);
         var cut = Render<AtajosGlobales>();
 
-        cut.Instance.CrearAqui();
+        await cut.Instance.CrearAqui();
 
         navegacion.Uri.Should().EndWith(esperado);
+        navegacion.History.First().Options.ForceLoad.Should().BeFalse();
     }
 
     [Fact]

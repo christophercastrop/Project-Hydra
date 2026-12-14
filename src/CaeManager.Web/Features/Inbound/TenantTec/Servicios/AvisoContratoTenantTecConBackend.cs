@@ -18,7 +18,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// </summary>
 /// <remarks>
 /// La lectura vinculada de los contratos (<c>app_inbound_tec_contratos_vinculados</c>) da el Tenant TCE, el Centro y las
-/// fechas, y nada más: quién dio de alta el contrato y cuándo, su tipo, sus Actividades, quién entra, la dirección y el
+/// fechas y el estado del contrato: quién dio de alta el contrato y cuándo, su tipo, sus Actividades, quién entra, la dirección y el
 /// cupo del Centro, sus requisitos y los documentos pedidos quedan en null, y el aviso no los enseña antes que inventarlos.
 /// Deuda terminológica: <c>clienteEmpresarialId</c> lleva aquí el <c>TenantTceId</c>, como en <see cref="QuienLeeTenantTecConBackend"/>.
 /// </remarks>
@@ -51,10 +51,11 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutori
     private AvisoContratoTec Traducir(AvisoContratoNuevoDto aviso)
     {
         var cliente = aviso.Nombre ?? textos["QlClienteSinNombre"].Value;
-        var inicio = aviso.Contratos.Min(c => c.FechaInicio);
-        var vigencia = aviso.Contratos.All(c => c.FechaFin is not null)
-            ? textos["AvVigenciaRango", PresentacionTenantTec.Fecha(inicio), PresentacionTenantTec.Fecha(aviso.Contratos.Max(c => c.FechaFin!.Value))].Value
-            : textos["AvVigenciaDesde", PresentacionTenantTec.Fecha(inicio)].Value;
+        var mixto = aviso.TienePendientes && aviso.Contratos.Any(c => !c.PendienteDeConfirmar);
+        var filas = mixto
+            ? aviso.Contratos
+            : aviso.Contratos.Where(c => c.CentroNombre is not null).DistinctBy(c => c.CentroId);
+        var fin = aviso.Contratos.All(c => c.FechaFin is not null) ? aviso.Contratos.Max(c => c.FechaFin) : null;
 
         return new AvisoContratoTec(
             aviso.TenantTceId,
@@ -64,17 +65,22 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutori
             Por: null,
             aviso.Contratos.Count,
             Tipo: null,
-            vigencia,
+            Vigencia(aviso.Contratos.Min(c => c.FechaInicio), fin),
             Actividades: null,
             Entran: null,
-            aviso.Contratos
-                .Where(c => c.CentroNombre is not null)
-                .DistinctBy(c => c.CentroId)
-                .Select(c => new CentroAvisoTec(c.CentroNombre!, Direccion: null, Cupo: null, Requisitos: null, Propios: []))
+            filas.Select(c => new CentroAvisoTec(c.CentroNombre ?? textos["McCentroSinNombre"].Value,
+                    Direccion: null, Cupo: null, Requisitos: null, Propios: [],
+                    PendienteDeConfirmar: mixto ? c.PendienteDeConfirmar : null,
+                    Vigencia: mixto ? Vigencia(c.FechaInicio, c.FechaFin) : null))
                 .ToList(),
             DocumentosAportados: null,
-            DocumentosPedidos: null);
+            DocumentosPedidos: null,
+            TienePendientes: aviso.TienePendientes);
     }
+
+    private string Vigencia(DateOnly inicio, DateOnly? fin) => fin is { } hasta
+        ? textos["AvVigenciaRango", PresentacionTenantTec.Fecha(inicio), PresentacionTenantTec.Fecha(hasta)].Value
+        : textos["AvVigenciaDesde", PresentacionTenantTec.Fecha(inicio)].Value;
 
     internal static string Iniciales(string nombre) =>
         string.Concat(nombre

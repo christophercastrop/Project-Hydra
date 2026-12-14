@@ -17,6 +17,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Xunit;
@@ -26,7 +27,7 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// El aviso de contrato nuevo con datos reales (B-09b): el adaptador traduce la Query sin inventar lo que la lectura
 /// vinculada no da, trata una lectura denegada como «sin avisos», Confirmar va a <see cref="DecidirTenantTceCommand"/> (nunca a
-/// un contrato concreto) y no hay camino a Rechazar, y el aviso enseña uno a uno los pares sin decidir.
+/// un contrato concreto) y no hay camino a Rechazar, y el diálogo recorre solo los pares con pendientes.
 /// </summary>
 public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 {
@@ -51,10 +52,11 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
             Task.FromResult(participanteTec && capacidad == CapacidadInbound.ParticipanteTec);
     }
 
-    private static AvisoContratoNuevoDto Dto(Guid tce, string? nombre, params ContratoAvisoDto[] contratos) => new(tce, nombre, contratos);
+    private static AvisoContratoNuevoDto Dto(Guid tce, string? nombre, params ContratoAvisoDto[] contratos) =>
+        new(tce, nombre, contratos, TienePendientes: contratos.Any(c => c.PendienteDeConfirmar));
 
-    private static ContratoAvisoDto Contrato(Guid centro, string? centroNombre, DateOnly inicio, DateOnly? fin) =>
-        new(Guid.NewGuid(), centro, centroNombre, inicio, fin);
+    private static ContratoAvisoDto Contrato(Guid centro, string? centroNombre, DateOnly inicio, DateOnly? fin, bool pendiente = true) =>
+        new(Guid.NewGuid(), centro, centroNombre, inicio, fin, pendiente);
 
     // ---- Adaptador ----------------------------------------------------------------------------------------------------
 
@@ -82,6 +84,8 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
             .Should().Be((Tce, "Logística Delta Sur S.A.", "LD", 3));
         delta.Vigencia.Should().Be("01/12/2026 – 30/11/2027");
         delta.Centros.Select(c => c.Nombre).Should().Equal(["Planta Norte"], "un Centro sin nombre no se inventa y no se repite");
+        delta.Centros[0].PendienteDeConfirmar.Should().BeNull("con un solo estado el aviso sigue agrupando por Centro");
+        delta.Centros[0].Vigencia.Should().BeNull();
         (delta.Fecha, delta.Por, delta.Tipo, delta.Actividades, delta.Entran, delta.DocumentosAportados, delta.DocumentosPedidos)
             .Should().Be(((DateOnly?)null, (string?)null, (string?)null, (string?)null, (string?)null, (int?)null, (int?)null));
         delta.Centros[0].Should().BeEquivalentTo(new { Direccion = (string?)null, Cupo = (int?)null, Requisitos = (int?)null });
@@ -199,18 +203,53 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
     // ---- Componente ---------------------------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData("es-ES", "Activo", "Pendiente de aceptar", "Centro sin nombre disponible")]
+    [InlineData("ca-ES", "Actiu", "Pendent d'acceptar", "Centre sense nom disponible")]
+    public void El_aviso_mixto_distingue_cada_contrato_aunque_compartan_Centro_o_falte_su_nombre(
+        string idioma, string activo, string pendiente, string sinNombre)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var planta = Guid.NewGuid();
+            var inicio = new DateOnly(2026, 12, 1);
+            var mediador = new MediatorFalso
+            {
+                Avisos = [Dto(Tce, "Logística Delta Sur",
+                    Contrato(planta, "Planta Norte", inicio, null, pendiente: false),
+                    Contrato(planta, "Planta Norte", inicio.AddDays(1), null),
+                    Contrato(Guid.NewGuid(), null, inicio.AddDays(2), null))],
+            };
+            Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+
+            var filas = Render<AvisoContratoNuevoAlInicio>().FindAll("[role=dialog] section");
+
+            filas.Select(f => f.QuerySelector("h3")!.TextContent).Should().Equal(["Planta Norte", "Planta Norte", sinNombre]);
+            filas.Select(f => f.QuerySelector("[data-pieza=pastilla]")!.TextContent.Trim()).Should().Equal([activo, pendiente, pendiente]);
+            filas[0].TextContent.Should().Contain("01/12/2026");
+            filas[1].TextContent.Should().Contain("02/12/2026");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public void El_aviso_con_lo_que_da_la_lectura_omite_las_filas_sin_dato_en_vez_de_dejarlas_vacias()
     {
         Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
         var aviso = new AvisoContratoTec(Tce, "Logística Delta Sur S.A.", "LD", null, null, 2, null, "Desde el 01/12/2026",
-            null, null, [new CentroAvisoTec("Planta Norte", null, null, null, [])], null, null);
+            null, null, [new CentroAvisoTec("Planta Norte", null, null, null, [])], null, null, TienePendientes: true);
 
         var dialogo = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, aviso).Add(x => x.Visible, true)).Find("[role=dialog]");
 
         dialogo.TextContent.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
         dialogo.TextContent.Should().Contain("Desde el 01/12/2026");
         dialogo.TextContent.Should().Contain("Planta Norte");
+        dialogo.QuerySelectorAll("section [data-pieza=pastilla]").Should().BeEmpty();
         dialogo.QuerySelectorAll("dt").Select(d => d.TextContent).Should().Equal(["Vigencia"]);
         dialogo.TextContent.Should().NotContain("requisitos").And.NotContain("documentos de la Empresa").And.NotContain(", por ");
         Botones(dialogo).Should().Contain(["Más tarde", "Confirmar"]).And.NotContain("Rechazar");
@@ -218,31 +257,81 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
     // ---- Aviso que engancha el Inicio ----------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData("es-ES", "Puedes confirmar al Cliente sin nombre disponible en")]
+    [InlineData("ca-ES", "Pots confirmar el Client sense nom disponible a")]
+    public void La_banda_de_contratos_activos_no_repite_el_rotulo_si_falta_el_nombre(string idioma, string frase)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var mediador = new MediatorFalso
+            {
+                Avisos = [Dto(Tce, null, Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null, pendiente: false))],
+            };
+            Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+
+            var cut = Render<AvisoContratoNuevoAlInicio>();
+
+            cut.Find("[data-pieza=banda]").TextContent.Should().Contain(frase);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
-    public void Al_entrar_se_confirma_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
+    public async Task El_par_con_solo_activos_se_queda_en_la_pagina_al_confirmar_el_par_con_pendientes()
+    {
+        var inicio = new DateOnly(2026, 12, 1);
+        var mediador = new MediatorFalso
+        {
+            Avisos =
+            [
+                Dto(Tce, "Logística Delta Sur", Contrato(Guid.NewGuid(), "Planta Norte", inicio, null, pendiente: false)),
+                Dto(OtroTce, "Frío Industrial", Contrato(Guid.NewGuid(), "Almacén Sur", inicio, null)),
+            ],
+        };
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => Adaptador(mediador));
+
+        var cut = Render<AvisoContratoNuevoAlInicio>();
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Frío Industrial").And.NotContain("Logística Delta Sur");
+        cut.Find("[data-pieza=banda]").TextContent.Should().Contain("Logística Delta Sur").And.NotContain("Frío Industrial");
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=banda]").Should().ContainSingle().Which.TextContent.Should().Contain("Logística Delta Sur");
+        mediador.Enviados.Should().Equal(new DecidirTenantTceCommand(OtroTce, Confirmar: true));
+    }
+
+    [Fact]
+    public async Task Al_entrar_se_confirma_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
     {
         var avisos = new AvisosEnCola(Aviso(Tce, "Logística Delta Sur S.A."), Aviso(OtroTce, "Frío Industrial Cierzo S.L."));
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
         var cut = Render<AvisoContratoNuevoAlInicio>();
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("Logística Delta Sur S.A.");
-        Boton(cut, "Confirmar").Click();
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Frío Industrial Cierzo S.L."));
-        Boton(cut, "Más tarde").Click();
+        await Boton(cut, "Más tarde").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
         avisos.Llamadas.Should().Equal($"confirmar:{Tce}");
     }
 
     [Fact]
-    public void Al_entrar_un_aviso_que_no_se_pudo_registrar_se_queda_abierto_con_el_error()
+    public async Task Al_entrar_un_aviso_que_no_se_pudo_registrar_se_queda_abierto_con_el_error()
     {
         var avisos = new AvisosEnCola(Aviso(Tce, "Logística Delta Sur S.A.")) { Respuesta = ResultadoAccionTec.Error };
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
         var cut = Render<AvisoContratoNuevoAlInicio>();
 
-        Boton(cut, "Confirmar").Click();
+        await Boton(cut, "Confirmar").ClickAsync(new MouseEventArgs());
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("No se ha podido registrar tu respuesta.");
         avisos.Llamadas.Should().Equal($"confirmar:{Tce}");
@@ -257,7 +346,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     }
 
     private static AvisoContratoTec Aviso(Guid id, string cliente) =>
-        new(id, cliente, "XX", null, null, 1, null, "Desde el 01/12/2026", null, null, [], null, null);
+        new(id, cliente, "XX", null, null, 1, null, "Desde el 01/12/2026", null, null, [], null, null, TienePendientes: true);
 
     private static List<string> Botones(IElement dialogo) =>
         dialogo.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();

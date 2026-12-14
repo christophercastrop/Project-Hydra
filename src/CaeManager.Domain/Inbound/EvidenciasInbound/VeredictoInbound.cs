@@ -151,7 +151,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     public static VeredictoInbound Rechazar(
         Objeto objeto, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound causa, string motivo, Guid usuarioId, DateTime ahoraUtc)
     {
-        if (!Enum.IsDefined(causa) || causa == CausaRechazoEvidenciaInbound.Incompleto)
+        if (!Enum.IsDefined(causa) || (causa == CausaRechazoEvidenciaInbound.Incompleto && via != ViaVeredictoInbound.Manual))
             throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
         if (string.IsNullOrWhiteSpace(motivo))
             throw new ArgumentException("El motivo del rechazo es obligatorio.", nameof(motivo));

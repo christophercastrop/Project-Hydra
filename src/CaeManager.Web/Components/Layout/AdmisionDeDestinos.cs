@@ -1,10 +1,12 @@
 using System.Security.Claims;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 using CaeManager.Application.VistaDemo;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
+using CaeManager.Web.Services.Autorizacion;
 using MediatR;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,10 +21,9 @@ namespace CaeManager.Web.Components.Layout;
 /// la propia interfaz le ofrece y acabe en una pantalla de acceso denegado.
 ///
 /// <para>
-/// El criterio es el del menú lateral y no uno paralelo: cada ruta se resuelve contra
-/// <see cref="CatalogoMenuLateral.Visibles"/> (enlace o subopción del catálogo, con su grupo, su
-/// condición y la lente de demo) y solo las rutas que el menú no tiene —Claves API, Importación,
-/// Retención…— llevan aquí los roles que exige su página. Una ruta sin regla no se ofrece (falla
+/// Se usan los enlaces y subopciones de <see cref="CatalogoMenuLateral.Visibles"/>, salvo las páginas
+/// que admiten cualquier sesión y las que tienen roles propios sin entrada en el menú.
+/// Una ruta sin regla no se ofrece (falla
 /// cerrado): <c>AdmisionDeDestinosTests</c> comprueba que toda ruta de la paleta y de los atajos la
 /// tiene y que ninguna admite a un rol que la página deniega.
 /// </para>
@@ -30,25 +31,25 @@ namespace CaeManager.Web.Components.Layout;
 public static class AdmisionDeDestinos
 {
     /// <summary>Cómo se decide si un destino se ofrece: por un enlace del catálogo, por una subopción, o por roles propios.</summary>
-    /// <param name="FueraDelMenuDeCliente">El rol Cliente no lo recibe aunque la regla lo admita: su menú es fijo (ver <see cref="RutasDelMenuDeCliente"/>).</param>
     private sealed record Regla(
-        string? EnlaceId = null, string? SubopcionId = null, string? Roles = null, bool SoloAutenticado = false,
-        bool FueraDelMenuDeCliente = false);
+        string? EnlaceId = null, string? SubopcionId = null, string? Roles = null, bool SoloAutenticado = false);
 
     // Las claves son rutas sin barra inicial ni query: lo que devuelve Normalizar.
     private static readonly Dictionary<string, Regla> Reglas = new(StringComparer.OrdinalIgnoreCase)
     {
+        // Estas páginas piden sesión incluso si el rol no tiene el grupo del menú (Control de acceso).
+        [""] = new(SoloAutenticado: true),
+        ["empresas"] = new(SoloAutenticado: true),
+        ["subcontratas"] = new(SoloAutenticado: true),
+        ["trabajadores"] = new(SoloAutenticado: true),
+        ["centros"] = new(SoloAutenticado: true),
+        ["documentos"] = new(SoloAutenticado: true),
+
         // Enlaces del menú: el mismo id, el mismo criterio.
-        [""] = new(EnlaceId: "dashboard"),
         ["vision-cartera"] = new(EnlaceId: "vision-cartera"),
         ["direccion"] = new(EnlaceId: "dashboard-ejecutivo"),
         ["dashboard-ejecutivo"] = new(EnlaceId: "indicadores-ia-bpo"),
-        ["empresas"] = new(EnlaceId: "empresas"),
-        ["subcontratas"] = new(EnlaceId: "subcontratas"),
-        ["trabajadores"] = new(EnlaceId: "trabajadores"),
         ["clientes"] = new(EnlaceId: "clientes"),
-        ["centros"] = new(EnlaceId: "centros"),
-        ["documentos"] = new(EnlaceId: "documentos"),
         ["vehiculos"] = new(EnlaceId: "vehiculos"),
         ["proyectos"] = new(EnlaceId: "proyectos"),
         [CatalogoMenuLateral.RutaMiTrabajo(variosTenants: false)] = new(EnlaceId: "mi-trabajo"),
@@ -65,13 +66,15 @@ public static class AdmisionDeDestinos
         ["facturacion"] = new(EnlaceId: "facturacion"),
         ["configuracion"] = new(EnlaceId: "configuracion"),
         ["auditoria"] = new(EnlaceId: "auditoria"),
-        ["delegaciones"] = new(EnlaceId: "delegaciones"),
+        // ObtenerDelegacionesQuery permite también la lectura del equipo del Operador CAE externo.
+        ["delegaciones"] = new(EnlaceId: "delegaciones", Roles: $"{Roles.ConEscrituraCsv},{Roles.Consulta}"),
 
         // Pestañas de sección sin enlace propio: la subopción del catálogo, que a su vez exige ver el enlace padre.
         ["roles"] = new(SubopcionId: "equipo-roles"),
 
         // Sin entrada en el menú con esta ruta: los roles que exige la página (los vigila el test de paridad).
         ["usuarios"] = new(Roles: CatalogoSeccionesMenu.RolesDeUsuarios),
+        ["documentos/subida-masiva"] = new(Roles: $"{Roles.ConEscrituraCsv},{Roles.Consulta}"),
         ["configuracion/claves-api"] = new(Roles: Roles.Administrador),
         ["tipos-documento"] = new(Roles: Roles.Administrador),
         ["importacion"] = new(Roles: Roles.ConCargaMasivaCsv),
@@ -83,12 +86,8 @@ public static class AdmisionDeDestinos
         ["mi-avatar"] = new(SoloAutenticado: true),
         ["mi-firma"] = new(SoloAutenticado: true),
 
-        // Vega a pantalla completa: cualquier cuenta con sesión salvo el rol Cliente, cuyo menú
-        // fijo no lo lleva. Esto solo decide qué destinos se ofrecen (menú y paleta), no es una
-        // restricción: la página exige sesión y nada más, y el panel flotante del layout se le
-        // sigue enseñando al rol Cliente como antes. Si el rol Cliente debe tener Vega está por
-        // decidir. Lo que cada uno puede pedirle lo deciden los Commands, no la pantalla.
-        ["asistente"] = new(SoloAutenticado: true, FueraDelMenuDeCliente: true),
+        // Vega exige sesión y la barrera de las páginas de Outbound.
+        ["asistente"] = new(SoloAutenticado: true),
     };
 
     /// <summary>
@@ -103,7 +102,7 @@ public static class AdmisionDeDestinos
 
     /// <summary>
     /// El menú del rol Cliente es fijo y mínimo (marcado en <c>NavMenu.razor</c>, no del catálogo): Inicio, Empresas,
-    /// Subcontratas, Centros, Trabajadores y Documentos. Son exactamente los destinos que se le siguen ofreciendo.
+    /// Subcontratas, Centros, Trabajadores y Documentos. La paleta ofrece además las páginas personales y Vega.
     /// </summary>
     public static IReadOnlyCollection<string> RutasDelMenuDeCliente { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -112,6 +111,11 @@ public static class AdmisionDeDestinos
 
     /// <summary>Rutas con regla: el test de cobertura las compara con las de la paleta y las de los atajos.</summary>
     public static IReadOnlyCollection<string> RutasConRegla => Reglas.Keys;
+
+    private static readonly HashSet<string> ListasConFicha = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "clientes", "empresas", "subcontratas", "centros", "trabajadores", "documentos",
+    };
 
     /// <summary>Ruta sin barra inicial, sin query ni ancla («/documentos?pestana=x» → «documentos»).</summary>
     public static string Normalizar(string ruta) => ruta.Split('?', '#')[0].Trim('/');
@@ -138,8 +142,30 @@ public static class AdmisionDeDestinos
         return destino =>
         {
             var ruta = Normalizar(destino);
-            if (!Reglas.TryGetValue(ruta, out var regla))
+            const string exportar = "/exportar.xlsx";
+            if (ruta.EndsWith(exportar, StringComparison.OrdinalIgnoreCase))
+            {
+                ruta = ruta[..^exportar.Length];
+                if (!ListasConFicha.Contains(ruta)) return false;
+                // Solo los endpoints de Outbound añaden este cierre al de su página.
+                if (contexto.SoloInboundEnOrigen && (ruta.Equals("clientes", StringComparison.OrdinalIgnoreCase)
+                    || ruta.Equals("subcontratas", StringComparison.OrdinalIgnoreCase))) return false;
+            }
+            if (!autenticado || (contexto.ConPapelInbound && !RutaTrasCambioDeTenant.SeAbreConPapelInbound(ruta)))
                 return false;
+            if (contexto.OperacionQueYaNoAutoriza && PaginaDeOutboundPorPapelAuthorizationHandler.EsPaginaDeOutbound(RutaTrasCambioDeTenant.PaginaDe(ruta)))
+                return false;
+
+            // Las seis fichas exigen sesión. La ficha de Cliente empresarial, a diferencia de su lista,
+            // no exige Gestión. El alta guiada sí comparte los roles de la lista.
+            if (ruta.Equals("clientes/alta-guiada", StringComparison.OrdinalIgnoreCase)) ruta = "clientes";
+            if (!Reglas.TryGetValue(ruta, out var regla))
+            {
+                var barra = ruta.IndexOf('/');
+                return barra > 0 && Guid.TryParse(ruta.AsSpan(barra + 1), out _)
+                    && ListasConFicha.Contains(ruta[..barra])
+                    && RutaTrasCambioDeTenant.PaginaDe(ruta) is not null;
+            }
 
             // Con encargo no pleno la página se niega aunque el rol efectivo la admita.
             if (rigenExclusiones && RutasExcluidasDelEncargo.Contains(ruta))
@@ -147,11 +173,8 @@ public static class AdmisionDeDestinos
 
             if (esCliente && RutasDelMenuDeCliente.Contains(ruta))
                 return true;
-            if (esCliente && regla.FueraDelMenuDeCliente)
-                return false;
-
-            if (regla.EnlaceId is not null)
-                return enlaces.Contains(regla.EnlaceId);
+            if (regla.EnlaceId is not null && enlaces.Contains(regla.EnlaceId))
+                return true;
             if (regla.SubopcionId is not null)
                 return subopciones.Contains(regla.SubopcionId);
             if (regla.Roles is not null)
@@ -173,7 +196,32 @@ public static class AdmisionDeDestinos
         if (estado is null)
             return null;
 
-        var usuario = (await estado).User;
+        ct.ThrowIfCancellationRequested();
+        var usuario = (await estado.WaitAsync(ct)).User;
+        var papel = PapelActivo.SinPapel;
+        try
+        {
+            if (usuario.Identity?.IsAuthenticated == true && servicios.GetService<ICurrentUserService>() is { } usuarioActual)
+                papel = await usuarioActual.ObtenerPapelActivoConCancelacionAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            // Solo presentación. Sin papel confirmado conservamos los destinos del rol.
+            // Las páginas vuelven a comprobar el papel y nunca reciben este valor de reserva.
+        }
+
+        var soloInboundEnOrigen = false;
+        if (consultarPlataforma && papel == PapelActivo.TenantDeOrigen && servicios.GetService<ICriterioDeOutbound>() is { } criterio)
+        {
+            try
+            {
+                soloInboundEnOrigen = await criterio.CierraPorSoloInboundAsync(papel, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                soloInboundEnOrigen = true;
+            }
+        }
 
         VistaDemo? vista = null;
         try
@@ -181,7 +229,7 @@ public static class AdmisionDeDestinos
             if (servicios.GetService<IVistaDemoActual>() is { } vistaActual)
                 vista = (await vistaActual.ObtenerEfectivaAsync(ct))?.Vista;
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
             // La lente solo puede ocultar: sin ella se ofrece lo que el rol real permite.
         }
@@ -193,7 +241,7 @@ public static class AdmisionDeDestinos
             {
                 esAdministradorPlataforma = await mediador.Send(new EsAdministradorPlataformaQuery(), ct);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
                 // Falla cerrado: sin la consulta no se ofrece un destino que solo es de plataforma.
             }
@@ -210,7 +258,7 @@ public static class AdmisionDeDestinos
             {
                 lineaInboundVigente = await lineaInbound.EstaVigenteAsync(ct);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
                 lineaInboundVigente = false;
             }
@@ -225,17 +273,21 @@ public static class AdmisionDeDestinos
             {
                 esTenantTecInbound = await tenantTec.EsAsync(ct);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
                 esTenantTecInbound = false;
             }
         }
 
+        ct.ThrowIfCancellationRequested();
         return new ContextoMenuLateral(
             usuario, vista, comunicacionesActivo, esAdministradorPlataforma,
             default(PerfilVocabularioTenant), VariosTenants: false,
             MiTrabajoOculto: MiTrabajoVisibilidad.EstaOculto(servicios),
             LineaInboundVigente: lineaInboundVigente,
-            EsTenantTecInbound: esTenantTecInbound);
+            EsTenantTecInbound: esTenantTecInbound,
+            ConPapelInbound: papel == PapelActivo.Inbound,
+            OperacionQueYaNoAutoriza: papel == PapelActivo.OperacionQueYaNoAutoriza,
+            SoloInboundEnOrigen: soloInboundEnOrigen);
     }
 }

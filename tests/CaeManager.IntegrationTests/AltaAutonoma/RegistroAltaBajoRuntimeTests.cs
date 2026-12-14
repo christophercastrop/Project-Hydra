@@ -623,13 +623,16 @@ public class RegistroAltaBajoRuntimeTests : IAsyncLifetime
 
     private async Task<Guid> TenantConCifAsync(string cif)
     {
-        var tenant = new Tenant("Con CIF " + Guid.NewGuid());
+        var tenantId = await TenantConEmpresaAsync(cif, esPropia: true);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(_cadenaConexion).Options;
-        await using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = Guid.NewGuid() });
-        contexto.Tenants.Add(tenant);
-        contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, cif));
+        await using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = tenantId });
+        contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenantId, cif));
         await contexto.SaveChangesAsync();
-        return tenant.Id;
+
+        // Tras la baja solo la declaración global puede explicar la derivación a acceso, sin el respaldo de B6(d).
+        (await contexto.Empresas.SingleAsync(e => e.EsPropia)).MarcarComoEliminado(Guid.NewGuid());
+        await contexto.SaveChangesAsync();
+        return tenantId;
     }
 
     private async Task<(string? Hash, DateTime? Caduca)> LeerCredencialAsync(Guid id)

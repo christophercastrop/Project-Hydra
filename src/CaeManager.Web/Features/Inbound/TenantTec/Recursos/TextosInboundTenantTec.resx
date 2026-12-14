@@ -49,16 +49,22 @@
     <value>El {0}, por {1}</value>
   </data>
   <data name="AvNotaB" xml:space="preserve">
-    <value>Confirma que trabajas para él</value>
+    <value>Confirma al Cliente si trabajas para él.</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> antes de que reciba tus documentos. Al confirmar, sus contratos siguientes quedarán activos solos.</value>
+    <value> Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos. Puedes hacerlo aquí o en </value>
   </data>
   <data name="AvPendiente" xml:space="preserve">
     <value>Pendiente de confirmar</value>
   </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisitos</value>
+  </data>
+  <data name="AvSoloActivos" xml:space="preserve">
+    <value>Puedes confirmar al Cliente {0} en</value>
+  </data>
+  <data name="AvSoloActivosSinNombre" xml:space="preserve">
+    <value>Puedes confirmar al Cliente sin nombre disponible en</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
     <value>Sube tu </value>
@@ -462,9 +468,6 @@
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contratos activos</value>
   </data>
-  <data name="QlCuenta" xml:space="preserve">
-    <value>{0} lecturas</value>
-  </data>
   <data name="QlFiltroDesde" xml:space="preserve">
     <value>Desde</value>
   </data>
@@ -534,17 +537,47 @@
   <data name="QlNotaExcluir" xml:space="preserve">
     <value>Para excluir un documento concreto, escribe a Soporte TALVEG.</value>
   </data>
+  <data name="QlDocumentoNoDisponible" xml:space="preserve">
+    <value>Documento no disponible</value>
+  </data>
+  <data name="QlTitularNoDisponible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="QlRangoInvertido" xml:space="preserve">
+    <value>La fecha final no puede ser anterior a la fecha inicial.</value>
+  </data>
+  <data name="QlTodosDocumentos" xml:space="preserve">
+    <value>Todos los documentos</value>
+  </data>
+  <data name="QlRegistroCargando" xml:space="preserve">
+    <value>Cargando aperturas…</value>
+  </data>
+  <data name="QlRegistroError" xml:space="preserve">
+    <value>No se han podido consultar las aperturas.</value>
+  </data>
+  <data name="QlRegistroReintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="QlRegistroAnterior" xml:space="preserve">
+    <value>Anterior</value>
+  </data>
+  <data name="QlRegistroPagina" xml:space="preserve">
+    <value>Página {0}</value>
+  </data>
+  <data name="QlRegistroSiguiente" xml:space="preserve">
+    <value>Siguiente</value>
+  </data>
   <data name="QlNotaRegistro" xml:space="preserve">
-    <value>El registro muestra a qué Cliente pertenece cada lectura, sin nombres de personas de su organización.</value>
+    <value>Solo se muestran las aperturas de documentos, sin identificar a la persona que los abrió. Los listados no se incluyen. Horario de Madrid.</value>
+  </data>
+  <data name="QlRegistroVacio" xml:space="preserve">
+    <value>Ninguna apertura coincide con los filtros.</value>
   </data>
   <data name="QlQueLee" xml:space="preserve">
     <value>Documentos de la Empresa, de {0} Trabajadores y de {1} vehículos</value>
   </data>
   <data name="QlRegistroTitulo" xml:space="preserve">
     <value>Registro de lecturas</value>
-  </data>
-  <data name="QlRegistroVacio" xml:space="preserve">
-    <value>Ninguna lectura coincide con los filtros.</value>
   </data>
   <data name="QlRevocadoEl" xml:space="preserve">
     <value>Revocado el {0}</value>
@@ -675,6 +708,69 @@
   <data name="Revocar" xml:space="preserve">
     <value>Revocar</value>
   </data>
+  <data name="SbAntes" xml:space="preserve">
+    <value>Mover antes</value>
+  </data>
+  <data name="SbCantidad" xml:space="preserve">
+    <value>Elige entre 1 y {0} archivos en total.</value>
+  </data>
+  <data name="SbCombinacion" xml:space="preserve">
+    <value>Los archivos se combinan en un único PDF en el orden de la lista.</value>
+  </data>
+  <data name="SbDespues" xml:space="preserve">
+    <value>Mover después</value>
+  </data>
+  <data name="SbFalloArchivo" xml:space="preserve">
+    <value>Archivo {0} ({1}). {2}</value>
+  </data>
+  <data name="SbFirma" xml:space="preserve">
+    <value>El contenido no coincide con el formato admitido.</value>
+  </data>
+  <data name="SbLongitud" xml:space="preserve">
+    <value>El tamaño real no coincide con el indicado.</value>
+  </data>
+  <data name="SbServidorOcupado" xml:space="preserve">
+    <value>El servidor está ocupado. Espera un momento y vuelve a intentarlo.</value>
+  </data>
+  <data name="SbWordTiempoAgotado" xml:space="preserve">
+    <value>Se ha agotado el tiempo para convertir el archivo de Word. Prueba a subirlo en PDF.</value>
+  </data>
+  <data name="SbWordOcupado" xml:space="preserve">
+    <value>La conversión de Word está ocupada. Inténtalo de nuevo en un minuto o sube el archivo en PDF.</value>
+  </data>
+  <data name="SbAntesArchivo" xml:space="preserve">
+    <value>Mover antes {0}</value>
+  </data>
+  <data name="SbDespuesArchivo" xml:space="preserve">
+    <value>Mover después {0}</value>
+  </data>
+  <data name="SbQuitarArchivo" xml:space="preserve">
+    <value>Quitar {0}</value>
+  </data>
+  <data name="SbAnadidos" xml:space="preserve">
+    <value>Archivos añadidos: {0}. Total: {1}.</value>
+  </data>
+  <data name="SbQuitado" xml:space="preserve">
+    <value>Se ha quitado {0}.</value>
+  </data>
+  <data name="SbPosicion" xml:space="preserve">
+    <value>{0} ocupa la posición {1} de {2}.</value>
+  </data>
+  <data name="SbNoAnadidos" xml:space="preserve">
+    <value>No se ha añadido ningún archivo. Puedes elegir hasta {0} archivos en total.</value>
+  </data>
+  <data name="SbNoConvertido" xml:space="preserve">
+    <value>No se ha podido incorporar al PDF. Comprueba que se abre sin contraseña y que contiene páginas legibles.</value>
+  </data>
+  <data name="SbQuitar" xml:space="preserve">
+    <value>Quitar</value>
+  </data>
+  <data name="SbTotal" xml:space="preserve">
+    <value>El conjunto supera los {0} MB.</value>
+  </data>
+  <data name="SbVacio" xml:space="preserve">
+    <value>El archivo está vacío.</value>
+  </data>
   <data name="SbAnteriores" xml:space="preserve">
     <value>Documentos subidos antes</value>
   </data>
@@ -709,7 +805,7 @@
     <value>Formato admitido: {0}.</value>
   </data>
   <data name="SbCheckTamano" xml:space="preserve">
-    <value>El archivo supera los 10 MB.</value>
+    <value>El archivo supera los {0} MB.</value>
   </data>
   <data name="SbCliente" xml:space="preserve">
     <value>Cliente</value>
@@ -733,7 +829,7 @@
     <value>No se ha podido subir el documento. Inténtalo de nuevo.</value>
   </data>
   <data name="SbFormatos" xml:space="preserve">
-    <value>PDF, Word (.docx) o foto (JPG, PNG), hasta 10 MB.</value>
+    <value>PDF, Word (.docx) o foto (JPG, PNG). Hasta {0} MB por archivo, {1} archivos y {2} MB en total.</value>
   </data>
   <data name="SbHechoTitulo" xml:space="preserve">
     <value>Documento subido</value>
@@ -775,7 +871,7 @@
     <value>Fecha de vencimiento</value>
   </data>
   <data name="SbZona" xml:space="preserve">
-    <value>Arrastra aquí el archivo o selecciónalo</value>
+    <value>Añadir archivos</value>
   </data>
   <data name="Subir" xml:space="preserve">
     <value>Subir</value>
@@ -909,11 +1005,17 @@
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No se han podido cargar los contratos de acceso</value>
   </data>
+  <data name="McErrorCargaContratoTitulo" xml:space="preserve">
+    <value>No se ha podido cargar el contrato de acceso</value>
+  </data>
   <data name="McErrorCargaTexto" xml:space="preserve">
     <value>No hemos perdido nada. Vuelve a intentarlo en unos segundos.</value>
   </data>
   <data name="McRecargar" xml:space="preserve">
     <value>Volver a cargar contratos</value>
+  </data>
+  <data name="McRecargarContrato" xml:space="preserve">
+    <value>Volver a cargar el contrato</value>
   </data>
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tienes permiso para ver los contratos de acceso</value>
@@ -1307,5 +1409,8 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>Es posible que el perfil del trabajador se haya guardado. Recarga la página para comprobarlo antes de volver a intentarlo.</value>
+  </data>
+  <data name="SbOtraSubida" xml:space="preserve">
+    <value>Espera a que termine la subida del documento anterior.</value>
   </data>
 </root>

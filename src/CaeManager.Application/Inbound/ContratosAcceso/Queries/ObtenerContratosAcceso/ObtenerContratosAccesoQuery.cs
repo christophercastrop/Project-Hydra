@@ -49,7 +49,7 @@ public class ObtenerContratosAccesoQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return [];
 
-        var consulta = contratosContext.ContratosAcceso;
+        var consulta = contratosContext.ContratosAcceso.AsNoTracking();
 
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         if (clienteIdsVisibles is not null)
@@ -76,10 +76,10 @@ public class ObtenerContratosAccesoQueryHandler(
         }
 
         if (request.IdsPagina is { } ids)
-            consulta = consulta.AsNoTracking().Where(c => ids.Contains(c.Id));
+            consulta = consulta.Where(c => ids.Contains(c.Id));
 
-        // El índice no debe arrastrar participaciones rastreadas de páginas anteriores del circuito.
-        consulta = request.SoloIndice ? consulta.AsNoTracking() : consulta.Include(c => c.Participaciones);
+        if (!request.SoloIndice)
+            consulta = consulta.Include(c => c.Participaciones);
         var contratos = await consulta
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
