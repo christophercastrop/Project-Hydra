@@ -9,17 +9,20 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
 /// <summary>
-/// Límites del proceso aparte que abre PDF ajenos. Van en código y no en configuración: cambiarlos cambia cuánto puede
-/// gastar un PDF hostil, y eso se revisa en una PR.
+/// El límite de montón y los plazos se fijan en código. Solo se configura la concurrencia de las subidas.
 /// </summary>
 public sealed record OpcionesProcesoHerramientasPdf
 {
     /// <summary>
-    /// Límite duro del montón de .NET del proceso aparte (<c>DOTNET_GCHeapHardLimit</c>): una asignación que lo pase lanza
-    /// <see cref="OutOfMemoryException"/> en ese proceso. Una unión de 50 MB y 500 páginas cabe con holgura; el contenedor
-    /// tiene 3 GB y el proceso web sigue con lo suyo.
+    /// Suma máxima de los montones de los hijos (<c>DOTNET_GCHeapHardLimit</c>). El consumo del
+    /// contenedor incluye además el proceso web y, por cada hijo vivo (hasta cuatro), otro runtime,
+    /// sus pilas y su memoria nativa. Los 512 MiB no acotan esa suma. Su techo es el del contenedor
+    /// (3 GiB compartidos), sin garantía de que quede margen para todos los procesos.
     /// </summary>
     public long MemoriaMaximaBytes { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>Las subidas se reparten el mismo techo. Unir y Dividir lo usan en exclusiva.</summary>
+    public int TurnosSubida { get; init; } = 2;
 
     public TimeSpan TiempoMaximoInspeccionar { get; init; } = TimeSpan.FromSeconds(30);
 

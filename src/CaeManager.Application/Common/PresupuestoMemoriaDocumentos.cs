@@ -149,7 +149,7 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
     /// Dos ampliaciones de la misma reserva se serializan: la segunda ve la reserva ya crecida y no toma nada, así que el
     /// incremento no se descuenta dos veces ni siquiera un instante (Codex, #534 ronda 1).
     /// </summary>
-    internal bool TryAmpliarA(long bytes)
+    public bool TryAmpliarA(long bytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         lock (_ampliando)
@@ -180,6 +180,9 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
 
     /// <summary>Solo para pruebas: corre entre tomar el incremento y confirmarlo, para forzar la carrera con Dispose o ReducirA.</summary>
     internal Action? TrasTomarAmpliacion { get; set; }
+
+    /// <summary>Una escritura sin terminar puede seguir reteniendo la entrada. No devolver esos bytes al desechar la reserva.</summary>
+    public void RetenerHastaReinicio() => Interlocked.Exchange(ref _bytes, 0);
 
     public void Dispose()
     {

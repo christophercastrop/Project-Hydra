@@ -11,6 +11,28 @@ namespace CaeManager.Web.Tests.HerramientasPdf;
 public sealed class LimitadorProcesosAisladosTests
 {
     [Fact]
+    public void Las_subidas_comparten_el_presupuesto_y_cada_una_devuelve_solo_su_peso_una_vez()
+    {
+        var turnos = new LimitadorProcesosAislados(1);
+        TurnoProcesoAislado? Admitir(long peso) => turnos.IntentarSubida(4, peso, 512, CancellationToken.None);
+        using var primera = Admitir(256);
+        using var segunda = Admitir(128);
+        primera.Should().NotBeNull();
+        segunda.Should().NotBeNull();
+        Admitir(256).Should().BeNull();
+        primera!.Dispose();
+        primera.Dispose();
+        Admitir(512).Should().BeNull();
+        using var tercera = Admitir(384);
+        tercera.Should().NotBeNull();
+        segunda!.Dispose();
+        tercera!.Dispose();
+        using var grande = Admitir(512);
+        grande.Should().NotBeNull();
+        Admitir(1).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Un_turno_retenido_no_se_suelta_al_desecharlo_y_el_limitador_queda_degradado()
     {
         var limitador = new LimitadorProcesosAislados(1);

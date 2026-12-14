@@ -202,7 +202,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     private SubidaDocumentoTenantTecConBackend Adaptador(
         MediadorDePrueba mediador, AlmacenEnMemoria almacen, ILogger<SubidaDocumentoTenantTecConBackend>? registro = null,
         IConversorWordPdfService? conversor = null) =>
-        new(mediador, almacen, conversor ?? new ConversorQueNadieDebeTocar(), Presupuesto(),
+        new(mediador, almacen, conversor ?? new ConversorQueNadieDebeTocar(), CombinadorPdfDePrueba.Real(), Presupuesto(),
             registro ?? NullLogger<SubidaDocumentoTenantTecConBackend>.Instance,
             Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
@@ -231,6 +231,44 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Guardados.Should().ContainSingle();
         using var flujo = new MemoryStream(almacen.Guardados[comando.ArchivoUrl]);
         using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        pdf.PageCount.Should().Be(2);
+        pdf.Pages[0].Rotate.Should().Be(90);
+        pdf.Pages[1].Rotate.Should().Be(180);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_subida_admite_la_clave_de_propietario_y_senala_el_archivo_si_exige_clave_de_apertura(bool exigeApertura)
+    {
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        documento.AddPage().Rotate = 180;
+        documento.SecuritySettings.OwnerPassword = "propietario";
+        if (exigeApertura)
+            documento.SecuritySettings.UserPassword = "apertura";
+        using var flujo = new MemoryStream();
+        documento.Save(flujo);
+
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var solicitud = new SolicitudSubidaTec(fila.Id,
+            [Archivo("uno.pdf", PdfDeUnaPagina(90)), Archivo("dos.pdf", flujo.ToArray())], null, null, null);
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
+
+        if (exigeApertura)
+        {
+            respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+            respuesta.Mensaje.Should().Contain("2 (dos.pdf)").And.Contain("incorporar al PDF");
+            almacen.IntentosDeGuardado.Should().Be(0);
+            mediador.Subidas.Should().BeEmpty();
+            return;
+        }
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        var comando = mediador.Subidas.Should().ContainSingle().Which;
+        using var unido = new MemoryStream(almacen.Guardados[comando.ArchivoUrl]);
+        using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(unido, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
         pdf.PageCount.Should().Be(2);
         pdf.Pages[0].Rotate.Should().Be(90);
         pdf.Pages[1].Rotate.Should().Be(180);
@@ -700,6 +738,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         Services.AddSingleton<IMediator>(mediador);
         Services.AddSingleton<IFileStorageService>(almacen);
         Services.AddSingleton<IConversorWordPdfService>(new ConversorQueNadieDebeTocar());
+        Services.AddSingleton<ICombinadorPdfSubida>(new CombinadorPdfDePrueba());
         Services.AddSingleton(Presupuesto());
         Services.AddScoped<IRequerimientosTenantTec>(sp => new RequerimientosTenantTecConBackend(
             mediadorListado, sp.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()));

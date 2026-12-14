@@ -109,7 +109,7 @@ public class DimensionesImagenTests
         var bomba = CrearPngUniforme(12000, 12000);
 
         var convertir = async () => await ConversorArchivosPdf.UnificarAsync(
-            [(bomba, "bomba.png")], new ConversorWordFalso());
+            [(bomba, "bomba.png")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
         await convertir.Should().ThrowAsync<InvalidDataException>();
     }
@@ -121,7 +121,7 @@ public class DimensionesImagenTests
         // pasaría el caso de arriba.
         var foto = CrearPngUniforme(800, 600);
 
-        var pdf = await ConversorArchivosPdf.UnificarAsync([(foto, "foto.png")], new ConversorWordFalso());
+        var pdf = await ConversorArchivosPdf.UnificarAsync([(foto, "foto.png")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }

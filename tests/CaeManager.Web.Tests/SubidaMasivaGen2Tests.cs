@@ -51,6 +51,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             DirectorioTemporal = Path.Combine(Path.GetTempPath(), "talveg-subida-masiva-tests")
         })));
         // Igual que la cuota: se resuelve en el primer Render, y un test puede achicarlo antes.
+        Services.AddSingleton<ICombinadorPdfSubida>(new CombinadorPdfDePrueba());
         Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_ => _presupuestoMemoria ??= new PresupuestoMemoriaDocumentos(
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
     }
