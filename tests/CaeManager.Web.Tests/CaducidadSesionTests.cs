@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SetCookieHeaderValue = Microsoft.Net.Http.Headers.SetCookieHeaderValue;
 
 namespace CaeManager.Web.Tests;
 
@@ -265,8 +266,7 @@ public class CaducidadSesionTests
         reloj.Ahora = Ahora.AddMinutes(721);
         using var despues = await Pedir(cliente, "/yo", cookie);
         despues.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        despues.Headers.GetValues("Set-Cookie").Should().Contain(c => c.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase),
-            "la cookie caducada se borra del navegador");
+        ComprobarBorradoDeAplicacion(despues);
     }
 
     [Theory]
@@ -341,20 +341,73 @@ public class CaducidadSesionTests
         reloj.Ahora = Ahora.AddMinutes(59);
         using var caducada = await Pedir(cliente, "/yo", cookie);
         caducada.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "una petición corriente no es interacción");
-        caducada.Headers.GetValues("Set-Cookie").Should().Contain(c => c.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase));
+        ComprobarBorradoDeAplicacion(caducada);
     }
 
     [Fact]
-    public async Task La_senal_durante_la_activacion_cuenta_aunque_el_403_reejecutado_termine_en_400()
+    public async Task Cerrar_sesion_encadena_el_delegado_y_borra_la_marca_con_los_atributos_de_emision()
     {
-        var (app, cliente, _) = await ArrancarAsync(claimsExtra:
+        var salidas = 0;
+        var (app, cliente, _) = await ArrancarAsync(configurar: opciones =>
+        {
+            opciones.Cookie.Path = "/prueba";
+            opciones.Cookie.Domain = "ejemplo.test";
+            opciones.Events.OnSigningOut = _ =>
+            {
+                salidas++;
+                return Task.CompletedTask;
+            };
+        });
+        await using var servidor = app;
+        var cookie = CookieDe(await cliente.GetAsync("/entrar"))!;
+        using var senal = await Pedir(cliente, CaducidadSesion.RutaSenalInteraccion, cookie, HttpMethod.Post);
+        using var salida = await Pedir(cliente, "/salir", ConActividad(cookie, senal), HttpMethod.Post);
+
+        salida.StatusCode.Should().Be(HttpStatusCode.OK);
+        salidas.Should().Be(1);
+        ComprobarBorradoDeAplicacion(salida);
+        var emitida = SetCookieHeaderValue.Parse(senal.Headers.GetValues("Set-Cookie").Single());
+        var borrada = SetCookieHeaderValue.Parse(salida.Headers.GetValues("Set-Cookie").Should()
+            .ContainSingle(c => c.StartsWith("Talveg.ActividadSesion=", StringComparison.Ordinal)).Which);
+        borrada.Expires.Should().Be(DateTimeOffset.UnixEpoch);
+        borrada.Value.ToString().Should().BeEmpty();
+        borrada.Path.Should().Be(emitida.Path);
+        borrada.Domain.Should().Be(emitida.Domain);
+        borrada.HttpOnly.Should().Be(emitida.HttpOnly);
+        borrada.Secure.Should().Be(emitida.Secure);
+        borrada.SameSite.Should().Be(emitida.SameSite);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_senal_durante_la_activacion_cuenta_sin_renovar_ni_borrar_la_cookie_al_reejecutar(bool rechazar)
+    {
+        bool? renovacionSolicitada = null;
+        bool? principalRechazado = null;
+        async Task Validador(CookieValidatePrincipalContext contexto)
+        {
+            var reejecucion = contexto.Request.Path == "/not-found";
+            await RevalidarSello(contexto, revocada: reejecucion && rechazar);
+            if (reejecucion)
+            {
+                renovacionSolicitada = contexto.ShouldRenew;
+                principalRechazado = contexto.Principal is null;
+            }
+        }
+
+        var (app, cliente, reloj) = await ArrancarAsync(Validador, claimsExtra:
             [new Claim(TenantClaimsPrincipalFactory.TipoClaimRequiereActivacion, "true")], conPaginasDeEstado: true);
         await using var servidor = app;
         var cookie = CookieDe(await cliente.GetAsync("/entrar"))!;
+        reloj.Ahora = Ahora.AddSeconds(61);
 
         using var respuesta = await Pedir(cliente, CaducidadSesion.RutaSenalInteraccion, cookie, HttpMethod.Post);
 
         respuesta.StatusCode.Should().Be(HttpStatusCode.BadRequest, "el POST reejecutado en /not-found no lleva token antifalsificación");
+        renovacionSolicitada.Should().Be(!rechazar, "el nuevo ámbito vuelve a validar el sello tras 61 segundos");
+        principalRechazado.Should().Be(rechazar);
+        CookieDe(respuesta).Should().BeNull("solo Items conserva que /not-found empezó como señal, tanto al renovar como al borrar");
         ConActividad(cookie, respuesta);
     }
 
@@ -380,6 +433,77 @@ public class CaducidadSesionTests
         (await Pedir(destino, "/yo", conMarca)).StatusCode.Should().Be(HttpStatusCode.OK);
         otroReloj.Ahora = Ahora.AddMinutes(59);
         (await Pedir(destino, "/yo", conMarca)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Una_marca_futura_se_ignora_sin_invalidar_un_ticket_aun_vigente()
+    {
+        var claves = new EphemeralDataProtectionProvider();
+        var (primera, origen, reloj) = await ArrancarAsync(proteccion: claves);
+        await using var appOrigen = primera;
+        var (segunda, destino, otroReloj) = await ArrancarAsync(proteccion: claves);
+        await using var appDestino = segunda;
+        var cookie = CookieDe(await origen.GetAsync("/entrar"))!;
+        reloj.Ahora = Ahora.AddMinutes(20);
+        using var senal = await Pedir(origen, CaducidadSesion.RutaSenalInteraccion, cookie, HttpMethod.Post);
+        otroReloj.Ahora = Ahora.AddMinutes(19);
+
+        using var respuesta = await Pedir(destino, "/yo", ConActividad(cookie, senal));
+        respuesta.StatusCode.Should().Be(HttpStatusCode.OK, "si la marca futura llegara a SigueActiva, rechazaría la sesión");
+    }
+
+    private static async Task<string> SoloSenalesTrasOchoHoras(HttpClient cliente, RelojManual reloj)
+    {
+        var cookie = CookieDe(await cliente.GetAsync("/entrar"))!;
+        reloj.Ahora = Ahora.AddMinutes(479);
+        using var senal = await Pedir(cliente, CaducidadSesion.RutaSenalInteraccion, cookie, HttpMethod.Post);
+        reloj.Ahora = Ahora.AddMinutes(481);
+        return ConActividad(cookie, senal);
+    }
+
+    [Fact]
+    public async Task Solo_la_revalidacion_renueva_por_ocho_horas_el_ticket_reactivado()
+    {
+        var (app, cliente, reloj) = await ArrancarAsync(contexto => RevalidarSello(contexto, revocada: false),
+            [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "480")],
+            configurar: opciones => OmitirRevalidacionDeStampEnRuta.Configurar(opciones, "/Error"));
+        await using var servidor = app;
+        var cookie = await SoloSenalesTrasOchoHoras(cliente, reloj);
+
+        using var error = await Pedir(cliente, "/Error", cookie);
+        error.StatusCode.Should().Be(HttpStatusCode.OK);
+        CookieDe(error).Should().BeNull("en /Error no se revalida el sello");
+
+        using var respuesta = await Pedir(cliente, "/yo", cookie);
+        respuesta.StatusCode.Should().Be(HttpStatusCode.OK);
+        var renovada = CookieDe(respuesta);
+        renovada.Should().NotBeNullOrEmpty();
+        var propiedades = Formato(app).Unprotect(renovada!.Split('=')[1])!.Properties;
+        propiedades.IssuedUtc.Should().Be(reloj.Ahora);
+        (propiedades.ExpiresUtc - propiedades.IssuedUtc).Should().Be(TimeSpan.FromHours(8));
+    }
+
+    [Theory]
+    [InlineData(true, 8, HttpStatusCode.OK)]
+    [InlineData(false, 8, HttpStatusCode.Unauthorized)]
+    [InlineData(true, 7, HttpStatusCode.Unauthorized)]
+    public async Task La_lectura_solo_reactiva_el_ticket_renovable_de_ocho_horas_y_no_lo_desliza(
+        bool permitirRefresco, int horas, HttpStatusCode esperado)
+    {
+        // Sin validador ni la protección adicional de /Error, para aislar OnCheckSlidingExpiration.
+        var (app, cliente, reloj) = await ArrancarAsync(claimsExtra:
+            [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "480")]);
+        await using var servidor = app;
+        var cookie = await SoloSenalesTrasOchoHoras(cliente, reloj);
+        var partes = cookie.Split("; ");
+        var formato = Formato(app);
+        var ticket = formato.Unprotect(partes[0].Split('=')[1])!;
+        ticket.Properties.AllowRefresh = permitirRefresco;
+        ticket.Properties.ExpiresUtc = Ahora.AddHours(horas);
+
+        using var respuesta = await Pedir(cliente, "/yo", $".AspNetCore.aplicacion={formato.Protect(ticket)}; {partes[1]}");
+        respuesta.StatusCode.Should().Be(esperado);
+        CookieDe(respuesta).Should().BeNull("sin revalidación no se renueva un ticket reactivado");
     }
 
     [Fact]
@@ -472,26 +596,27 @@ public class CaducidadSesionTests
     /// las marcas. Señales cada 50 s, menos que el intervalo, no aplazan esa revalidación, y la
     /// reemisión que sigue a una revalidación correcta conserva las marcas.
     /// </summary>
+    private static Task RevalidarSello(CookieValidatePrincipalContext contexto, bool revocada)
+    {
+        var ahora = contexto.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (contexto.Properties.IssuedUtc is { } emitida && ahora - emitida <= TimeSpan.FromSeconds(60))
+            return Task.CompletedTask;
+        if (revocada)
+        {
+            contexto.RejectPrincipal();
+            return contexto.HttpContext.SignOutAsync(contexto.Scheme.Name);
+        }
+        contexto.ReplacePrincipal(new ClaimsPrincipal(new ClaimsIdentity(
+            contexto.Principal!.Claims.Where(c => c.Type is not (CaducidadSesion.MarcaInicio or CaducidadSesion.MarcaInteraccion)), "aplicacion")));
+        contexto.ShouldRenew = true;
+        return Task.CompletedTask;
+    }
+
     [Fact]
     public async Task Las_senales_seguidas_no_aplazan_la_revalidacion_del_sello()
     {
         var revocada = false;
-        Task Validador(CookieValidatePrincipalContext contexto)
-        {
-            var ahora = contexto.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
-            if (contexto.Properties.IssuedUtc is { } emitida && ahora - emitida <= TimeSpan.FromSeconds(60))
-                return Task.CompletedTask;
-            if (revocada)
-            {
-                contexto.RejectPrincipal();
-                return contexto.HttpContext.SignOutAsync(contexto.Scheme.Name);
-            }
-            contexto.ReplacePrincipal(new ClaimsPrincipal(new ClaimsIdentity(
-                contexto.Principal!.Claims.Where(c => c.Type is not (CaducidadSesion.MarcaInicio or CaducidadSesion.MarcaInteraccion)), "aplicacion")));
-            contexto.ShouldRenew = true;
-            return Task.CompletedTask;
-        }
-        var (app, cliente, reloj) = await ArrancarAsync(Validador);
+        var (app, cliente, reloj) = await ArrancarAsync(contexto => RevalidarSello(contexto, revocada));
         await using var _ = app;
         var cookie = CookieDe(await cliente.GetAsync("/entrar"))!;
 
@@ -738,7 +863,8 @@ public class CaducidadSesionTests
 
     private static async Task<(WebApplication App, HttpClient Cliente, RelojManual Reloj)> ArrancarAsync(
         Func<CookieValidatePrincipalContext, Task>? validador = null, Claim[]? claimsExtra = null,
-        IDataProtectionProvider? proteccion = null, bool conPaginasDeEstado = false)
+        IDataProtectionProvider? proteccion = null, bool conPaginasDeEstado = false,
+        Action<CookieAuthenticationOptions>? configurar = null)
     {
         var reloj = new RelojManual(Ahora);
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
@@ -760,6 +886,7 @@ public class CaducidadSesionTests
         {
             if (validador is not null)
                 opciones.Events.OnValidatePrincipal = validador;
+            configurar?.Invoke(opciones);
             CaducidadSesion.Configurar(opciones, builder.Environment);
         });
         var app = builder.Build();
@@ -768,6 +895,14 @@ public class CaducidadSesionTests
         app.UseAuthentication();
         if (conPaginasDeEstado)
         {
+            // Forzar OnStarting (la renovación diferida) antes de que las páginas de estado
+            // restauren la ruta original. El borrado ya ocurre al rechazar en /not-found.
+            app.Use(async (contexto, siguiente) =>
+            {
+                await siguiente(contexto);
+                if (contexto.Request.Path == "/not-found")
+                    await contexto.Response.StartAsync();
+            });
             app.UseCuentaAMedioActivarSinAcceso();
             app.UseAuthorization();
             app.UseRechazoDeAntiforgeryReejecutado();
@@ -777,6 +912,8 @@ public class CaducidadSesionTests
         app.MapGet("/entrar", (HttpContext contexto) => contexto.SignInAsync("aplicacion",
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "1"), sid, .. claimsExtra ?? []], "aplicacion")),
             new AuthenticationProperties { IsPersistent = true }));
+        app.MapPost("/salir", (HttpContext contexto) => contexto.SignOutAsync("aplicacion"));
+        app.MapGet("/Error", (HttpContext contexto) => contexto.User.Identity?.IsAuthenticated == true ? Results.Ok() : Results.Unauthorized());
         app.MapGet("/yo", (HttpContext contexto) => contexto.User.Identity?.IsAuthenticated == true ? Results.Ok() : Results.Unauthorized());
         app.MapPost(CaducidadSesion.RutaSenalInteraccion, (HttpContext contexto) =>
             contexto.User.Identity?.IsAuthenticated == true ? Results.Ok() : Results.Unauthorized());
@@ -805,6 +942,14 @@ public class CaducidadSesionTests
             .And.ContainEquivalentOf("samesite=lax").And.NotContainEquivalentOf("expires");
         return cookie.Split(';')[0] + "; " + cabecera.Split(';')[0];
     }
+
+    private static ISecureDataFormat<AuthenticationTicket> Formato(WebApplication app) =>
+        app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("aplicacion").TicketDataFormat;
+
+    private static void ComprobarBorradoDeAplicacion(HttpResponseMessage respuesta) =>
+        respuesta.Headers.GetValues("Set-Cookie").Should().ContainSingle(c =>
+            c.StartsWith(".AspNetCore.aplicacion=", StringComparison.Ordinal)
+            && c.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase));
 
     private static string? CookieDe(HttpResponseMessage respuesta) =>
         respuesta.Headers.TryGetValues("Set-Cookie", out var valores)

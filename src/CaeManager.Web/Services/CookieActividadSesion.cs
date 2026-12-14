@@ -31,6 +31,12 @@ internal sealed class CookieActividadSesion(CookieAuthenticationOptions opciones
             Protector(contexto.Options).Protect(JsonSerializer.Serialize(marca)), cookie.Build(contexto.HttpContext));
     }
 
+    internal static void BorrarAlSalir(CookieSigningOutContext contexto)
+    {
+        if (!contexto.HttpContext.Items.ContainsKey(Senal) && !CaducidadSesion.EsPostDeActividad(contexto.Request))
+            contexto.Response.Cookies.Delete(Nombre, contexto.Options.Cookie.Build(contexto.HttpContext));
+    }
+
     internal static DateTimeOffset? Leer(CookieValidatePrincipalContext contexto, Guid? sid, ref TimeSpan plazo)
     {
         if (contexto.HttpContext.Items[MarcaLeida] is not Marca marca || marca.Sid != sid)

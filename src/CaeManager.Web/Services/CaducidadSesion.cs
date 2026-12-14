@@ -44,7 +44,9 @@ namespace CaeManager.Web.Services;
 /// con un formulario que cambie el sello. La siguiente petición incorpora la marca
 /// al ticket. No se persiste en la base, y no es un registro de jornada.
 /// Un relevo de ranuras deja los circuitos viejos sin ver las señales nuevas: pueden
-/// caer antes de plazo, pero al recargar sigue valiendo la cookie.
+/// caer antes de plazo. Al recargar se recupera la actividad salvo si se vuelve a la
+/// versión anterior, que ignora la cookie de actividad y puede pedir un nuevo inicio
+/// de sesión a quien solo interactuó en el circuito durante el plazo de inactividad.
 /// El cliente puede mentir con su propia cookie, pero eso no alarga el tope de 12 h;
 /// el plazo protege un puesto desatendido, no frente a quien ya tiene la sesión.
 /// </para>
@@ -154,6 +156,13 @@ public static class CaducidadSesion
             // el ticket, solo una revalidación efectiva del sello puede pedir su renovación.
             if (EsPostDeActividad(contexto.Request) || LecturaConActividad(contexto.Properties))
                 contexto.ShouldRenew = false;
+        };
+
+        var salirOriginal = opciones.Events.OnSigningOut;
+        opciones.Events.OnSigningOut = async contexto =>
+        {
+            await salirOriginal(contexto);
+            CookieActividadSesion.BorrarAlSalir(contexto);
         };
 
         var firmarOriginal = opciones.Events.OnSigningIn;

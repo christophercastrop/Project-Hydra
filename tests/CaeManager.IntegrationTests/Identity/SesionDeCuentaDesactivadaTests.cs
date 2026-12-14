@@ -337,6 +337,45 @@ public class SesionDeCuentaDesactivadaTests(ITestOutputHelper salida) : IAsyncLi
         (await ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>().EsVigenteAsync(usuario.Id, _tenant, sello)).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Activar_el_segundo_factor_o_cambiar_la_contrasena_reemite_sin_borrar_la_marca(bool segundoFactor)
+    {
+        ConfigurarCaducidad();
+        var usuario = await CrearUsuarioAsync("marca-credencial@x.test");
+        var anterior = $"Prueba1!{Guid.NewGuid():N}";
+        if (!segundoFactor)
+        {
+            using var alta = _servicios.CreateScope();
+            var cuentas = alta.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var inicial = await cuentas.FindByIdAsync(usuario.Id.ToString());
+            (await cuentas.AddPasswordAsync(inicial!, anterior)).Succeeded.Should().BeTrue();
+        }
+
+        var cookie = (await EmitirCookieAsync(usuario.Id, refrescar: false, cookiePrevia: null)).Split(';')[0];
+        var senal = await EnviarSenalAsync(cookie);
+        senal.Autenticada.Should().BeTrue();
+        var marca = senal.Cookies.Single().Split(';')[0];
+        marca.Should().StartWith("Talveg.ActividadSesion=");
+
+        using var ambito = _servicios.CreateScope();
+        var contexto = new DefaultHttpContext { RequestServices = ambito.ServiceProvider };
+        contexto.Request.Headers.Cookie = cookie + "; " + marca;
+        ambito.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = contexto;
+        var usuarios = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var cuenta = (await usuarios.FindByIdAsync(usuario.Id.ToString()))!;
+        var resultado = segundoFactor
+            ? await usuarios.SetTwoFactorEnabledAsync(cuenta, true)
+            : await usuarios.ChangePasswordAsync(cuenta, anterior, $"Nueva1!{Guid.NewGuid():N}");
+        resultado.Succeeded.Should().BeTrue();
+        await ambito.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>().RefreshSignInAsync(cuenta);
+
+        contexto.Response.Headers.SetCookie.ToString().Should().NotContain("Talveg.ActividadSesion=");
+        var renovada = PrincipalDeLaCookie(CookieDeAplicacionEmitida(contexto));
+        SignInManagerCuentaDesactivada.LeerSid(renovada).Should().Be(SignInManagerCuentaDesactivada.LeerSid(PrincipalDeLaCookie(cookie)));
+    }
+
     [Fact]
     public async Task Iniciar_sesion_con_una_cuenta_cargada_antes_del_cambio_de_credencial_no_emite()
     {
