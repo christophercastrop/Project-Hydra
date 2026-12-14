@@ -26,20 +26,21 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
         IContratosAccesoQueryContext contratos, IEvidenciasInboundQueryContext evidencias,
         Guid contratoId, Guid documentoId, CancellationToken ct)
     {
+        var hoy = DiaDeNegocio.Hoy();
         var registros = await evidencias.EvidenciasInbound
             .Where(e => e.ContratoAccesoId == contratoId && e.DocumentoOrigenId == documentoId)
-            .Select(ValoradorRequisitoInbound.ConNoApto((e, noApto) => new { e.TenantOrigenId, e.SubidoEnUtc, NoApto = noApto }))
+            .Select(ValoradorRequisitoInbound.ConBloqueoDeRevalidacion(hoy,
+                (e, bloquea) => new { e.TenantOrigenId, e.SubidoEnUtc, Bloquea = bloquea }))
             .ToListAsync(ct);
         if (registros.Count == 0)
             return default;
-        if (registros is not [{ SubidoEnUtc: null, NoApto: false } anterior])
+        if (registros is not [{ SubidoEnUtc: null, Bloquea: false } anterior])
             return new(true, null);
 
         var participaciones = await contratos.ContratosAcceso.AsNoTracking()
             .Where(c => c.Id == contratoId && c.TenantContratistaId == anterior.TenantOrigenId)
             .SelectMany(c => c.Participaciones.Where(p => p.TenantContratistaId == anterior.TenantOrigenId))
             .ToListAsync(ct);
-        var hoy = DiaDeNegocio.Hoy();
         var vigentes = participaciones.Where(p => p.VigenteEn(hoy)).ToList();
         return new(true, vigentes is [var unica] ? unica.CorteRequisitosEnUtc : null);
     }
@@ -110,7 +111,7 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Autoridad de <see cref="LecturaInboundAutoridad"/> (rol que valida y cartera sobre el Cliente empresarial del
 /// contrato); lo que no pasa, o no se ve, responde «no encontrado».</item>
 /// <item>Un registro por original y contrato. Solo se recupera una evidencia sin fecha de subida si el original
-/// supera el corte vigente y la conclusión no es «No apto». Se vuelve a comprobar bajo bloqueo antes de guardar.</item>
+/// supera el corte vigente y no hay un «No apto» aceptado sin vencer. Se comprueba de nuevo bajo bloqueo.</item>
 /// <item>B-22: sin <see cref="RegistrarEvidenciaInboundCommand.VeredictoId"/>, un par con un veredicto previo en ventana
 /// responde <see cref="VeredictoInboundErrores.EnVentana"/>, antes de leer y otra vez con el Documento original bloqueado.
 /// Con él, el veredicto tiene que ser materializable (vencido y con los mismos datos, de quien llama o de otro Gestor CAE),

@@ -683,12 +683,18 @@ internal static class ValoradorRequisitoInbound
 
     public static bool EsNoApto(EvidenciaInbound evidencia) => NoAptoEnMemoria(evidencia);
 
-    // EF expande la lambda antes de traducir la proyección. La cola y el registro solo leen el booleano.
-    public static Expression<Func<EvidenciaInbound, T>> ConNoApto<T>(Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
+    // IN-48: solo impide recuperar el original una conclusión aceptada que no haya vencido.
+    // Sin fecha del certificado se conserva el bloqueo. P3 sigue valorando la evidencia histórica por nivel.
+    public static Expression<Func<EvidenciaInbound, T>> ConBloqueoDeRevalidacion<T>(
+        DateOnly hoy, Expression<Func<EvidenciaInbound, bool, T>> proyeccion)
     {
         var evidencia = NoAptoEnConsulta.Parameters[0];
+        Expression<Func<EvidenciaInbound, bool>> sinVencer = e => e.FechaVencimiento == null || e.FechaVencimiento >= hoy;
+        var bloquea = Expression.AndAlso(NoAptoEnConsulta.Body, Expression.AndAlso(
+            Expression.Invoke(EvidenciasInboundProyeccion.AceptadaEnConsulta, evidencia),
+            Expression.Invoke(sinVencer, evidencia)));
         return Expression.Lambda<Func<EvidenciaInbound, T>>(
-            Expression.Invoke(proyeccion, evidencia, NoAptoEnConsulta.Body), evidencia);
+            Expression.Invoke(proyeccion, evidencia, bloquea), evidencia);
     }
 
     private static DateOnly? MasTemprana(DateOnly? a, DateOnly? b) =>

@@ -1033,10 +1033,13 @@ public partial class EvidenciasInboundTests
     }
 
     [Theory]
-    [InlineData(ConclusionAptitud.NoApto, false)]
-    [InlineData(ConclusionAptitud.Apto, true)]
+    [InlineData(ConclusionAptitud.NoApto, false, 0, false)]
+    [InlineData(ConclusionAptitud.NoApto, false, null, false)]
+    [InlineData(ConclusionAptitud.NoApto, false, -1, true)]
+    [InlineData(ConclusionAptitud.NoApto, true, 1, true)]
+    [InlineData(ConclusionAptitud.Apto, false, 1, true)]
     public async Task El_corte_solo_permite_recuperar_una_vez_el_certificado_sin_fecha_si_su_conclusion_pierde_efecto(
-        ConclusionAptitud conclusion, bool recuperable)
+        ConclusionAptitud conclusion, bool rechazada, int? diasHastaVencimiento, bool recuperable)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var corte = Ahora.UtcDateTime.AddMinutes(-5);
@@ -1045,8 +1048,11 @@ public partial class EvidenciasInboundTests
         _lector.Documentos[0] = original;
         var anterior = EvidenciaInbound.Registrar(
             new(_contrato.Id, _tenantContratista, _documento, Guid.NewGuid()), _tipoAptitud.Id,
-            new(original.TrabajadorId, "Ana Pérez", "12345678Z"), original.FechaEmision, original.FechaVencimiento,
+            new(original.TrabajadorId, "Ana Pérez", "12345678Z"), original.FechaEmision,
+            diasHastaVencimiento is { } dias ? DiaDeNegocio.Hoy().AddDays(dias) : null,
             true, conclusion, null, _gestor, corte.AddMinutes(1));
+        if (rechazada)
+            anterior.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _gestor, corte.AddMinutes(2));
         _repositorio.Agregadas.Add(anterior);
 
         (await EnCola()).Should().Be(recuperable);
