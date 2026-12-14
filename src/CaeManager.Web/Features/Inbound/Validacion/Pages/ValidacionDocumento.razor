@@ -69,7 +69,13 @@
     else
     {
         var doc = _doc;
+<<<<<<< HEAD
         var totalPorValidar = TotalPorValidar;
+=======
+        var fechaMala = TextoFechaMala;
+        var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
+        var totalPorValidar = _ids.Count == 0 ? 1 : _ids.Count;
+>>>>>>> origin/inbound/fechas-validacion
         <div class="vd-resumen">
             <Badge Tono="TonoBadge.Neutro">@TextosValidacion["PorValidar", totalPorValidar]</Badge>
             <Badge Tono="TonoBadge.Exito">@TextosValidacion["Correctos", Recuento(ResultadoLectura.Correcto)]</Badge>
@@ -256,24 +262,24 @@
                     <p class="vd-mut">@TextosValidacion["EtiquetaCif"] @doc.CifEmpresaContratista</p>
                 </section>
 
-                <section class="vd-bloque">
-                    <h3 class="vd-h3">@TextosValidacion["Fechas"]</h3>
-                    <div data-campo-emision>
-                        <CampoFecha Etiqueta="@TextosValidacion["Emision"]" Valor="_emision" ValorChanged="CambiarEmision" Deshabilitado="@(!PuedeActuar)"
-                                    NoValido="_emisionNoValida" NoValidoChanged="v => _emisionNoValida = v" />
-                    </div>
+                <section class="vd-bloque" tabindex="0" aria-labelledby="vd-fechas"
+                         aria-describedby="@(fechaMala is null ? "vd-fechas-original vd-ayuda-fechas" : "vd-fechas-original vd-ayuda-fechas vd-fecha-mala")">
+                    <h3 class="vd-h3" id="vd-fechas">@TextosValidacion["Fechas"]</h3>
+                    <dl class="vd-contexto" id="vd-fechas-original">
+                        <div><dt>@TextosValidacion["Emision"]</dt><dd>@LogicaValidacionInbound.TextoFecha(doc.Emision)</dd></div>
+                        <div>
+                            <dt>@TextosValidacion["Vencimiento"]</dt>
+                            <dd>@(doc.Vencimiento is null ? TextosValidacion["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(doc.Vencimiento))</dd>
+                        </div>
+                    </dl>
                     @if (doc.VigenciaMeses is { } meses)
                     {
-                        <p class="vd-valor">@TextosValidacion["Vencimiento"]: @LogicaValidacionInbound.TextoFecha(_vencimiento) <span class="vd-mut">@TextosValidacion["Vigencia", TextoVigencia(meses)]</span></p>
+                        <p class="vd-ayuda">@TextosValidacion["Vigencia", TextoVigencia(meses)]</p>
                     }
-                    else
+                    <p class="vd-ayuda" id="vd-ayuda-fechas">@TextosValidacion[doc.SoloConclusionAptitud ? "FechasCertificado" : FechasInvertidas ? "FechasInvertidas" : "FechasOriginal"]</p>
+                    @if (fechaMala is not null)
                     {
-                        <CampoFecha Etiqueta="@TextosValidacion["Vencimiento"]" Valor="_vencimiento" ValorChanged="v => _vencimiento = v" Deshabilitado="@(!PuedeActuar)"
-                                    NoValido="_vencimientoNoValido" NoValidoChanged="v => _vencimientoNoValido = v" />
-                    }
-                    @if (TextoFechaMala is { } fechaMala)
-                    {
-                        <p class="vd-error" role="alert">@fechaMala</p>
+                        <p class="vd-error" id="vd-fecha-mala" role="alert">@fechaMala</p>
                     }
                 </section>
 
@@ -331,16 +337,28 @@
                 }
                 else if (_modo == ModoVeredicto.Incompleto)
                 {
+                    var prefijo = ServicioValidacionInboundConBackend.PrefijoFalta(SolicitudMarcarIncompleto.EtiquetaDe(_falta), TextosValidacion);
+                    var limite = ServicioValidacionInboundConBackend.LongitudMaximaExplicacion - prefijo.Length;
+                    var usados = _explicacion.Trim().Length;
                     <section class="vd-bloque vd-formulario" aria-label="@TextosValidacion["QueFalta"]">
                         <h3 class="vd-h3">@TextosValidacion["QueFalta"]</h3>
                         <select class="vd-campo" aria-label="@TextosValidacion["QueFalta"]" value="@_falta" @onchange="e => _falta = e.Value?.ToString() ?? string.Empty">
+                            <option value="" selected="@(_falta.Length == 0)">@TextosValidacion["EligeFalta"]</option>
                             @foreach (var (falta, etiqueta) in Faltas)
                             {
                                 <option value="@falta" selected="@(falta == _falta)">@TextosValidacion[etiqueta]</option>
                             }
                         </select>
                         <label class="vd-etiqueta" for="vd-explicacion-incompleto">@TextosValidacion["QueCompletar"]</label>
-                        <textarea id="vd-explicacion-incompleto" class="vd-campo vd-area" rows="3" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <textarea id="vd-explicacion-incompleto" class="vd-campo vd-area" rows="3" aria-describedby="vd-limite-incompleto"
+                                  aria-invalid="@(usados > limite ? "true" : "false")" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <p id="vd-limite-incompleto" class="@(usados > limite ? "vd-error" : "vd-mut")" aria-live="polite">
+                            @TextosValidacion["ContadorExplicacion", usados, limite]
+                            @if (usados > limite)
+                            {
+                                <span>@TextosValidacion["ExplicacionLarga", limite]</span>
+                            }
+                        </p>
                         <p class="vd-mut">@TextosValidacion["AvisoIncompleto"]</p>
                     </section>
                 }
@@ -366,9 +384,10 @@
 
                     <div class="vd-botones">
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
-                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazar)"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : null)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
-                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeActuar || _enviando)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
+                        <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazoPorFechas)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazoPorFechas)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {
                             <Boton Variante="VarianteBoton.Fantasma" OnClick="CancelarModo">@TextosValidacion["Cancelar"]</Boton>
@@ -380,12 +399,17 @@
                         @if (doc.SoloConclusionAptitud)
                         {
                             <p id="vd-rechazo-no-disponible">@TextosValidacion["RechazoNoDisponibleSoloConclusion"]</p>
+                            <p id="vd-incompleto-no-disponible">@TextosValidacion["IncompletoSoloConclusion"]</p>
+                        }
+                        else if (FechasInvertidas)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
                         }
                         else
                         {
                             <p><b>@TextosValidacion["Rechazar"]</b>@TextosValidacion["CuandoRechazar"]</p>
+                            <p><b>@TextosValidacion["MarcarIncompleto"]</b>@TextosValidacion["CuandoMarcarIncompleto"]</p>
                         }
-                        <p><b>@TextosValidacion["MarcarIncompleto"]</b>@TextosValidacion["CuandoMarcarIncompleto"]</p>
                     </div>
 
                     <label class="vd-destino">
@@ -422,13 +446,13 @@
 <Modal @bind-Visible="_ayudaAtajos" Titulo="@TextosValidacion["AtajosTeclado"]">
     <ChildContent>
         <dl class="vd-atajos">
-            <dt><kbd>@TextosValidacion["Espacio"]</kbd> <kbd>V</kbd></dt><dd>@TextosValidacion["AtajoValidar"]</dd>
-            @if (_doc is not { SoloConclusionAptitud: true })
+            <dt><kbd>@TextosValidacion["Espacio"]</kbd> <kbd>V</kbd></dt>
+            <dd>@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaValidarCertificado"] : TextosValidacion["AtajoValidar"])</dd>
+            @if (_doc is not { SoloConclusionAptitud: true } && !FechasInvertidas)
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
+                <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
             }
-            <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
-            <dt><kbd>E</kbd></dt><dd>@TextosValidacion["AtajoEmision"]</dd>
             <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>@TextosValidacion["AtajoNavegar"]</dd>
             <dt><kbd>?</kbd></dt><dd>@TextosValidacion["AtajoAyuda"]</dd>
             <dt><kbd>Esc</kbd></dt><dd>@TextosValidacion["AtajoCancelar"]</dd>

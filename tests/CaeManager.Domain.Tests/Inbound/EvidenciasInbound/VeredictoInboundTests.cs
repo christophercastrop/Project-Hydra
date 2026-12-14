@@ -42,23 +42,25 @@ public class VeredictoInboundTests
         veredicto.EvidenciaId.Should().BeNull();
     }
 
-    [Fact]
-    public void Un_rechazo_lleva_causa_y_motivo_sin_espacios_sobrantes()
+    [Theory]
+    [InlineData(CausaRechazoEvidenciaInbound.Ilegible)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public void Un_rechazo_lleva_causa_y_motivo_sin_espacios_sobrantes(CausaRechazoEvidenciaInbound causa)
     {
         var veredicto = VeredictoInbound.Rechazar(
-            Objeto(), ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Ilegible, "  No se lee la fecha.  ", Gestor, Ahora);
+            Objeto(), ViaVeredictoInbound.Manual, causa, "  No se lee la fecha.  ", Gestor, Ahora);
 
         veredicto.Tipo.Should().Be(TipoVeredictoInbound.Rechazado);
-        veredicto.CausaRechazo.Should().Be(CausaRechazoEvidenciaInbound.Ilegible);
+        veredicto.CausaRechazo.Should().Be(causa);
         veredicto.MotivoRechazo.Should().Be("No se lee la fecha.");
     }
 
     [Theory]
-    [InlineData((CausaRechazoEvidenciaInbound)99)]
-    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
-    public void El_veredicto_previo_no_admite_causas_desconocidas_ni_Incompleto_durante_el_relevo(CausaRechazoEvidenciaInbound causa)
+    [InlineData(ViaVeredictoInbound.Manual, (CausaRechazoEvidenciaInbound)99)]
+    [InlineData(ViaVeredictoInbound.Lote, CausaRechazoEvidenciaInbound.Incompleto)]
+    public void El_veredicto_no_admite_causas_desconocidas_ni_Incompleto_en_lote(ViaVeredictoInbound via, CausaRechazoEvidenciaInbound causa)
     {
-        var registrar = () => VeredictoInbound.Rechazar(Objeto(), ViaVeredictoInbound.Manual, causa, "Falta una página.", Gestor, Ahora);
+        var registrar = () => VeredictoInbound.Rechazar(Objeto(), via, causa, "Falta una página.", Gestor, Ahora);
 
         registrar.Should().Throw<ArgumentException>().WithParameterName("causa");
     }

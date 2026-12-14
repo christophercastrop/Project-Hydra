@@ -55,11 +55,14 @@ public static class VeredictoInboundErrores
     /// </summary>
     public const string ClaveRestriccion = "ConstraintName";
 
-    // Las dos guardas del disparador que dicen «ya no está en su ventana»: el plazo de Deshacer pasó según el reloj de la base,
-    // o la fila ya es terminal (la materialización o el descarte ganaron). Ni la hora del Deshacer (HoraDeshacer), ni la fila
-    // congelada (Congelado), ni un CHECK de la tabla son un plazo pasado.
-    private static readonly HashSet<string> RestriccionesFueraDeVentana =
-        new(["TR_VeredictosInbound_PlazoDeshacer", "TR_VeredictosInbound_Terminal"], StringComparer.Ordinal);
+    // Al descartar solo cabe la carrera por la fila terminal. PlazoDeshacer es exclusivo de Deshacer.
+    private const string Terminal = "TR_VeredictosInbound_Terminal";
+
+    private static string? RestriccionIncumplida(DbUpdateException excepcion) =>
+        excepcion.InnerException is DbException { SqlState: ViolacionDeCheck } error
+            ? error.Data[ClaveRestriccion] as string : null;
+
+    internal static bool EsTerminal(DbUpdateException excepcion) => RestriccionIncumplida(excepcion) == Terminal;
 
     /// <summary>
     /// ¿La base rechazó deshacer porque el veredicto ya no estaba en su ventana? Solo un 23514 de las guardas de plazo y de
@@ -68,9 +71,7 @@ public static class VeredictoInboundErrores
     /// </summary>
     public static bool EsFueraDeVentana(DbUpdateException excepcion) =>
         excepcion is DbUpdateConcurrencyException
-        || (excepcion.InnerException is DbException { SqlState: ViolacionDeCheck } error
-            && error.Data[ClaveRestriccion] is string restriccion
-            && RestriccionesFueraDeVentana.Contains(restriccion));
+        || RestriccionIncumplida(excepcion) is "TR_VeredictosInbound_PlazoDeshacer" or Terminal;
 }
 
 /// <summary>
@@ -95,8 +96,10 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
         RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
-            RuleFor(c => c.Rechazo!.Causa).IsInEnum().NotEqual(CausaRechazoEvidenciaInbound.Incompleto)
-                .WithMessage("La causa del rechazo no es válida.");
+            RuleFor(c => c.Rechazo!.Causa).IsInEnum()
+                .WithMessage("La causa del rechazo no es válida.")
+                .Must((comando, causa) => causa != CausaRechazoEvidenciaInbound.Incompleto || comando.Lote is null)
+                .WithMessage("No se puede marcar como incompleto en lote.");
             RuleFor(c => c.Rechazo!.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
                 .MaximumLength(VeredictoInbound.LongitudMaximaMotivoRechazo);
         });
@@ -181,6 +184,8 @@ public partial class RegistrarVeredictoInboundCommandHandler(
 
         if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento))
             return Result.Fallo<OriginalPreparado>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        if (request.Rechazo is null && original.FechaEmision > DiaDeNegocio.Hoy(reloj))
+            return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.EmisionFutura);
 
         // El veredicto no guarda la conclusión de aptitud: un certificado de solo conclusión sigue sin veredicto previo.
         if (tipo.SoloConclusionAptitud || original.SoloConclusionAptitud)
@@ -396,6 +401,7 @@ public class MaterializarVeredictosInboundCommandHandler(
     IVeredictoInboundRepository veredictos,
     IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>> registrar,
     IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj,
     ILogger<MaterializarVeredictosInboundCommandHandler> logger)
     : IRequestHandler<MaterializarVeredictosInboundCommand, Result<int>>
@@ -426,8 +432,6 @@ public class MaterializarVeredictosInboundCommandHandler(
         var limite = reloj.GetUtcNow().UtcDateTime;
         var candidatos = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
-                // Durante el relevo, dejar Incompleto pendiente para que lo materialice B-22b.
-                && v.CausaRechazo != CausaRechazoEvidenciaInbound.Incompleto
                 && legibles.Any(c => c.Id == v.ContratoAccesoId))
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 
@@ -472,6 +476,7 @@ public class MaterializarVeredictosInboundCommandHandler(
     // otro Gestor CAE con el contrato en su cartera.
     private static bool EsDefinitivo(Error error, bool deQuienLlama) =>
         error == EvidenciaInboundErrores.YaRegistrada
+        || error == VeredictoInboundErrores.NoAplicable
         || error == VeredictoInboundErrores.OriginalCambiado
         || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
         || error == EvidenciaInboundErrores.TipoNoEncontrado
@@ -489,7 +494,16 @@ public class MaterializarVeredictosInboundCommandHandler(
             return;
 
         veredicto.Descartar(ahora);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.EsTerminal(excepcion))
+        {
+            // Sin token de versión, el disparador detecta que otra lectura ya cerró este veredicto.
+            descarteCambios.DescartarCambiosPendientes();
+            return;
+        }
         logger.LogWarning("Veredicto Inbound {VeredictoId} descartado sin efectos: {Motivo}.", veredictoId, motivo.Codigo);
     }
 }

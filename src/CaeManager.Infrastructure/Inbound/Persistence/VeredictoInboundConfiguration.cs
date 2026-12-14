@@ -25,7 +25,7 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             // Con IS NOT NULL explícito: una causa NULL dejaría el IN en UNKNOWN, que un CHECK acepta. El motivo exige algún carácter
             // que no sea espacio en blanco (también tabuladores, saltos y los espacios Unicode que string.IsNullOrWhiteSpace
             // descarta y que [:space:] no cubre con todos los ctype), no solo un btrim de espacios.
-            // El CHECK incluye Incompleto como causa de rechazo. La aplicación mantiene su escritura cerrada durante B-22a.
+            // El dominio impide Incompleto en lote. Este CHECK admite la causa sin comprobar la vía.
             t.HasCheckConstraint(
                 "CK_VeredictosInbound_Rechazo",
                 "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) " +

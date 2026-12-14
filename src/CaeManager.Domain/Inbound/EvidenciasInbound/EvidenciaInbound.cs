@@ -30,7 +30,8 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// </para>
 ///
 /// <para>
-/// <b>Estado.</b> Nace Aceptada. <see cref="Rechazar"/> la deja Rechazada con causa y motivo obligatorios.
+/// <b>Estado.</b> Nace Aceptada salvo al materializar un rechazo previo. <see cref="Rechazar"/> permite el
+/// rechazo posterior con causa y motivo obligatorios, salvo la causa Incompleto.
 /// <see cref="Validar"/> la devuelve a Aceptada. Revocar la autorización no toca la evidencia.
 /// </para>
 /// </summary>
@@ -96,6 +97,7 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     /// Registra lo validado. <paramref name="soloConclusionAptitud"/> exige <paramref name="conclusion"/> y prohíbe
     /// <paramref name="archivo"/>; lo contrario exige el archivo y prohíbe la conclusión. Una evidencia médica de un
     /// Trabajador exige además su documento de identidad: el reconocimiento médico solo lleva conclusión, nombre y NIE.
+    /// Si se aporta el veredicto previo, se materializa en esta misma operación.
     /// </summary>
     public static EvidenciaInbound Registrar(
         Procedencia procedencia,
@@ -107,7 +109,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         ConclusionAptitud? conclusion,
         ArchivoCopiado? archivo,
         Guid validadaPorUsuarioId,
-        DateTime validadaEnUtc)
+        DateTime validadaEnUtc,
+        VeredictoInbound? veredictoPrevio = null)
     {
         ArgumentNullException.ThrowIfNull(procedencia);
         ArgumentNullException.ThrowIfNull(sujeto);
@@ -153,7 +156,7 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
                 throw new ArgumentException("La huella debe ser un SHA-256 en hexadecimal minúsculo.", nameof(archivo));
         }
 
-        return new EvidenciaInbound
+        var evidencia = new EvidenciaInbound
         {
             ContratoAccesoId = procedencia.ContratoAccesoId,
             TenantOrigenId = procedencia.TenantOrigenId,
@@ -173,6 +176,23 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             ValidadaEnUtc = validadaEnUtc,
             Estado = EstadoEvidenciaInbound.Aceptada,
         };
+
+        if (veredictoPrevio is not null)
+        {
+            if (soloConclusionAptitud || veredictoPrevio.ContratoAccesoId != procedencia.ContratoAccesoId
+                || veredictoPrevio.DocumentoOrigenId != procedencia.DocumentoOrigenId
+                || veredictoPrevio.TenantOrigenId != procedencia.TenantOrigenId
+                || veredictoPrevio.TipoDocumentoId != tipoDocumentoId || veredictoPrevio.RegistradoPorUsuarioId != validadaPorUsuarioId
+                || veredictoPrevio.HuellaOriginalSha256 != archivo?.HuellaSha256
+                || veredictoPrevio.FechaEmisionVista != fechaEmision || veredictoPrevio.FechaVencimientoVista != fechaVencimiento)
+                throw new InvalidOperationException("La evidencia no corresponde al veredicto previo.");
+
+            if (veredictoPrevio.Tipo == TipoVeredictoInbound.Rechazado)
+                evidencia.AplicarRechazo(veredictoPrevio.CausaRechazo!.Value, veredictoPrevio.MotivoRechazo!, validadaPorUsuarioId, validadaEnUtc);
+            veredictoPrevio.Materializar(evidencia.Id, validadaEnUtc);
+        }
+
+        return evidencia;
     }
 
     /// <summary>
@@ -181,7 +201,14 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     /// </summary>
     public void Rechazar(CausaRechazoEvidenciaInbound causa, string motivoLiteral, Guid usuarioId, DateTime momentoUtc)
     {
-        if (!Enum.IsDefined(causa) || causa == CausaRechazoEvidenciaInbound.Incompleto)
+        if (causa == CausaRechazoEvidenciaInbound.Incompleto)
+            throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
+        AplicarRechazo(causa, motivoLiteral, usuarioId, momentoUtc);
+    }
+
+    private void AplicarRechazo(CausaRechazoEvidenciaInbound causa, string motivoLiteral, Guid usuarioId, DateTime momentoUtc)
+    {
+        if (!Enum.IsDefined(causa))
             throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
         if (string.IsNullOrWhiteSpace(motivoLiteral))
             throw new ArgumentException("El motivo del rechazo es obligatorio.", nameof(motivoLiteral));

@@ -2519,7 +2519,7 @@ jobs:
       # listeners duplicados y con el último lote enviado antes de desenganchar.
       # bUnit simula este módulo, así que solo aquí se ejecuta de verdad.
       - name: trazaSoporte.js (node --test)
-        run: node --test tests/CaeManager.Web.Tests/js/trazaSoporte.test.mjs
+        run: node --test tests/CaeManager.Web.Tests/js/trazaSoporte.test.mjs tests/CaeManager.Web.Tests/js/atajos-validacion-inbound.test.mjs
 
       - name: actividad-sesion.js (node --test)
         run: node --test tests/CaeManager.Web.Tests/js/actividadSesion.test.mjs
