@@ -254,6 +254,13 @@ public class CaducidadesInboundBajoRuntimeTests
     [Fact]
     public async Task La_pasada_de_ayer_incluye_el_ultimo_dia_del_contrato_y_rechaza_dias_fuera_del_margen()
     {
+        // Si cambió el día de Madrid, «ayer» pasó a ser anteayer. Repetir con una base y una siembra nuevas.
+        if (!await ComprobarMargenDeMadridAsync())
+            (await ComprobarMargenDeMadridAsync()).Should().BeTrue("el segundo intento debe transcurrir en un solo día de Madrid");
+    }
+
+    private async Task<bool> ComprobarMargenDeMadridAsync()
+    {
         var empresa = new Empresa("Montajes", "B10380194");
         var trabajador = Trabajador.DeEmpresa(empresa.Id, "Pilar", "Gil", "12345678Z");
         await using var arnes = await CrearArnesAsync(trabajadorDeX: trabajador.Id);
@@ -264,17 +271,21 @@ public class CaducidadesInboundBajoRuntimeTests
         await datos.ContratosAcceso.ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaFin, ayer));
         _reloj.Avanzar(TimeSpan.FromDays(-1));
         var pasada = await Servicio(arnes).ProcesarAsync(default);
-        pasada[_tenantX.Id].Caducados.Should().Be(2, "ayer contaban la Empresa y el Trabajador");
 
         await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(arnes.CadenaPropietario));
         await runtime.OpenAsync();
         var firmado = new ContextoSesionRls(_tenantX.Id, null, null, OrigenContextoRls.Ambito);
-        (await ConsultarAsync(runtime, _evidenciaX, firmado, dia: Hoy)).Should().BeFalse();
-        foreach (var dia in new[] { Hoy.AddDays(-2), Hoy.AddDays(1) })
-        {
-            var error = await Assert.ThrowsAsync<PostgresException>(() => ConsultarAsync(runtime, _evidenciaX, firmado, dia: dia));
-            error.SqlState.Should().Be(PostgresErrorCodes.InvalidParameterValue);
-        }
+        var vigenteHoy = await ConsultarAsync(runtime, _evidenciaX, firmado, dia: Hoy);
+        var anteayer = await Assert.ThrowsAsync<PostgresException>(() => ConsultarAsync(runtime, _evidenciaX, firmado, dia: Hoy.AddDays(-2)));
+        var manana = await Record.ExceptionAsync(() => ConsultarAsync(runtime, _evidenciaX, firmado, dia: Hoy.AddDays(1)));
+        if (await HoyEnMadridAsync(datos) != Hoy)
+            return false;
+
+        pasada[_tenantX.Id].Caducados.Should().Be(2, "ayer contaban la Empresa y el Trabajador");
+        vigenteHoy.Should().BeFalse();
+        anteayer.SqlState.Should().Be(PostgresErrorCodes.InvalidParameterValue);
+        manana.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.InvalidParameterValue);
+        return true;
     }
 
     [Fact]
@@ -685,6 +696,36 @@ public class CaducidadesInboundBajoRuntimeTests
         (await servicio.ProcesarAsync(default)).Keys.Should().BeEquivalentTo([_tec.Id]);
     }
 
+    [Fact]
+    public async Task Recontratar_Inbound_con_C1_activa_y_sin_avisos_internos_recupera_al_Trabajador_sin_duplicar_la_Empresa()
+    {
+        var empresa = new Empresa("Montajes", "B10380194");
+        var trabajador = Trabajador.DeEmpresa(empresa.Id, "Pilar", "Gil", "12345678Z");
+        await using var arnes = await CrearArnesAsync(trabajadorDeX: trabajador.Id);
+        await AsignarAsync(arnes, trabajador, empresa);
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(arnes.CadenaPropietario, _tec.Id)).Should().Be(1);
+        await using var datos = DatosDePrueba(arnes, _tenantX.Id);
+        // La confirmación usa el instante real de PostgreSQL, que puede ir por detrás del reloj de la prueba.
+        var inicioDeHoy = DiaDeNegocio.InicioEnUtc(Hoy);
+        (await datos.ProductosContratados.SingleAsync()).Finalizar(inicioDeHoy, inicioDeHoy);
+        await datos.SaveChangesAsync();
+        using var servicio = Servicio(arnes);
+
+        (await servicio.ProcesarAsync(default))[_tenantX.Id].Should().Be(new ResultadoEmisionCaducidades(false, 1, 1, 0));
+        _reloj.Avanzar(TimeSpan.FromMinutes(30));
+        datos.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorPrueba",
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, inicioDeHoy, _reloj.GetUtcNow().UtcDateTime));
+        await datos.SaveChangesAsync();
+
+        _reloj.Avanzar(TimeSpan.FromMinutes(29));
+        (await servicio.ProcesarAsync(default)).Should().NotContainKey(_tenantX.Id);
+        _reloj.Avanzar(TimeSpan.FromMinutes(1));
+        (await servicio.ProcesarAsync(default))[_tenantX.Id].Should().Be(new ResultadoEmisionCaducidades(false, 1, 0, 2));
+        (await servicio.ProcesarAsync(default)).Should().NotContainKey(_tenantX.Id);
+        (await EventosAsync(arnes, _tenantX.Id)).Should().HaveCount(3)
+            .And.ContainSingle(e => e.Payload.Contains(trabajador.Id.ToString()));
+    }
+
     private sealed class CanalSinEntregas : ICanalAvisosInternosInbound
     {
         public Task<bool> EntregarAsync(Guid entregaId, Guid usuarioId, CanalAvisoInbound canal, string? correo,
@@ -716,6 +757,11 @@ public class CaducidadesInboundBajoRuntimeTests
         new(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, _reloj,
             NullLogger<CaducidadesInboundHostedService>.Instance);
 
+    private static Task<DateOnly> HoyEnMadridAsync(CaeManagerDbContext datos) =>
+        datos.Database.SqlQueryRaw<DateOnly>("""
+            SELECT (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value"
+            """).SingleAsync();
+
     private async Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool conDocumentoQueVenceHoy = false,
         Action<IServiceCollection>? configurar = null, int requisitosExtraDeX = 0, Guid? trabajadorDeX = null)
     {
@@ -740,9 +786,7 @@ public class CaducidadesInboundBajoRuntimeTests
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario).Options;
         await using (var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental()))
         {
-            Hoy = await propietario.Database.SqlQueryRaw<DateOnly>("""
-                SELECT (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value"
-                """).SingleAsync();
+            Hoy = await HoyEnMadridAsync(propietario);
             _reloj.Ahora = Ahora;
             propietario.Tenants.AddRange(_tenantX, _tenantY, _tenantZ, _tec);
             await propietario.SaveChangesAsync();

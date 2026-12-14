@@ -116,6 +116,54 @@ public class CaducidadesInboundHostedServiceTests
     }
 
     [Fact]
+    public Task Con_C1_activa_y_sin_avisos_internos_la_linea_vencida_se_reconsulta_a_la_hora_y_solo_la_vigente_cierra_el_dia() =>
+        ComprobarRecontratacionAsync(recontratarDuranteEmision: false);
+
+    [Fact]
+    public Task Recontratar_la_linea_durante_la_emision_no_cierra_el_dia_y_se_reintenta_a_la_hora() =>
+        ComprobarRecontratacionAsync(recontratarDuranteEmision: true);
+
+    private static async Task ComprobarRecontratacionAsync(bool recontratarDuranteEmision)
+    {
+        var reloj = new RelojManual(Utc(2026, 12, 5, 10, 0));
+        var tenant = new Tenant("Tenant TCE de prueba");
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = [tenant];
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Guid.NewGuid(), ahora);
+        var datos = new DatosDeCaducidades(configuracion);
+        var contratos = DispatchProxy.Create<IContratosAccesoQueryContext, ContratosVacios>();
+        var lineas = LineaVigente(tenant.Id, reloj);
+        lineas.ProductosContratados.Single().Finalizar(ahora, ahora);
+        if (recontratarDuranteEmision)
+            datos.AlEmitir = () => lineas = LineaVigente(tenant.Id, reloj);
+        var consultas = 0;
+        using var servicios = new ServiceCollection().AddSingleton(contexto)
+            .AddScoped<ILineaInboundQueryContext>(_ =>
+            {
+                consultas++;
+                return lineas;
+            })
+            .AddSingleton(new EmisorCaducidadesInbound(datos, contratos, datos, null!, null!, null!, null!, null!))
+            .BuildServiceProvider();
+        using var servicio = new CaducidadesInboundHostedService(servicios.GetRequiredService<IServiceScopeFactory>(),
+            eleccionLider: null!, reloj, new RegistroDeErrores());
+
+        (await servicio.ProcesarAsync(default))[tenant.Id].CadenaApagada.Should().BeFalse();
+        datos.AlEmitir = null;
+        reloj.Avanzar(TimeSpan.FromMinutes(59));
+        if (!recontratarDuranteEmision)
+            lineas = LineaVigente(tenant.Id, reloj);
+        (await servicio.ProcesarAsync(default)).Should().BeEmpty();
+        consultas.Should().Be(1);
+        reloj.Avanzar(TimeSpan.FromMinutes(1));
+        (await servicio.ProcesarAsync(default))[tenant.Id].CadenaApagada.Should().BeFalse();
+        (await servicio.ProcesarAsync(default)).Should().BeEmpty();
+        consultas.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Un_Tenant_que_falla_espera_5_10_y_20_minutos_antes_de_reintentarse()
     {
         // El emisor no está registrado en este proveedor: resolverlo falla, que es el fallo del Tenant que se quiere observar.
@@ -330,8 +378,12 @@ public class CaducidadesInboundHostedServiceTests
         public IQueryable<CambioConfiguracionInbound> CambiosConfiguracionInbound => throw new NotSupportedException();
         public IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound =>
             throw new NotSupportedException();
-        public ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia) =>
-            (_, _) => Task.FromResult(Array.Empty<Guid>());
+        public Action? AlEmitir { get; set; }
+        public ConfirmarLoteCaducidades EvidenciasDeTrabajadoresParaCaducidades(DateOnly dia)
+        {
+            AlEmitir?.Invoke();
+            return (_, _) => Task.FromResult(Array.Empty<Guid>());
+        }
     }
 
     private static LineasInbound LineaVigente(Guid tenantId, TimeProvider reloj)

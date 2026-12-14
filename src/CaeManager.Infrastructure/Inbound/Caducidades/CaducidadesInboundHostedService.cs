@@ -70,7 +70,7 @@ public sealed class CaducidadesInboundHostedService(
     private readonly EsperaCentrosAvisos _esperaCentros = new();
     private Guid? _ultimoTenantDeAvisos;
 
-    // Solo una pasada correcta con C-1 encendida cierra el día. La ausencia de línea puede cambiar ese mismo día.
+    // Solo una pasada correcta con C-1 encendida y línea Inbound vigente cierra el día.
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
     private readonly Dictionary<Guid, DateTimeOffset> _sinLineaHasta = [];
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaDeRecalculoPublicado = [];
@@ -210,16 +210,17 @@ public sealed class CaducidadesInboundHostedService(
             try
             {
                 using var ambito = ambitoFactory.CreateScope();
+                var emisor = ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>();
                 var reconsultarLinea = _sinLineaHasta.ContainsKey(tenantId);
-                if (reconsultarLinea && !await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken))
+                // Una recontratación durante la emisión no debe cerrar el día sin los hechos de Trabajadores.
+                var lineaVigente = await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken);
+                if (reconsultarLinea && !lineaVigente)
                     return;
 
-                var resultado = await ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>()
-                    .EmitirAsync(hoy, stoppingToken);
-                if (!resultado.CadenaApagada)
+                // La primera pasada emite los hechos de Empresa incluso sin línea.
+                var resultado = await emisor.EmitirAsync(hoy, stoppingToken);
+                if (!resultado.CadenaApagada && lineaVigente)
                     _ultimoDiaHecho[tenantId] = hoy;
-                else if (!reconsultarLinea)
-                    await ComprobarLineaAsync(ambito.ServiceProvider, tenantId, stoppingToken);
                 resultados[tenantId] = resultado;
                 _fallos.Remove(tenantId);
                 if (resultado.Caducados + resultado.PorVencer > 0)
