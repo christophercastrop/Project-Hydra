@@ -138,7 +138,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
     /// <summary>
     /// R4-01: la lectura dice qué acepta el Command. Una credencial Emitida que sostiene otra Asignación de Cartera no ofrece ni
-    /// regenerar ni revocar (sin menú y sin «Emitir credencial»); si solo cabe revocar, el menú solo lleva revocar.
+    /// regenerar ni revocar (sin menú y sin «Emitir credencial»). Sin aviso de reemisión ni validación pendiente, si solo cabe revocar, el menú solo lleva revocar.
     /// </summary>
     [Fact]
     public async Task El_menu_de_la_fila_solo_ofrece_las_acciones_que_la_lectura_permite()
@@ -554,15 +554,20 @@ public class PanelCredencialesContratoTests : BunitContext
         var cut = Panel();
         FilaDe(cut, Ivan).TextContent.Should().Contain("validar una evidencia").And.NotContain("asignación");
         FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
-        const string aviso = "La credencial de acceso ya no permite entrar. Emite otra o revócala.";
+        const string aviso = "La credencial de acceso ya no permite entrar. Revócala o regenérala.";
         // Sin ficha vigente se muestra el mismo aviso, sin pedir una validación que no permitiría regenerar.
         FilaDe(cut, Jorge).TextContent.Should().Contain(aviso).And.NotContain("documento").And.NotContain("baja");
-        var sara = FilaDe(cut, Sara);
-        sara.TextContent.Should().Contain(aviso).And.Contain("documento de identidad actual del Trabajador");
-        await sara.QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
-        var acciones = cut.FindAll("[role=menuitem]");
-        acciones.Single(i => i.TextContent.Contains("Regenerar")).HasAttribute("disabled").Should().BeTrue();
-        acciones.Single(i => i.TextContent.Contains("Revocar")).HasAttribute("disabled").Should().BeFalse();
+        FilaDe(cut, Sara).TextContent.Should().Contain(aviso).And.Contain("documento de identidad actual del Trabajador");
+
+        foreach (var trabajador in new[] { Sara, Jorge })
+        {
+            var boton = FilaDe(cut, trabajador).QuerySelector("button[aria-haspopup=menu]")!;
+            await boton.ClickAsync(new MouseEventArgs());
+            var acciones = cut.FindAll("[role=menuitem]");
+            acciones.Single(i => i.TextContent.Contains("Regenerar")).HasAttribute("disabled").Should().BeTrue();
+            acciones.Single(i => i.TextContent.Contains("Revocar")).HasAttribute("disabled").Should().BeFalse();
+            await boton.ClickAsync(new MouseEventArgs());
+        }
     }
 
     [Theory]

@@ -568,7 +568,7 @@
     <value>Enseña el requisito que bloquea o vence, nunca su motivo.</value>
   </data>
   <data name="AptosRequiereReemision" xml:space="preserve">
-    <value>La credencial de acceso ya no permite entrar. Emite otra o revócala.</value>
+    <value>La credencial de acceso ya no permite entrar. Revócala o regenérala.</value>
   </data>
   <data name="AptosSinDocumento" xml:space="preserve">
     <value>Sin documento validado</value>
@@ -1135,7 +1135,7 @@
     <value>Comprueba que la asignación del Trabajador esté confirmada y que el contrato y el Centro de Trabajo sigan vigentes.</value>
   </data>
   <data name="CredRequiereReemision" xml:space="preserve">
-    <value>La credencial de acceso ya no permite entrar. Emite otra o revócala.</value>
+    <value>La credencial de acceso ya no permite entrar. Revócala o regenérala.</value>
   </data>
   <data name="CredFaltaValidarDocumento" xml:space="preserve">
     <value>Primero hay que validar una evidencia con el documento de identidad actual del Trabajador.</value>
