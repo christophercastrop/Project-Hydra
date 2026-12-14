@@ -110,9 +110,13 @@ internal sealed class ComprobadorCredencialEnCentro(
         string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken, bool? centroDeBaja = null) =>
         ComprobarAsync(token, centroId, completa, hoy, paraSalida: true, cancellationToken, centroDeBaja);
 
+    internal Task<CredencialComprobada?> ComprobarParaEntradaAsync(
+        string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken) =>
+        ComprobarAsync(token, centroId, completa, hoy, paraSalida: false, cancellationToken, registrarEntrada: true);
+
     private async Task<CredencialComprobada?> ComprobarAsync(
         string? token, Guid centroId, bool completa, DateOnly hoy, bool paraSalida, CancellationToken cancellationToken,
-        bool? centroDeBaja = null)
+        bool? centroDeBaja = null, bool registrarEntrada = false)
     {
         var verificada = Verificar(token);
         if (verificada is null)
@@ -156,13 +160,13 @@ internal sealed class ComprobadorCredencialEnCentro(
 
         // En la consulta sin cerrojo, una regeneración durante el cotejo podría haber acreditado
         // otra serie. Para la entrada el registro ya mantiene el bloqueo de la credencial.
-        if (paraSalida)
+        if (!registrarEntrada)
         {
             var actual = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
             if (actual is null)
                 return null;
             if (actual.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, actual.Serie))
-                return new CredencialComprobada(actual, fechaMaxima, null, null, SoloSalida: true);
+                return paraSalida ? new CredencialComprobada(actual, fechaMaxima, null, null, SoloSalida: true) : null;
         }
         else if (aptitud is { RequiereReemision: false } && aptitud.Dto.Estado != EstadoAptitudInbound.NoApto)
         {

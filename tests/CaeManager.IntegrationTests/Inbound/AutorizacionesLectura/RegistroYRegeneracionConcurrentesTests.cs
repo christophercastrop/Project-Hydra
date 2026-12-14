@@ -45,7 +45,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await registros.CoincideIdentidadDeSalidaAsync(entrada.Id, nueva.Id, nueva.Serie, false, default)).Should().BeTrue();
         (await registros.CoincideIdentidadDeSalidaAsync(Guid.NewGuid(), nueva.Id, nueva.Serie, false, default)).Should().BeFalse();
         (await registros.CoincideIdentidadDeSalidaAsync(entrada.Id, nueva.Id, original.Serie, false, default)).Should().BeFalse();
-        await using var otro = Contexto(_contratista.Id);
+        await using var otro = Contexto(_contratista.Id, _usuarioContratista);
         (await new RegistroAccesoRepository(otro).CoincideIdentidadDeSalidaAsync(
             entrada.Id, nueva.Id, nueva.Serie, false, default)).Should().BeFalse();
 

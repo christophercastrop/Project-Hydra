@@ -266,7 +266,7 @@ internal sealed class RegistradorAcceso(
         // Solo la salida admite la credencial que no vale para entrar, y solo sobre la entrada abierta de esa credencial (abajo).
         var comprobacion = tipo == TipoRegistroAcceso.Salida
             ? comprobador.ComprobarParaSalidaAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken)
-            : comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken);
+            : comprobador.ComprobarParaEntradaAsync(solicitud.Token, solicitud.CentroId, completa, hoy, cancellationToken);
         // El mismo token da la misma credencial; si su sujeto no fuera el serializado, falla cerrado.
         if (await comprobacion is not { } comprobada
             || comprobada.Credencial.TenantId != delToken.TenantId
