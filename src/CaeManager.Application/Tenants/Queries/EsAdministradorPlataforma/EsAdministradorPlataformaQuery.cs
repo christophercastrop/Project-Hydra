@@ -9,10 +9,8 @@ namespace CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
 
 /// <summary>
 /// Expone al Web si el usuario actual tiene una concesión <b>global</b> de
-/// <c>AdminPlataforma</c> vigente — mismo criterio de autorización que
-/// <c>CrearClienteDeleganteCommand</c>, que es lo que decide si
-/// Delegaciones.razor muestra el botón "Nueva delegación"
-/// (v1 de ADR-004 § 12.2: solo administrador de plataforma).
+/// <c>AdminPlataforma</c> vigente. Las altas comprueban además que el Tenant activo
+/// sea el Tenant de origen de la cuenta y rechazan la Sesión Privilegiada.
 ///
 /// <para>
 /// Hasta A3 el criterio era pertenecer al tenant marcado como plataforma, y
@@ -50,12 +48,7 @@ public class EsAdministradorPlataformaQueryHandler(IAutorizacionAdminPlataforma 
 
     private async Task<bool> CalcularAsync(CancellationToken cancellationToken)
     {
-        // EXACTAMENTE el mismo predicado que CrearClienteDeleganteCommand. Si
-        // divergieran, el botón diría una cosa y el comando otra: o aparece para
-        // quien no puede usarlo, o se esconde a quien sí.
-        //
-        // Es UX, no enforcement. La seguridad vive en el comando; que alguien
-        // vea la ruta y el comando la rechace no es una vulnerabilidad.
+        // La consulta solo informa de la capacidad global. Cada alta revalida la capacidad y el contexto.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null) return false;
 

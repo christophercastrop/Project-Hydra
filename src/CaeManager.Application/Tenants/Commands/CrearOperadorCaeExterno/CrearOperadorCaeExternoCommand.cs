@@ -31,7 +31,7 @@ namespace CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
 /// comando (mismo precedente, ADR-004 § 12.2 P0-7, "solo Administrador de
 /// plataforma en v1"): <see cref="IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync"/>,
 /// nunca <c>PuedeSobreTenantAsync</c>, porque el tenant objetivo todavía no
-/// existe.
+/// existe. Ambas altas requieren que el Tenant activo sea el Tenant de origen de la cuenta.
 ///
 /// <para>
 /// <b>Primer Administrador, en el mismo acto</b> (decisión del propietario,
@@ -103,6 +103,7 @@ public class CrearOperadorCaeExternoCommandHandler(
     IParametroSistemaRepository parametroSistemaRepositorio,
     IAutorizacionAdminPlataforma autorizacion,
     ICurrentUserService currentUserService,
+    ITenantActual tenantActual,
     IAsignacionesOperativasWriter asignacionesWriter,
     IUnitOfWork unitOfWork,
     IAltaEmpresaPropiaDeTenant altaEmpresa,
@@ -147,6 +148,9 @@ public class CrearOperadorCaeExternoCommandHandler(
             return Result.Fallo<OperadorCaeExternoCreado>(Error.Crear(
                 "OperadorCaeExterno.SinPermiso", "Solo la administración de plataforma puede dar de alta un Operador CAE externo."));
 
+        if (!ContextoAltaTenant.EsDeOrigen(await currentUserService.ObtenerTenantOrigenIdAsync(), tenantActual))
+            return Result.Fallo<OperadorCaeExternoCreado>(ContextoAltaTenant.FueraDeOrigen);
+
         // El validador ya lo exige; se repite porque sin primer Administrador el
         // Tenant nacería sin nadie que pueda entrar, y este handler no lo da por
         // bueno aunque alguien lo invoque sin pasar por la tubería de validación.
@@ -187,6 +191,9 @@ public class CrearOperadorCaeExternoCommandHandler(
         if (!await autorizacion.PuedeGlobalmenteAsync(usuarioId.Value, cancellationToken))
             return Result.Fallo<TenantPropietarioCreado>(Error.Crear(
                 "TenantPropietario.SinPermiso", "Solo la administración de plataforma puede dar de alta una organización."));
+
+        if (!ContextoAltaTenant.EsDeOrigen(await currentUserService.ObtenerTenantOrigenIdAsync(), tenantActual))
+            return Result.Fallo<TenantPropietarioCreado>(ContextoAltaTenant.FueraDeOrigen);
 
         if (!CifPropietarioTenant.EsValido(request.Cif))
             return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.CifNoValido);

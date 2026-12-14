@@ -30,13 +30,14 @@ namespace CaeManager.IntegrationTests.Tenants;
 public class CrearTenantPropietarioDeOperadorCaeExternoTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
-    private readonly ITenantActual _tenantActual = new TenantActualDesdeAmbitoExplicito();
+    private readonly TenantActualDeAlta _tenantActual = new();
     private Guid _actorReal = Guid.Empty;
 
     public async Task InitializeAsync()
     {
         await using var dbContext = CrearContexto();
         await dbContext.Database.MigrateAsync();
+        _tenantActual.TenantDeSesion = (await dbContext.Tenants.SingleAsync(t => t.EsPlataforma)).Id;
     }
 
     public async Task DisposeAsync() =>
@@ -87,8 +88,9 @@ public class CrearTenantPropietarioDeOperadorCaeExternoTests : IAsyncLifetime
             new DelegacionTenantRepository(contexto),
             new ParametroSistemaRepository(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
-            new CurrentUserServiceFalso(usuarioId),
-            new AsignacionesOperativasWriter(contexto, _tenantActual, new CurrentUserServiceFalso(usuarioId)),
+            new CurrentUserServiceFalso(usuarioId, _tenantActual.TenantDeSesion),
+            _tenantActual,
+            new AsignacionesOperativasWriter(contexto, _tenantActual, new CurrentUserServiceFalso(usuarioId, _tenantActual.TenantDeSesion)),
             unitOfWork,
             new CaeManager.Infrastructure.Persistence.Repositories.EncargoAdministracionRepository(contexto),
             new TransaccionDeComando(contexto), new AsignacionAutomaticaInerte(), OutboundTenantTecAbierto.Instancia);
@@ -453,12 +455,12 @@ public class CrearTenantPropietarioDeOperadorCaeExternoTests : IAsyncLifetime
         }
     }
 
-    private sealed class CurrentUserServiceFalso(Guid? usuarioId) : ICurrentUserService
+    private sealed class CurrentUserServiceFalso(Guid? usuarioId, Guid? origenId = null) : ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult(usuarioId);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
-        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult(origenId);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
@@ -466,10 +468,5 @@ public class CrearTenantPropietarioDeOperadorCaeExternoTests : IAsyncLifetime
     {
         public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(ActorAuditoria.Normal(actorReal()));
         public ActorAuditoria? ObtenerSiYaEstaResuelto() => ActorAuditoria.Normal(actorReal());
-    }
-
-    private sealed class TenantActualDesdeAmbitoExplicito : ITenantActual
-    {
-        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
     }
 }

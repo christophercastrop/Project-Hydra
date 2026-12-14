@@ -120,6 +120,7 @@ public class AltaTenantPropietarioTests : BunitContext
     }
 
     [Theory]
+    [InlineData("AltaTenant.FueraDeOrigen", "Vuelve a tu organización", "equipo técnico")]
     [InlineData("TenantPropietario.PrimerAdministradorNoCreado", "Revisa el correo", "equipo técnico")]
     [InlineData("TenantPropietario.FalloTecnico", "Avisa al equipo técnico", "Revisa el correo")]
     public async Task El_rechazo_solo_sugiere_revisar_el_correo_si_es_la_causa(string codigo, string aviso, string descartado)

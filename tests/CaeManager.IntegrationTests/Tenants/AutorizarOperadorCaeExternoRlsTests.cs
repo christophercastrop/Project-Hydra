@@ -109,6 +109,7 @@ public class AutorizarOperadorCaeExternoRlsTests : IAsyncLifetime
             new TenantRepository(contexto), new DelegacionTenantRepository(contexto),
             new AsignacionOperadorDelegadoRepository(contexto), new ParametroSistemaRepository(contexto),
             new CaeManager.Infrastructure.Plataforma.AutorizacionAdminPlataformaPorConcesion(contexto), usuario,
+            servicios.GetRequiredService<ITenantActual>(),
             new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuario), contexto, new TransaccionDeComando(contexto), OutboundTenantTecAbierto.Instancia);
 
         var resultado = await handler.Handle(
@@ -486,6 +487,7 @@ public class AutorizarOperadorCaeExternoRlsTests : IAsyncLifetime
             new TenantRepository(contexto), new DelegacionTenantRepository(contexto),
             new AsignacionOperadorDelegadoRepository(contexto), new ParametroSistemaRepository(contexto),
             new CaeManager.Infrastructure.Plataforma.AutorizacionAdminPlataformaPorConcesion(contexto), usuario,
+            servicios.GetRequiredService<ITenantActual>(),
             new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuario),
             guardados, new TransaccionDeComando(contexto), OutboundTenantTecAbierto.Instancia);
         var nombre = $"Alta fallida {Guid.NewGuid():N}";

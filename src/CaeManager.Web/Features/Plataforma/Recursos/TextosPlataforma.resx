@@ -334,6 +334,9 @@
   <data name="AltaDatosInvalidos" xml:space="preserve">
     <value>No se ha creado nada. Revisa los nombres y el correo electrónico.</value>
   </data>
+  <data name="AltaFueraDeOrigen" xml:space="preserve">
+    <value>No se ha creado nada. Vuelve a tu organización para completar el alta.</value>
+  </data>
   <data name="AltaRechazada" xml:space="preserve">
     <value>No se ha creado nada. Comprueba los permisos de tu sesión.</value>
   </data>

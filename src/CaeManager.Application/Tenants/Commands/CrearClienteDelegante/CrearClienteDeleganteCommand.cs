@@ -14,24 +14,12 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Tenants.Commands.CrearClienteDelegante;
 
 /// <summary>
-/// Alta de un Cliente Delegante nuevo con su Delegated Workspace ya
-/// operativo — cierra ADR-004 § 12.2 con la decisión mínima que el propio
-/// hallazgo P0-7 de Project-Hydra-Negocio/MATURITY_REVIEW.md dejaba abierta como
-/// aceptable: "solo Administrador de plataforma en v1". Sin este Command no
-/// había ningún camino de producto para aprovisionar el segmento consultora
-/// — <c>CrearDelegacionTenantCommand</c>/<c>CrearAsignacionOperadorDelegadoCommand</c>
-/// ya existían pero entonces solo los despachaba <c>DelegacionDemoSeeder</c>. Desde el
-/// incremento 1b, <c>CrearDelegacionTenantCommand</c> lo despacha también
-/// <c>/delegaciones</c>, cuando el Administrador de un Tenant propietario que ya existe
-/// autoriza a un Operador CAE externo; este comando sigue siendo el único camino para
-/// el caso en que el Tenant propietario todavía no existe.
+/// Alta de un Tenant propietario que delega en el Operador CAE externo de origen
+/// de la cuenta. Exige administración global vigente y que el Tenant activo
+/// coincida con el Tenant de origen (ADR-004 § 12.2).
 ///
-/// Une en una sola operación lo que el seeder de demo hace en varios pasos:
-/// aprovisiona el Tenant, lo une a la Consultora (el tenant de origen de
-/// quien ejecuta esto) con una <see cref="DelegacionTenant"/> activa, y dado
-/// que una delegación sin ningún Operador Delegado sería inservible, asigna
-/// aquí mismo a quien la crea. Quién más puede iniciarla (¿el propio Cliente
-/// Delegante?) sigue abierto — ver ADR-004 § 12.2.
+/// Crea una <see cref="DelegacionTenant"/> activa y asigna a quien la crea
+/// como Gestor CAE del Operador CAE externo en la misma operación.
 ///
 /// A propósito NO copia el catálogo de <c>TipoDocumento</c> del tenant #1
 /// (a diferencia de <c>DelegacionDemoSeeder</c>): ese catálogo de 40+ tipos
@@ -60,6 +48,7 @@ public class CrearClienteDeleganteCommandHandler(
     IParametroSistemaRepository parametroSistemaRepositorio,
     IAutorizacionAdminPlataforma autorizacion,
     ICurrentUserService currentUserService,
+    ITenantActual tenantActual,
     IAsignacionesOperativasWriter asignacionesWriter,
     IUnitOfWork unitOfWork, ITransaccionDeComando transaccion,
     IOutboundCerradoTenantTec outboundCerrado)
@@ -111,10 +100,12 @@ public class CrearClienteDeleganteCommandHandler(
             return Result.Fallo<Guid>(Error.Crear(
                 "ClienteDelegante.SinTenantDeOrigen", "No pudimos determinar desde qué organización operas."));
 
+        if (!ContextoAltaTenant.EsDeOrigen(tenantOrigenId, tenantActual))
+            return Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
+
         // D3 (EP-4: sin línea Outbound, el Tenant TEC participante no es Operador CAE de nadie). El Tenant cliente nace sin
         // el marcador; el Operador CAE es el Tenant de origen de quien ejecuta, y si Outbound está cerrado para él no recibe
-        // la delegación ni la operación. Mismo error que el resto de D3. shortcut: si el Tenant activo no es el de origen,
-        // un Tenant TEC marcado con línea Vigente se cierra en falso (LimiteTenantTecDelOperadorCae).
+        // la delegación ni la operación. La guarda anterior garantiza que se comprueba el Tenant activo.
         if (await outboundCerrado.EstaCerradoAsync(tenantOrigenId.Value, cancellationToken))
             return Result.Fallo<Guid>(ErroresLimiteTenantTec.OutboundCerrado);
 

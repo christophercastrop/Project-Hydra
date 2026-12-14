@@ -26,6 +26,7 @@ namespace CaeManager.Application.Tests.Tenants;
 public class LimiteTenantTecDelOperadorCaeTests
 {
     private readonly Guid _usuario = Guid.NewGuid();
+    private readonly Guid _origenPlataforma = Guid.NewGuid();
     private readonly Tenant _propietario = new("Hostelería Los Pinos");
     private readonly Tenant _operador = CrearOperadorCaeExterno("Prevención Norte");
     private readonly TenantsQueryContextFalso _tenants = new();
@@ -105,7 +106,8 @@ public class LimiteTenantTecDelOperadorCaeTests
     private CrearTenantPropietarioDeOperadorCaeExternoCommandHandler HandlerDeAltaDePropietario(
         TenantsConNombre tenantsConNombre, IOutboundCerradoTenantTec outbound) =>
         new(tenantsConNombre, _tenants, _vinculos, new ParametrosFalsos(), AutorizacionAdminPlataformaFalsa.Global(),
-            new CurrentUserServiceFalso(_usuario), _writer, _unitOfWork, encargos: null!, new TransaccionDeComandoFalsa(),
+            new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origenPlataforma), new Configuracion.TenantActualFijo(_origenPlataforma),
+            _writer, _unitOfWork, encargos: null!, new TransaccionDeComandoFalsa(),
             new AsignacionAutomaticaInerte(), outbound);
 
     [Fact]
@@ -144,7 +146,8 @@ public class LimiteTenantTecDelOperadorCaeTests
     private CrearClienteDeleganteCommandHandler HandlerDeClienteDelegante(
         TenantsConNombre tenantsConNombre, AsignacionOperadorDelegadoRepositorioFalso asignaciones, IOutboundCerradoTenantTec outbound) =>
         new(tenantsConNombre, _vinculos, asignaciones, new ParametrosFalsos(), AutorizacionAdminPlataformaFalsa.Global(),
-            new CurrentUserServiceFalso(_usuario, tenantOrigenId: _operador.Id), _writer, _unitOfWork,
+            new CurrentUserServiceFalso(_usuario, tenantOrigenId: _operador.Id), new Configuracion.TenantActualFijo(_operador.Id),
+            _writer, _unitOfWork,
             new TransaccionDeComandoFalsa(), outbound);
 
     [Fact]
