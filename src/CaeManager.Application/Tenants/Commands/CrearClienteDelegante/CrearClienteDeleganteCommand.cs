@@ -78,15 +78,9 @@ public class CrearClienteDeleganteCommandHandler(
 
     public async Task<Result<Guid>> Handle(CrearClienteDeleganteCommand request, CancellationToken cancellationToken)
     {
-        // GLOBAL, y no acotada, porque el tenant objetivo TODAVÍA NO EXISTE: no
-        // hay nada a lo que acotar la autoridad. Es la asimetría que el
-        // inventario de A1 dejó fijada y que no debe diluirse.
-        //
-        // El tenant de origen sigue siendo la Consultora operadora —eso no
-        // cambia—, pero ya no es la fuente de la autoridad. Y esto NO concede
-        // capacidad genérica sobre DelegacionTenant: crear una delegación
-        // arbitraria sobre un tenant existente sigue exigiendo ser Administrador
-        // del Cliente Delegante (Incremento H, ADR-004 § 12.2).
+        // El alta exige autoridad global porque el Tenant propietario aún no existe.
+        // El Tenant activo debe coincidir con el Tenant de origen. Sigue abierto
+        // quién más puede iniciar el alta (ADR-004 § 12.2).
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
             return Result.Fallo<Guid>(Error.Crear("ClienteDelegante.SinUsuario", "No pudimos identificarte. Vuelve a iniciar sesión."));
@@ -100,9 +94,8 @@ public class CrearClienteDeleganteCommandHandler(
         if (tenantOrigenId is null || !ContextoAltaTenant.EsDeOrigen(tenantOrigenId, tenantActual))
             return Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
 
-        // D3 (EP-4: sin línea Outbound, el Tenant TEC participante no es Operador CAE de nadie). El Tenant cliente nace sin
-        // el marcador; el Operador CAE es el Tenant de origen de quien ejecuta, y si Outbound está cerrado para él no recibe
-        // la delegación ni la operación. La guarda anterior garantiza que se comprueba el Tenant activo.
+        // Si el Tenant de origen tiene Outbound cerrado, se rechaza el alta (D3, EP-4).
+        // No se comprueba que sea un Operador CAE externo.
         if (await outboundCerrado.EstaCerradoAsync(tenantOrigenId.Value, cancellationToken))
             return Result.Fallo<Guid>(ErroresLimiteTenantTec.OutboundCerrado);
 
