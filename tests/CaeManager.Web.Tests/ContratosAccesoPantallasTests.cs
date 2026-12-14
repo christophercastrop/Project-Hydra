@@ -25,11 +25,15 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAcce
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
@@ -158,6 +162,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([new(Guid.NewGuid(), "montaje", "Montaje", [])], []),
+                ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId, false, DiaDeNegocio.Hoy(),
+                    [new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Guid.NewGuid(), "Seguro",
+                        EntidadRequisito.Empresa, TiposContratacion.Todos, OrigenRequisito.Convenio, NivelExigencia.N2, true, true, [])]),
+                ObtenerRespaldosNoAplicaContratoQuery => Array.Empty<RespaldoNoAplicaDto>(),
                 ObtenerEstadoInvitacionAltaTecQuery q => (await LeerInvitacionAsync(q.ContratoAccesoId))!,
                 InvitarAlAltaTecCommand c => await InvitarAsync(c),
                 ObtenerAsignacionesContratoAccesoQuery when LeerAsignacionesAsync is { } cargar => (await cargar())!,
@@ -479,60 +487,56 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public async Task Al_cerrar_Actividades_se_aplica_la_pestaña_pedida_sin_recibir_mas_parametros()
+    public async Task Cambiar_la_direccion_del_mismo_contrato_conserva_el_dialogo_y_su_seleccion_sin_saltar_al_cerrar()
     {
         var mediador = Preparar(Contrato() with { Actividades = [] });
         var cut = await AbrirDialogoDeActividadesAsync();
+        var actividad = cut.Find("[role=dialog] option:not([value=''])").GetAttribute("value")!;
+        await cut.Find("[role=dialog] select").ChangeAsync(new ChangeEventArgs { Value = actividad });
+
         await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Solicitudes"));
+
         cut.Instance.Pestana.Should().Be("Solicitudes");
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Actividades");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Añadir Actividad");
+        cut.FindComponent<CampoSelect>().Instance.Valor.Should().Be(actividad);
         await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Descartar cambios").ClickAsync(new MouseEventArgs());
+        await cut.FindComponent<ConfirmarDescartarCambios>().Find(".boton-destructivo").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().BeEmpty();
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Solicitudes");
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Actividades");
         mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
     }
 
     [Fact]
-    public async Task Al_cerrar_el_dialogo_de_Asignaciones_se_atiende_la_direccion()
+    public async Task Cambiar_la_direccion_del_mismo_contrato_conserva_la_pestaña_y_el_motivo_de_No_aplica()
     {
-        var cut = await TrabajadoresAsync(new MediadorDePrueba { Asignaciones = [Asignacion("Ana")] });
-        await PulsarAsignacionAsync(cut, "Rechazar asignación");
-        await ComprobarCierreEnTrabajadoresAsync(cut);
+        const string motivo = "La póliza del grupo cubre este Centro";
+        var mediador = Preparar(Contrato());
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        navegacion.NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Requerimientos");
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        await cut.Find("[data-accion=marcar]").ClickAsync(new MouseEventArgs());
+        await cut.Find("[data-pieza=fila-no-aplica] textarea").InputAsync(new ChangeEventArgs { Value = motivo });
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Solicitudes"));
+
+        cut.Instance.Pestana.Should().Be("Solicitudes");
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Requerimientos");
+        cut.FindComponent<CampoTextarea>().Instance.Valor.Should().Be(motivo);
+        mediador.Enviadas.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
     }
 
     [Fact]
-    public async Task Al_cerrar_el_dialogo_de_Credenciales_se_atiende_la_direccion()
-    {
-        var ana = Asignacion("Ana", EstadoAsignacionTrabajadorContrato.Confirmada);
-        var cut = await TrabajadoresAsync(new MediadorDePrueba
-        {
-            Asignaciones = [ana],
-            Credenciales = new(true, Asignada, [new(Guid.NewGuid(), ana.TrabajadorId, "Ana Sanz", true, null, null, true, false, false)]),
-        });
-        await PulsarAsignacionAsync(cut, "Emitir credencial", "[data-pieza=credenciales-contrato]");
-        await ComprobarCierreEnTrabajadoresAsync(cut);
-    }
-
-    private async Task ComprobarCierreEnTrabajadoresAsync(IRenderedComponent<ContratoAccesoDetalle> cut)
-    {
-        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Solicitudes"));
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
-        await PulsarAsignacionAsync(cut, "Cancelar", Dialogo);
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Solicitudes");
-    }
-
-    [Fact]
-    public async Task Cambiar_la_pestaña_en_la_direccion_no_relee_el_contrato_y_repetir_parametros_respeta_la_eleccion_manual()
+    public async Task Cambiar_la_direccion_del_mismo_contrato_no_relee_la_ficha_ni_sustituye_la_eleccion_manual()
     {
         var mediador = Preparar(Contrato());
         var cut = DetalleEnSolicitudes();
         var navegacion = Services.GetRequiredService<NavigationManager>();
-        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Empresas"));
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Empresas");
-
         await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Trabajadores")).ClickAsync(new MouseEventArgs());
-        cut.Render(p => p.Add(c => c.Id, ContratoId));
 
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/contratos/{ContratoId}?pestana=Empresas"));
+
+        cut.Instance.Pestana.Should().Be("Empresas");
         cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Trabajadores");
         mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle();
     }

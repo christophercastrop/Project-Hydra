@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.AtajosGlobales;
@@ -243,16 +244,17 @@ public class AtajosGlobalesTests : BunitContext
     [InlineData("centros?q=nave&estado=Activo", "/centros?accion=crear")]
     [InlineData("trabajadores", "/trabajadores?accion=crear")]
     [InlineData("documentos", "/documentos?accion=crear")]
-    public async Task CrearAqui_sigue_disparando_sobre_la_base_exacta(string ruta, string esperado)
+    public async Task CrearAqui_navega_sin_forzar_la_recarga_sobre_la_base_exacta(string ruta, string esperado)
     {
         PrepararCreacion();
-        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var navegacion = Services.GetRequiredService<BunitNavigationManager>();
         navegacion.NavigateTo(ruta);
         var cut = Render<AtajosGlobales>();
 
         await cut.Instance.CrearAqui();
 
         navegacion.Uri.Should().EndWith(esperado);
+        navegacion.History.First().Options.ForceLoad.Should().BeFalse();
     }
 
     [Fact]

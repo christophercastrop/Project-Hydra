@@ -136,7 +136,7 @@ public partial class AtajosGlobales : IAsyncDisposable
     {
         var origen = NavigationManager.Uri;
         if (await PuedeCrearAquiAsync() && origen == NavigationManager.Uri)
-            NavigationManager.NavigateTo($"/{RutaActual}?accion=crear", forceLoad: true);
+            NavigationManager.NavigateTo($"/{RutaActual}?accion=crear");
     }
 
     private string RutaActual => AdmisionDeDestinos.Normalizar(NavigationManager.ToBaseRelativePath(NavigationManager.Uri));

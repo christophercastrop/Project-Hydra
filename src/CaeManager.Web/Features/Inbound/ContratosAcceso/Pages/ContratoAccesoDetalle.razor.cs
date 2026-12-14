@@ -8,7 +8,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
-using CaeManager.Web.Features.Inbound.Configuracion.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
@@ -77,7 +76,6 @@ public partial class ContratoAccesoDetalle
     private string? _horaAsignaciones;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private string _pestanaActiva = PestanaTrabajadores;
-    private string? _pestanaSolicitada;
     private bool _cargando = true;
     private bool _noEncontrado;
     private bool _errorCarga;
@@ -94,9 +92,6 @@ public partial class ContratoAccesoDetalle
     private PanelParticipacionesContrato? _participaciones;
     private Guid? _participacionHistorial;
     private PanelActividadesContrato? _actividades;
-    private PanelAsignacionesContrato? _panelAsignaciones;
-    private PanelCredencialesContrato? _credenciales;
-    private PanelRequerimientosContrato? _requerimientos;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
@@ -116,9 +111,7 @@ public partial class ContratoAccesoDetalle
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
     private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
-    private bool DialogoDePanelAbierto => _participaciones?.DialogoAbierto == true || _actividades?.DialogoAbierto == true
-        || _panelAsignaciones?.DialogoAbierto == true || _credenciales?.DialogoAbierto == true || _requerimientos?.DialogoAbierto == true;
-    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && !DialogoDePanelAbierto;
+    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true && _actividades?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
 
@@ -253,30 +246,29 @@ public partial class ContratoAccesoDetalle
         }
 
         var visita = _visita;
-        var cambiaContrato = _idCargado != Id;
-        var recargar = cambiaContrato || (_puedeEscribir && !await PuedeEscribirAsync());
-        if (visita != _visita) return;
-        if (recargar) ReiniciarFicha();
-
-        if (cambiaContrato || _pestanaSolicitada != Pestana)
-            AplicarPestanaDeLaDireccion();
-
-        if (recargar) await CargarAsync();
+        if (_idCargado != Id || (_puedeEscribir && !await PuedeEscribirAsync()))
+        {
+            if (visita != _visita) return;
+            ReiniciarFicha();
+            await CargarAsync();
+        }
     }
 
     // Desmontar también los diálogos que viven fuera del esqueleto antes de esperar la nueva ficha.
     private void ReiniciarFicha()
     {
-        if (_idCargado != Id) _editarYaAbierto = false;
+        if (_idCargado != Id)
+        {
+            _editarYaAbierto = false;
+            _pestanaActiva = _pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
+                ?? PestanaTrabajadores;
+        }
         _idCargado = Id;
         _visita++;
         _fila = null;
         _puedeEscribir = false;
         _participaciones = null;
         _actividades = null;
-        _panelAsignaciones = null;
-        _credenciales = null;
-        _requerimientos = null;
         _participacionHistorial = null;
         _renovando = false;
         _vinculando = false;
@@ -298,11 +290,7 @@ public partial class ContratoAccesoDetalle
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
 
-    private Task ReleerFichaAsync(Guid contratoId)
-    {
-        if (contratoId == Id) AtenderPestanaPendiente();
-        return CargarFichaAsync(contratoId, mostrarEsqueleto: true);
-    }
+    private Task ReleerFichaAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: true);
 
     private Task ActualizarActividadesAsync(Guid contratoId)
     {
@@ -316,7 +304,6 @@ public partial class ContratoAccesoDetalle
     private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
     {
         if (resultado.ContratoId != Id) return Task.CompletedTask;
-        AtenderPestanaPendiente();
         _resultadoAsignaciones = resultado;
         return ActualizarTrabajadoresAsync(resultado.ContratoId);
     }
@@ -462,21 +449,9 @@ public partial class ContratoAccesoDetalle
         }
     }
 
-    private void AtenderPestanaPendiente()
-    {
-        if (_pestanaSolicitada != Pestana) AplicarPestanaDeLaDireccion();
-    }
-
-    private void AplicarPestanaDeLaDireccion() =>
-        CambiarPestana(_pestanas.FirstOrDefault(p => string.Equals(p.Id, Pestana, StringComparison.OrdinalIgnoreCase))?.Id
-            ?? PestanaTrabajadores);
-
     private void CambiarPestana(string id)
     {
-        if (DialogoDePanelAbierto) return;
-        _pestanaActiva = id;
-        // Solo damos por atendida la dirección cuando se ha podido cambiar de pestaña.
-        _pestanaSolicitada = Pestana;
+        if (_actividades?.DialogoAbierto != true) _pestanaActiva = id;
     }
 
     private void IrABreadcrumb(int indice)

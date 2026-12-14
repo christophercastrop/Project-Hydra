@@ -65,21 +65,6 @@ public class AjustesContratoPantallaTests : BunitContext
         panel.InvokeAsync(() => panel.FindComponent<ModalFormulario>().Instance.OnGuardar.InvokeAsync());
 
     [Fact]
-    public async Task El_ajuste_avisa_a_la_ficha_una_vez_al_cerrar_el_formulario()
-    {
-        _mediador.Datos = Lectura();
-        var cierres = 0;
-        var panel = Render<PanelRequerimientosContrato>(p => p.Add(c => c.ContratoId, _contrato)
-            .Add(c => c.AlCerrarDialogo, () => { cierres++; }));
-        panel.Find("[data-accion=crear-ajuste]").Click();
-        var formulario = panel.FindComponent<DrawerFormulario>();
-        cierres.Should().Be(0);
-        await panel.InvokeAsync(() => formulario.Instance.VisibleChanged.InvokeAsync(false));
-        cierres.Should().Be(1);
-        panel.FindComponents<DrawerFormulario>().Should().BeEmpty();
-    }
-
-    [Fact]
     public void Sin_resultado_conjunto_el_bloqueo_se_atribuye_solo_al_nivel_visible()
     {
         var nivel = _fila.NivelHoy! with { BloqueaAcceso = false, CubreNiveles = null, BloqueaAccesoConjunto = null };

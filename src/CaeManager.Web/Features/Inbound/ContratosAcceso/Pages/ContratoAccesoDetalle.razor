@@ -18,11 +18,6 @@
 @{
     // Una respuesta de la visita anterior tampoco vale si se vuelve al mismo contrato.
     var visita = _visita;
-    void AlCerrarDialogo()
-    {
-        if (visita == _visita) AtenderPestanaPendiente();
-    }
-
     Task SiSigueEnLaFicha(Func<Task> accion)
     {
         return visita == _visita ? accion() : Task.CompletedTask;
@@ -240,28 +235,26 @@
             {
                 @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
                 <PanelRequerimientosContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" FechaFin="@contrato.FechaFin"
-                                             @ref="_requerimientos" AlCerrarDialogo="AlCerrarDialogo"
                                              SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
             }
             else if (_pestanaActiva == PestanaTrabajadores)
             {
-                <PanelAsignacionesContrato @key="claves.De(contrato.Id)" @ref="_panelAsignaciones" AlCerrarDialogo="AlCerrarDialogo"
-                                           Contrato="@contrato" Empresa="@EmpresaDelContrato" Centro="@_fila.CentroNombre"
+                <PanelAsignacionesContrato @key="claves.De(contrato.Id)" Contrato="@contrato" Empresa="@EmpresaDelContrato" Centro="@_fila.CentroNombre"
                                            Filas="_asignaciones" PuedeEscribir="_puedeEscribir" ErrorCarga="_errorAsignaciones"
                                            Resultado="ResultadoPanel" AlDecidir="resultado => SiSigueEnLaFicha(() => TrasDecidirAsync(resultado))"
                                            HoraLectura="@_horaAsignaciones" Actualizar="id => SiSigueEnLaFicha(() => ActualizarTrabajadoresAsync(id))" />
-                <PanelCredencialesContrato @key="claves.De(contrato.Id)" @ref="_credenciales" AlCerrarDialogo="AlCerrarDialogo" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
+                <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
                                            Revision="_revisionTrabajadores" AvisoDeOtraFicha="AvisoDeOtraFicha" />
             }
             else if (_pestanaActiva == PestanaActividades)
             {
-                <PanelActividadesContrato @key="claves.De(contrato.Id)" @ref="_actividades" AlCerrarDialogo="AlCerrarDialogo" Contrato="contrato" PuedeEscribir="_puedeEscribir"
+                <PanelActividadesContrato @key="claves.De(contrato.Id)" @ref="_actividades" Contrato="contrato" PuedeEscribir="_puedeEscribir"
                                           DialogoCabeceraAbierto="DialogoCabeceraAbierto" AlActualizar="id => SiSigueEnLaFicha(() => ActualizarActividadesAsync(id))"
                                           AlReleer="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))" AvisoDeOtraFicha="AvisoDeOtraFicha" />
             }
             else if (_pestanaActiva == PestanaParticipaciones)
             {
-                <PanelParticipacionesContrato @key="claves.De(contrato.Id)" @ref="_participaciones" AlCerrarDialogo="AlCerrarDialogo" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
+                <PanelParticipacionesContrato @key="claves.De(contrato.Id)" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
                                               Contrato="contrato" Serie="_serie" NombresPorParticipacion="_nombresPorParticipacion"
                                               PuedeEscribir="_puedeEscribir" AlActualizar="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))"
                                               AvisoDeOtraFicha="AvisoDeOtraFicha" />

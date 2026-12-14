@@ -65,9 +65,6 @@ public partial class PanelCredencialesContrato : IDisposable
 
     [Parameter] public Guid ContratoId { get; set; }
     [Parameter] public int Revision { get; set; }
-    [Parameter] public EventCallback AlCerrarDialogo { get; set; }
-
-    internal bool DialogoAbierto => _dialogo != DialogoCredencial.Ninguno;
     [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
 
     /// <summary>La razón social de la Empresa contratista del contrato, para los textos que la nombran.</summary>
@@ -165,9 +162,7 @@ public partial class PanelCredencialesContrato : IDisposable
             _errorCarga = true;
         }
 
-        var estabaAbierto = DialogoAbierto;
         RetirarAccionesSinPermiso();
-        if (estabaAbierto && !DialogoAbierto && !_enProgreso) await AlCerrarDialogo.InvokeAsync();
     }
 
     /// <summary>
@@ -254,18 +249,17 @@ public partial class PanelCredencialesContrato : IDisposable
 
     private void AbrirRevocar(TrabajadorCredencialDto fila) => Abrir(fila, DialogoCredencial.Revocar);
 
-    private async Task CerrarDialogo(bool visible)
+    private void CerrarDialogo(bool visible)
     {
-        if (visible || _enProgreso || !DialogoAbierto) return;
-        _dialogo = DialogoCredencial.Ninguno;
-        await AlCerrarDialogo.InvokeAsync();
+        if (!visible && !_enProgreso)
+            _dialogo = DialogoCredencial.Ninguno;
     }
 
     private void IrAPorValidar() => Navegacion.NavigateTo("/inbound/validacion");
 
     private async Task ActualizarTrasErrorAsync()
     {
-        await CerrarDialogo(false);
+        _dialogo = DialogoCredencial.Ninguno;
         await CargarAsync();
     }
 
@@ -396,7 +390,6 @@ public partial class PanelCredencialesContrato : IDisposable
 
     private async Task EjecutarAsync(Func<Task> accion)
     {
-        var estabaAbierto = DialogoAbierto;
         _enProgreso = true;
         _error = null;
         try
@@ -410,8 +403,6 @@ public partial class PanelCredencialesContrato : IDisposable
         finally
         {
             _enProgreso = false;
-            // Emitir pasa a Emitida sin abandonar el diálogo.
-            if (estabaAbierto && !DialogoAbierto) await AlCerrarDialogo.InvokeAsync();
         }
 
         var error = _errorEmision ? Textos["CredErrorEmitirTitulo"].Value : _error;
