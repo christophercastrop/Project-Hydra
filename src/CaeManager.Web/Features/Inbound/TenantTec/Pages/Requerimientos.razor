@@ -20,7 +20,8 @@
 <PageTitle>@Textos["ReqTitulo"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["ReqTitulo"]} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina lista-design">
+<div class="contenedor-pagina lista-design" role="region" tabindex="-1" aria-label="@Textos["ReqTitulo"]"
+     data-listado-refrescable="@(_refresco.SinAcceso ? "retirado" : "activo")">
     <CabeceraListado Titulo="@Textos["ReqTitulo"]"
                      Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _delCliente.Count)">
         <Primaria>
@@ -33,6 +34,7 @@
         </Primaria>
     </CabeceraListado>
 
+    <span role="status" class="visually-hidden">@(_refresco.SinAcceso ? Textos["ListadoRetirado"].Value : null)</span>
     @if (_refresco.SinAcceso)
     {
         <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
@@ -50,6 +52,11 @@
         @* La lectura de B-11 no está disponible. Una lista vacía indicaría que no hay requerimientos. *@
         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqNoDisponibleTitulo"]"
                      Descripcion="@Textos["ReqNoDisponibleDescripcion"]" />
+    }
+    else if (_todos.Count == 0 && HayFiltros)
+    {
+        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqSinCoincidencias"]" />
+        <button type="button" class="req-limpiar" @onclick="LimpiarFiltros">@Textos["ReqLimpiar"]</button>
     }
     else if (_todos.Count == 0)
     {
@@ -154,13 +161,13 @@
             }
         </Pestanas>
     }
+
+    <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
+                          VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
+
+    <SubirDocumento @ref="_panelSubida" Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora"
+                    OnCerrado="CerrarSubirAsync" OnSubidaTrasCierre="CargarAsync" OnSiguiente="ContinuarSubidaAsync" />
 </div>
-
-<DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
-                      VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
-
-<SubirDocumento @ref="_panelSubida" Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora"
-                OnCerrado="CerrarSubirAsync" OnSubidaTrasCierre="CargarAsync" OnSiguiente="ContinuarSubidaAsync" />
 
 </LimiteDeErrores>
 
@@ -257,7 +264,7 @@
             _cargando = false;
         }
 
-        Recalcular();
+        Recalcular(recargaManual: true);
         if (!_desechado && _disponible && !_error && !_refresco.SinAcceso)
             _panelSubida?.ListaRecargada();
     }
@@ -311,7 +318,9 @@
             .ToList();
         if (_pestanas.All(p => p.Id != _cliente))
         {
+            var busqueda = _busqueda;
             SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty);
+            if (automatico) _busqueda = busqueda;
         }
 
         var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
@@ -326,21 +335,26 @@
     private static bool EsUrgente(RequerimientoTec r) =>
         r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto;
 
-    private void Recalcular()
+    private void Recalcular(bool recargaManual = false)
     {
         _delCliente = _todos.Where(r => r.ClienteEmpresarial == _cliente).ToList();
-        _opcionesEmpresa = _delCliente.Select(r => r.Empresa).Distinct().Order().Select(e => new OpcionEstado(e, e)).ToList();
-        _opcionesCentro = _delCliente.Select(r => r.Centro).Distinct().Order().Select(c => new OpcionEstado(c, c)).ToList();
-        if (_filtroEmpresa.Length > 0 && _opcionesEmpresa.All(o => o.Valor != _filtroEmpresa))
-            _filtroEmpresa = string.Empty;
-        if (_filtroCentro.Length > 0 && _opcionesCentro.All(o => o.Valor != _filtroCentro))
-            _filtroCentro = string.Empty;
+        if (recargaManual)
+        {
+            if (_delCliente.All(r => r.Empresa != _filtroEmpresa)) _filtroEmpresa = string.Empty;
+            if (_delCliente.All(r => r.Centro != _filtroCentro)) _filtroCentro = string.Empty;
+        }
+        _opcionesEmpresa = OpcionesConSeleccion(_delCliente.Select(r => r.Empresa), _filtroEmpresa);
+        _opcionesCentro = OpcionesConSeleccion(_delCliente.Select(r => r.Centro), _filtroCentro);
 
         var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
         _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
         var marcados = string.IsNullOrEmpty(_estado) ? [] : _estado.Split(SeleccionEstados.Separador);
         _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(r.Estado.ToString())).ToList();
     }
+
+    private static List<OpcionEstado> OpcionesConSeleccion(IEnumerable<string> valores, string seleccion) =>
+        (seleccion.Length == 0 ? valores : valores.Append(seleccion))
+            .Distinct().Order().Select(v => new OpcionEstado(v, v)).ToList();
 
     private bool CumpleFiltros(RequerimientoTec r) =>
         (_filtroEmpresa.Length == 0 || r.Empresa == _filtroEmpresa)

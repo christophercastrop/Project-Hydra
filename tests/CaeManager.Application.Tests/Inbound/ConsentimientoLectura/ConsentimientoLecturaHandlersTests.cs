@@ -365,6 +365,19 @@ public class ConsentimientoLecturaHandlersTests
         (await consulta.Handle(registro, default))!.Registro!.Aperturas.Should().BeEmpty();
     }
 
+    // Solo la base escribe la traza. En este doble reproducimos los campos que materializa EF.
+    private Guid Anotar(Guid lector, Guid? id, DateTime momento)
+    {
+        var acceso = (AccesoLecturaInbound)Activator.CreateInstance(typeof(AccesoLecturaInbound), nonPublic: true)!;
+        var tipo = id is null ? TipoAccesoLecturaInbound.Listado : TipoAccesoLecturaInbound.Apertura;
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.Tipo))!.SetValue(acceso, tipo);
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.TenantLectorId))!.SetValue(acceso, lector);
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.DocumentoId))!.SetValue(acceso, id);
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.MomentoUtc))!.SetValue(acceso, momento);
+        _repositorio.Accesos.Add(acceso);
+        return acceso.Id;
+    }
+
     [Fact]
     public async Task Las_aperturas_se_filtran_por_lector_Documento_y_dia_peninsular_inclusivo_sin_perder_los_empates()
     {
@@ -373,18 +386,6 @@ public class ConsentimientoLecturaHandlersTests
         var dia = new DateOnly(2026, 3, 29);
         var inicio = new DateTime(2026, 3, 28, 23, 0, 0, DateTimeKind.Utc);
         var fin = inicio.AddHours(23);
-        // Solo la base escribe la traza. En este doble reproducimos los campos que materializa EF.
-        Guid Anotar(Guid lector, Guid? id, DateTime momento)
-        {
-            var acceso = (AccesoLecturaInbound)Activator.CreateInstance(typeof(AccesoLecturaInbound), nonPublic: true)!;
-            var tipo = id is null ? TipoAccesoLecturaInbound.Listado : TipoAccesoLecturaInbound.Apertura;
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.Tipo))!.SetValue(acceso, tipo);
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.TenantLectorId))!.SetValue(acceso, lector);
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.DocumentoId))!.SetValue(acceso, id);
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.MomentoUtc))!.SetValue(acceso, momento);
-            _repositorio.Accesos.Add(acceso);
-            return acceso.Id;
-        }
 
         Anotar(_tenantTce, null, inicio);
         Anotar(_otroTce, documento, inicio);
@@ -720,6 +721,8 @@ public class ConsentimientoLecturaHandlersTests
         _repositorio.Consentimientos.Add(ConsentimientoLecturaDocumental.Otorgar(otorgante, "v1", DateTime.UtcNow));
         _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, otorgante, DateTime.UtcNow));
         Asignar(_tenantTce, _lector.Contratos[0], NuevoTrabajador());
+        var apertura = DateTime.UtcNow;
+        Anotar(_tenantTce, Guid.NewGuid(), apertura);
         var directorio = new DirectorioFalso(new Dictionary<Guid, string>());
         var consulta = Quien(Admin(), new AutorizacionInboundQuePermite(), directorio);
 
@@ -729,10 +732,12 @@ public class ConsentimientoLecturaHandlersTests
         entrega.TieneCuentaPropiaAdministradora.Should().BeFalse();
         var destino = entrega.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
         destino.TrabajadoresAsignados.Should().Be(0);
+        destino.UltimaLecturaUtc.Should().BeNull();
         var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
         directorio.ConsultasNombres.Should().Be(1);
         var original = completo!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
         original.TrabajadoresAsignados.Should().Be(1);
+        original.UltimaLecturaUtc.Should().Be(apertura);
         destino.Estado.Should().Be(original.Estado);
         destino.Contratos.Should().Equal(original.Contratos);
     }

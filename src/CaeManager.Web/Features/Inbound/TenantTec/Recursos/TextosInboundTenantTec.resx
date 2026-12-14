@@ -1017,6 +1017,9 @@
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tienes permiso para ver los contratos de acceso</value>
   </data>
+  <data name="ListadoRetirado" xml:space="preserve">
+    <value>Se ha retirado el listado porque ya no tienes acceso.</value>
+  </data>
   <data name="McSinPermisoTexto" xml:space="preserve">
     <value>Tu usuario no puede ver esta página con el acceso con el que has entrado.</value>
   </data>

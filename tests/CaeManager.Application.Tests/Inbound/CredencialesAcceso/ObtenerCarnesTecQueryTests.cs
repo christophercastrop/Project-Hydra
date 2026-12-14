@@ -189,11 +189,13 @@ public class ObtenerCarnesTecQueryTests
         (await Handler(lector, rol: "GestorCae").Handle(new ObtenerCarnesTecQuery(), default)).Should().BeEmpty();
 
         var consulta = new ObtenerCarnesTecQuery(AvisarSinPermiso: true);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, puerta: new PuertaQueNiega()).Handle(consulta, default));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Handler(lector, rol: "GestorCae").Handle(consulta, default));
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Handler(lector, puerta: new PuertaQueNiega()).Handle(consulta, default));
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Handler(lector, rol: "GestorCae").Handle(consulta, default));
 
         lector.Llamadas.Should().Be(0);
         _firmante.Firmadas.Should().BeEmpty();
         (await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default)).Should().ContainSingle("control: el Administrador sí lo ve");
+        (await Handler(lector).Handle(consulta with { FirmarQr = false }, default)).Should().ContainSingle();
+        (await Handler(lector).Handle(consulta, default)).Should().ContainSingle();
     }
 }

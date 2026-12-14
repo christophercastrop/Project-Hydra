@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using MediatR;
 
@@ -55,7 +56,7 @@ internal sealed class EntregaDocumentalTec
         {
             panorama = await mediator.Send(new ObtenerQuienLeeQuery(SoloEntrega: refresco), ct);
             // La consulta reserva null para la denegación. Sin consentimiento hay un panorama sin entrega.
-            if (refresco && panorama is null) throw new UnauthorizedAccessException();
+            if (refresco && panorama is null) throw new AccesoListadoDenegadoException();
         }
         catch (Exception ex) when (!refresco && !ct.IsCancellationRequested
             && (!propagarDenegacion || !RefrescoListado<RequerimientoTec>.EsDenegacion(ex)))

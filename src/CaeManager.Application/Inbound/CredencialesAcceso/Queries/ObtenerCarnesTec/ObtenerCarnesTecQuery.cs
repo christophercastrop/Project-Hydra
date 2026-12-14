@@ -74,10 +74,10 @@ public class ObtenerCarnesTecQueryHandler(
     public async Task<IReadOnlyList<CarneTecDto>> Handle(ObtenerCarnesTecQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
-            return request.AvisarSinPermiso ? throw new UnauthorizedAccessException() : [];
+            return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
-            return request.AvisarSinPermiso ? throw new UnauthorizedAccessException() : [];
+            return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
 
         var filas = await lector.CredencialesAsync(cancellationToken);
         if (filas.Count == 0)

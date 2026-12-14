@@ -1,6 +1,7 @@
 using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Tests.Email;
@@ -222,8 +223,16 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.FindAll("[data-accion=firmar-informacion-centro]").Should().ContainSingle();
     }
+
+    private static async Task SeleccionarLogisticaAsync(IRenderedComponent<Requerimientos> cut)
+    {
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).ClickAsync(new MouseEventArgs());
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Logística Delta Sur S.A.");
+    }
+
     [Fact]
-    public void Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
+    public async Task Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
@@ -236,8 +245,7 @@ public sealed class InboundTenantTecTests : BunitContext
         pestañas.Should().HaveCount(2);
         pestañas.Should().Contain(t => t.Contains("Logística Delta Sur S.A.") && t.Contains("2"));
         pestañas.Should().Contain(t => t.Contains("Frío Industrial Cierzo S.L."));
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
+        await SeleccionarLogisticaAsync(cut);
 
         var franja = cut.Find(".franja-estado").TextContent;
         foreach (var estado in new[] { "Rechazado", "Pendiente de subir", "Incompleto", "Pendiente de validar", "Validado" })
@@ -308,33 +316,34 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Requerimientos_el_filtro_de_estado_acota_la_lista_y_sin_coincidencias_dice_que_ninguna_coincide()
+    public async Task Requerimientos_el_filtro_de_estado_acota_la_lista_y_sin_coincidencias_dice_que_ninguna_coincide()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
 
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
-        cut.Find("[data-estado=Rechazado]").Click();
+        await SeleccionarLogisticaAsync(cut);
+        await cut.Find("[data-estado=Rechazado]").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Formación en altura");
 
-        cut.Find("[data-estado=Rechazado]").Click();
-        cut.Find("input[type=search]").Input("zzz");
+        await cut.Find("[data-estado=Rechazado]").ClickAsync(new MouseEventArgs());
+        cut.FindAll("tbody tr").Should().HaveCount(3);
+        await cut.Find("input[type=search]").InputAsync(new ChangeEventArgs { Value = "zzz" });
 
         // El buscador espera 300 ms antes de filtrar.
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ningún requerimiento coincide con los filtros."), TimeSpan.FromSeconds(3));
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Ningún requerimiento coincide con los filtros."), TimeSpan.FromSeconds(3));
     }
 
     [Fact]
-    public void Requerimientos_el_nombre_abre_el_detalle_con_criterio_motivos_niveles_e_historial_y_sin_documento_dice_que_falta()
+    public async Task Requerimientos_el_nombre_abre_el_detalle_con_criterio_motivos_niveles_e_historial_y_sin_documento_dice_que_falta()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
 
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
-        cut.FindAll("button.req-nombre").First(b => b.TextContent == "Aptitud médica").Click();
+        await SeleccionarLogisticaAsync(cut);
+        await cut.FindAll("button.req-nombre").First(b => b.TextContent == "Aptitud médica").ClickAsync(new MouseEventArgs());
 
         var detalle = cut.Find("[role=dialog]").TextContent;
         detalle.Should().Contain("Todavía no has subido ningún documento.");
@@ -346,14 +355,14 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Requerimientos_con_documento_el_detalle_ensena_el_motivo_del_rechazo_y_el_historial()
+    public async Task Requerimientos_con_documento_el_detalle_ensena_el_motivo_del_rechazo_y_el_historial()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
 
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).Click();
-        cut.FindAll("button.req-nombre").First(b => b.TextContent == "Formación en altura").Click();
+        await SeleccionarLogisticaAsync(cut);
+        await cut.FindAll("button.req-nombre").First(b => b.TextContent == "Formación en altura").ClickAsync(new MouseEventArgs());
 
         var detalle = cut.Find("[role=dialog]").TextContent;
         detalle.Should().Contain("Motivo del rechazo: Documento ilegible");
@@ -1028,7 +1037,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
         var cut = PrepararSubida(subida, lista);
         await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
-        lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new UnauthorizedAccessException());
+        lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new AccesoListadoDenegadoException());
 
         await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
 
