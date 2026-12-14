@@ -1,0 +1,297 @@
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace CaeManager.E2ETests;
+
+// La clase tiene su propia base temporal. Corregir la identidad y cambiar de serie en la colección
+// del recorrido de Zaragoza dejaría sin su carné a la Trabajadora que usan las demás pruebas.
+public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixture) : IClassFixture<WebAppFixtureAccesoFisico>
+{
+    private const string Zaragoza = "Plataforma logística Zaragoza Norte";
+    private const string Teruel = "Centro de cross-docking Teruel";
+    private const string NombreInicial = "Laura Gimeno Royo";
+    private const string NombreCorregido = "Elena Gimeno Royo";
+    private const string Formacion = "Formación PRL del puesto";
+    private const string Reemision = "Requiere reemisión.";
+    private const string Regenerar = "Regenerar credencial";
+    private const int EsperaMs = 30_000;
+
+    private string _paso = "Preparar los datos del recorrido";
+
+    // Contextos sin grabación ni capturas. Playwright puede incluir el DOM, la dirección o el valor
+    // de un campo en cualquier excepción, incluso al fallar una espera posterior al envío.
+    private async Task SinDatosSensiblesAsync(Func<Task> recorrido)
+    {
+        try
+        {
+            await recorrido();
+        }
+        catch (Exception error)
+        {
+            throw new InvalidOperationException($"Falló el paso «{_paso}» ({error.GetType().Name}).");
+        }
+    }
+
+    [Fact]
+    public Task El_nombre_conserva_el_carne_y_el_cambio_de_documento_exige_validar_y_regenerar() =>
+        SinDatosSensiblesAsync(async () =>
+        {
+            // Solo se localizan las fichas de la siembra inicial. Todas las decisiones se observan en la interfaz.
+            var datos = await fixture.LeerValorSqlAsync(
+                """
+                SELECT concat_ws('|', e."ContratoAccesoId", e."TrabajadorOrigenId", e."DocumentoOrigenId")
+                  FROM "EvidenciasInbound" e JOIN "TiposDocumento" t ON t."Id" = e."TipoDocumentoId"
+                 WHERE e."SujetoNombre" = @nombre AND t."Nombre" = @tipo
+                """, ("nombre", NombreInicial), ("tipo", Formacion));
+            var ids = datos.Split('|');
+            var (contrato, trabajadora, original) = (ids[0], ids[1], ids[2]);
+
+            await using var contextoTec = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
+            await using var contextoTce = await fixture.Browser.NewContextAsync();
+            await using var contextoPorteria = await fixture.Browser.NewContextAsync();
+            var tec = await EntrarAsync(contextoTec, "usuario.moncayo.inbound@caemanager.local");
+            var gestora = await EntrarAsync(contextoTce, "gestora.deltasur.inbound@caemanager.local");
+            var porteria = await EntrarAsync(contextoPorteria, "porteria.deltasur.inbound@caemanager.local");
+
+            _paso = "Descargar el carné inicial y comprobar la aptitud en Zaragoza";
+            await AbrirAsync(porteria, "inbound/control-acceso");
+            var centro = await porteria.GetByRole(AriaRole.Link, new() { Name = Zaragoza, Exact = true })
+                .GetAttributeAsync("href") ?? throw new InvalidOperationException();
+            var anterior = await DescargarAsync(tec, NombreInicial);
+            await ComprobarVerdeAsync(porteria, centro, anterior, NombreInicial);
+
+            _paso = "Cambiar solo el nombre y comprobar que el carné sigue disponible";
+            await AbrirAsync(tec, $"trabajadores/{trabajadora}");
+            var cabecera = tec.Locator("[data-pieza=cabecera-identidad]");
+            await tec.GetByRole(AriaRole.Tab, new() { Name = "Ficha", Exact = true }).ClickAsync();
+            await Boton(tec.Locator("[data-caja=altas-plataforma]"), "Editar →").ClickAsync();
+            var panel = tec.GetByRole(AriaRole.Dialog);
+            var nombre = panel.GetByLabel("Nombre", new() { Exact = true });
+            await Expect(nombre).ToHaveValueAsync("Laura");
+            await nombre.FillAsync("Elena");
+            await Boton(panel, "Guardar y terminar").ClickAsync();
+            await Expect(panel).ToBeHiddenAsync();
+            await Expect(cabecera.Locator("h1")).ToHaveTextAsync(NombreCorregido);
+            await Expect(Boton(await CarneAsync(tec, NombreCorregido), "Descargar carné")).ToBeEnabledAsync();
+            // La portería muestra la instantánea de la emisión, incluso tras corregir solo el nombre.
+            await ComprobarVerdeAsync(porteria, centro, anterior, NombreInicial);
+            var fila = gestora.Locator($"[data-pieza=credenciales-contrato] tr[data-trabajador='{trabajadora}']");
+            var estado = fila.Locator("[data-pieza=estado-credencial]");
+            await AbrirTrabajadoresAsync(gestora, contrato);
+            await Expect(estado).ToContainTextAsync("Emitida · serie 1", new() { Timeout = EsperaMs });
+            await Expect(estado).Not.ToContainTextAsync(Reemision);
+
+            _paso = "Corregir el documento de identidad en el Tenant TEC";
+            await AbrirAsync(tec, $"trabajadores/{trabajadora}");
+            var acciones = Boton(cabecera, "Más acciones");
+            await Ayudas.PulsarAccionDeMenuAsync(acciones, "Corregir documento de identidad");
+            await panel.GetByLabel("Documento de identidad").FillAsync(Ayudas.GenerarDniValido(78_314_602));
+            await Boton(panel, "Guardar documento").ClickAsync();
+            await Expect(panel).ToBeHiddenAsync();
+
+            _paso = "Exigir una evidencia actual antes de regenerar en el Tenant TCE";
+            var menu = fila.Locator(".menu-acciones-disparador");
+            await AbrirTrabajadoresAsync(gestora, contrato);
+            await Expect(estado).ToContainTextAsync(Reemision, new() { Timeout = EsperaMs });
+            await Expect(estado).ToContainTextAsync("Primero hay que validar una evidencia");
+            var opciones = await Ayudas.AbrirMenuAccionesAsync(menu);
+            await Expect(opciones.GetByRole(AriaRole.Menuitem, new() { Name = Regenerar })).ToBeDisabledAsync();
+
+            _paso = "Bloquear la descarga y denegar la entrada con el QR anterior";
+            var carne = await CarneAsync(tec, NombreCorregido);
+            await Expect(carne).ToContainTextAsync("No disponible");
+            await Expect(Boton(carne, "Descargar carné")).ToHaveCountAsync(0);
+            var rojo = await LeerEnPorteriaAsync(porteria, centro, anterior);
+            await Expect(rojo).ToHaveAttributeAsync("data-estado", "rojo");
+            await Expect(rojo).ToContainTextAsync("El documento de identidad del Trabajador ha cambiado");
+            await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0);
+
+            _paso = "Renovar el original de formación en el Tenant TEC";
+            await RenovarFormacionAsync(tec, original);
+            _paso = "Validar la formación de la Trabajadora con su identidad actual";
+            await ValidarFormacionAsync(gestora);
+
+            _paso = "Regenerar la credencial y comprobar el cambio de serie";
+            await AbrirTrabajadoresAsync(gestora, contrato);
+            await Expect(fila).ToContainTextAsync(NombreCorregido, new() { Timeout = EsperaMs });
+            await Expect(estado).ToContainTextAsync(Reemision);
+            await Ayudas.PulsarAccionDeMenuAsync(menu, Regenerar);
+            await Boton(gestora.GetByRole(AriaRole.Dialog), Regenerar).ClickAsync();
+            await Expect(estado).ToContainTextAsync("Emitida · serie 2", new() { Timeout = EsperaMs });
+            await Expect(estado).Not.ToContainTextAsync(Reemision);
+
+            _paso = "Descargar el nuevo carné y comprobar la entrada en Zaragoza";
+            var nuevo = await DescargarAsync(tec, NombreCorregido);
+            await ComprobarVerdeAsync(porteria, centro, nuevo, NombreCorregido);
+            _paso = "Comprobar que regenerar no rehabilita el QR anterior";
+            await Expect(await LeerEnPorteriaAsync(porteria, centro, anterior)).ToHaveAttributeAsync("data-estado", "rojo");
+            await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToHaveCountAsync(0);
+        });
+
+    private async Task<ILocator> CarneAsync(IPage tec, string nombre)
+    {
+        await AbrirAsync(tec, "inbound/credenciales");
+        var fila = tec.Locator("tr[data-credencial]").Filter(new() { HasText = nombre });
+        await Expect(fila).ToContainTextAsync(Zaragoza, new() { Timeout = EsperaMs });
+        return fila;
+    }
+
+    private async Task<string> DescargarAsync(IPage tec, string nombre)
+    {
+        var descargar = Boton(await CarneAsync(tec, nombre), "Descargar carné");
+        var descarga = await tec.RunAndWaitForDownloadAsync(() => descargar.ClickAsync());
+        var ruta = await descarga.PathAsync() ?? throw new InvalidOperationException();
+        return LectorQrDeCarnePdf.LeerToken(await File.ReadAllBytesAsync(ruta));
+    }
+
+    private async Task<ILocator> LeerEnPorteriaAsync(IPage porteria, string centro, string lectura)
+    {
+        // La navegación completa descarta el veredicto anterior, también al repetir un verde.
+        await AbrirAsync(porteria, centro.TrimStart('/'));
+        await Expect(porteria.Locator("[data-pieza=porteria-lectura]")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var campo = porteria.Locator("[data-pieza=porteria-codigo]");
+        await campo.FillAsync(lectura);
+        await campo.PressAsync("Enter");
+        var resultado = porteria.Locator("[data-pieza=porteria-resultado]");
+        await Expect(resultado).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        return resultado;
+    }
+
+    private async Task ComprobarVerdeAsync(IPage porteria, string centro, string lectura, string nombre)
+    {
+        var resultado = await LeerEnPorteriaAsync(porteria, centro, lectura);
+        await Expect(resultado).ToHaveAttributeAsync("data-estado", "verde");
+        await Expect(resultado.Locator("[data-dato=nombre]")).ToHaveTextAsync(nombre);
+        await Expect(porteria.Locator("[data-accion=registrar-entrada]")).ToBeEnabledAsync();
+    }
+
+    private async Task AbrirTrabajadoresAsync(IPage gestora, string contrato)
+    {
+        await AbrirAsync(gestora, $"inbound/contratos/{contrato}");
+        await gestora.GetByRole(AriaRole.Tab, new() { Name = "Trabajadores" }).ClickAsync();
+    }
+
+    private async Task RenovarFormacionAsync(IPage tec, string original)
+    {
+        // El requisito vigente ya validado no ofrece «Subir». Renovar con otro PDF crea una nueva versión.
+        await AbrirAsync(tec, $"documentos/{original}");
+        await tec.GetByRole(AriaRole.Button, new() { Name = "Renovar", Exact = true }).ClickAsync();
+        var panel = tec.GetByRole(AriaRole.Dialog);
+        var pdf = Ayudas.GenerarPdfDePruebaEnDisco("formacion.pdf");
+        try
+        {
+            await panel.Locator(".zona-soltar-archivo-input").SetInputFilesAsync(pdf);
+            await Expect(panel.Locator(".zona-soltar-archivo-fila-nombre")).ToHaveTextAsync(Path.GetFileName(pdf), new() { Timeout = EsperaMs });
+            // Adjuntar el archivo borra la fecha anterior. El tipo calcula su propio vencimiento.
+            await Ayudas.RellenarFechaAsync(panel.GetByLabel("Fecha de emisión", new() { Exact = true }), Ayudas.HoyDeNegocio().AddDays(-1));
+            await Boton(panel, "Guardar").ClickAsync();
+            await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        }
+        finally
+        {
+            File.Delete(pdf);
+        }
+    }
+
+    private async Task ValidarFormacionAsync(IPage gestora)
+    {
+        await AbrirAsync(gestora, "inbound/validacion");
+        var sinAgrupar = gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true });
+        await sinAgrupar.ClickAsync();
+        var fila = gestora.GetByRole(AriaRole.Row, new() { Name = Formacion })
+            .Filter(new() { HasText = NombreCorregido })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
+        await fila.Locator("a.dpv-titular").ClickAsync();
+        await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
+        await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
+        await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar").ClickAsync();
+        var aviso = gestora.Locator(".avd-mensaje");
+        await Expect(aviso).ToHaveTextAsync("Validado tras confirmarlo", new() { Timeout = EsperaMs });
+        // Una lectura de la cola tras vencer «Deshacer» materializa el veredicto.
+        await Expect(aviso).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await AbrirAsync(gestora, "inbound/validacion");
+        await Expect(sinAgrupar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+    }
+
+    [Fact]
+    public Task La_porteria_activada_solo_ve_su_Centro_y_cancelar_conserva_la_asignacion() =>
+        SinDatosSensiblesAsync(async () =>
+        {
+            _paso = "Crear la cuenta de portería como Administrador del Tenant TCE";
+            await using var contextoTce = await fixture.Browser.NewContextAsync();
+            await using var contextoPorteria = await fixture.Browser.NewContextAsync();
+            var administracion = await EntrarAsync(contextoTce, "admin.deltasur.inbound@caemanager.local");
+            var correo = $"porteria.{Guid.NewGuid():N}@caemanager.local";
+            await AbrirAsync(administracion, "usuarios");
+            await Boton(administracion.Locator(".cabecera-listado-primaria"), "+ Nuevo usuario").ClickAsync();
+            var panel = administracion.Locator(".drawer-panel");
+            await panel.GetByLabel("Correo").FillAsync(correo);
+            await panel.GetByLabel("Nombre completo").FillAsync("Portería de Teruel");
+            await panel.GetByLabel("Rol").SelectOptionAsync(new SelectOptionValue { Value = "ControlAcceso" });
+            await Boton(panel.Locator(".drawer-pie"), "Crear y enviar enlace").ClickAsync();
+            await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+
+            _paso = "Activar la cuenta e iniciar sesión en un navegador independiente";
+            var enlace = (await administracion.Locator(".enlace-activacion").InnerTextAsync()).Trim();
+            if (!enlace.StartsWith($"{fixture.BaseUrl}/cuenta/restablecer-contrasena?", StringComparison.Ordinal))
+                throw new InvalidOperationException();
+            var porteria = await contextoPorteria.NewPageAsync();
+            await porteria.GotoAsync(enlace);
+            await porteria.Locator("#password-nueva").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+            await porteria.Locator("#password-confirmar").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+            await porteria.Locator("button[type=submit]").ClickAsync();
+            await Expect(porteria.GetByText("Contraseña actualizada")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Ayudas.IniciarSesionAsync(porteria, fixture.BaseUrl, correo, Ayudas.ContrasenaUsuariosPrueba);
+            await AbrirAsync(porteria, "inbound/control-acceso");
+            var terminos = porteria.GetByRole(AriaRole.Dialog).Filter(new() { HasText = "Términos y Condiciones" });
+            await terminos.GetByRole(AriaRole.Checkbox).CheckAsync();
+            await Boton(terminos, "Aceptar y continuar").ClickAsync();
+            await Expect(terminos).ToBeHiddenAsync();
+            await Expect(porteria.GetByText("Todavía no tienes ningún Centro asignado")).ToBeVisibleAsync();
+
+            _paso = "Asignar solo el Centro de Trabajo de Teruel";
+            var dialogo = administracion.GetByRole(AriaRole.Dialog);
+            var teruel = dialogo.GetByRole(AriaRole.Checkbox, new() { Name = Teruel });
+            var zaragoza = dialogo.GetByRole(AriaRole.Checkbox, new() { Name = Zaragoza });
+            await AbrirAsignacionAsync(administracion, correo);
+            await Expect(teruel).Not.ToBeCheckedAsync();
+            await Expect(zaragoza).Not.ToBeCheckedAsync();
+            await teruel.CheckAsync();
+            await Boton(dialogo, "Guardar").ClickAsync();
+            await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
+
+            _paso = "Cancelar al encontrar Teruel ya asignado";
+            await AbrirAsignacionAsync(administracion, correo);
+            await Expect(teruel).ToBeCheckedAsync();
+            await Expect(zaragoza).Not.ToBeCheckedAsync();
+            await Boton(dialogo, "Cancelar").ClickAsync();
+            await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios");
+
+            _paso = "Comprobar que Mis Centros conserva únicamente Teruel";
+            await AbrirAsync(porteria, "inbound/control-acceso");
+            await Expect(porteria.Locator("[data-pieza=mis-centros] li")).ToHaveTextAsync(new[] { Teruel }, new() { Timeout = EsperaMs });
+        });
+
+    private async Task AbrirAsignacionAsync(IPage administracion, string correo)
+    {
+        await AbrirAsync(administracion, "usuarios");
+        await administracion.GetByPlaceholder("Filtrar esta pantalla: nombre o correo").FillAsync(correo);
+        var fila = administracion.GetByRole(AriaRole.Row, new() { Name = correo });
+        await Ayudas.PulsarAccionDeMenuAsync(fila.Locator(".menu-acciones-disparador"), "Asignar Centros");
+        await Expect(administracion.GetByRole(AriaRole.Checkbox, new() { Name = Teruel })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+    }
+
+    private async Task<IPage> EntrarAsync(IBrowserContext contexto, string correo)
+    {
+        var pagina = await contexto.NewPageAsync();
+        await Ayudas.IniciarSesionAsync(pagina, fixture.BaseUrl, correo, Ayudas.ContrasenaUsuariosPrueba);
+        return pagina;
+    }
+
+    private Task AbrirAsync(IPage pagina, string ruta) =>
+        Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/{ruta}");
+
+    private static ILocator Boton(ILocator contenedor, string nombre) =>
+        contenedor.GetByRole(AriaRole.Button, new() { Name = nombre, Exact = true });
+}
