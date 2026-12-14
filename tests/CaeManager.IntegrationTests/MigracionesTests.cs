@@ -190,9 +190,10 @@ public class MigracionesTests : IAsyncLifetime
     }
 
     [Fact]
-    public void EF_descubre_en_orden_la_serie_Inbound_hasta_la_confirmacion_para_caducidades()
+    public async Task EF_aplica_en_orden_la_serie_Inbound_y_la_serializacion_de_cartera_desde_una_base_vacia()
     {
-        _dbContext.Database.GetMigrations().Should().ContainInOrder(
+        var aplicadas = await _dbContext.Database.GetAppliedMigrationsAsync();
+        aplicadas.Should().ContainInOrder(
             "20261213100000_ExcluyeCentrosDeBajaDelCarneTec",
             "20261213110000_PurgaCotejosCifInbound",
             "20261213120000_AnadeComprobacionAsignadoAlContratoInbound",
@@ -208,7 +209,8 @@ public class MigracionesTests : IAsyncLifetime
             "20261213220000_AnadeTratamientoRequisitosReingresoInbound",
             "20261213230000_RestringeNoAplicaALasAsignacionesDelContratoTec",
             "20261214000000_ContrastaIdentidadCredencialAcceso",
-            "20261214020000_AnadeConfirmacionParaCaducidadesInbound");
+            "20261214020000_AnadeConfirmacionParaCaducidadesInbound",
+            "20261214040000_SerializaConcesionAdministradorConCartera");
     }
 
     [Fact]

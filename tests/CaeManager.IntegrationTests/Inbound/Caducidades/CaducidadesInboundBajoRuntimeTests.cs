@@ -32,6 +32,7 @@ using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.ContextoRls;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 using FluentAssertions;
@@ -503,13 +504,13 @@ public class CaducidadesInboundBajoRuntimeTests
         (await ContarAsync(arnes, _tenantY.Id, null)).Should().Be(2);
 
         _reloj.Avanzar(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
-        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().BeEquivalentTo([_tenantZ.Id]);
+        ComprobarSoloCadenasApagadas(await servicio.ProcesarAsync(CancellationToken.None));
         guardadosDeX.Should().Be(2, "todavía no se cumplieron los cinco minutos");
         _reloj.Avanzar(TimeSpan.FromSeconds(1));
 
         var reintento = await servicio.ProcesarAsync(CancellationToken.None);
 
-        reintento.Keys.Should().BeEquivalentTo([_tenantX.Id, _tenantZ.Id]);
+        reintento.Keys.Should().BeEquivalentTo([_tenantX.Id, _tenantZ.Id, _tec.Id, TenantSeedData.IdPorDefecto]);
         var resultado = reintento[_tenantX.Id];
         (resultado.Caducados + resultado.PorVencer).Should().Be(1);
         resultado.YaEmitidos.Should().Be(lote);
@@ -616,7 +617,7 @@ public class CaducidadesInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Sin_linea_se_consulta_una_vez_por_hora_y_con_linea_se_reconsulta_C1_apagada_en_cada_ciclo()
+    public async Task Con_C1_apagada_se_reintenta_en_cada_ciclo_incluso_sin_linea()
     {
         var lecturas = 0;
         await using var arnes = await CrearArnesAsync(configurar: s =>
@@ -628,15 +629,10 @@ public class CaducidadesInboundBajoRuntimeTests
             }));
         var servicio = Servicio(arnes);
 
-        (await servicio.ProcesarAsync(default)).Should().ContainKey(_tec.Id);
-        _reloj.Avanzar(TimeSpan.FromMinutes(15));
-        (await servicio.ProcesarAsync(default)).Keys.Should().BeEquivalentTo([_tenantZ.Id]);
+        (await servicio.ProcesarAsync(default))[_tec.Id].Should().Be(ResultadoEmisionCaducidades.Apagada);
         lecturas.Should().Be(1);
-        _reloj.Avanzar(TimeSpan.FromMinutes(45));
-        (await servicio.ProcesarAsync(default)).Keys.Should().BeEquivalentTo([_tenantZ.Id]);
-        lecturas.Should().Be(2);
-        _reloj.Avanzar(TimeSpan.FromMinutes(59));
-        (await servicio.ProcesarAsync(default)).Keys.Should().BeEquivalentTo([_tenantZ.Id]);
+        _reloj.Avanzar(TimeSpan.FromMinutes(15));
+        ComprobarSoloCadenasApagadas(await servicio.ProcesarAsync(default));
         lecturas.Should().Be(2);
     }
 
@@ -669,7 +665,11 @@ public class CaducidadesInboundBajoRuntimeTests
         using var servicio = new CaducidadesInboundHostedService(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
             eleccionLider: null!, _reloj, NullLogger<CaducidadesInboundHostedService>.Instance,
             new ConfigurationManager { ["Inbound:AvisosInternos:Habilitados"] = "true" });
-        await servicio.ProcesarAsync(default);
+        var inicial = await servicio.ProcesarAsync(default);
+        foreach (var id in sinLinea)
+            inicial[id].Should().Be(ResultadoEmisionCaducidades.Apagada);
+        consultas.Should().BeEquivalentTo(sinLinea);
+        avisos.Should().BeEmpty();
         _reloj.Avanzar(TimeSpan.FromMinutes(30));
         var ahora = _reloj.GetUtcNow().UtcDateTime;
         foreach (var id in sinLinea)
@@ -683,17 +683,16 @@ public class CaducidadesInboundBajoRuntimeTests
             await datos.SaveChangesAsync();
         }
 
-        _reloj.Avanzar(TimeSpan.FromMinutes(29));
-        (await servicio.ProcesarAsync(default)).Should().BeEmpty();
-        consultas.Should().BeEquivalentTo(sinLinea);
-        avisos.Should().BeEmpty();
-        _reloj.Avanzar(TimeSpan.FromMinutes(1));
+        // Con C-1 apagada no hubo pasada de Empresa. La activación se detecta antes de cumplirse una hora.
+        _reloj.Avanzar(TimeSpan.FromMinutes(15));
         var pasada = await servicio.ProcesarAsync(default);
         pasada[_tenantZ.Id].Should().Be(new ResultadoEmisionCaducidades(false, 1, 1, 0));
         pasada[_tec.Id].CadenaApagada.Should().BeTrue();
         avisos.Should().BeEquivalentTo(sinLinea);
         _reloj.Avanzar(TimeSpan.FromMinutes(15));
-        (await servicio.ProcesarAsync(default)).Keys.Should().BeEquivalentTo([_tec.Id]);
+        var siguiente = await servicio.ProcesarAsync(default);
+        siguiente.Keys.Should().BeEquivalentTo([_tec.Id, TenantSeedData.IdPorDefecto]);
+        siguiente.Values.Should().OnlyContain(r => r == ResultadoEmisionCaducidades.Apagada);
     }
 
     [Fact]
@@ -746,12 +745,18 @@ public class CaducidadesInboundBajoRuntimeTests
         (await ContarAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(0);
 
         fallar = false;
-        (await servicio.ProcesarAsync(CancellationToken.None)).Keys.Should().BeEquivalentTo([_tenantZ.Id]);
+        ComprobarSoloCadenasApagadas(await servicio.ProcesarAsync(CancellationToken.None));
         (await ContarAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(1);
         (await ContarAsync(arnes, _tenantX.Id, DocumentoCaducado.TipoEstable)).Should().Be(1);
     }
 
     // ── Arnés ────────────────────────────────────────────────────────────────
+
+    private void ComprobarSoloCadenasApagadas(IReadOnlyDictionary<Guid, ResultadoEmisionCaducidades> pasada)
+    {
+        pasada.Keys.Should().BeEquivalentTo([TenantSeedData.IdPorDefecto, _tenantZ.Id, _tec.Id]);
+        pasada.Values.Should().OnlyContain(r => r == ResultadoEmisionCaducidades.Apagada);
+    }
 
     private CaducidadesInboundHostedService Servicio(ArnesDeArranqueRuntime arnes) =>
         new(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, _reloj,

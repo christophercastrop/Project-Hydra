@@ -10,6 +10,7 @@ using CaeManager.Infrastructure.Email;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -133,9 +134,11 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         using var servicio = ServicioDeAvisos(proveedor, reloj);
 
         (await servicio.ProcesarAsync(CancellationToken.None)).Should().ContainKey(_tceX.Id);
-        (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty();
+        var segunda = await servicio.ProcesarAsync(CancellationToken.None);
+        segunda.Keys.Should().BeEquivalentTo([TenantSeedData.IdPorDefecto, _tceY.Id]);
+        segunda.Values.Should().OnlyContain(r => r == ResultadoEmisionCaducidades.Apagada);
         intentos.Should().Equal(_tceX.Id, _tceX.Id);
-        consultasSinLinea.Should().Be(1, "el Tenant sin línea no se vuelve a consultar para los avisos");
+        consultasSinLinea.Should().Be(2, "cada ciclo comprueba C-1 apagada una vez y los avisos reutilizan la ausencia de línea");
     }
 
     [Fact]
@@ -166,9 +169,9 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
 
         resultados.Keys.Should().Contain([_tceX.Id, _tceY.Id]);
         alIniciarAvisos.Should().BeEmpty();
-        (await servicio.ProcesarAsync(CancellationToken.None)).Should()
-            .NotContainKey(_tceY.Id, "la ausencia de línea se recuerda una hora aunque cambie el día de Madrid")
-            .And.ContainKey(_tceX.Id);
+        var nuevoDia = await servicio.ProcesarAsync(CancellationToken.None);
+        nuevoDia[_tceY.Id].Should().Be(ResultadoEmisionCaducidades.Apagada);
+        nuevoDia[_tceX.Id].CadenaApagada.Should().BeFalse();
         alIniciarAvisos.Should().NotBeEmpty().And.OnlyContain(n => n == emisiones.Count);
         await using var datos = Contexto(_tceX.Id);
         (await datos.GruposDestinoAvisoInbound.SingleAsync()).UltimaPasadaCompletada.Should().Be(hoy.AddDays(1));
