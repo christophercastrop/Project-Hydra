@@ -31,6 +31,9 @@ public partial class PanelAsignacionesContrato
     [Parameter] public ResultadoAsignaciones? Resultado { get; set; }
     [Parameter] public EventCallback<ResultadoAsignaciones> AlDecidir { get; set; }
     [Parameter] public EventCallback<Guid> Actualizar { get; set; }
+    [Parameter] public EventCallback AlCerrarDialogo { get; set; }
+
+    internal bool DialogoAbierto => _dialogo != Dialogo.Ninguno;
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
@@ -155,16 +158,20 @@ public partial class PanelAsignacionesContrato
         _dialogo = dialogo;
     }
 
-    private void Cerrar()
+    private void LimpiarDialogo()
     {
         _dialogo = Dialogo.Ninguno;
         _propuesta = [];
     }
 
-    private void CerrarDialogo(bool visible)
+    private async Task Cerrar()
     {
-        if (!visible && !_ocupado) Cerrar();
+        if (_ocupado || !DialogoAbierto) return;
+        LimpiarDialogo();
+        await AlCerrarDialogo.InvokeAsync();
     }
+
+    private Task CerrarDialogo(bool visible) => visible ? Task.CompletedTask : Cerrar();
 
     private async Task RecargarAsync()
     {
@@ -282,7 +289,7 @@ public partial class PanelAsignacionesContrato
             if (total > 1 && (bloqueo == BloqueoDecision.Ninguno || exitos > 0 || avisos.Count > 0 || inciertas))
                 avisos.Insert(0, Textos[completo ? "AsigBloqueConfirmado" : inciertas ? "AsigBalanceIncierto" : "AsigBalance", exitos, total]);
 
-            Cerrar();
+            LimpiarDialogo();
             Filtrar(null);
             await AlDecidir.InvokeAsync(new ResultadoAsignaciones(contrato.Id, avisos, errores, bloqueo, completo ? exitos : null));
         }

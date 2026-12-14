@@ -1,5 +1,8 @@
+using CaeManager.Application.Common;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.AtajosGlobales.Recursos;
+using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Localization;
@@ -72,16 +75,40 @@ public partial class AtajosGlobales : IAsyncDisposable
             var contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
             return AdmisionDeDestinos.Predicado(contexto);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return _ => false;
         }
     }
 
-    // Lo que pinta la chuleta: se resuelve al iniciar; mientras tanto (y si no hay sesión que evaluar) es la lista completa.
-    private Func<string, bool> _admiteDestinoChuleta = _ => true;
+    private Func<string, bool> _admiteDestinoChuleta = _ => false;
+    private bool _ofreceCrear;
+    private int _consultaAyuda;
 
-    protected override async Task OnInitializedAsync() => _admiteDestinoChuleta = await AdmiteDestinoAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_ayudaVisible) await ActualizarAyudaAsync();
+    }
+
+    private async Task ActualizarAyudaAsync()
+    {
+        var consulta = ++_consultaAyuda;
+        _admiteDestinoChuleta = _ => false;
+        _ofreceCrear = false;
+        var admite = await AdmiteDestinoAsync();
+        var crear = await PuedeCrearAquiAsync(admite);
+        if (consulta != _consultaAyuda) return;
+        _ofreceCrear = crear;
+        _admiteDestinoChuleta = admite;
+    }
+
+    private IEnumerable<DefinicionAtajo> AccionesOfrecidas =>
+        CatalogoAtajos.Acciones.Where(a => a.Tecla switch
+        {
+            "u" => _admiteDestinoChuleta(CatalogoAtajos.RutaSubida),
+            "n" => _ofreceCrear,
+            _ => true,
+        });
 
     private IEnumerable<DefinicionAtajo> AtajosDeNavegacionOfrecidos =>
         CatalogoAtajos.Navegacion.Where(a =>
@@ -105,30 +132,46 @@ public partial class AtajosGlobales : IAsyncDisposable
     }
 
     [JSInvokable]
-    public void CrearAqui()
+    public async Task CrearAqui()
     {
-        var rutaRelativa = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
-        var ruta = rutaRelativa.Split('?', '#')[0].Trim('/');
+        var origen = NavigationManager.Uri;
+        if (await PuedeCrearAquiAsync() && origen == NavigationManager.Uri)
+            NavigationManager.NavigateTo($"/{RutaActual}?accion=crear", forceLoad: true);
+    }
 
-        // I-1 (AUDITORIA-USUARIO-AVANZADO-POST-GEN2): "n" solo actúa sobre la
-        // base exacta de la lista. Antes se quedaba con el primer segmento, así
-        // que en cualquier subruta —/clientes/alta-guiada,
-        // /empresas/{id}/deteccion-trabajadores, /trabajadores/{id},
-        // /documentos/revision-ia— sacaba al usuario de su flujo para abrir un
-        // alta sin relación con lo que tenía delante.
-        if (ruta.Contains('/', StringComparison.Ordinal)) return;
+    private string RutaActual => AdmisionDeDestinos.Normalizar(NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
 
-        if (CatalogoAtajos.BasesConCreacionRapida.Contains(ruta))
-            NavigationManager.NavigateTo($"/{ruta}?accion=crear");
+    private async Task<bool> PuedeCrearAquiAsync(Func<string, bool>? admite = null)
+    {
+        // «n» solo actúa sobre la base exacta de la lista, nunca sobre una ficha.
+        var ruta = RutaActual;
+        if (!CatalogoAtajos.BasesConCreacionRapida.Contains(ruta)) return false;
+        if (!await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion)) return false;
+        admite ??= await AdmiteDestinoAsync();
+        if (!admite(ruta)) return false;
+        try
+        {
+            var empresa = await ContextoEmpresaActiva.ResolverAsync(Servicios.GetRequiredService<IMediator>(), Servicios.GetRequiredService<ITenantActual>());
+            return !empresa.SinSeleccion;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     [JSInvokable]
-    public void IrASubir() => NavigationManager.NavigateTo(CatalogoAtajos.RutaSubida);
+    public async Task IrASubir()
+    {
+        if ((await AdmiteDestinoAsync())(CatalogoAtajos.RutaSubida))
+            NavigationManager.NavigateTo(CatalogoAtajos.RutaSubida);
+    }
 
     [JSInvokable]
-    public void AlternarAyuda()
+    public async Task AlternarAyuda()
     {
         _ayudaVisible = !_ayudaVisible;
+        if (_ayudaVisible) await ActualizarAyudaAsync();
         StateHasChanged();
     }
 

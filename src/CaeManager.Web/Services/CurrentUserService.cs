@@ -397,8 +397,11 @@ public class CurrentUserService(
     /// Outbound) o un usuario sin resolver: <see cref="PapelActivo.SinPapel"/> (fallo cerrado para los comandos Inbound). En
     /// un ámbito explícito (el fan-out de lecturas de la lista del selector, solo Outbound), Outbound fuera del origen.
     /// </summary>
-    public async Task<PapelActivo> ObtenerPapelActivoAsync()
+    public Task<PapelActivo> ObtenerPapelActivoAsync() => ObtenerPapelActivoConCancelacionAsync(CancellationToken.None);
+
+    public async Task<PapelActivo> ObtenerPapelActivoConCancelacionAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (clienteActivoSeleccionado.SesionPrivilegiadaIdSeleccionada is not null)
             return PapelActivo.SinPapel;
 
@@ -427,7 +430,7 @@ public class CurrentUserService(
         Task<CaeManager.Domain.Operaciones.ServicioCae?> Consultar() =>
             TenantsBeneficiariosAutorizados.ServicioQueAutorizaLaOperacionAsync(
                 Operaciones(), Tenants(), usuarioId.Value, tenantOrigenId.Value, tenantSeleccionado, asignacionOperacionId,
-                PerfilQueDecideAlcance(usuario), DateTime.UtcNow, CancellationToken.None);
+                PerfilQueDecideAlcance(usuario), DateTime.UtcNow, ct);
 
         // Por la PuertaAccesoDatos del scope: el papel lo leen componentes de Blazor fuera de MediatR (el panel del
         // asistente del layout, el hub de Configuración, el handler de las páginas de Outbound) a la vez que el resto del
@@ -437,7 +440,7 @@ public class CurrentUserService(
         // (GuardaPorServicioBehavior, AlcanceDatosService) no se espera a sí misma. Un proveedor sin puerta (composiciones
         // de prueba hechas a mano sobre un único flujo) no tiene concurrencia que serializar.
         var puerta = serviceProvider.GetService<PuertaAccesoDatos>();
-        var servicio = puerta is null ? await Consultar() : await puerta.EjecutarAsync(Consultar);
+        var servicio = puerta is null ? await Consultar() : await puerta.EjecutarAsync(Consultar, ct);
 
         return servicio switch
         {

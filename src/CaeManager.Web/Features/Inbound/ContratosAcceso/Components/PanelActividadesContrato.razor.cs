@@ -24,6 +24,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         [Parameter] public bool DialogoCabeceraAbierto { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
         [Parameter] public EventCallback<Guid> AlReleer { get; set; }
+        [Parameter] public EventCallback AlCerrarDialogo { get; set; }
         [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
         [Inject] private IMediator Mediator { get; set; } = default!;
         [Inject] private ToastService Toasts { get; set; } = default!;
@@ -142,6 +143,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             if (visible || _guardando || !DialogoAbierto) return;
             _accion = null;
             if (_conflicto) await AlReleer.InvokeAsync(Contrato.Id);
+            else await AlCerrarDialogo.InvokeAsync();
         }
 
         private async Task ConfirmarAsync()

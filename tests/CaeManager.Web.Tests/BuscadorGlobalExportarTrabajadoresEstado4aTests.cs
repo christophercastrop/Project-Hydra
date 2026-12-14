@@ -32,12 +32,12 @@ public class BuscadorGlobalExportarTrabajadoresEstado4aTests : BunitContext
         public Guid? TenantId { get; } = id;
     }
 
-    private sealed class MediatorFalso(IReadOnlyList<ClienteAutorizadoDto> autorizados) : IMediator
+    internal sealed class MediatorFalso(IReadOnlyList<ClienteAutorizadoDto> autorizados) : IMediator
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult((TResponse)(request switch
             {
-                ObtenerRecientesQuery => (object)(IReadOnlyList<ItemBusquedaDto>)[],
+                ObtenerRecientesQuery => (object)(IReadOnlyList<ItemRecienteDto>)[],
                 ObtenerClientesAutorizadosQuery => autorizados,
                 _ => throw new NotSupportedException(request.GetType().Name),
             }));
@@ -60,6 +60,7 @@ public class BuscadorGlobalExportarTrabajadoresEstado4aTests : BunitContext
         string pantalla, string accionDeCrear, IReadOnlyList<ClienteAutorizadoDto> autorizados, Guid tenantActual)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
+        this.ConRolDeEscritura();
         Services.AddScoped<IMediator>(_ => new MediatorFalso(autorizados));
         Services.AddScoped<BusquedaGlobalService>();
         Services.AddScoped<ITenantActual>(_ => new Tenant(tenantActual));
@@ -67,7 +68,14 @@ public class BuscadorGlobalExportarTrabajadoresEstado4aTests : BunitContext
 
         var cut = Render<BuscadorGlobal>();
         await cut.InvokeAsync(() => cut.Instance.AbrirDesdeJs());
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain(accionDeCrear));
+        if (tenantActual == Origen)
+        {
+            cut.Markup.Should().NotContain(accionDeCrear).And.NotContain("Guardar filtro actual");
+        }
+        else
+        {
+            cut.Markup.Should().Contain(accionDeCrear);
+        }
         return cut;
     }
 
