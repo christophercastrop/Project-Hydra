@@ -17,6 +17,9 @@ namespace CaeManager.Architecture.Tests;
 /// (B) como primera sentencia del bloque <c>DO</c> que cuenta, exigir un rol que evite la RLS y fallar si no lo es
 /// (<c>IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls))
 /// THEN RAISE EXCEPTION</c>) (B-09a2, AnadeAsignacionYCorteLecturaInbound).
+/// Solo se omite el cuerpo delimitado por dólares de un CREATE OR REPLACE FUNCTION si la sentencia completa
+/// coincide con la de un Up estrictamente anterior, salvo finales de línea y CREATE frente a CREATE OR REPLACE.
+/// El Down la restaura sin ejecutarla. Las demás funciones y las guardas contiguas siguen bajo el trinquete.
 /// El reconocimiento es léxico y estricto: una variante equivalente de (B) que no siga esa forma se rechaza, y quien la
 /// escriba la ajusta a la forma o amplía el trinquete con su control. Límites conocidos: no ve un cambio de rol entre
 /// (B) y el conteo, ni un manejador EXCEPTION del bloque detrás del conteo que se trague el RAISE. Las guardas
@@ -60,6 +63,15 @@ public partial class GuardasDelDownVenTodasLasFilasTests
 
     [GeneratedRegex(@"--[^\n]*|/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex ComentarioSql();
+
+    // Saltar comentarios, literales y otros bloques entre dólares para no tomar su texto por una creación.
+    // El cierre es la primera repetición de la etiqueta, aunque detrás no venga el punto y coma.
+    [GeneratedRegex(
+        """--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|""" +
+        @"\bCREATE (?<reemplaza>OR REPLACE )?(?<definicion>FUNCTION\b[^;$]+?\bAS\s+" +
+        @"(?<etiqueta>\$\w*\$)(?<cuerpo>(?:(?!\k<etiqueta>).)*)\k<etiqueta>\s*;)|(?<otra>\$\w*\$).*?\k<otra>",
+        RegexOptions.Singleline)]
+    private static partial Regex FuncionOBloqueSql();
 
     [Fact]
     public void Toda_guarda_del_Down_que_cuenta_filas_quita_antes_FORCE_o_exige_un_rol_que_evite_la_RLS()
@@ -154,14 +166,62 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         GuardasDe("prueba", [sql]).Should().ContainSingle().Which.Valida.Should().BeFalse();
     }
 
+    private const string Funcion = """
+        CREATE FUNCTION public.f() RETURNS void LANGUAGE plpgsql AS $f$
+        BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END
+        $f$;
+        """;
+
+    private static readonly string Restauracion = Funcion.Replace("CREATE ", "CREATE OR REPLACE ");
+
+    [Fact]
+    public void El_Down_puede_restaurar_la_funcion_identica_de_un_Up_anterior()
+    {
+        GuardasDeLosDown([("02", [], [Restauracion.ReplaceLineEndings("\n")]), ("01", [Funcion.ReplaceLineEndings("\r\n")], [])])
+            .Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("'x'", "'y'")]
+    [InlineData("public.f", "public.g")]
+    [InlineData("OR REPLACE ", "")]
+    public void Cambiar_un_caracter_o_crear_sin_reemplazar_conserva_el_conteo(string original, string cambio)
+    {
+        GuardasDeLosDown([("01", [Funcion], []), ("02", [], [Restauracion.Replace(original, cambio)])])
+            .Should().ContainSingle().Which.Valida.Should().BeFalse();
+    }
+
+    [Fact]
+    public void El_Up_de_la_misma_migracion_o_de_una_posterior_no_justifica_la_restauracion()
+    {
+        GuardasDeLosDown([("02", [Funcion], [Restauracion]), ("01", [], [Restauracion])])
+            .Should().Equal(new Guarda("01:T", false, false), new Guarda("02:T", false, false));
+    }
+
+    [Fact]
+    public void Una_funcion_comentada_en_el_Up_no_cuenta_como_creada()
+    {
+        GuardasDeLosDown([("01", ["/* " + Funcion + " */"], []), ("02", [], [Restauracion])])
+            .Should().ContainSingle().Which.Valida.Should().BeFalse();
+    }
+
+    [Fact]
+    public void La_guarda_del_Down_junto_a_la_funcion_restaurada_sigue_contando()
+    {
+        const string guarda = """DO $f$ BEGIN IF EXISTS (SELECT 1 FROM public."Otra") THEN RAISE EXCEPTION 'x'; END IF; END $f$;""";
+        GuardasDeLosDown([("01", [Restauracion], []), ("02", [], [Restauracion + "\n" + guarda])])
+            .Should().Equal(new Guarda("02:Otra", false, false));
+    }
+
     private sealed record Guarda(string Clave, bool QuitaForce, bool ExigeRol)
     {
         public bool Valida => QuitaForce || ExigeRol;
     }
 
-    private static List<Guarda> GuardasDeLosDown()
+    private static List<Guarda> GuardasDeLosDown() => GuardasDeLosDown(SqlDeMigraciones());
+
+    private static IEnumerable<(string Id, IEnumerable<string> Up, IEnumerable<string> Down)> SqlDeMigraciones()
     {
-        var guardas = new List<Guarda>();
         var migraciones = typeof(AnadeSenalesInbound).Assembly.GetTypes()
             .Where(t => typeof(Migration).IsAssignableFrom(t) && !t.IsAbstract)
             .Select(t => (Id: t.GetCustomAttribute<MigrationAttribute>()?.Id, Tipo: t))
@@ -169,17 +229,45 @@ public partial class GuardasDelDownVenTodasLasFilasTests
 
         foreach (var (id, tipo) in migraciones)
         {
+            var migracion = (Migration)Activator.CreateInstance(tipo)!;
             IReadOnlyList<MigrationOperation> down;
             try
             {
-                down = ((Migration)Activator.CreateInstance(tipo)!).DownOperations;
+                down = migracion.DownOperations;
             }
             catch (NotSupportedException)
             {
-                continue; // Línea base: no se revierte, no tiene guarda.
+                down = []; // La línea base no se revierte, pero su Up también crea funciones.
             }
 
-            guardas.AddRange(GuardasDe(id!, down.OfType<SqlOperation>().Select(o => o.Sql)));
+            yield return (id!, migracion.UpOperations.OfType<SqlOperation>().Select(o => o.Sql),
+                down.OfType<SqlOperation>().Select(o => o.Sql));
+        }
+    }
+
+    private static List<Guarda> GuardasDeLosDown(IEnumerable<(string Id, IEnumerable<string> Up, IEnumerable<string> Down)> migraciones)
+    {
+        var guardas = new List<Guarda>();
+        var anteriores = new HashSet<string>(StringComparer.Ordinal);
+
+        static string Definicion(Match m) => m.Groups["definicion"].Value.ReplaceLineEndings("\n");
+
+        string OmitirCuerpoRestaurado(Match m)
+        {
+            if (!m.Groups["reemplaza"].Success || !anteriores.Contains(Definicion(m)))
+            {
+                return m.Value;
+            }
+
+            var cuerpo = m.Groups["cuerpo"];
+            return m.Value.Remove(cuerpo.Index - m.Index, cuerpo.Length);
+        }
+
+        foreach (var (id, up, down) in migraciones.OrderBy(m => m.Id, StringComparer.Ordinal))
+        {
+            guardas.AddRange(GuardasDe(id, down.Select(sql => FuncionOBloqueSql().Replace(sql, OmitirCuerpoRestaurado))));
+            anteriores.UnionWith(up.SelectMany(sql => FuncionOBloqueSql().Matches(sql))
+                .Where(m => m.Groups["definicion"].Success).Select(Definicion));
         }
 
         return guardas;
