@@ -127,7 +127,8 @@ public class UsoCifEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
 
     // ── El cambio de CIF y un vínculo concurrente (dos conexiones) ──────────────────────
     //
-    // El vínculo por CIF (app_inbound_vincular_contrato_por_cif) empieza bloqueando el contrato con FOR UPDATE y, en otra
+    // Aquí se aísla la función SQL. El adaptador bloquea antes la Empresa y compara el CIF confirmado
+    // (VinculoContratoPorCifBajoRuntimeTests). La función en sí empieza bloqueando el contrato con FOR UPDATE y, en otra
     // sentencia, lee el CIF de su Empresa contratista. La segunda conexión reproduce esos dos pasos como propietario, sin la
     // función entera (línea Inbound, límites y traza no cambian nada del orden de los bloqueos).
 
@@ -138,7 +139,7 @@ public class UsoCifEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
     /// nuevo: nunca vincula por un CIF que ya no es el de la Empresa.
     /// </summary>
     [Fact]
-    public async Task Un_vinculo_que_llega_durante_el_cambio_de_CIF_espera_al_COMMIT_y_lee_el_CIF_nuevo()
+    public async Task La_funcion_que_llega_durante_el_cambio_de_CIF_espera_al_COMMIT_y_lee_el_CIF_nuevo()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
         var bloqueosTomados = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

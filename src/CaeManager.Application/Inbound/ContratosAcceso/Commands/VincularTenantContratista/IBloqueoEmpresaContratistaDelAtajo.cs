@@ -19,6 +19,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// </summary>
 public interface IBloqueoEmpresaContratistaDelAtajo
 {
+    /// <summary>Compara el CIF confirmado con el de la Empresa contratista local dentro de la operación bajo bloqueo.</summary>
+    Task<bool> CoincideCifAsync(Guid empresaContratistaId, string cifConfirmado, CancellationToken cancellationToken);
+
     Task<Result> EjecutarConEmpresaBloqueadaAsync(
         Guid empresaContratistaId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
 }

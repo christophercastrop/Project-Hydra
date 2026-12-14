@@ -687,6 +687,9 @@
   <data name="VincBotonBuscarPorCif" xml:space="preserve">
     <value>Buscar por el CIF</value>
   </data>
+  <data name="VincBotonBuscarYVincular" xml:space="preserve">
+    <value>Buscar por el CIF y vincular</value>
+  </data>
   <data name="VincBotonCerrar" xml:space="preserve">
     <value>Cerrar</value>
   </data>
@@ -716,6 +719,18 @@
   </data>
   <data name="VincErrorTitulo" xml:space="preserve">
     <value>No se ha podido vincular el contrato</value>
+  </data>
+  <data name="VincSinFicha" xml:space="preserve">
+    <value>La ficha del contrato no está disponible. Sin ella no se puede confirmar el CIF de la Empresa contratista.</value>
+  </data>
+  <data name="VincSinCif" xml:space="preserve">
+    <value>Para vincular el contrato hay que completar el CIF en la ficha de la Empresa contratista.</value>
+  </data>
+  <data name="VincCifModificado" xml:space="preserve">
+    <value>El CIF de la Empresa contratista ha cambiado. Al confirmar, TALVEG buscará la cuenta por el nuevo CIF y vinculará el contrato si la encuentra.</value>
+  </data>
+  <data name="VincCifRecargar" xml:space="preserve">
+    <value>El CIF de la Empresa contratista ha cambiado. Falta el nuevo CIF para poder confirmar el vínculo.</value>
   </data>
   <data name="VincErrorTexto" xml:space="preserve">
     <value>No se ha cambiado nada. Vuelve a intentarlo.</value>
