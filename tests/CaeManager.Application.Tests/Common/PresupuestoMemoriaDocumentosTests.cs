@@ -218,11 +218,10 @@ public class PresupuestoMemoriaDocumentosTests
     [Fact]
     public async Task Una_espera_se_concede_en_cuanto_otra_reserva_devuelve_su_hueco()
     {
-        var presupuesto = Crear();
+        var presupuesto = Crear(reloj: new RelojManual());
         var ocupado = await presupuesto.ReservarAsync(800);
 
         var esperando = presupuesto.ReservarAsync(300).AsTask();
-        await Task.Delay(50);
         esperando.IsCompleted.Should().BeFalse("control: no cabe mientras el otro lo retiene");
         presupuesto.EnEspera.Should().Be(1);
 
@@ -236,13 +235,12 @@ public class PresupuestoMemoriaDocumentosTests
     [Fact]
     public async Task Las_esperas_se_conceden_en_orden_y_una_pequena_no_adelanta_a_una_grande()
     {
-        var presupuesto = Crear();
+        var presupuesto = Crear(reloj: new RelojManual());
         var ocupado = await presupuesto.ReservarAsync(600);
 
         var grande = presupuesto.ReservarAsync(700).AsTask();
         var pequena = presupuesto.ReservarAsync(100).AsTask();
-        await Task.Delay(50);
-
+        presupuesto.EnEspera.Should().Be(2);
         pequena.IsCompleted.Should().BeFalse("cabría, pero hay una espera anterior en la cola");
         grande.IsCompleted.Should().BeFalse();
 
@@ -276,11 +274,11 @@ public class PresupuestoMemoriaDocumentosTests
     [Fact]
     public async Task Una_peticion_mayor_que_el_presupuesto_espera_a_tenerlo_entero_para_ella_sola()
     {
-        var presupuesto = Crear();
+        var presupuesto = Crear(reloj: new RelojManual());
         var ocupado = await presupuesto.ReservarAsync(1);
 
         var enorme = presupuesto.ReservarAsync(Maximo * 5).AsTask();
-        await Task.Delay(50);
+        presupuesto.EnEspera.Should().Be(1);
         enorme.IsCompleted.Should().BeFalse("control: con algo reservado no le cabe");
 
         ocupado.Dispose();
@@ -293,10 +291,10 @@ public class PresupuestoMemoriaDocumentosTests
     [Fact]
     public async Task Reducir_devuelve_lo_que_sobra_y_concede_a_quien_esperaba()
     {
-        var presupuesto = Crear();
+        var presupuesto = Crear(reloj: new RelojManual());
         var reserva = await presupuesto.ReservarAsync(Maximo);
         var esperando = presupuesto.ReservarAsync(600).AsTask();
-        await Task.Delay(50);
+        presupuesto.EnEspera.Should().Be(1);
         esperando.IsCompleted.Should().BeFalse("control: no cabe mientras la primera retiene el presupuesto entero");
 
         reserva.ReducirA(400);
@@ -327,15 +325,15 @@ public class PresupuestoMemoriaDocumentosTests
     [Fact]
     public async Task Cancelar_la_espera_la_saca_de_la_cola_sin_descontar()
     {
-        var presupuesto = Crear();
+        var presupuesto = Crear(reloj: new RelojManual());
         using var ocupado = await presupuesto.ReservarAsync(Maximo);
         using var cancelacion = new CancellationTokenSource();
 
         var esperando = presupuesto.ReservarAsync(10, cancelacion.Token).AsTask();
-        await Task.Delay(20);
+        presupuesto.EnEspera.Should().Be(1);
         await cancelacion.CancelAsync();
 
-        await esperando.Awaiting(t => t).Should().ThrowAsync<OperationCanceledException>();
+        await esperando.Awaiting(t => t.WaitAsync(GuardaDeVida)).Should().ThrowAsync<OperationCanceledException>();
         presupuesto.EnEspera.Should().Be(0);
         presupuesto.Reservado.Should().Be(Maximo);
     }
@@ -343,7 +341,7 @@ public class PresupuestoMemoriaDocumentosTests
     [Fact]
     public async Task Muchas_reservas_concurrentes_nunca_pasan_del_presupuesto_y_lo_devuelven_entero()
     {
-        var presupuesto = Crear();
+        var presupuesto = Crear(reloj: new RelojManual());
         var maximoVisto = 0L;
 
         var trabajos = Enumerable.Range(0, 64).Select(i => Task.Run(async () =>
@@ -353,7 +351,7 @@ public class PresupuestoMemoriaDocumentosTests
             InterlockedMax(ref maximoVisto, ahora);
             await Task.Yield();
         }));
-        await Task.WhenAll(trabajos).WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(trabajos).WaitAsync(GuardaDeVida);
 
         maximoVisto.Should().BeLessThanOrEqualTo(Maximo).And.BePositive();
         presupuesto.Reservado.Should().Be(0);
