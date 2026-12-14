@@ -25,7 +25,8 @@ namespace CaeManager.Architecture.Tests;
 /// El reconocimiento es léxico y estricto: una variante equivalente de (B) que no siga esa forma se rechaza, y quien la
 /// escriba la ajusta a la forma o amplía el trinquete con su control. Límites conocidos: no ve un cambio de rol entre
 /// (B) y el conteo, un manejador EXCEPTION que se trague el RAISE ni llamadas indirectas o con el nombre construido
-/// dinámicamente. Las guardas anteriores sin ninguna de las dos formas quedan en una lista cerrada que solo encoge.
+/// dinámicamente. Tampoco ve el SQL de operaciones que no son SqlOperation ni los identificadores U&amp;"...".
+/// Las guardas anteriores sin ninguna de las dos formas quedan en una lista cerrada que solo encoge.
 /// </summary>
 public partial class GuardasDelDownVenTodasLasFilasTests
 {
@@ -239,10 +240,21 @@ public partial class GuardasDelDownVenTodasLasFilasTests
     }
 
     [Fact]
-    public void Una_funcion_de_trigger_restaurada_siempre_conserva_el_conteo()
+    public void Una_llamada_sin_comillas_a_una_funcion_restaurada_con_comillas_conserva_el_conteo()
     {
-        GuardasDeLosDown([("01", [Funcion.Replace("void", "trigger")], []),
-            ("02", [], [Restauracion.Replace("void", "trigger")])]).Should().Equal(new Guarda("02:T", false, false));
+        var funcion = Funcion.Replace("public.f", "public.\"f\"");
+        var restauracion = Restauracion.Replace("public.f", "public.\"f\"");
+        GuardasDeLosDown([("01", [funcion], []), ("02", [], [restauracion, "SELECT public.f();"])])
+            .Should().Equal(new Guarda("02:T", false, false));
+    }
+
+    [Theory]
+    [InlineData("trigger")]
+    [InlineData("event_trigger")]
+    public void Una_funcion_de_trigger_restaurada_siempre_conserva_el_conteo(string retorno)
+    {
+        GuardasDeLosDown([("01", [Funcion.Replace("void", retorno)], []),
+            ("02", [], [Restauracion.Replace("void", retorno)])]).Should().Equal(new Guarda("02:T", false, false));
     }
 
     [Fact]
