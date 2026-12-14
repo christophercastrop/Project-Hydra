@@ -74,6 +74,12 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     public Guid ValidadaPorUsuarioId { get; private set; }
     public DateTime ValidadaEnUtc { get; private set; }
 
+    /// <summary>Instante de subida de esta versión del original. Una revalidación no lo cambia.</summary>
+    public DateTime? SubidoEnUtc { get; private set; }
+
+    /// <summary>Segundo registro del mismo original tras un corte. Conserva intacta la evidencia sin fecha de subida.</summary>
+    public bool EsRevalidacionPorCorte { get; private set; }
+
     public EstadoEvidenciaInbound Estado { get; private set; }
     public CausaRechazoEvidenciaInbound? CausaRechazo { get; private set; }
     public string? MotivoRechazo { get; private set; }
@@ -110,8 +116,16 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         ArchivoCopiado? archivo,
         Guid validadaPorUsuarioId,
         DateTime validadaEnUtc,
+<<<<<<< HEAD
         VeredictoInbound? veredictoPrevio = null)
+=======
+        DateTime? subidoEnUtc = null,
+        DateTime? corteRevalidacionEnUtc = null)
+>>>>>>> origin/inbound/reincorporar-empresa-contratista
     {
+        if (corteRevalidacionEnUtc is { } corte && !(subidoEnUtc > corte))
+            throw new ArgumentException("La revalidación exige una subida posterior al corte.", nameof(subidoEnUtc));
+
         ArgumentNullException.ThrowIfNull(procedencia);
         ArgumentNullException.ThrowIfNull(sujeto);
         ExigirId(procedencia.ContratoAccesoId, "el contrato de acceso");
@@ -174,6 +188,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             HuellaSha256 = archivo?.HuellaSha256,
             ValidadaPorUsuarioId = validadaPorUsuarioId,
             ValidadaEnUtc = validadaEnUtc,
+            SubidoEnUtc = subidoEnUtc,
+            EsRevalidacionPorCorte = corteRevalidacionEnUtc.HasValue,
             Estado = EstadoEvidenciaInbound.Aceptada,
         };
 

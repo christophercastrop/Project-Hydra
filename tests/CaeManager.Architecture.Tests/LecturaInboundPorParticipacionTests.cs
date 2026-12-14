@@ -194,7 +194,10 @@ public class LecturaInboundPorParticipacionTests
             nameof(AcotaLecturasYReferenciaInbound),
             // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
             // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
-            nameof(ExcluyeCentrosDeBajaDelCarneTec));
+            nameof(ExcluyeCentrosDeBajaDelCarneTec),
+            // Posterior (IN-48): parte de las últimas definiciones por participación y solo añade el corte a los
+            // veredictos y sus dos columnas a los requerimientos; lo fija la prueba de abajo.
+            nameof(AnadeTratamientoRequisitosReingresoInbound));
     }
 
     [Fact]
@@ -242,6 +245,73 @@ public class LecturaInboundPorParticipacionTests
         Regex.Matches(up, Regex.Escape(filtro)).Should().ContainSingle();
         Regex.Matches(up, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)).Should().ContainSingle();
         up.Replace(filtro, "", StringComparison.Ordinal).Should().Be(down);
+    }
+
+    [Fact]
+    public void El_reingreso_solo_anade_el_corte_a_veredictos_y_requerimientos_y_su_Down_restaura_ambas_funciones()
+    {
+        var migracion = new AnadeTratamientoRequisitosReingresoInbound();
+        var filtro = LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec.ReplaceLineEndings("\n");
+
+        static string Funcion(IReadOnlyList<MigrationOperation> operaciones, string nombre) =>
+            operaciones.OfType<SqlOperation>().Select(o => o.Sql.ReplaceLineEndings("\n"))
+                .Where(sql => sql.Contains(nombre, StringComparison.Ordinal)).Should().ContainSingle().Subject;
+
+        static string SinAnadido(string sql, string ancla, string anadido)
+        {
+            Regex.Matches(sql, Regex.Escape(ancla + anadido)).Should().ContainSingle();
+            return sql.Replace(ancla + anadido, ancla, StringComparison.Ordinal);
+        }
+
+        // La firma de los veredictos no cambia: CREATE OR REPLACE conserva los privilegios.
+        const string veredictos = "public.app_inbound_tec_veredictos()";
+        var veredictosAnteriores = LecturaInboundPorParticipacion.PorContrato(LecturaVeredictosTecPorAsignacion.CreaFuncionVeredictosTec
+            .ReplaceLineEndings("\n").Replace($"DROP FUNCTION {veredictos};\n", "", StringComparison.Ordinal));
+        var corte = """
+
+                                      AND (pa."CorteRequisitosEnUtc" IS NULL OR e."SubidoEnUtc" > pa."CorteRequisitosEnUtc")
+                                      AND (e."SubidoEnUtc" IS NOT NULL OR NOT EXISTS (
+                                          SELECT 1 FROM public."EvidenciasInbound" r
+                                           WHERE r."TenantId" = e."TenantId" AND r."ContratoAccesoId" = e."ContratoAccesoId"
+                                             AND r."TenantOrigenId" = e."TenantOrigenId" AND r."DocumentoOrigenId" = e."DocumentoOrigenId"
+                                             AND r."EsRevalidacionPorCorte"))
+            """.ReplaceLineEndings("\n");
+        var sinCorte = SinAnadido(Funcion(migracion.UpOperations, veredictos), """pa."TenantContratistaId" = v_tec""", corte);
+        Regex.Matches(sinCorte, Regex.Escape(filtro)).Should().ContainSingle();
+        sinCorte.Should().Be(veredictosAnteriores);
+        Funcion(migracion.DownOperations, veredictos).Should().Be(veredictosAnteriores);
+
+        // Al cambiar el retorno de los requerimientos, ambos sentidos recrean la función y restituyen los permisos.
+        const string requerimientos = "public.app_inbound_tec_requerimientos()";
+        var requerimientosAnteriores = Funcion(new ContratosPorParticipacionYEquivalenciasSinTiposArchivadosTec().UpOperations, requerimientos)
+            .Replace("CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ", StringComparison.Ordinal);
+        var restaurada = $$"""
+            DO $migracion$
+            DECLARE
+                v_propietario name;
+            BEGIN
+                SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_propietario
+                  FROM pg_catalog.pg_proc p WHERE p.oid = '{{requerimientos}}'::regprocedure;
+                DROP FUNCTION {{requerimientos}};
+                {{requerimientosAnteriores}}
+                REVOKE ALL ON FUNCTION {{requerimientos}} FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+                GRANT EXECUTE ON FUNCTION {{requerimientos}} TO cae_app_runtime;
+                EXECUTE pg_catalog.format('ALTER FUNCTION {{requerimientos}} OWNER TO %I', v_propietario);
+            END;
+            $migracion$;
+            """.ReplaceLineEndings("\n");
+        var up = Funcion(migracion.UpOperations, requerimientos);
+        Regex.Matches(up, Regex.Escape(filtro)).Should().ContainSingle();
+        var participacion = filtro.Replace("EXISTS (SELECT 1", "(SELECT pa", StringComparison.Ordinal);
+        var sinReingreso = SinAnadido(up, "SELECT c.*", $", {participacion} AS participacion");
+        sinReingreso = SinAnadido(sinReingreso, "\"TiposEquivalentesNombres\" text[]",
+            ", \"TratamientoReingreso\" text, \"ReingresoEnUtc\" timestamptz");
+        const string columnas = ", COALESCE((c.participacion).\"TratamientoCorte\", (c.participacion).\"TratamientoReingreso\")::text"
+            + ", COALESCE((c.participacion).\"CorteRequisitosEnUtc\", (c.participacion).\"ReingresoEnUtc\")";
+        sinReingreso = SinAnadido(sinReingreso, "'{}'::text[])", columnas);
+        sinReingreso = SinAnadido(sinReingreso, "'{}'::uuid[], '{}'::text[]", columnas);
+        sinReingreso.Should().Be(restaurada);
+        Funcion(migracion.DownOperations, requerimientos).Should().Be(restaurada);
     }
 
     [Fact]

@@ -613,6 +613,7 @@
     private string Estado(EstadoRequisitoPendiente estado) => estado switch
     {
         EstadoRequisitoPendiente.SinDocumentoValidado => Textos["EstadoSinDocumentoValidado"].Value,
+        EstadoRequisitoPendiente.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
         EstadoRequisitoPendiente.Rechazado => Textos["EstadoRechazado"].Value,
         EstadoRequisitoPendiente.Vencido => Textos["EstadoVencido"].Value,
         EstadoRequisitoPendiente.SinFechaDeVencimiento => Textos["EstadoSinFechaDeVencimiento"].Value,

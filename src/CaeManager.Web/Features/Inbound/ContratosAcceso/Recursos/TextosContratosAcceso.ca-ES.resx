@@ -84,6 +84,12 @@
   <data name="EstadoCancelado" xml:space="preserve">
     <value>Cancel·lat</value>
   </data>
+  <data name="EstadoPendienteDeSubir" xml:space="preserve">
+    <value>Sense documentació nova validada</value>
+  </data>
+  <data name="RequisitoRechazado" xml:space="preserve">
+    <value>Rebutjat fins que es validi una nova aportació</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rebutjat</value>
   </data>

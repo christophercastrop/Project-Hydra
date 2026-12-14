@@ -42,6 +42,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private ContratoAccesoDto? _leido;
         private (string Empresa, DateOnly? Fecha) _inicial;
         private string _empresa = string.Empty;
+        private TratamientoRequisitosReingreso? _tratamiento;
         private DateOnly? _fecha;
         private bool _fechaNoValida;
         private bool _ocupado;
@@ -112,6 +113,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
         }
 
+        private bool EsReingreso => Guid.TryParse(_empresa, out var id)
+            && Contrato.Participaciones.Any(p => p.EmpresaContratistaId == id && p.Estado != EstadoParticipacionContrato.Activa);
+
         private DateOnly? UltimaRetirada(Guid empresaId) => Contrato.Participaciones
             .Where(p => p.EmpresaContratistaId == empresaId && p.Estado == EstadoParticipacionContrato.Retirada)
             .Max(p => p.FechaRetirada);
@@ -150,6 +154,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                     return;
                 }
                 _empresa = string.Empty;
+                _tratamiento = null;
             }
             catch (Exception)
             {
@@ -198,12 +203,19 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                 return;
             }
 
+            if (accion == Accion.Anadir && EsReingreso && _tratamiento is null)
+            {
+                _error = Textos["ElegirTratamiento"];
+                return;
+            }
+
             _ocupado = true;
             try
             {
                 Result resultado = accion switch
                 {
-                    Accion.Anadir => await Mediator.Send(new AnadirParticipacionContratoAccesoCommand(Contrato.Id, empresaId, _fecha!.Value, Contrato.Version)),
+                    Accion.Anadir => await Mediator.Send(new AnadirParticipacionContratoAccesoCommand(
+                        Contrato.Id, empresaId, _fecha!.Value, Contrato.Version, _tratamiento)),
                     Accion.Retirar => await Mediator.Send(new RetirarParticipacionContratoAccesoCommand(Contrato.Id, _seleccion!.Id, _fecha!.Value, Contrato.Version)),
                     _ => await Mediator.Send(new AnularParticipacionContratoAccesoCommand(Contrato.Id, _seleccion!.Id, Contrato.Version)),
                 };

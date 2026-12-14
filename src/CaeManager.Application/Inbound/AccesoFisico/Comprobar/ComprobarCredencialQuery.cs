@@ -38,8 +38,8 @@ public enum ResultadoComprobacionCredencial
 }
 
 /// <summary>
-/// El estado de un requisito pendiente (decisión D-1). Solo lo que se sabe en el Tenant TCE: «sin documento validado» no distingue
-/// entre no aportado y pendiente de validar, porque lo pendiente vive todavía en el Tenant de la Empresa contratista.
+/// D-1. El Tenant TCE no distingue entre un documento sin aportar y uno pendiente de validar.
+/// Tras un corte se muestra el efecto de la reincorporación hasta validar una nueva subida.
 /// </summary>
 public enum EstadoRequisitoPendiente
 {
@@ -51,6 +51,7 @@ public enum EstadoRequisitoPendiente
 
     /// <summary>Solo en la proyección completa: un requisito que revela salud y no se acredita (art. 9 RGPD), sin fecha.</summary>
     NoAcreditado = 6,
+    PendienteDeSubir = 7,
 }
 
 /// <summary>
@@ -303,6 +304,8 @@ public class ComprobarCredencialQueryHandler(
             ? EstadoRequisitoPendiente.EnTolerancia
             : pendiente.Causa switch
             {
+                CausaNoAptitudInbound.Rechazado => EstadoRequisitoPendiente.Rechazado,
+                CausaNoAptitudInbound.PendienteDeSubir => EstadoRequisitoPendiente.PendienteDeSubir,
                 CausaNoAptitudInbound.Vencido => EstadoRequisitoPendiente.Vencido,
                 CausaNoAptitudInbound.SinFechaDeVencimiento => EstadoRequisitoPendiente.SinFechaDeVencimiento,
                 CausaNoAptitudInbound.SinDocumentoValidado when pendiente.HayRechazada => EstadoRequisitoPendiente.Rechazado,
