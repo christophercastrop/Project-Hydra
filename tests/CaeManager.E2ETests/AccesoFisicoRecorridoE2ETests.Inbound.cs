@@ -153,7 +153,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await BotonDelDialogo(gestora, "Continuar").ClickAsync();
 
         var centros = await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{CentroHuesca} · Logística Delta Sur S.A." });
+            new SelectOptionValue { Label = $"{CentroHuesca} · Centros Delta Sur S.A." });
         var hoy = Ayudas.HoyDeNegocio();
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddMonths(6));
