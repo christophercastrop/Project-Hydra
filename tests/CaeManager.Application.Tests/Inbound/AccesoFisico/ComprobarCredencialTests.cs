@@ -85,6 +85,9 @@ public partial class ComprobarCredencialTests
             new CredencialAcceso.Sujeto(_tenantContratista, _trabajador, "Pilar Sanjuán Aznar", "12345678Z"), Guid.NewGuid(),
             Ahora.UtcDateTime.AddDays(-1), serieAnterior: null);
         _credenciales.Filas.Add(_credencial);
+        _contratos.Credenciales = _credenciales.Filas;
+        _contratos.Evidencias = _evidencias;
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "12345678Z";
         _asignaciones.Filas.Add(new UsuarioControlAccesoCentro(_portero, _centro));
     }
 
@@ -135,14 +138,43 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task Una_regeneracion_durante_el_cotejo_no_autoriza_el_token_de_la_serie_anterior()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            _contratos.AlLeerAsignaciones = null;
+            _credencial.Regenerar(_credencial.SujetoNombre, "87654321X", _portero, Ahora.UtcDateTime);
+            _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+        };
+
+        (await ComprobarOk(token)).Should().BeEquivalentTo(ComprobacionCredencialDto.NoValida);
+    }
+
+    [Fact]
+    public async Task La_entrada_repite_el_cotejo_bajo_bloqueo_y_detecta_una_correccion_concurrente()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            if (_contratos.EvidenciasCotejadasAlGuardar.Count > 0)
+                _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+        };
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_documento_corregido_impide_otra_entrada_y_permite_cerrar_la_anterior()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
         var token = Token();
         (await Entrar(token)).EsExitoso.Should().BeTrue();
-        _contratos.Credenciales = _credenciales.Filas;
-        _contratos.Evidencias = _evidencias;
         _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
 
         var dto = await ComprobarOk(token);

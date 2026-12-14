@@ -181,7 +181,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Los contratos van del más reciente al más antiguo: el primero en el que sale un Trabajador es el más reciente que cuenta.
         // La proyección restringida cita ese contrato y su evidencia Aceptada más reciente.
         var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, EvidenciaInbound Identidad)>();
-        var bloqueosSinIdentidad = new List<(Guid Trabajador, Guid Origen, ContratoAcceso Contrato, Guid Empresa, List<RequisitoValorado> Requisitos)>();
+        var contratosSinIdentidad = new List<(Guid Trabajador, Guid Origen, ContratoAcceso Contrato, Guid Empresa, List<RequisitoValorado> Requisitos)>();
         foreach (var contrato in contratos)
         {
             // Solo las capas que alcanzan a este contrato (CA-1, en el valorador): las exigencias de otro Cliente empresarial con
@@ -216,10 +216,9 @@ internal sealed class EvaluadorAptitudInbound(
                             SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet(), participacion)).ToList();
                     if (identidad is null)
                     {
-                        // Una rechazada nunca da fila. Si el mismo Trabajador sí está acreditado en otro contrato
-                        // del Centro, perder la última Aceptada aquí tampoco puede levantar un bloqueo.
-                        if (evaluadas.Any(e => e.Resultado.Estado > EstadoAptitudInbound.Apto))
-                            bloqueosSinIdentidad.Add((porTrabajador.Key, delTenantTec.Key, contrato, participacion.EmpresaContratistaId, evaluadas));
+                        // La pertenencia no debe delatar una tolerancia. Solo se mostrará si otro contrato
+                        // del mismo Tenant TEC acredita la identidad del Trabajador en el Centro.
+                        contratosSinIdentidad.Add((porTrabajador.Key, delTenantTec.Key, contrato, participacion.EmpresaContratistaId, evaluadas));
                         continue;
                     }
                     identidades[(porTrabajador.Key, contrato.Id)] = identidad;
@@ -242,17 +241,16 @@ internal sealed class EvaluadorAptitudInbound(
             }
         }
 
-        foreach (var bloqueo in bloqueosSinIdentidad)
+        foreach (var bloqueo in contratosSinIdentidad)
         {
             if (!masRecientePorTrabajador.TryGetValue(bloqueo.Trabajador, out var acreditada)
                 || acreditada.Identidad.TenantOrigenId != bloqueo.Origen)
                 continue;
 
             var fila = Resumir(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa, bloqueo.Requisitos, hoy);
-            if (fila.Dto.Estado <= filas[bloqueo.Trabajador].Dto.Estado)
-                continue;
+            if (fila.Dto.Estado > filas[bloqueo.Trabajador].Dto.Estado)
+                filas[bloqueo.Trabajador] = fila;
 
-            filas[bloqueo.Trabajador] = fila;
             identidades[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = acreditada.Identidad;
             empresasCitadas[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = bloqueo.Empresa;
             if (!empresasPorTrabajador[bloqueo.Trabajador].Contains(bloqueo.Empresa))

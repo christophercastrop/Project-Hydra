@@ -154,6 +154,29 @@ internal sealed class ComprobadorCredencialEnCentro(
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
             && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
+        // En la consulta sin cerrojo, una regeneración durante el cotejo podría haber acreditado
+        // otra serie. Para la entrada el registro ya mantiene el bloqueo de la credencial.
+        if (paraSalida)
+        {
+            var actual = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
+            if (actual is null)
+                return null;
+            if (actual.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, actual.Serie))
+                return new CredencialComprobada(actual, fechaMaxima, null, null, SoloSalida: true);
+        }
+        else if (aptitud is { RequiereReemision: false } && aptitud.Dto.Estado != EstadoAptitudInbound.NoApto)
+        {
+            // Reutiliza el cotejo de escritura. La ficha y la evidencia que acredita la identidad
+            // quedan bloqueadas hasta confirmar la entrada, aunque otro contrato dé el peor estado.
+            var identidad = aptitud.IdentidadMasReciente;
+            var confirmadas = await contratosContext.ListarAsignacionesConfirmadasAsync(
+                credencial.TenantOrigenId, centroId, credencial.TrabajadorOrigenId, cancellationToken,
+                cotejarIdentidad: true, evidenciaParaEmitir: identidad.Id);
+            if (!confirmadas.Any(a => a.ContratoAccesoId == identidad.ContratoAccesoId
+                && a.TrabajadorId == credencial.TrabajadorOrigenId && a.CentroId == centroId && !a.RequiereReemision))
+                return new CredencialComprobada(credencial, fechaMaxima, null, null);
+        }
+
         if (aptitud?.RequiereReemision == true)
             return new CredencialComprobada(credencial, fechaMaxima, null, null, RequiereReemision: true);
 

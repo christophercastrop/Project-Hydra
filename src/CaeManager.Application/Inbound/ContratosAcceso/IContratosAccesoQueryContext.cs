@@ -18,7 +18,7 @@ public interface IContratosAccesoQueryContext
     /// Solo contratos <c>Activo</c> y vigentes hoy, como en la aptitud: uno Finalizado no da acceso ningún día, tampoco el de
     /// su cierre real (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). Centro y Trabajador acotan la lectura
     /// cuando se conocen. El cotejo de lectura conserva también la denegación de una credencial Emitida sin ficha vigente.
-    /// Para decidir qué contratos sostienen el carné se usa siempre la lectura sin cotejo. Solo se indica una evidencia al guardar la credencial,
+    /// Para decidir qué contratos sostienen el carné se usa siempre la lectura sin cotejo. Se indica una evidencia al guardar la credencial o registrar una entrada,
     /// para cotejar esa misma evidencia bajo bloqueo dentro de la transacción de escritura.
     /// </summary>
     Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(

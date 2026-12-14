@@ -295,7 +295,8 @@ internal sealed class RegistradorAcceso(
         {
             // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
             // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
-            if (comprobada.SoloSalida && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
+            if ((comprobada.SoloSalida || comprobada.RequiereReemision)
+                && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
             if (!RegistroAcceso.EsEntradaAbierta(ultimo))
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);

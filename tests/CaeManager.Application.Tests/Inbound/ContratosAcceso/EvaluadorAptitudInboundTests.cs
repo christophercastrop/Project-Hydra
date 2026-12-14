@@ -987,8 +987,11 @@ public class EvaluadorAptitudInboundTests
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
     }
 
-    [Fact]
-    public async Task La_tolerancia_de_la_Empresa_se_conserva_aunque_el_contrato_solo_tenga_rechazadas_del_Trabajador()
+    [Theory]
+    [InlineData(2025, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(2026, EstadoAptitudInbound.Apto)]
+    public async Task La_pertenencia_a_la_Empresa_no_revela_la_tolerancia_con_solo_rechazadas_del_Trabajador(
+        int ano, EstadoAptitudInbound estado)
     {
         _plantillas.Plantillas.Clear();
         var plantilla = PlantillaRequisitos.ParaCentro(_centro);
@@ -1001,12 +1004,16 @@ public class EvaluadorAptitudInboundTests
         var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
         otro.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(otro);
-        Dar(null, "Empresa B", tipo, new DateOnly(2025, 11, 10), contrato: otro);
+        Dar(null, "Empresa B", tipo, new DateOnly(ano, 11, 10), contrato: otro);
         Dar(pilar, "Nombre incorrecto", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
         _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Nombre incorrecto", _usuario, Ahora.UtcDateTime);
 
-        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
-        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((EstadoAptitudInbound.EnTolerancia, otro.Id, "Pilar Sanjuán"));
+        var evaluacion = await Evaluar(pilar);
+        var fila = evaluacion.Trabajadores.Single().Dto;
+        var contrato = estado == EstadoAptitudInbound.EnTolerancia ? otro : _contrato;
+        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((estado, contrato.Id, "Pilar Sanjuán"));
+        fila.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, otro.EmpresaContratistaId]);
+        evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
     }
 
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
