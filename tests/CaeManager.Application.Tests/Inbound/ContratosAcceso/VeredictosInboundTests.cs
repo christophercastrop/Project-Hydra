@@ -139,6 +139,30 @@ public partial class EvidenciasInboundTests
             (TipoVeredictoInbound.Rechazado, CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha"));
     }
 
+    [Theory]
+    [InlineData(CausaRechazoEvidenciaInbound.DatosErroneos, "Revisa la fecha.")]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. Revisa la fecha.")]
+    public async Task Una_emision_futura_se_conserva_al_rechazar_o_marcar_incompleto_y_materializar(
+        CausaRechazoEvidenciaInbound causa, string motivo)
+    {
+        var emision = DiaDeNegocio.Hoy().AddDays(2);
+        var fechas = new FechasDocumentoVistas(emision, emision.AddYears(1));
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = emision, FechaVencimiento = fechas.Vencimiento };
+        var comando = ComandoVeredicto(new RechazoInicialEvidenciaInbound(causa, motivo)) with { FechasVistas = fechas };
+
+        var resultado = await RegistrarVeredicto().Handle(comando, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var veredicto = _veredictos.Lista.Should().ContainSingle().Subject;
+        veredicto.FechaEmisionVista.Should().Be(emision);
+        await Materializar(Ahora.AddSeconds(11)).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
+        (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(
+            (EstadoEvidenciaInbound.Rechazada, causa, motivo));
+        (evidencia.FechaEmision, evidencia.FechaVencimiento).Should().Be((emision, fechas.Vencimiento));
+    }
+
     [Fact]
     public async Task Un_segundo_veredicto_del_mismo_par_en_ventana_no_se_registra_ni_lee_el_otro_Tenant()
     {

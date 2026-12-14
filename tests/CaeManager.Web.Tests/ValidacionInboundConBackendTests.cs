@@ -353,25 +353,72 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.Find("#vd-conclusion").GetAttribute("value").Should().BeNullOrEmpty();
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().Be(propio);
-        cut.Find(".vd-ayuda").TextContent.Should().Be(ayuda);
+        cut.Find(".vd-acciones .vd-ayuda").TextContent.Should().Be(ayuda);
         cut.Find("#vd-conclusion option").TextContent.Should().Be(propio ? "—" : ayuda);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
     }
 
-    [Fact]
-    public void Una_fecha_invalida_impide_elegir_la_conclusion_hasta_corregirla()
+    [Theory]
+    [InlineData(false, "No se puede validar con las fechas del original.")]
+    [InlineData(true, "Lo subiste tú: lo valida otra persona.")]
+    public void Un_certificado_con_vencimiento_anterior_a_la_emision_impide_elegir_la_conclusion_y_validar(bool propio, string ayuda)
     {
-        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var original = _mediador.Cola[0];
+        _mediador.Cola[0] = original with
+        {
+            SoloConclusionAptitud = true,
+            SubidoPorQuienValida = propio,
+            FechaVencimiento = original.FechaEmision.AddDays(-1),
+        };
         var cut = Detalle(DocA);
-        void CambiarVencimiento(string fecha) => cut.FindAll("section.vd-bloque input.campo-fecha-input").Last().Input(fecha);
 
-        CambiarVencimiento("01/02/2026");
-        cut.Find(".vd-ayuda").TextContent.Should().Be("Corrige la fecha para poder validar.");
+        cut.Find("[aria-labelledby=vd-fechas] [role=alert]").TextContent.Should().Be("El vencimiento no puede ser anterior a la emisión.");
+        cut.Find(".vd-acciones .vd-ayuda").TextContent.Should().Be(ayuda);
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#vd-conclusion option").TextContent.Should().Be("—");
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
+    }
 
-        CambiarVencimiento("01/03/2027");
-        cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeFalse();
+    [Fact]
+    public async Task Con_fechas_invertidas_se_pide_corregir_el_original_y_se_puede_volver_a_la_cola()
+    {
+        var original = _mediador.Cola[0];
+        _mediador.Cola[0] = original with { FechaVencimiento = original.FechaEmision.AddDays(-1) };
+        var cut = Detalle(DocA);
+
+        cut.Find("#vd-ayuda-fechas").TextContent.Should().Contain("se corrijan las fechas en el documento original")
+            .And.NotContain("Rechazar").And.NotContain("Marcar incompleto");
+        cut.Find(".vd-acciones a[href='/inbound/validacion']").TextContent.Should().Contain("Volver a Documentos por validar");
+        foreach (var accion in new[] { "Validar", "Rechazar", "Marcar incompleto" })
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
+        var atajos = cut.FindComponent<AtajosValidacion>().Instance;
+        foreach (var tecla in new[] { "v", "r", "i" })
+            await cut.InvokeAsync(() => atajos.RecibirAtajo(tecla));
+        cut.FindAll("textarea, [role=dialog]").Should().BeEmpty();
+        _mediador.Comandos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Rechazar", "Datos erróneos", CausaRechazoEvidenciaInbound.DatosErroneos)]
+    [InlineData("Marcar incompleto", "Falta un anexo", CausaRechazoEvidenciaInbound.Incompleto)]
+    public void La_emision_futura_solo_impide_validar_y_llega_intacta_al_comando(string accion, string opcion, CausaRechazoEvidenciaInbound causa)
+    {
+        var emision = DiaDeNegocio.Hoy().AddDays(2);
+        _mediador.Cola[0] = _mediador.Cola[0] with { FechaEmision = emision, FechaVencimiento = emision.AddYears(1) };
+        var cut = Detalle(DocA);
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
+        cut.Find("#vd-ayuda-fechas").TextContent.Should().Contain(accion);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeFalse();
+        Pulsar(cut, accion);
+        cut.Find("select").Change(opcion);
+        cut.Find("textarea").Input("Revisa la fecha.");
+        Pulsar(cut, accion);
+
+        var comando = _mediador.Comandos.Should().ContainSingle().Subject;
+        comando.Rechazo!.Causa.Should().Be(causa);
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(emision, emision.AddYears(1)));
     }
 
     [Fact]
@@ -701,6 +748,19 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
             .Should().Contain("Indica el motivo del rechazo.", "no cae al límite de errores de la página");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_conflicto_al_guardar_no_atribuye_el_cambio_al_original()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var fila = _mediador.Cola[0];
+        _mediador.Respuesta = Result.Fallo<Guid>(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Conflicto al guardar."));
+
+        var respuesta = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, []));
+
+        respuesta.Mensaje.Should().Be("No se pudo registrar la decisión sobre el documento. Vuelve a abrirlo y revisa su estado.");
     }
 
     [Theory]

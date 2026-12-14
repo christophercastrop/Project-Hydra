@@ -67,7 +67,7 @@
     <value>La explicación no puede superar {0} caracteres.</value>
   </data>
   <data name="ConflictoOriginal" xml:space="preserve">
-    <value>El documento original ha cambiado. Vuelve a abrirlo y revísalo antes de decidir.</value>
+    <value>No se pudo registrar la decisión sobre el documento. Vuelve a abrirlo y revisa su estado.</value>
   </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No encontramos este documento entre tus pendientes.</value>
@@ -242,6 +242,9 @@
   </data>
   <data name="FechasOriginal" xml:space="preserve">
     <value>Son las fechas del original. Si son incorrectas, elige «Rechazar» o «Marcar incompleto» y explica el motivo.</value>
+  </data>
+  <data name="FechasInvertidas" xml:space="preserve">
+    <value>No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.</value>
   </data>
   <data name="FechasCertificado" xml:space="preserve">
     <value>Son las fechas del certificado original. Si son incorrectas, no lo valides.</value>

@@ -97,7 +97,9 @@ public partial class ValidacionDocumento
     // al registrar la evidencia o el veredicto previo.
     private bool PuedeIniciarValidacion => PuedeActuar && _doc is { Propio: false } && !FechaMala;
     private bool PuedeValidar => PuedeIniciarValidacion && !FaltaConclusion;
-    private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false };
+    // El veredicto conserva ambas fechas y exige que el vencimiento no preceda a la emisión, incluso al rechazar.
+    private bool FechasInvertidas => _doc is { Emision: { } emision, Vencimiento: { } vencimiento } && vencimiento < emision;
+    private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false } && !FechasInvertidas;
     private bool FaltaConclusion => _doc is { SoloConclusionAptitud: true } && _conclusion is null;
 
     private IReadOnlyList<PaginaDocumento> PaginasVisibles => _anterior?.Paginas ?? _doc?.Paginas ?? [];
@@ -149,7 +151,7 @@ public partial class ValidacionDocumento
         {
             if (_doc?.Emision is not { } emision) return null;
             if (emision > DiaDeNegocio.Hoy()) return TextosValidacion["EmisionFutura"];
-            if (_doc.Vencimiento is { } vencimiento && vencimiento < emision) return TextosValidacion["VencimientoAnterior"];
+            if (FechasInvertidas) return TextosValidacion["VencimientoAnterior"];
             return null;
         }
     }

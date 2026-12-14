@@ -69,6 +69,7 @@
     else
     {
         var doc = _doc;
+        var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
         var totalPorValidar = _ids.Count == 0 ? 1 : _ids.Count;
         <div class="vd-resumen">
             <Badge Tono="TonoBadge.Neutro">@TextosValidacion["PorValidar", totalPorValidar]</Badge>
@@ -261,7 +262,7 @@
                     {
                         <p class="vd-ayuda">@TextosValidacion["Vigencia", TextoVigencia(meses)]</p>
                     }
-                    <p class="vd-ayuda" id="vd-ayuda-fechas">@TextosValidacion[doc.SoloConclusionAptitud ? "FechasCertificado" : "FechasOriginal"]</p>
+                    <p class="vd-ayuda" id="vd-ayuda-fechas">@TextosValidacion[doc.SoloConclusionAptitud ? "FechasCertificado" : FechasInvertidas ? "FechasInvertidas" : "FechasOriginal"]</p>
                     @if (TextoFechaMala is { } fechaMala)
                     {
                         <p class="vd-error" role="alert">@fechaMala</p>
@@ -369,9 +370,9 @@
                     <div class="vd-botones">
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
                         <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : null)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazoPorFechas)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : null)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazoPorFechas)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {
                             <Boton Variante="VarianteBoton.Fantasma" OnClick="CancelarModo">@TextosValidacion["Cancelar"]</Boton>
@@ -384,6 +385,10 @@
                         {
                             <p id="vd-rechazo-no-disponible">@TextosValidacion["RechazoNoDisponibleSoloConclusion"]</p>
                             <p id="vd-incompleto-no-disponible">@TextosValidacion["IncompletoSoloConclusion"]</p>
+                        }
+                        else if (FechasInvertidas)
+                        {
+                            <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
                         }
                         else
                         {
@@ -428,7 +433,7 @@
         <dl class="vd-atajos">
             <dt><kbd>@TextosValidacion["Espacio"]</kbd> <kbd>V</kbd></dt>
             <dd>@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaValidarCertificado"] : TextosValidacion["AtajoValidar"])</dd>
-            @if (_doc is not { SoloConclusionAptitud: true })
+            @if (_doc is not { SoloConclusionAptitud: true } && !FechasInvertidas)
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
                 <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>

@@ -67,7 +67,7 @@
     <value>L'explicació no pot superar {0} caràcters.</value>
   </data>
   <data name="ConflictoOriginal" xml:space="preserve">
-    <value>El document original ha canviat. Torna a obrir-lo i revisa'l abans de decidir.</value>
+    <value>No s'ha pogut registrar la decisió sobre el document. Torna a obrir-lo i revisa'n l'estat.</value>
   </data>
   <data name="NoEncontrado" xml:space="preserve">
     <value>No trobem aquest document entre els teus pendents.</value>
@@ -242,6 +242,9 @@
   </data>
   <data name="FechasOriginal" xml:space="preserve">
     <value>Les dates són les de l'original. Si són incorrectes, tria «Rebutjar» o «Marcar com a incomplet» i explica el motiu.</value>
+  </data>
+  <data name="FechasInvertidas" xml:space="preserve">
+    <value>No es pot registrar cap decisió fins que es corregeixin les dates al document original.</value>
   </data>
   <data name="FechasCertificado" xml:space="preserve">
     <value>Les dates són les del certificat original. Si són incorrectes, no el validis.</value>
