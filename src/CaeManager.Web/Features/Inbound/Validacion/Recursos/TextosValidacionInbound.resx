@@ -148,7 +148,7 @@
     <value>{0} por validar</value>
   </data>
   <data name="Correctos" xml:space="preserve">
-    <value>{0} correctos</value>
+    <value>Resultados correctos: {0}</value>
   </data>
   <data name="SinDetectar" xml:space="preserve">
     <value>{0} sin detectar</value>
@@ -404,6 +404,9 @@
   </data>
   <data name="Todos" xml:space="preserve">
     <value>Todos</value>
+  </data>
+  <data name="Todas" xml:space="preserve">
+    <value>Todas</value>
   </data>
   <data name="Trabajadores" xml:space="preserve">
     <value>Trabajadores</value>

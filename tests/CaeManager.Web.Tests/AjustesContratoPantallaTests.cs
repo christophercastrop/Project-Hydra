@@ -91,6 +91,27 @@ public class AjustesContratoPantallaTests : BunitContext
         finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
+    [Theory]
+    [InlineData("es-ES", "Días de tolerancia: 1")]
+    [InlineData("ca-ES", "Dies de tolerància: 1")]
+    public void Un_dia_de_tolerancia_se_indica_en_el_nivel_el_ajuste_y_la_plantilla(string idioma, string texto)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var ajuste = Ajuste(Hoy) with { Valores = new ValoresModificadosRequisito(null, null, 1, null) };
+            var fila = _fila with { NivelHoy = _fila.NivelHoy! with { ToleranciaDias = 1 }, ToleranciaPlantilla = 1, Ajustes = [ajuste] };
+            var panel = Panel(Lectura() with { Requisitos = [fila] });
+
+            panel.Find("[data-pieza=nivel-hoy]").TextContent.Should().Contain(texto);
+            panel.Find("[data-ajuste]").TextContent.Should().Contain(texto);
+            panel.Find("[data-accion=cambiar-ajuste]").Click();
+            panel.FindComponent<DrawerFormulario>().Find("p.inbound-secundario").TextContent.Should().Contain(texto);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Fact]
     public void Las_acciones_identifican_el_requisito_y_el_inicio_del_ajuste_cuando_ya_existe()
     {

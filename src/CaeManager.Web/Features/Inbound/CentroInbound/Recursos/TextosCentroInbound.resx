@@ -75,14 +75,20 @@
   <data name="DeTrabajadores" xml:space="preserve">
     <value>de {0} Trabajadores</value>
   </data>
+  <data name="DeTrabajador" xml:space="preserve">
+    <value>de {0} Trabajador</value>
+  </data>
   <data name="ResumenAptitud" xml:space="preserve">
-    <value>{0} en tolerancia · {1} no aptos</value>
+    <value>En tolerancia: {0} · No aptos: {1}</value>
   </data>
   <data name="ContadorNoAptos" xml:space="preserve">
     <value>no aptos</value>
   </data>
+  <data name="ContadorNoApto" xml:space="preserve">
+    <value>no apto</value>
+  </data>
   <data name="ResumenContratos" xml:space="preserve">
-    <value>{0} pendiente de confirmar · {1} rechazado</value>
+    <value>Pendientes de confirmar: {0} · Rechazados: {1}</value>
   </data>
   <data name="RequisitosCentro" xml:space="preserve">
     <value>Requisitos del Centro</value>
@@ -96,8 +102,14 @@
   <data name="ContadorDocumentos" xml:space="preserve">
     <value>documentos</value>
   </data>
+  <data name="ContadorDocumento" xml:space="preserve">
+    <value>documento</value>
+  </data>
   <data name="ContadorContratos" xml:space="preserve">
     <value>contratos</value>
+  </data>
+  <data name="ContadorContrato" xml:space="preserve">
+    <value>contrato</value>
   </data>
   <data name="ConAcusesPendientes" xml:space="preserve">
     <value>{0} con acuses pendientes</value>
@@ -235,13 +247,13 @@
     <value>Publicada el {0}</value>
   </data>
   <data name="Firmaron" xml:space="preserve">
-    <value>{0} de {1} firmaron</value>
+    <value>Empresas que firmaron: {0}/{1}</value>
   </data>
   <data name="Leyeron" xml:space="preserve">
-    <value>{0} de {1} leyeron</value>
+    <value>Empresas que leyeron el documento: {0}/{1}</value>
   </data>
   <data name="Faltan" xml:space="preserve">
-    <value>Faltan {0}</value>
+    <value>Pendientes: {0}</value>
   </data>
   <data name="TodasAlDia" xml:space="preserve">
     <value>Todas al día</value>

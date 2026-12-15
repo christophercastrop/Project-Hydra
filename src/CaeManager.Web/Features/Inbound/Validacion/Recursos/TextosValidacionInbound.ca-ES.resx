@@ -103,7 +103,7 @@
     <value>Validació</value>
   </data>
   <data name="Posicion" xml:space="preserve">
-    <value>{0} de {1}</value>
+    <value>{0}/{1}</value>
   </data>
   <data name="Anterior" xml:space="preserve">
     <value>Anterior (K)</value>
@@ -148,7 +148,7 @@
     <value>{0} per validar</value>
   </data>
   <data name="Correctos" xml:space="preserve">
-    <value>{0} correctes</value>
+    <value>Resultats correctes: {0}</value>
   </data>
   <data name="SinDetectar" xml:space="preserve">
     <value>{0} sense detectar</value>
@@ -211,7 +211,7 @@
     <value>Pàg. {0}</value>
   </data>
   <data name="VersionAnterior" xml:space="preserve">
-    <value>Versió anterior del {0}: {1}.</value>
+    <value>Versió anterior ({0}): {1}.</value>
   </data>
   <data name="VolverAlActual" xml:space="preserve">
     <value>Tornar al document actual</value>
@@ -232,7 +232,7 @@
     <value>Fitxa a TALVEG</value>
   </data>
   <data name="NoDetectado" xml:space="preserve">
-    <value>No detectat</value>
+    <value>Sense detectar</value>
   </data>
   <data name="LecturaIa" xml:space="preserve">
     <value>Lectura amb IA</value>
@@ -274,7 +274,7 @@
     <value>Venciment</value>
   </data>
   <data name="Vigencia" xml:space="preserve">
-    <value>(vigència de {0})</value>
+    <value>(vigència: {0})</value>
   </data>
   <data name="Origen" xml:space="preserve">
     <value>Origen</value>
@@ -404,6 +404,9 @@
   </data>
   <data name="Todos" xml:space="preserve">
     <value>Tots</value>
+  </data>
+  <data name="Todas" xml:space="preserve">
+    <value>Totes</value>
   </data>
   <data name="Trabajadores" xml:space="preserve">
     <value>Treballadors</value>
