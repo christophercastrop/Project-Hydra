@@ -145,7 +145,7 @@ public class ConcederAprovisionamientoTests : BunitContext
 
     [Theory]
     [InlineData("es-ES", "Desde el", "Hasta el")]
-    [InlineData("ca-ES", "Des del", "Fins al")]
+    [InlineData("ca-ES", "Des del dia", "Fins al dia")]
     public void Distingue_las_concesiones_propias_por_organizacion_y_muestra_la_vigencia_en_hora_peninsular(
         string idioma, string desde, string hasta)
     {
@@ -153,7 +153,7 @@ public class ConcederAprovisionamientoTests : BunitContext
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
-            var inicio = new DateTime(2026, 12, 12, 23, 30, 0, DateTimeKind.Utc);
+            var inicio = new DateTime(2026, 12, 10, 23, 30, 0, DateTimeKind.Utc);
             var fin = inicio.AddDays(1);
             var delta = new AprovisionamientoRevocableDto(Guid.NewGuid(), _cuenta.Id, true, "Delta", inicio, fin);
             var norte = delta with { ConcesionId = Guid.NewGuid(), Organizaciones = "Norte" };

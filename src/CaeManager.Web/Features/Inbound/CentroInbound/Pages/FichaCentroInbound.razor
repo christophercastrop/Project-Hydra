@@ -66,7 +66,7 @@
                 else
                 {
                     var noAptos = ContarPorEstado(_aptos, EstadoAptitudHoy.NoApto);
-                    <span class="inbound-kpi-valor">@(_aptos.Count - noAptos) <small class="cin-de">@Textos["DeTrabajadores", _aptos.Count]</small></span>
+                    <span class="inbound-kpi-valor">@(_aptos.Count - noAptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
                     @if (ProyeccionCompleta)
                     {
                         var enTolerancia = ContarPorEstado(_aptos, EstadoAptitudHoy.EnTolerancia);
@@ -74,7 +74,7 @@
                     }
                     else
                     {
-                        <span class="inbound-secundario">@noAptos @Textos["ContadorNoAptos"]</span>
+                        <span class="inbound-secundario">@noAptos @GlosaNoAptos(noAptos)</span>
                     }
                 }
             </div>
@@ -107,7 +107,7 @@
                 {
                     var pendientes = ContarPendientes(_informacion);
                     var resumenAcuses = pendientes == 0 ? Textos["TodoAlDia"] : Textos["ConAcusesPendientes", pendientes];
-                    <span class="inbound-kpi-valor">@_informacion.Count <small class="cin-de">@Textos["ContadorDocumentos"]</small></span>
+                    <span class="inbound-kpi-valor">@_informacion.Count <small class="cin-de">@GlosaDocumentos(_informacion.Count)</small></span>
                     <span class="inbound-secundario @(pendientes > 0 ? "cin-ambar" : null)">@resumenAcuses</span>
                 }
             </div>

@@ -128,7 +128,7 @@
     <value>Tria una organització</value>
   </data>
   <data name="AperturaOpcion" xml:space="preserve">
-    <value>{0} · Fins al {1:g}</value>
+    <value>{0} · Fins al dia {1:g}</value>
   </data>
   <data name="AperturaMotivo" xml:space="preserve">
     <value>Motiu de l’accés</value>
@@ -215,10 +215,10 @@
     <value>Organització oculta</value>
   </data>
   <data name="GestionDetalle" xml:space="preserve">
-    <value>{0} · {1} · Des del {2:g} · {3} · Concessió {4}</value>
+    <value>{0} · {1} · Des del dia {2:g} · {3} · Concessió {4}</value>
   </data>
   <data name="GestionFin" xml:space="preserve">
-    <value>Fins al {0:g}</value>
+    <value>Fins al dia {0:g}</value>
   </data>
   <data name="GestionSinFin" xml:space="preserve">
     <value>Sense data de fi</value>

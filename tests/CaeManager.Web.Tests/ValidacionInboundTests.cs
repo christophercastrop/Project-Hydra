@@ -179,6 +179,11 @@ public class ValidacionInboundTests : BunitContext
             cut.Find("[data-estado='MasDeTresDias']").TextContent.Should().Contain("Més de 3 dies");
             cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per requeriment, després per Empresa contractista i per ordre de pujada");
 
+            PulsarFiltro(cut, "Entitat", "Totes");
+            PulsarFiltro(cut, "Empresa contractista", "Totes");
+            PulsarFiltro(cut, "Centre", "Tots");
+            PulsarFiltro(cut, "Requeriment", "Tots");
+
             cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Entitat").Click();
 
             cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
@@ -487,7 +492,7 @@ public class ValidacionInboundTests : BunitContext
             LogicaValidacionInbound.TextoVigencia(24, textos).Should().Be("2 anys");
             LogicaValidacionInbound.TextoIa(ResultadoLectura.Correcto, textos).Should().Be("Correcte");
             LogicaValidacionInbound.TextoIa(ResultadoLectura.ConError, textos).Should().Be("Amb error");
-            LogicaValidacionInbound.TextoIa(ResultadoLectura.SinDetectar, textos).Should().Be("No detectat");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.SinDetectar, textos).Should().Be("Sense detectar");
         }
         finally
         {
