@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
 using CaeManager.Application.Tenants.Commands.CrearTenantPropietarioDeOperadorCaeExterno;
 using CaeManager.Application.Tenants.Queries.ObtenerOperadoresCaeExternos;
@@ -155,7 +156,8 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
 
                 if (alta.EsFallido)
                 {
-                    _errorFormulario = alta.Error.Mensaje;
+                    _errorFormulario = alta.Error.Codigo == ContextoAltaTenant.FueraDeOrigen.Codigo
+                        ? TextosAutorizar["AltaFueraDeOrigen"].Value : alta.Error.Mensaje;
                     return;
                 }
 
@@ -182,7 +184,8 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
 
                 if (resultado.EsFallido)
                 {
-                    _errorFormulario = resultado.Error.Mensaje;
+                    _errorFormulario = resultado.Error.Codigo == ContextoAltaTenant.FueraDeOrigen.Codigo
+                        ? TextosAutorizar["AltaFueraDeOrigen"].Value : resultado.Error.Mensaje;
                     return;
                 }
 
