@@ -14,20 +14,21 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// La fila y el historial distinguen Incompleto cuando la causa es visible. La base oculta causa y motivo en salud.
 /// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado, venció o falta confirmar
 /// la vigencia de su evidencia Aceptada. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
-/// Un fallo de la consulta de entrega conserva la lista y la posibilidad de subir.
+/// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
+/// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
     : IRequerimientosTenantTec
 {
     public bool Disponible => true;
 
-    public async Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default)
     {
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), ct);
+        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), ct);
         if (filas.Count == 0)
             return [];
 
-        var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, ct);
+        var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, refresco, ct);
         return filas.Select(f => Mapear(f, entrega.ParaContrato(f.ContratoAccesoId))).ToList();
     }
 

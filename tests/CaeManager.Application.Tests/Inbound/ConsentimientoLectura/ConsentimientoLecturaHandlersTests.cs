@@ -360,8 +360,22 @@ public class ConsentimientoLecturaHandlersTests
         (await Quien(degradada, new AutorizacionInbound(degradada)).Handle(registro, default)).Should().BeNull();
         var consulta = Quien(usuario, new AutorizacionInbound(usuario));
         (await consulta.Handle(registro with { Registro = filtro with { TenantLectorId = _otroTce } }, default)).Should().BeNull();
+        (await consulta.Handle(registro with { SoloEntrega = true }, default)).Should().BeNull();
         (await consulta.Handle(new ObtenerQuienLeeQuery(), default))!.Registro.Should().BeNull();
         (await consulta.Handle(registro, default))!.Registro!.Aperturas.Should().BeEmpty();
+    }
+
+    // Solo la base escribe la traza. En este doble reproducimos los campos que materializa EF.
+    private Guid Anotar(Guid lector, Guid? id, DateTime momento)
+    {
+        var acceso = (AccesoLecturaInbound)Activator.CreateInstance(typeof(AccesoLecturaInbound), nonPublic: true)!;
+        var tipo = id is null ? TipoAccesoLecturaInbound.Listado : TipoAccesoLecturaInbound.Apertura;
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.Tipo))!.SetValue(acceso, tipo);
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.TenantLectorId))!.SetValue(acceso, lector);
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.DocumentoId))!.SetValue(acceso, id);
+        typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.MomentoUtc))!.SetValue(acceso, momento);
+        _repositorio.Accesos.Add(acceso);
+        return acceso.Id;
     }
 
     [Fact]
@@ -372,18 +386,6 @@ public class ConsentimientoLecturaHandlersTests
         var dia = new DateOnly(2026, 3, 29);
         var inicio = new DateTime(2026, 3, 28, 23, 0, 0, DateTimeKind.Utc);
         var fin = inicio.AddHours(23);
-        // Solo la base escribe la traza. En este doble reproducimos los campos que materializa EF.
-        Guid Anotar(Guid lector, Guid? id, DateTime momento)
-        {
-            var acceso = (AccesoLecturaInbound)Activator.CreateInstance(typeof(AccesoLecturaInbound), nonPublic: true)!;
-            var tipo = id is null ? TipoAccesoLecturaInbound.Listado : TipoAccesoLecturaInbound.Apertura;
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.Tipo))!.SetValue(acceso, tipo);
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.TenantLectorId))!.SetValue(acceso, lector);
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.DocumentoId))!.SetValue(acceso, id);
-            typeof(AccesoLecturaInbound).GetProperty(nameof(acceso.MomentoUtc))!.SetValue(acceso, momento);
-            _repositorio.Accesos.Add(acceso);
-            return acceso.Id;
-        }
 
         Anotar(_tenantTce, null, inicio);
         Anotar(_otroTce, documento, inicio);
@@ -710,6 +712,66 @@ public class ConsentimientoLecturaHandlersTests
         tce.Contratos.Should().BeEmpty();
         (await RevocarTce(admin).Handle(new RevocarLecturaTenantTceCommand(tce.TenantTceId), default))
             .EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Solo_entrega_conserva_la_lectura_por_contrato_sin_consultar_el_directorio_ni_contar_trabajadores()
+    {
+        var otorgante = Guid.NewGuid();
+        _repositorio.Consentimientos.Add(ConsentimientoLecturaDocumental.Otorgar(otorgante, "v1", DateTime.UtcNow));
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, otorgante, DateTime.UtcNow));
+        Asignar(_tenantTce, _lector.Contratos[0], NuevoTrabajador());
+        var apertura = DateTime.UtcNow;
+        Anotar(_tenantTce, Guid.NewGuid(), apertura);
+        var directorio = new DirectorioFalso(new Dictionary<Guid, string>());
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite(), directorio);
+
+        var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
+        directorio.ConsultasNombres.Should().Be(0);
+        entrega!.Registro.Should().BeNull();
+        entrega.TieneCuentaPropiaAdministradora.Should().BeFalse();
+        var destino = entrega.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        destino.TrabajadoresAsignados.Should().Be(0);
+        destino.UltimaLecturaUtc.Should().BeNull();
+        var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        directorio.ConsultasNombres.Should().Be(1);
+        var original = completo!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        original.TrabajadoresAsignados.Should().Be(1);
+        original.UltimaLecturaUtc.Should().Be(apertura);
+        destino.Estado.Should().Be(original.Estado);
+        destino.Contratos.Should().Equal(original.Contratos);
+    }
+
+    [Fact]
+    public async Task Sin_consentimiento_solo_entrega_y_la_consulta_completa_devuelven_un_panorama_no_nulo()
+    {
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite());
+
+        var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
+
+        completo.Should().NotBeNull();
+        completo!.Consentimiento.Should().BeNull();
+        completo.TenantsTce.Single(t => t.TenantTceId == _tenantTce).Estado.Should().Be(EstadoLecturaTenantTce.SinConsentimiento);
+        entrega.Should().NotBeNull();
+        entrega!.Consentimiento.Should().Be(completo.Consentimiento);
+    }
+
+    [Fact]
+    public async Task Solo_entrega_conserva_el_estado_de_la_consulta_completa_con_revocacion_vigente()
+    {
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        PrepararRevocacionVigente(_tenantTce);
+        var consulta = Quien(Admin(), new AutorizacionInboundQuePermite());
+
+        var completo = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        var entrega = await consulta.Handle(new ObtenerQuienLeeQuery(SoloEntrega: true), default);
+
+        var original = completo!.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
+        original.Estado.Should().Be(EstadoLecturaTenantTce.RevocadaPorTi);
+        entrega!.TenantsTce.Single(t => t.TenantTceId == _tenantTce).Estado.Should().Be(original.Estado);
     }
 
     [Fact]
@@ -1315,10 +1377,14 @@ public class ConsentimientoLecturaHandlersTests
 
     private sealed class DirectorioFalso(IReadOnlyDictionary<Guid, string> nombres) : IDirectorioUsuariosService
     {
+        public int ConsultasNombres { get; private set; }
         public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Guid?>(null);
         public Task<bool> EsVisibleEnTenantActualAsync(Guid id, CancellationToken ct = default) => Task.FromResult(true);
-        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, string>>(nombres.Where(n => ids.Contains(n.Key)).ToDictionary());
+        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+        {
+            ConsultasNombres++;
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(nombres.Where(n => ids.Contains(n.Key)).ToDictionary());
+        }
         public Task<bool> EsCuentaActivaConRolAsync(Guid id, Guid tenant, string rol, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(Guid tenant, string rol, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);

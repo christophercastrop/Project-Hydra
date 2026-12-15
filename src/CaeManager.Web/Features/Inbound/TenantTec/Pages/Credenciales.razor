@@ -14,6 +14,7 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject IStringLocalizer<TextosContratosAcceso> TextosContratos
 @inject IJSRuntime JS
+@inject IServiceProvider Servicios
 @inject ILogger<Credenciales> Registro
 
 @* Tarjeta 40 (AF-04): el carné de cada Trabajador, uno por Tenant TCE. Los QR firmados solo
@@ -22,11 +23,17 @@
 <PageTitle>@Textos["CrTitulo"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["CrTitulo"]} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina lista-design">
-    <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_carnes?.Count)" />
+<div class="contenedor-pagina lista-design" role="region" tabindex="-1" aria-label="@Textos["CrTitulo"]"
+     data-listado-refrescable="@(_refresco.SinAcceso ? "retirado" : "activo")">
+    <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_refresco.SinAcceso ? null : _carnes?.Count)" />
     <p class="det-sub">@Textos["CrAvisoPresencia"]</p>
 
-    @if (_cargando)
+    <span role="status" class="visually-hidden">@(_refresco.AnunciarRetirada ? Textos["ListadoRetirado"].Value : null)</span>
+    @if (_refresco.SinAcceso)
+    {
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTexto"]" />
+    }
+    else if (_cargando)
     {
         <EstadoCargando Filas="3" />
     }
@@ -96,6 +103,7 @@
 </LimiteDeErrores>
 
 @code {
+    private RefrescoListado<CarneTecDto> _refresco = default!;
     private IReadOnlyList<CarneTecDto>? _carnes;
     private bool _cargando = true;
     private bool _desechado;
@@ -105,17 +113,20 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _refresco = new(Servicios, Registro, ct => Carnes.ListarAsync(firmarQr: false, ct), Ocupado, AplicarRefresco, RetirarDatos);
+        _refresco.Iniciar(InvokeAsync);
         try
         {
-            _carnes = await Carnes.ListarAsync();
+            var filas = await _refresco.LeerAsync();
+            if (!_refresco.SinAcceso) _carnes = filas;
         }
-        catch (OperationCanceledException) when (_desechado)
+        catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
             return;
         }
         catch (Exception excepcion)
         {
-            Registro.LogError(excepcion, "No se han podido cargar los carnés de los Trabajadores del Tenant TEC.");
+            _refresco.RegistrarFallo(excepcion, automatico: false);
             _carnes = null;
         }
         finally
@@ -123,6 +134,27 @@
             _cargando = false;
         }
     }
+
+    private bool Ocupado() => _cargando || _descargando;
+
+    private void RetirarDatos()
+    {
+        _carnes = null;
+        _errorDescarga = false;
+        StateHasChanged();
+    }
+
+    private void AplicarRefresco(IReadOnlyList<CarneTecDto> filas)
+    {
+        if (_carnes is not null && RefrescoListado<CarneTecDto>.Iguales(_carnes, filas, MismoCarne)) return;
+        _carnes = filas;
+        StateHasChanged();
+    }
+
+    // El instante de consulta cambia en cada lectura. Solo la descarga vuelve a consultar con firma.
+    private static bool MismoCarne(CarneTecDto a, CarneTecDto b) =>
+        a with { Centros = b.Centros, FechaDatosUtc = b.FechaDatosUtc, Tokens = b.Tokens } == b
+        && a.Centros.SequenceEqual(b.Centros);
 
     private static string FechaDatos(CarneTecDto c) =>
         PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(c.FechaDatosUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
@@ -146,7 +178,9 @@
         _errorDescarga = false;
         try
         {
-            _carnes = await Carnes.ListarAsync();
+            var filas = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
+            if (_refresco.SinAcceso) return;
+            _carnes = filas;
             var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
             if (carne is not { Disponible: true, ValidoHasta: not null })
             {
@@ -166,7 +200,7 @@
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
         }
-        catch (OperationCanceledException) when (_desechado)
+        catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
             return;
         }
@@ -184,6 +218,7 @@
     public async ValueTask DisposeAsync()
     {
         _desechado = true;
+        await _refresco.DisposeAsync();
         if (_modulo is not null)
         {
             try
