@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using MediatR;
 
@@ -41,14 +42,24 @@ internal sealed class EntregaDocumentalTec
 
     public EstadoEntregaTec ParaContrato(Guid contratoId) => _porContrato.GetValueOrDefault(contratoId, _porDefecto);
 
-    public static async Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, CancellationToken ct)
+    public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, CancellationToken ct) =>
+        ConsultarAsync(mediator, refresco: false, propagarDenegacion: false, ct);
+
+    public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, bool refresco, CancellationToken ct) =>
+        ConsultarAsync(mediator, refresco, propagarDenegacion: true, ct);
+
+    private static async Task<EntregaDocumentalTec> ConsultarAsync(
+        IMediator mediator, bool refresco, bool propagarDenegacion, CancellationToken ct)
     {
         QuienLeeDto? panorama;
         try
         {
-            panorama = await mediator.Send(new ObtenerQuienLeeQuery(), ct);
+            panorama = await mediator.Send(new ObtenerQuienLeeQuery(SoloEntrega: refresco), ct);
+            // La consulta reserva null para la denegación. Sin consentimiento hay un panorama sin entrega.
+            if (propagarDenegacion && panorama is null) throw new AccesoListadoDenegadoException();
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!refresco && !ct.IsCancellationRequested
+            && (!propagarDenegacion || !RefrescoListado<RequerimientoTec>.EsDenegacion(ex)))
         {
             // Una lectura auxiliar fallida deja el dato sin determinar y conserva la operación principal.
             panorama = null;

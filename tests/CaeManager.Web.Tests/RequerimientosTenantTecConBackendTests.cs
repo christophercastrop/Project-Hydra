@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -10,6 +11,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Xunit;
@@ -53,19 +55,23 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         public int Consultas { get; private set; }
         public int ConsultasLectura { get; private set; }
+        public bool SoloEntrega { get; private set; }
+        public bool AvisaSinPermiso { get; private set; }
         public QuienLeeDto? Panorama { get; init; } = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
         public bool FallaLectura { get; init; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
-            if (request is ObtenerQuienLeeQuery)
+            if (request is ObtenerQuienLeeQuery lectura)
             {
+                SoloEntrega = lectura.SoloEntrega;
                 ConsultasLectura++;
                 return FallaLectura ? throw new InvalidOperationException("Fallo de lectura") : (TResponse)(object)Panorama!;
             }
             Consultas++;
-            return request is ObtenerRequerimientosTecQuery
+            AvisaSinPermiso = request is ObtenerRequerimientosTecQuery { AvisarSinPermiso: true };
+            return request is ObtenerRequerimientosTecQuery { ConVeredictos: true }
                 ? fallo is null ? (TResponse)(object)filas : throw fallo
                 : throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
         }
@@ -108,7 +114,6 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, true, false, EstadoEntregaTec.SinEntrega)]
     [InlineData(EstadoLecturaTenantTce.Lee, true, false, EstadoEntregaTec.LecturaVigente)]
     [InlineData(EstadoLecturaTenantTce.Lee, false, false, EstadoEntregaTec.SinEntrega)]
-    [InlineData(null, true, false, EstadoEntregaTec.NoDisponible)]
     [InlineData(null, true, true, EstadoEntregaTec.NoDisponible)]
     public async Task La_lectura_informa_sin_impedir_la_subida_ni_alterar_veredictos(
         EstadoLecturaTenantTce? lectura, bool enVigor, bool falla, EstadoEntregaTec entrega)
@@ -127,6 +132,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var filas = await Adaptador(mediador).ListarAsync();
 
         mediador.ConsultasLectura.Should().Be(1);
+        mediador.SoloEntrega.Should().BeFalse();
+        mediador.AvisaSinPermiso.Should().BeTrue();
         filas.Should().OnlyContain(f => f.Entrega == entrega);
         filas[0].Accion.Should().Be(AccionRequerimientoTec.Subir);
         filas[1].Estado.Should().Be(entrega == EstadoEntregaTec.LecturaVigente
@@ -377,6 +384,38 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task El_refresco_sin_consentimiento_conserva_la_fila_sin_entrega_igual_que_la_carga_inicial()
+    {
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);
+        var inicial = new MediadorDePrueba([fila])
+        {
+            Panorama = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.SinConsentimiento),
+        };
+        var refresco = new MediadorDePrueba([fila]) { Panorama = new QuienLeeDto(null, [], false) };
+
+        var carga = await Adaptador(inicial).ListarAsync();
+        var filas = await Adaptador(refresco).ListarAsync(refresco: true);
+
+        refresco.SoloEntrega.Should().BeTrue();
+        carga.Should().ContainSingle().Which.Entrega.Should().Be(EstadoEntregaTec.SinEntrega);
+        var actual = filas.Should().ContainSingle().Which;
+        actual.Id.Should().Be(carga[0].Id);
+        actual.Entrega.Should().Be(carga[0].Entrega);
+    }
+
+    [Fact]
+    public async Task El_refresco_pide_solo_la_entrega_y_distingue_el_fallo_de_la_denegacion()
+    {
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: true);
+        var fallo = new MediadorDePrueba([fila]) { FallaLectura = true };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Adaptador(fallo).ListarAsync(refresco: true));
+        fallo.SoloEntrega.Should().BeTrue();
+        var denegado = new MediadorDePrueba([fila]) { Panorama = null };
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync());
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync(refresco: true));
+    }
+
+    [Fact]
     public async Task Sin_documento_es_Pendiente_de_subir_con_la_accion_Subir()
     {
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false);
@@ -511,7 +550,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public void La_pantalla_con_el_adaptador_real_pinta_pestanas_por_Cliente_empresarial_estados_sin_veredicto_y_Subir_solo_sin_documento()
+    public async Task La_pantalla_con_el_adaptador_real_pinta_pestanas_por_Cliente_empresarial_estados_sin_veredicto_y_Subir_solo_sin_documento()
     {
         var mediador = new MediadorDePrueba(
         [
@@ -526,7 +565,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = Render<Requerimientos>();
 
-        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L."));
+        cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Alta en la Seguridad Social");
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).ClickAsync(new MouseEventArgs());
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Logística Delta Sur S.A.");
+        cut.FindAll("tbody tr").Should().HaveCount(2);
         mediador.Consultas.Should().Be(1);
         cut.Markup.Should().NotContain("Los requerimientos todavía no están disponibles");
         cut.FindAll("[role=tab]").Select(t => t.TextContent).Should().HaveCount(2)

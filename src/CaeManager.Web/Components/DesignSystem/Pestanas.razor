@@ -7,12 +7,10 @@
 *@
 <div class="pestanas">
     <div class="@("pestanas-lista" + (Envolver ? " pestanas-lista-envuelta" : "") + (Pagina360 ? " pestanas-lista-pagina360" : ""))" role="tablist" aria-label="@EtiquetaGrupo">
-        @for (var i = 0; i < Definiciones.Count; i++)
+        @foreach (var definicion in Definiciones)
         {
-            var indice = i;
-            var definicion = Definiciones[i];
             var activa = definicion.Id == PestanaActiva;
-            <button type="button"
+            <button @key="definicion.Id" type="button"
                     role="tab"
                     id="@ObtenerIdPestana(definicion.Id)"
                     aria-selected="@(activa ? "true" : "false")"
@@ -20,9 +18,9 @@
                     tabindex="@(activa ? "0" : "-1")"
                     class="pestanas-boton @(activa ? "pestanas-boton-activa" : "")"
                     data-keytip=""
-                    @ref="_referencias[indice]"
+                    @ref="_referencias[definicion.Id]"
                     @onclick="() => ActivarAsync(definicion.Id)"
-                    @onkeydown="e => ManejarTeclaAsync(e, indice)">
+                    @onkeydown="e => ManejarTeclaAsync(e, definicion.Id)">
                 @if (definicion.Icono is { } nombreIcono)
                 {
                     <Icono Nombre="@nombreIcono" Tamano="TamanoIcono.Pequeno" />
@@ -62,7 +60,7 @@
 
 @code {
     private readonly string _grupoId = $"pestanas-{Guid.NewGuid():N}";
-    private ElementReference[] _referencias = [];
+    private readonly Dictionary<string, ElementReference> _referencias = [];
 
     [Parameter, EditorRequired] public IReadOnlyList<PestanaDefinicion> Definiciones { get; set; } = [];
     [Parameter, EditorRequired] public string PestanaActiva { get; set; } = string.Empty;
@@ -99,8 +97,8 @@
 
     protected override void OnParametersSet()
     {
-        if (_referencias.Length != Definiciones.Count)
-            _referencias = new ElementReference[Definiciones.Count];
+        foreach (var id in _referencias.Keys.Except(Definiciones.Select(p => p.Id)).ToArray())
+            _referencias.Remove(id);
     }
 
     private string ObtenerIdPestana(string id) => $"{_grupoId}-tab-{id}";
@@ -114,9 +112,10 @@
         await _ambito.EjecutarAbandonoAutorizadoAsync(() => PestanaActivaChanged.InvokeAsync(id));
     }
 
-    private async Task ManejarTeclaAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, int indiceActual)
+    private async Task ManejarTeclaAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, string id)
     {
-        if (Definiciones.Count == 0) return;
+        var indiceActual = Enumerable.Range(0, Definiciones.Count).FirstOrDefault(i => Definiciones[i].Id == id, -1);
+        if (indiceActual < 0) return;
 
         var nuevoIndice = e.Key switch
         {
@@ -129,11 +128,11 @@
 
         if (nuevoIndice >= 0)
         {
-            await _referencias[nuevoIndice].FocusAsync();
+            await _referencias[Definiciones[nuevoIndice].Id].FocusAsync();
             return;
         }
 
         if (e.Key is "Enter" or " ")
-            await ActivarAsync(Definiciones[indiceActual].Id);
+            await ActivarAsync(id);
     }
 }

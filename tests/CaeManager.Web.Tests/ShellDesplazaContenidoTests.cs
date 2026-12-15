@@ -146,13 +146,14 @@ public class ShellDesplazaContenidoTests
             ".contenido lleva scroll-behavior: smooth (base.css): la vuelta arriba al cambiar de pantalla no se anima");
     }
 
-    [Fact]
-    public async Task El_teclado_de_la_cabecera_cumple_su_contrato_ejecutando_el_script()
+    [Theory]
+    [InlineData("cabeceraTeclado.test.mjs")]
+    [InlineData("visibilidadPagina.test.mjs")]
+    [InlineData("focoListado.test.mjs")]
+    public async Task El_teclado_y_el_refresco_respetan_los_paneles_abiertos_ejecutando_el_script(string archivo)
     {
-        // Las guardas del manejador de teclado (modal, foco, Ctrl/Alt/Meta, Mayús, defaultPrevented, clic en otro scroller,
-        // caducidad del clic) se prueban por su efecto, no por el texto: js/cabeceraTeclado.test.mjs evalúa cabecera.js con un
-        // document falso. Necesita Node (el mismo del job deploy-script-tests); sin él esta prueba falla en vez de saltarse.
-        var prueba = Path.Combine(Raiz(), "tests", "CaeManager.Web.Tests", "js", "cabeceraTeclado.test.mjs");
+        // Los scripts reales se evalúan con un document falso. Sin Node la prueba falla en vez de saltarse.
+        var prueba = Path.Combine(Raiz(), "tests", "CaeManager.Web.Tests", "js", archivo);
         File.Exists(prueba).Should().BeTrue();
         var info = new System.Diagnostics.ProcessStartInfo("node", $"--test \"{prueba}\"")
         {
@@ -164,7 +165,7 @@ public class ShellDesplazaContenidoTests
         try { proceso = System.Diagnostics.Process.Start(info)!; }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            throw new InvalidOperationException("Hace falta Node en el PATH para ejecutar js/cabeceraTeclado.test.mjs: " + ex.Message, ex);
+            throw new InvalidOperationException($"Hace falta Node en el PATH para ejecutar js/{archivo}: " + ex.Message, ex);
         }
         using (proceso)
         {
