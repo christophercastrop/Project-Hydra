@@ -1,11 +1,21 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
+using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 
 namespace CaeManager.Application.Tests.Inbound.Caducidades;
@@ -266,6 +276,132 @@ public class HechosAvisosInboundTests
             .Clave.DiaPrevisto.Should().Be(Hoy.AddDays(-1));
         AvisosInternosInbound.Evaluar(Hoy, anterior, grupo, [regla, resumen], hecho, false).Single()
             .Clave.ReglaId.Should().Be(resumen.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_lote_conserva_exactamente_los_hechos_por_Centro_con_contratos_concentrados_o_dispersos(bool dispersos)
+    {
+        var datos = new DatosLote();
+        var tenant = Guid.NewGuid();
+        var centros = Enumerable.Range(0, dispersos ? 3 : 1)
+            .Select(_ => new CentroDeAvisosInbound(Guid.NewGuid(), Guid.NewGuid())).ToArray();
+        var seguro = Tipo("Seguro");
+        var poliza = Tipo("Póliza equivalente");
+        datos.Tipos.AddRange([seguro, poliza]);
+        foreach (var centro in centros)
+        {
+            var plantilla = PlantillaRequisitos.ParaCentro(centro.CentroId);
+            var requisito = plantilla.AnadirRequisito(seguro, null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            datos.Plantillas.Add(plantilla);
+            if (centro == centros[0])
+                datos.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, requisito));
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            var centro = centros[dispersos ? i : 0];
+            var contrato = ContratoAcceso.Crear(centro.ClienteEmpresarialId, centro.CentroId, Guid.NewGuid(),
+                Hoy.AddMonths(-2), null, null);
+            TenantDeEntidad.Fijar(contrato, tenant);
+            contrato.VincularTenantContratista(_origen);
+            datos.ListaContratos.Add(contrato);
+            if (i == 1)
+            {
+                var requisito = datos.Plantillas.Single(p => p.CentroId == centro.CentroId).Requisitos.Single();
+                datos.Ajustes.Add(AjusteRequisitoContrato.Modificar(contrato.Id, requisito, seguro,
+                    new(null, null, null, false), "Solo informativo", _usuario, Hoy, null, Hoy));
+            }
+            if (i == 2)
+            {
+                var otra = contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-5));
+                // La segunda vinculación solo se simula en memoria.
+                var otroOrigen = Guid.NewGuid();
+                typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+                    .SetValue(otra, otroOrigen);
+                Acreditar(contrato, otroOrigen, seguro, 20);
+            }
+            Acreditar(contrato, _origen, i == 0 ? poliza : seguro, i + 1);
+            datos.Pendientes.Add(PendienteValidacionInbound.Indexar(new(contrato.Id, Guid.NewGuid()), null, seguro.Id, Ahora));
+        }
+
+        var lote = await HechosAvisosInbound.LeerLoteAsync(datos, tenant, centros, Ahora, CancellationToken.None);
+
+        lote.Keys.Should().BeEquivalentTo(centros.Select(c => c.CentroId));
+        foreach (var centro in centros)
+            lote[centro.CentroId].Should().Equal(await LecturaAnteriorAsync(datos, centro));
+        var hechos = lote.Values.SelectMany(h => h).ToList();
+        hechos.Where(h => h.Estado == EstadoParaAvisoInbound.PendienteDeValidar).Should().ContainSingle();
+        hechos.Where(h => h.Vencimiento.HasValue).Select(h => h.Vencimiento!.Value)
+            .Should().BeEquivalentTo(new[] { Hoy.AddDays(1), Hoy.AddDays(3), Hoy.AddDays(20) });
+
+        static TipoDocumento Tipo(string nombre)
+        {
+            var tipo = new TipoDocumento(nombre, 12, true, 1, AmbitoAplicacion.Empresa,
+                sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+            tipo.EstablecerGrupo(GrupoTipoDocumento.SegurosYMutua);
+            return tipo;
+        }
+
+        void Acreditar(ContratoAcceso contrato, Guid origen, TipoDocumento tipo, int dias) =>
+            datos.EvidenciasDeEmpresa.Add(EvidenciaInbound.Registrar(new(contrato.Id, origen, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
+                new(null, "Empresa de prueba", null), Hoy.AddMonths(-1), Hoy.AddDays(dias), false, null,
+                new("copia.pdf", new string('a', 64)), _usuario, Ahora));
+    }
+
+    // Referencia para estos datos sin rechazos ni cambios de tipo. Reproduce la selección previa por Centro y Participación.
+    private static async Task<List<HechoParaAvisoInbound>> LecturaAnteriorAsync(DatosLote datos, CentroDeAvisosInbound centro)
+    {
+        var contratos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(datos, centro.CentroId, Hoy, CancellationToken.None);
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(datos, datos, datos, centro.CentroId,
+            contratos, Hoy, false, CancellationToken.None);
+        var hechos = new List<HechoParaAvisoInbound>();
+        foreach (var contrato in contratos)
+        {
+            foreach (var participacion in contrato.Participaciones)
+            {
+                var propias = datos.EvidenciasDeEmpresa.Where(e => e.ContratoAccesoId == contrato.Id
+                    && e.TenantOrigenId == participacion.TenantContratistaId).ToList();
+                var subidas = datos.Pendientes.Where(p => contrato.Participaciones.Count == 1
+                    && p.ContratoAccesoId == contrato.Id).ToList();
+                foreach (var requisito in exigencias.De(contrato, EntidadRequisito.Empresa, null))
+                    hechos.AddRange(HechosAvisosInbound.DeRequisito(centro.CentroId, contrato.Id, participacion,
+                        requisito, propias, subidas, [], Ahora));
+            }
+        }
+        return hechos;
+    }
+
+    private sealed class DatosLote : ContratosAccesoQueryContextFalso, IEvidenciasInboundQueryContext,
+        IVeredictosInboundQueryContext, IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext,
+        ITiposDocumentoQueryContext, IAuditoriaQueryContext
+    {
+        public List<TipoDocumento> Tipos { get; } = [];
+        public List<PlantillaRequisitos> Plantillas { get; } = [];
+        public List<EquivalenciaDocumental> Equivalencias { get; } = [];
+        public List<AjusteRequisitoContrato> Ajustes { get; } = [];
+        public List<EvidenciaInbound> EvidenciasDeEmpresa { get; } = [];
+        public List<PendienteValidacionInbound> Pendientes { get; } = [];
+        private static IQueryable<T> Consulta<T>(IEnumerable<T> filas) => new TestAsyncQueryable<T>(filas.AsQueryable());
+        public IQueryable<PlantillaRequisitos> PlantillasRequisitos => Consulta(Plantillas);
+        public IQueryable<RequisitoPlantilla> RequisitosPlantilla => Consulta(Plantillas.SelectMany(p => p.Requisitos));
+        public IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales => Consulta(Equivalencias);
+        public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato => Consulta(Ajustes);
+        public IQueryable<ExcepcionRequisito> ExcepcionesRequisito => Consulta<ExcepcionRequisito>([]);
+        public IQueryable<TipoDocumento> TiposDocumento => Consulta(Tipos);
+        public IQueryable<EvidenciaInbound> EvidenciasInbound => Consulta(EvidenciasDeEmpresa);
+        public IQueryable<PendienteValidacionInbound> PendientesValidacionInbound => Consulta(Pendientes);
+        public IQueryable<VeredictoInbound> VeredictosInbound => Consulta<VeredictoInbound>([]);
+        public IQueryable<RegistroAuditoria> RegistrosAuditoria => Consulta<RegistroAuditoria>([]);
+        public IQueryable<Guid> TiposDocumentoArchivadosIds => throw new NotSupportedException();
+        public IQueryable<TipoDocumentoCentro> TiposDocumentoCentros => throw new NotSupportedException();
+        public IQueryable<TipoDocumentoAlias> TiposDocumentoAlias => throw new NotSupportedException();
+        public IQueryable<ConfiguracionIaDocumentoCliente> ConfiguracionesIaDocumentoCliente => throw new NotSupportedException();
+        public IQueryable<ToleranciaDocumentoClienteEmpresarial> ToleranciasDocumentoClienteEmpresarial => throw new NotSupportedException();
+        public IQueryable<RegistroAccesoDocumentoSensible> RegistrosAccesoDocumentoSensible => throw new NotSupportedException();
     }
 
     private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null, DateTime? subida = null) =>

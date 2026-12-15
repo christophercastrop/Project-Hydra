@@ -26,6 +26,8 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
     public Guid[]? ClientesEmpresariales { get; set; }
     public HashSet<Guid> CentrosFallidos { get; } = [];
     public List<Guid> CentrosConsultados { get; } = [];
+    public int LotesConsultados { get; private set; }
+    public Action? AlLeerLote { get; set; }
     public IQueryable<AvisoProgramadoInbound> Avisos => new TestAsyncQueryable<AvisoProgramadoInbound>(Programados.AsQueryable());
     public IQueryable<CentroAvisoAlInicioDto> CentrosConContrato(Guid tenantId, DateOnly hoy) =>
         Centros.Select(c => new CentroAvisoAlInicioDto { Id = c.Id, Nombre = c.Nombre, ClienteEmpresarialId = c.Id });
@@ -40,13 +42,15 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
 
     public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(CaducidadesActivas);
 
-    public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
-        Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken)
+    public Task<Dictionary<Guid, List<HechoParaAvisoInbound>>> HechosDeCentrosAsync(
+        Guid tenantId, IReadOnlyList<CentroDeAvisosInbound> centros, DateTime ahoraUtc, CancellationToken cancellationToken)
     {
-        CentrosConsultados.Add(centro.CentroId);
-        if (CentrosFallidos.Contains(centro.CentroId))
-            throw new InvalidOperationException();
-        return Task.FromResult(Hechos.Where(h => h.CentroId == centro.CentroId).ToList());
+        LotesConsultados++;
+        CentrosConsultados.AddRange(centros.Select(c => c.CentroId));
+        AlLeerLote?.Invoke();
+        var hechos = Hechos.ToLookup(h => h.CentroId);
+        return Task.FromResult(centros.Where(c => !CentrosFallidos.Contains(c.CentroId))
+            .ToDictionary(c => c.CentroId, c => hechos[c.CentroId].ToList()));
     }
 
     public List<CambioReglaAvisoDto> Historial { get; } = [];
