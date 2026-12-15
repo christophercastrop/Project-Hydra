@@ -47,6 +47,8 @@ public sealed class WebAppFixtureAccesoFisico : WebAppFixture
 /// su visita, y el contrato vinculado y finalizado con sus evidencias validadas. Solo ese recorrido usa esa plantilla y
 /// esa Trabajadora. Distingue el contrato por Centro, Empresa contratista y fecha de fin, aunque el alta de Instalaciones
 /// Prueba Teruel ya haya creado otro contrato en el mismo Centro con la misma fecha de fin.
+/// La búsqueda por CIF y razón social deja en Teruel otro contrato de Montajes Moncayo en estado Finalizado,
+/// con fecha de fin cinco meses después del alta.
 /// En el recorrido de Teruel, la subida del seguro sustituye el original sembrado que respalda la evidencia de Zaragoza.
 /// El certificado original de la Seguridad Social queda vencido y se añade un segundo certificado.
 /// En Teruel queda publicada y firmada la instrucción «Normas de acceso».
