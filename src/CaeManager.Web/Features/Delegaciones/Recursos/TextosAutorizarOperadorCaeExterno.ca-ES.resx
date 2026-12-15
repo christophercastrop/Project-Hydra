@@ -84,6 +84,12 @@
   <data name="SinPersonasPropietario" xml:space="preserve">
     <value>«{0}» encara no hi ha posat ningú del seu equip. Les persones les decideix «{0}» des de la seva organització; quan ho faci apareixeran aquí i les podràs retirar.</value>
   </data>
+  <data name="AltaVuelveAOrigen" xml:space="preserve">
+    <value>Per donar d’alta organitzacions, torna primer a la teva organització.</value>
+  </data>
+  <data name="AltaFueraDeOrigen" xml:space="preserve">
+    <value>No s’ha creat res. Torna a la teva organització per completar l’alta.</value>
+  </data>
   <data name="AltaIntro" xml:space="preserve">
     <value>Es crearà l'organització propietària de l'Operador CAE extern, sense delegacions, i el compte del seu primer Administrador, sense contrasenya: l'estableix aquesta persona des de l'enllaç d'activació que veuràs en crear-lo.</value>
   </data>
@@ -115,7 +121,10 @@
     <value>Fet</value>
   </data>
   <data name="AvisoAjenaSoloLasQueLaAfectan" xml:space="preserve">
-    <value>Només veus les que afecten aquesta organització.</value>
+    <value>Estàs consultant una organització aliena. Només veus les delegacions que l’afecten.</value>
+  </data>
+  <data name="AvisoGestionDesdeOrigen" xml:space="preserve">
+    <value>Les delegacions es gestionen des de l’organització d’origen.</value>
   </data>
   <data name="VacioOtraOrganizacion" xml:space="preserve">
     <value>La teva organització no té cap delegació amb aquesta organització.</value>

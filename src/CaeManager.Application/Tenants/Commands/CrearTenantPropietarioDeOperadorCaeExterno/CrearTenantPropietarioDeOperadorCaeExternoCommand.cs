@@ -32,7 +32,7 @@ namespace CaeManager.Application.Tenants.Commands.CrearTenantPropietarioDeOperad
 /// <item><b>Plataforma</b>: <c>AdminPlataforma</c> con alcance <i>global</i> y
 /// vigente (<see cref="IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync"/>). Global y no acotada
 /// porque el Tenant propietario todavía no existe: no hay nada a lo que
-/// acotar, mismo motivo que <c>CrearClienteDeleganteCommand</c>. No pasa por
+/// acotar. El Tenant activo debe ser el Tenant de origen de la cuenta. No pasa por
 /// <see cref="IComandoDeAprovisionamiento"/>: no hay Sesión Privilegiada ni
 /// elevación de rol de PostgreSQL, porque no escribe contenido CAE de ningún
 /// Tenant ajeno — solo catálogos globales y filas del Tenant que ella misma crea.</item>
@@ -89,6 +89,7 @@ public class CrearTenantPropietarioDeOperadorCaeExternoCommandHandler(
     IParametroSistemaRepository parametroSistemaRepositorio,
     IAutorizacionAdminPlataforma autorizacion,
     ICurrentUserService currentUserService,
+    ITenantActual tenantActual,
     IAsignacionesOperativasWriter asignacionesWriter,
     IUnitOfWork unitOfWork,
     IEncargoAdministracionRepository encargos,
@@ -118,6 +119,9 @@ public class CrearTenantPropietarioDeOperadorCaeExternoCommandHandler(
             return Result.Fallo<Guid>(Error.Crear(
                 "TenantPropietarioDeOperador.SinPermiso",
                 "Solo la administración de plataforma puede dar de alta un Tenant propietario para un Operador CAE externo."));
+
+        if (!ContextoAltaTenant.EsDeOrigen(await currentUserService.ObtenerTenantOrigenIdAsync(), tenantActual))
+            return Result.Fallo<Guid>(ContextoAltaTenant.FueraDeOrigen);
 
         // Tenant es catálogo global (sin filtro de tenant): un Id de Tenant es válido cross-tenant por diseño.
         var operador = await tenantsContext.Tenants

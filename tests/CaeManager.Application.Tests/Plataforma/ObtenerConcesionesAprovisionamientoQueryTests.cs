@@ -89,17 +89,25 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     [Fact]
     public async Task Con_workspace_operativo_derivado_seleccionado_no_lista_concesiones_aunque_la_via_sea_normal()
     {
-        var resultado = await ConsultarAsync(new Contexto(), ActorAuditoria.Normal(_usuario), tenant: _objetivo);
+        var resultado = await ConsultarAsync(new Contexto(), ActorAuditoria.Normal(_usuario), tenant: new TenantFijo(_objetivo));
+
+        resultado.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Con_tenant_activo_nulo_no_consulta_el_catalogo()
+    {
+        var resultado = await ConsultarAsync(new Contexto(), ActorAuditoria.Normal(_usuario), tenant: new TenantFijo(null));
 
         resultado.Should().BeNull();
     }
 
     private Task<IReadOnlyList<ConcesionAprovisionamientoDto>?> ConsultarAsync(
         Contexto contexto, ActorAuditoria actor, ISesionPrivilegiadaActual? sesion = null,
-        ICurrentUserService? usuario = null, Guid? tenant = null) =>
+        ICurrentUserService? usuario = null, ITenantActual? tenant = null) =>
         new ObtenerConcesionesAprovisionamientoQueryHandler(contexto, new ActorFijo(actor),
             usuario ?? new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origen),
-            new TenantFijo(tenant ?? _origen), sesion ?? new SesionPrivilegiadaAusente())
+            tenant ?? new TenantFijo(_origen), sesion ?? new SesionPrivilegiadaAusente())
             .Handle(new ObtenerConcesionesAprovisionamientoQuery(), CancellationToken.None);
 
     [Fact]

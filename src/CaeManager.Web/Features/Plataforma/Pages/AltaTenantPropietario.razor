@@ -3,12 +3,15 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize]
 @using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma
+@using CaeManager.Application.Tenants
 @using CaeManager.Application.Tenants.Commands.CrearTenantPropietario
 @using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma
 @using CaeManager.Web.Features.Plataforma.Recursos
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
+@inject ICurrentUserService UsuarioActual
+@inject ITenantActual TenantActual
 @inject ILogger<AltaTenantPropietario> Registro
 @inject IStringLocalizer<TextosPlataforma> Textos
 @inject EnlacesPublicos Enlaces
@@ -53,6 +56,10 @@
                 </div>
             </Tarjeta>
         }
+        else if (!ContextoAltaTenant.EsDeOrigen(_tenantOrigenId, TenantActual))
+        {
+            <AvisoFormulario Mensaje="@Textos["AltaVuelveAOrigen"]" />
+        }
         else
         {
             <Tarjeta Titulo="@Textos["AltaEmpresa"]">
@@ -87,6 +94,7 @@
 
 @code {
     private bool? _permitido;
+    private Guid? _tenantOrigenId;
     private bool _enCurso;
     private bool _confirmada;
     private bool _creada;
@@ -101,8 +109,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _permitido = await Mediator.Send(new EsAdministradorPlataformaQuery(LecturaVigente: true))
+        var permitido = await Mediator.Send(new EsAdministradorPlataformaQuery(LecturaVigente: true))
             && await Mediator.Send(new ObtenerIdentidadPlataformaQuery()) is { CapacidadActiva: null, UsuarioSimuladoId: null };
+        if (permitido)
+            _tenantOrigenId = await UsuarioActual.ObtenerTenantOrigenIdAsync();
+        _permitido = permitido;
     }
 
     // Solo los rechazos conocidos anteriores al COMMIT permiten asegurar que no se creó nada.
@@ -124,6 +135,7 @@
         ["Autorizacion.ComandoFueraDelPapelInbound"] = "AltaRechazada",
         ["TenantPropietario.SinUsuario"] = "AltaRechazada",
         ["TenantPropietario.SinPermiso"] = "AltaRechazada",
+        [ContextoAltaTenant.FueraDeOrigen.Codigo] = "AltaFueraDeOrigen",
         ["TenantPropietario.NombreDuplicado"] = "AltaDuplicada",
         [ErroresCrearTenantPropietario.PrimerAdministradorNoCreado.Codigo] = "AltaCuenta",
         [ErroresCrearTenantPropietario.CifNoValido.Codigo] = "AltaCifInvalido",

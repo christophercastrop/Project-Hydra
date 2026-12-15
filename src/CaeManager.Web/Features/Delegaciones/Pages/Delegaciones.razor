@@ -43,9 +43,9 @@
 
     @if (OperandoWorkspaceAjeno)
     {
+        var avisoAlta = _esAdministradorPlataforma ? $" {TextosAutorizar["AltaVuelveAOrigen"]}" : string.Empty;
         <div class="delegaciones-aviso-ajeno" role="note">
-            Estás consultando una organización ajena. Las delegaciones se gestionan desde la organización de origen.
-            @TextosAutorizar["AvisoAjenaSoloLasQueLaAfectan"]
+            @TextosAutorizar["AvisoAjenaSoloLasQueLaAfectan"] @TextosAutorizar["AvisoGestionDesdeOrigen"]@avisoAlta
         </div>
     }
 

@@ -172,6 +172,25 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Con_administracion_global_y_otro_Tenant_activo_ninguna_alta_crea_organizaciones_ni_cuentas()
+    {
+        var antes = await ContarAsync();
+        using var ambito = _arnes.Servicios.CreateScope();
+        var handler = CrearHandler(ambito.ServiceProvider, _actorPlataforma);
+        using (AmbitoTenantExplicito.Establecer(_tenantBeneficiario))
+        {
+            var propietario = await handler.Handle(AltaPropietario(), CancellationToken.None);
+            var operador = await handler.Handle(
+                new CrearOperadorCaeExternoCommand("Prevención Sur", EmailAdministrador, "Marta Ruiz"), CancellationToken.None);
+
+            propietario.Error.Codigo.Should().Be("AltaTenant.FueraDeOrigen");
+            operador.Error.Codigo.Should().Be("AltaTenant.FueraDeOrigen");
+            AmbitoTenantExplicito.TenantIdActual.Should().Be(_tenantBeneficiario);
+        }
+        (await ContarAsync()).Should().Be(antes);
+    }
+
+    [Fact]
     public async Task Sin_concesion_de_plataforma_no_se_crea_ni_el_Tenant_ni_la_cuenta()
     {
         var (tenantsAntes, cuentasAntes) = await ContarAsync();
@@ -208,6 +227,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
             new ParametroSistemaRepository(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             usuarioActual,
+            servicios.GetRequiredService<ITenantActual>(),
             new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuarioActual),
             contexto,
             new AltaEmpresaPropiaDeTenant(

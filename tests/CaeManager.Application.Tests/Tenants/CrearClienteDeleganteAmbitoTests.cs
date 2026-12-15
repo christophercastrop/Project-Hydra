@@ -25,6 +25,7 @@ public class CrearClienteDeleganteAmbitoTests
             new TenantsFalsos(), new DelegacionTenantRepositorioFalso(),
             new AsignacionOperadorDelegadoRepositorioFalso(), new ParametrosFalsos(),
             AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: origen),
+            new Configuracion.TenantActualFijo(origen),
             new AsignacionesOperativasWriterFalso(), guardados, transaccion, CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
 
         Func<Task> ejecutar = async () => await handler.Handle(new("Alta fallida"), CancellationToken.None);
@@ -53,6 +54,7 @@ public class CrearClienteDeleganteAmbitoTests
         var handler = new CrearClienteDeleganteCommandHandler(
             tenants, delegaciones, asignaciones, new ParametrosFalsos(),
             AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: origen),
+            new Configuracion.TenantActualFijo(origen),
             writer, guardados, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
 
         var resultado = await handler.Handle(new CrearClienteDeleganteCommand("Organización nueva"), CancellationToken.None);
