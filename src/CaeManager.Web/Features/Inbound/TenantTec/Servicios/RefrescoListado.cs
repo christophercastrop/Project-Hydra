@@ -92,10 +92,15 @@ internal sealed class RefrescoListado<T>(
         _minutosPorSaltar = _intervalo - 1;
     }
 
-    private bool Libre(CancellationToken ct)
+    public bool ConservaContexto()
     {
         if (CambioDeTenant) RetirarListado();
-        return !SinAcceso && !ct.IsCancellationRequested && _tenantInicial.HasValue && !ocupado()
+        return !SinAcceso && !_ciclo.Token.IsCancellationRequested;
+    }
+
+    private bool Libre(CancellationToken ct)
+    {
+        return ConservaContexto() && !ct.IsCancellationRequested && _tenantInicial.HasValue && !ocupado()
             && _panel?.EstaAbierto != true && !AvisoCambiosSinGuardar.HayCambiosEnCircuito(_navegacion);
     }
 

@@ -149,6 +149,7 @@ public class ShellDesplazaContenidoTests
     [Theory]
     [InlineData("cabeceraTeclado.test.mjs")]
     [InlineData("visibilidadPagina.test.mjs")]
+    [InlineData("focoListado.test.mjs")]
     public async Task El_teclado_y_el_refresco_respetan_los_paneles_abiertos_ejecutando_el_script(string archivo)
     {
         // Los scripts reales se evalúan con un document falso. Sin Node la prueba falla en vez de saltarse.

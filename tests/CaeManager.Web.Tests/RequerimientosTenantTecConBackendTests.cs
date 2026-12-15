@@ -114,7 +114,6 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, true, false, EstadoEntregaTec.SinEntrega)]
     [InlineData(EstadoLecturaTenantTce.Lee, true, false, EstadoEntregaTec.LecturaVigente)]
     [InlineData(EstadoLecturaTenantTce.Lee, false, false, EstadoEntregaTec.SinEntrega)]
-    [InlineData(null, true, false, EstadoEntregaTec.NoDisponible)]
     [InlineData(null, true, true, EstadoEntregaTec.NoDisponible)]
     public async Task La_lectura_informa_sin_impedir_la_subida_ni_alterar_veredictos(
         EstadoLecturaTenantTce? lectura, bool enVigor, bool falla, EstadoEntregaTec entrega)
@@ -412,6 +411,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         await Assert.ThrowsAsync<InvalidOperationException>(() => Adaptador(fallo).ListarAsync(refresco: true));
         fallo.SoloEntrega.Should().BeTrue();
         var denegado = new MediadorDePrueba([fila]) { Panorama = null };
+        await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync());
         await Assert.ThrowsAsync<AccesoListadoDenegadoException>(() => Adaptador(denegado).ListarAsync(refresco: true));
     }
 

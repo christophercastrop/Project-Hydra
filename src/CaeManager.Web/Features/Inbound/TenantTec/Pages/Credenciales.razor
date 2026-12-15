@@ -187,6 +187,18 @@
                 return;
             }
 
+            if (_modulo is null)
+            {
+                var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
+                if (_desechado)
+                {
+                    await modulo.DisposeAsync();
+                    return;
+                }
+                _modulo = modulo;
+            }
+            // La selección puede cambiar durante el import. No entregar el QR del Tenant anterior.
+            if (!_refresco.ConservaContexto()) return;
             var pdf = GeneradorPdfCarne.Generar(carne, new TextosCarnePdf(
                 Textos["CrPdfTitulo", carne.ClienteNombre],
                 Textos["CrPdfEmpresa"],
@@ -196,7 +208,6 @@
                 TextosContratos["AltaFin"],
                 TextoValidezQr,
                 Textos["CrAvisoPresencia"]));
-            _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
         }

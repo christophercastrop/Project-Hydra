@@ -594,6 +594,27 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.FirmasSolicitadas.Should().Equal(false, false, true);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task No_se_entrega_el_PDF_si_cambia_el_Tenant_o_se_cierra_la_pagina_durante_la_importacion(bool cerrar)
+    {
+        _pagina.ImportacionPdf = new TaskCompletionSource<IJSObjectReference>();
+        var vista = Render<Credenciales>();
+        var clic = vista.Find("tbody button").ClickAsync(new MouseEventArgs());
+        await _pagina.ImportandoPdf.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (cerrar)
+            await DisposeComponentsAsync();
+        else
+            _datos.TenantId = Guid.NewGuid();
+
+        _pagina.ImportacionPdf.SetResult(_pagina);
+        await clic;
+        _pagina.Descargas.Should().Be(0);
+        if (!cerrar)
+            vista.FindAll("tbody tr").Should().BeEmpty();
+    }
+
     private sealed class Datos : IRequerimientosTenantTec, ICarnesTenantTec, ITenantActual
     {
         public Guid Id { get; } = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
@@ -664,6 +685,9 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
 
     private sealed class Pagina(IJSRuntime resto) : IJSRuntime, IJSObjectReference
     {
+        public TaskCompletionSource<IJSObjectReference>? ImportacionPdf;
+        public TaskCompletionSource ImportandoPdf { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Descargas;
         public bool Visible = true;
         public string? SinRespuesta, Desconexion;
         public CancellationToken TokenPendiente;
@@ -687,6 +711,12 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
 
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args)
         {
+            if (identifier == "import" && args is ["./js/descarga-pdf-unido.js"] && ImportacionPdf is not null)
+            {
+                ImportandoPdf.TrySetResult();
+                return new ValueTask<T>((Task<T>)(object)ImportacionPdf.Task);
+            }
+            if (identifier == "descargarPdf") Descargas++;
             if (identifier == "import" && args is ["./js/visibilidad-pagina.js"])
                 return ValueTask.FromResult((T)(object)this);
             if (identifier != "puedeRefrescarListado") return resto.InvokeAsync<T>(identifier, args);
