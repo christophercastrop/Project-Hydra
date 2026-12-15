@@ -778,7 +778,9 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         {
             if (command.CommandText.Contains("AvisosProgramados", StringComparison.Ordinal))
                 LecturasDeAvisos++;
-            if (command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == centroId))
+            if (command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == centroId
+                || p.Value is Guid[] ids && ids.Contains(centroId)
+                    && command.CommandText.Contains("\"ContratosAcceso\"", StringComparison.Ordinal)))
             {
                 Consultas++;
                 if (fallar)
