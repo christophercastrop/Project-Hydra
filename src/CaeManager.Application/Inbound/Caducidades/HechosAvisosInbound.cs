@@ -68,13 +68,54 @@ public static class HechosAvisosInbound
             IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext,
             IAuditoriaQueryContext
     {
+        var evaluar = await PrepararAsync(datos, tenantId, [centro], ahoraUtc, cancellationToken,
+            contarSubidasAmbiguas, contarSinTipo, contarSinFechaTipo);
+        return evaluar(centro.CentroId);
+    }
+
+    // Una entrada vacía acredita una lectura sin hechos. La ausencia de la clave indica un fallo de valoración.
+    public static async Task<Dictionary<Guid, List<HechoParaAvisoInbound>>> LeerLoteAsync<TContexto>(
+        TContexto datos, Guid tenantId, IReadOnlyList<CentroDeAvisosInbound> centros, DateTime ahoraUtc,
+        CancellationToken cancellationToken)
+        where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
+            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext,
+            IAuditoriaQueryContext
+    {
+        var evaluar = await PrepararAsync(datos, tenantId, centros, ahoraUtc, cancellationToken);
+        var porCentro = new Dictionary<Guid, List<HechoParaAvisoInbound>>();
+        foreach (var centro in centros)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                porCentro[centro.CentroId] = evaluar(centro.CentroId);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Se descartan también los hechos ya calculados de este Centro de Trabajo.
+                continue;
+            }
+        }
+        return porCentro;
+    }
+
+    private static async Task<Func<Guid, List<HechoParaAvisoInbound>>> PrepararAsync<TContexto>(
+        TContexto datos, Guid tenantId, IReadOnlyList<CentroDeAvisosInbound> centros, DateTime ahoraUtc,
+        CancellationToken cancellationToken, Action<int>? contarSubidasAmbiguas = null,
+        Action<int>? contarSinTipo = null, Action<int>? contarSinFechaTipo = null)
+        where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
+            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext,
+            IAuditoriaQueryContext
+    {
         var hoy = DiaDeNegocio.De(ahoraUtc);
-        var centroId = centro.CentroId;
-        var contratos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(datos, centroId, hoy, cancellationToken);
-        contratos.RemoveAll(c => c.TenantId != tenantId || c.ClienteEmpresarialId != centro.ClienteEmpresarialId);
+        var clientesPorCentro = centros.ToDictionary(c => c.CentroId, c => c.ClienteEmpresarialId);
+        var centroIds = clientesPorCentro.Keys.ToArray();
+        var contratos = await ValoradorRequisitoInbound.ContratosDelLoteQueCuentanAsync(
+            datos.ContratosAcceso.Where(c => c.TenantId == tenantId && centroIds.Contains(c.CentroId)), hoy, cancellationToken);
+        contratos.RemoveAll(c => c.ClienteEmpresarialId != clientesPorCentro[c.CentroId]);
         if (contratos.Count == 0)
-            return [];
-        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(datos, datos, datos, centroId, contratos, hoy,
+            return _ => [];
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(datos, datos, datos, null, contratos, hoy,
             ignorarInicioDelContrato: false, cancellationToken);
         var ids = contratos.Select(c => c.Id).ToArray();
         var evidencias = await datos.EvidenciasInbound.AsNoTracking()
@@ -112,33 +153,45 @@ public static class HechosAvisosInbound
             contarSinFechaTipo?.Invoke(fechasTipo.Values.Count(fecha => fecha is null));
         }
 
-        var hechos = new List<HechoParaAvisoInbound>();
-        foreach (var contrato in contratos)
-        {
-            if (contrato.Participaciones.Count > 1)
-                contarSubidasAmbiguas?.Invoke(pendientes.Count(p => p.ContratoAccesoId == contrato.Id));
-            var requisitos = exigencias.De(contrato, EntidadRequisito.Empresa, null);
-            foreach (var participacion in contrato.Participaciones)
-            {
-                if (participacion.TenantContratistaId is not { } origen
-                    || contrato.ParticipacionVigenteDe(origen, hoy)?.Id != participacion.Id)
-                    continue;
+        var contratosPorCentro = contratos.ToLookup(c => c.CentroId);
+        var porOrigen = evidencias.ToLookup(e => (e.ContratoAccesoId, e.TenantOrigenId));
+        var pendientesPorContrato = pendientes.ToLookup(p => p.ContratoAccesoId);
+        var veredictosPorContrato = veredictos.ToLookup(v => v.ContratoAccesoId);
+        return Evaluar;
 
-                var propias = evidencias.Where(e => e.ContratoAccesoId == contrato.Id && e.TenantOrigenId == origen).ToList();
-                // El índice no identifica la participación. Con más de una, la procedencia no es demostrable.
-                var subidas = pendientes.Where(p => contrato.Participaciones.Count == 1 && p.ContratoAccesoId == contrato.Id)
-                    .ToList();
-                foreach (var requisito in requisitos)
+        List<HechoParaAvisoInbound> Evaluar(Guid centroId)
+        {
+            var hechos = new List<HechoParaAvisoInbound>();
+            foreach (var contrato in contratosPorCentro[centroId])
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // El índice no identifica la Participación. Con más de una, la procedencia no es demostrable.
+                var subidas = pendientesPorContrato[contrato.Id].ToList();
+                if (contrato.Participaciones.Count > 1)
                 {
-                    if (exigencias.Tipo(requisito.TipoDocumentoId) is null)
+                    contarSubidasAmbiguas?.Invoke(subidas.Count);
+                    subidas.Clear();
+                }
+                var decisiones = veredictosPorContrato[contrato.Id].ToList();
+                var requisitos = exigencias.De(contrato, EntidadRequisito.Empresa, null);
+                foreach (var participacion in contrato.Participaciones)
+                {
+                    if (participacion.TenantContratistaId is not { } origen
+                        || contrato.ParticipacionVigenteDe(origen, hoy)?.Id != participacion.Id)
                         continue;
-                    hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion, requisito,
-                        propias, subidas, veredictos, ahoraUtc, fechasTipo));
+
+                    var propias = porOrigen[(contrato.Id, origen)].ToList();
+                    foreach (var requisito in requisitos)
+                    {
+                        if (exigencias.Tipo(requisito.TipoDocumentoId) is null)
+                            continue;
+                        hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion, requisito,
+                            propias, subidas, decisiones, ahoraUtc, fechasTipo));
+                    }
                 }
             }
+            return hechos;
         }
-
-        return hechos;
     }
 
     internal static IEnumerable<HechoParaAvisoInbound> DeRequisito(

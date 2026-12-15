@@ -45,7 +45,6 @@ public sealed record CentroAvisoAlInicioDto
 public sealed record ObtenerAvisosInternosAlInicioQuery : IRequest<AvisosAlInicioDto>
 {
     public const int Limite = 10;
-    public const int MaximoCentros = 32;
 }
 
 public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
@@ -146,50 +145,74 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
                 .Concat(candidatos.SelectMany(c => c.Origenes ?? [])).Distinct().ToArray();
             consulta = consulta.Where(c => seleccion.Contains(c.Id));
         }
-        const int maximo = ObtenerAvisosInternosAlInicioQuery.MaximoCentros;
-        var centros = await consulta.OrderBy(c => c.Nombre).ThenBy(c => c.Id).Take(maximo + 1).ToListAsync(cancellationToken);
-        var truncada = false;
-        var resultado = new List<(Guid ClienteEmpresarialId, ClaveAvisoInbound Clave, AvisoInternoAlInicioDto Aviso)>();
+        // El nombre ordena los Centros del resumen. La gravedad solo se conoce tras revalidar todo el lote.
+        var centros = await consulta.OrderBy(c => c.Nombre).ThenBy(c => c.Id).ToListAsync(cancellationToken);
+        var indices = Enumerable.Range(0, candidatos.Count);
+        var sinProcedencia = indices.Where(i => candidatos[i].Origenes is null).ToArray();
+        var porOrigen = indices.SelectMany(i => candidatos[i].Origenes ?? [], (i, id) => (i, id))
+            .ToLookup(x => x.id, x => x.i);
+        var autorizados = new List<CentroAvisoAlInicioDto>();
+        // Las entregas antiguas sin procedencia pueden aplicar a todos los Centros. No materializar ese producto.
+        IEnumerable<int> Aplicables(Guid centroId) => porOrigen[centroId].Concat(sinProcedencia)
+            .Where(i => candidatos[i].Regla.AplicaEl(centroId, candidatos[i].Clave.DiaPrevisto));
+
         var fallidos = 0;
-        var leidos = 0;
-        for (var indice = 0; indice < centros.Count; indice++)
+        foreach (var centro in centros)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (candidatos.Count == 0)
-                break;
-            if (indice == maximo)
-            {
-                truncada = true;
-                break;
-            }
-            var centro = centros[indice];
-            var aplican = candidatos.Where(c => (c.Origenes is null || c.Origenes.Contains(centro.Id))
-                && c.Regla.AplicaEl(centro.Id, c.Clave.DiaPrevisto)).ToList();
-            if (aplican.Count == 0)
+            if (!Aplicables(centro.Id).Any())
                 continue;
 
-            List<HechoParaAvisoInbound> hechos;
             try
             {
-                if (!await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
-                    continue;
-                hechos = await repositorio.HechosDelCentroAsync(tenantId, new(centro.Id, centro.ClienteEmpresarialId),
-                    ahora.UtcDateTime, cancellationToken);
-                leidos++;
+                if (await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
+                    autorizados.Add(centro);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 fallidos++;
+            }
+        }
+
+        Dictionary<Guid, List<HechoParaAvisoInbound>> lote = [];
+        if (autorizados.Count > 0)
+        {
+            try
+            {
+                lote = await repositorio.HechosDeCentrosAsync(tenantId,
+                    autorizados.Select(c => new CentroDeAvisosInbound(c.Id, c.ClienteEmpresarialId)).ToArray(),
+                    ahora.UtcDateTime, cancellationToken);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Sin la lectura común, ningún Centro del lote tiene hechos acreditados.
+                lote = [];
+            }
+        }
+
+        var resultado = new List<(Guid ClienteEmpresarialId, ClaveAvisoInbound Clave, AvisoInternoAlInicioDto Aviso)>();
+        var resueltos = new HashSet<int>();
+        var leidos = 0;
+        foreach (var centro in autorizados)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (resueltos.Count == candidatos.Count)
+                break;
+            var aplican = Aplicables(centro.Id).Where(i => !resueltos.Contains(i)).Order().ToArray();
+            if (aplican.Length == 0)
+                continue;
+            if (!lote.TryGetValue(centro.Id, out var hechos))
+            {
+                fallidos++;
                 continue;
             }
-
+            leidos++;
             var porId = hechos.Where(h => h.CentroId == centro.Id).ToLookup(h => h.HechoId);
-            foreach (var candidato in aplican)
+            foreach (var indice in aplican)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var candidato = candidatos[indice];
                 var clave = candidato.Clave;
-                if (candidato.Origenes is { } origenes && origenes.Remove(centro.Id) && origenes.Count == 0)
-                    candidatos.Remove(candidato);
                 var hecho = AvisosInternosInbound.HechoVigente(hoy, clave, candidato.ToleranciaHasta, candidato.Motor,
                     clave.HechoId is { } id ? porId[id] : hechos.Where(h => h.CentroId == centro.Id), activas);
                 if (hecho is null)
@@ -199,7 +222,7 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
                 resultado.Add((centro.ClienteEmpresarialId, clave, new(individual ? hecho.Estado : null,
                     centro.Nombre, clave.DiaPrevisto, individual ? hecho.Vencimiento : null)));
                 if (individual)
-                    candidatos.Remove(candidato);
+                    resueltos.Add(indice);
             }
         }
 
@@ -220,7 +243,7 @@ public sealed class ObtenerAvisosInternosAlInicioQueryHandler(
             .OrderBy(f => Gravedad(f.Situacion)).ThenBy(f => f.Vencimiento ?? f.DiaPrevisto).ThenBy(f => f.Centro)
             .ToList();
         return new(filas.Take(limite).ToList(), filas.Count,
-            LecturaIncompleta: truncada || (fallidos > 0 && leidos > 0), Error: fallidos > 0 && leidos == 0);
+            LecturaIncompleta: fallidos > 0 && leidos > 0, Error: fallidos > 0 && leidos == 0);
     }
 
     // El motor solo conserva la última repetición. El umbral cero, en cambio, puede

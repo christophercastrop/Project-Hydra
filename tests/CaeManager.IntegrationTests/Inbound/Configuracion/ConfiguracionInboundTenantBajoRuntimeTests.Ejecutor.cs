@@ -778,7 +778,11 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         {
             if (command.CommandText.Contains("AvisosProgramados", StringComparison.Ordinal))
                 LecturasDeAvisos++;
-            if (command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == centroId))
+            // El catálogo también puede recibir Centros de origen que ya no están en la cartera.
+            var esValoracion = command.CommandText.Contains("\"ContratosAcceso\"", StringComparison.Ordinal)
+                && !command.CommandText.Contains("\"Centros\"", StringComparison.Ordinal);
+            if (command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == centroId
+                || esValoracion && p.Value is Guid[] ids && ids.Contains(centroId)))
             {
                 Consultas++;
                 if (fallar)
