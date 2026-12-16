@@ -19,7 +19,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContrato
 /// mismo desde los dos estados, y la cascada a asignaciones y subcontratas que cuelgue de él llega con B-18.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record CerrarContratoAccesoCommand(Guid Id, DateOnly FechaCierre, Guid Version = default) : ICommand, IComandoInbound;
+public record CerrarContratoAccesoCommand(Guid Id, DateOnly FechaCierre, Guid Version) : ICommand, IComandoInbound;
 
 public class CerrarContratoAccesoCommandValidator : AbstractValidator<CerrarContratoAccesoCommand>
 {
@@ -31,7 +31,7 @@ public class CerrarContratoAccesoCommandValidator : AbstractValidator<CerrarCont
 
 public class CerrarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
-    IBandejaSalidaEventos bandejaSalida, TimeProvider reloj)
+    IBandejaSalidaEventos bandejaSalida, TimeProvider reloj, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador)
     : IRequestHandler<CerrarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(CerrarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -39,9 +39,19 @@ public class CerrarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ReleerPorIdAsync(request.Id, cancellationToken);
-        if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-            return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
+        return await transaccion.EjecutarAsync(ct => FinalizarAsync(request, ct), cancellationToken);
+    }
+
+    private async Task<Result> FinalizarAsync(CerrarContratoAccesoCommand request, CancellationToken cancellationToken)
+    {
+        var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(
+            request.Id, repositorio, alcanceDatos, invalidador, cancellationToken);
+        if (contrato is null)
+            return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);

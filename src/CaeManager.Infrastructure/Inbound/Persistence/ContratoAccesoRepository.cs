@@ -15,7 +15,7 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
     {
         ct.ThrowIfCancellationRequested();
         if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
-            throw new InvalidOperationException("El cambio de suspensión del contrato requiere una transacción READ COMMITTED.");
+            throw new InvalidOperationException("La transición del contrato requiere una transacción READ COMMITTED.");
         return dbContext.BloquearVigenciaDeCentrosAsync([centroId], paraEntrada: false);
     }
 
