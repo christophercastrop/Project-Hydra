@@ -1,7 +1,11 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
@@ -26,7 +30,71 @@ public sealed record LecturaOficialSombra(
 /// <summary>El cotejo es determinista y ciego. No emite veredictos, autorizaciones ni rechazos.</summary>
 public static class CotejoOficialSombraInbound
 {
-    public static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo) Comparar(
+    internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo)? ParaEmpresa(
+        Guid tenantTceId, VeredictoInbound.Objeto original, ExigenciasDelCentro exigencias, string? paisEmpresaContratista,
+        LecturaOficialSombra? lectura, DateTime ahoraUtc, DateOnly? periodoExigido = null)
+    {
+        var tipo = exigencias.Tipo(original.TipoDocumentoId);
+        if (tipo is null || tipo.Id != original.TipoDocumentoId || tipo.TenantId != tenantTceId || tipo.Archivado
+            || tipo.AmbitoAplicacion != AmbitoAplicacion.Empresa || tipo.RevelaSalud || tipo.SoloConclusionAptitud)
+            return null;
+
+        var pedido = exigencias.Pedidos(original.ContratoAccesoId, paisEmpresaContratista, EntidadRequisito.Empresa, null)
+            .SingleOrDefault(r => r.TipoDocumentoId == tipo.Id);
+        if (pedido is null || pedido.Niveles.Any(n => !n.TiposQueLoCubren.Contains(tipo.Id)
+            || n.Requisito is { } r && (!r.Activo || r.TenantId != tenantTceId || r.TipoDocumentoId != tipo.Id)
+            || n.TiposQueLoCubren.Any(id => exigencias.Tipo(id) is not { RevelaSalud: false, Archivado: false } t
+                || t.TenantId != tenantTceId)))
+            return null;
+
+        var hoy = DiaDeNegocio.De(ahoraUtc);
+        var acreditados = string.IsNullOrWhiteSpace(tipo.CriteriosValidacion)
+            && tipo.DatosAdicionales == DatosAdicionalesDocumento.Ninguno
+            && pedido.Niveles.All(n => n.Requisito is { Criterio: null, AmbitoDocumento: AmbitoDocumentoRequisito.GeneralTec }
+                && n.Vigencias.Count > 0 && original.FechaEmision <= hoy
+                && ValoradorRequisitoInbound.ValorarVigencias(n.Vigencias, 0, original.FechaEmision,
+                    original.FechaVencimiento, hoy).Estado == EstadoAptitudInbound.Apto);
+        return Comparar(tenantTceId, original, tipo.PerfilDocumentoOficial, lectura, ahoraUtc,
+            Version(tipo, pedido), acreditados, periodoExigido);
+    }
+
+    // Dos capas idénticas y el orden de las filas no cambian la regla. Solo se conserva la huella.
+    private static string Version(TipoDocumento tipo, RequisitoEfectivo pedido)
+    {
+        var niveles = pedido.Niveles.Select(n => JsonSerializer.Serialize(new
+        {
+            n.Capa,
+            n.NivelOrigen,
+            n.BloqueaAcceso,
+            n.BloqueaPago,
+            n.ToleranciaDias,
+            Vigencias = n.Vigencias.Distinct().OrderBy(v => v.Modo).ThenBy(v => v.Meses),
+            Tipos = n.TiposQueLoCubren.Order(),
+            Plantilla = n.Requisito is { } r ? new
+            {
+                r.Origen,
+                r.BaseNormativa,
+                r.ReferenciaNormativa,
+                r.Criterio,
+                r.AmbitoDocumento,
+                r.SePideA,
+                r.TiposContratacion,
+                Equivalencias = r.Equivalencias.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
+            } : null,
+        })).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            tipo.PerfilDocumentoOficial,
+            tipo.CriteriosValidacion,
+            tipo.DatosAdicionales,
+            tipo.Sensibilidad,
+            tipo.VigenciaMeses,
+            tipo.AplicaVencimientoAutomatico,
+            Niveles = niveles,
+        })));
+    }
+
+    internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo) Comparar(
         Guid tenantTceId, VeredictoInbound.Objeto original, PerfilDocumentoOficial perfilExigido,
         LecturaOficialSombra? lectura, DateTime ahoraUtc,
         string versionCriterios, bool demasCriteriosAcreditados, DateOnly? periodoExigido = null)
