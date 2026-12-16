@@ -45,18 +45,11 @@ public class CambiarSuspensionContratoAccesoCommandHandler(
 
     private async Task<Result> AplicarAsync(CambiarSuspensionContratoAccesoCommand request, CancellationToken ct)
     {
-        invalidador.Invalidar();
-        var previo = await repositorio.ReleerPorIdAsync(request.Id, ct);
-        if (previo is null || !await GestionableAsync(previo, ct))
+        var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.Id, repositorio, alcance, invalidador, ct);
+        if (contrato is null)
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
-
-        // Las entradas toman el mismo cerrojo en modo compartido antes de evaluar la aptitud.
-        // Durante la espera pueden cambiar la cartera, el contrato o la vigencia del Centro.
-        await repositorio.BloquearVigenciaDelCentroAsync(previo.CentroId, ct);
-        invalidador.Invalidar();
-        var contrato = await repositorio.ReleerPorIdAsync(request.Id, ct);
-        if (contrato is null || contrato.CentroId != previo.CentroId || !await GestionableAsync(contrato, ct))
-            return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (!await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         if (request.Version == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
@@ -86,8 +79,4 @@ public class CambiarSuspensionContratoAccesoCommandHandler(
         await unidad.SaveChangesAsync(ct);
         return Result.Exito();
     }
-
-    private async Task<bool> GestionableAsync(ContratoAcceso contrato, CancellationToken ct) =>
-        await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcance, ct)
-        && (await alcance.ObtenerCentroIdsVisiblesAsync(ct) is not { } centros || centros.Contains(contrato.CentroId));
 }

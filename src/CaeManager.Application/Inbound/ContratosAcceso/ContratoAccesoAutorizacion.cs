@@ -23,6 +23,28 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// </summary>
 public static class ContratoAccesoAutorizacion
 {
+    /// <summary>
+    /// Para suspender, reanudar o finalizar dentro de la transacción. Las entradas bloquean el mismo Centro en
+    /// modo compartido antes de evaluar la aptitud. Durante la espera pueden cambiar la cartera y el contrato.
+    /// </summary>
+    internal static async Task<ContratoAcceso?> ReleerParaTransicionAsync(Guid id, IContratoAccesoRepository repositorio,
+        IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, CancellationToken ct)
+    {
+        invalidador.Invalidar();
+        var previo = await repositorio.ReleerPorIdAsync(id, ct);
+        if (previo is null || !await PermitidoAsync(previo))
+            return null;
+
+        await repositorio.BloquearVigenciaDelCentroAsync(previo.CentroId, ct);
+        invalidador.Invalidar();
+        var actual = await repositorio.ReleerPorIdAsync(id, ct);
+        return actual is not null && actual.CentroId == previo.CentroId && await PermitidoAsync(actual) ? actual : null;
+
+        async Task<bool> PermitidoAsync(ContratoAcceso contrato) =>
+            await GestionableAsync(contrato.ClienteEmpresarialId, alcance, ct)
+            && (await alcance.ObtenerCentroIdsVisiblesAsync(ct) is not { } centros || centros.Contains(contrato.CentroId));
+    }
+
     public static async Task<bool> VisibleAsync(
         Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken,
         EquipoBloqueado? equipo = null)
