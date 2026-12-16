@@ -25,6 +25,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrat
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
@@ -575,6 +576,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new ActualizarContratoAccesoCommand(id, null, CambioNotasContrato.Fijar("Revisión"), c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new CancelarContratoAccesoCommand(id, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new CambiarSuspensionContratoAccesoCommand(id, AccionSuspensionContrato.Reanudar, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new CerrarContratoAccesoCommand(id, _hoy, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
