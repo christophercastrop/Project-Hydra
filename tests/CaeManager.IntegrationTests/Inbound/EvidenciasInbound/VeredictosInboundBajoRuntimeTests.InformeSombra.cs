@@ -1,0 +1,115 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
+
+public partial class VeredictosInboundBajoRuntimeTests
+{
+    [Fact]
+    public async Task Informe_sombra_separa_el_corte_del_periodo_y_solo_compara_decisiones_materializadas()
+    {
+        var aprobada = Objeto();
+        var rechazada = Objeto();
+        var pendiente = Objeto();
+        var inicio = DateTime.UtcNow.AddMinutes(-1);
+        await using (var propietario = Contexto(_tce.Id))
+        {
+            propietario.ObservacionesSombraInbound.AddRange(Observacion(aprobada), Observacion(rechazada), Observacion(pendiente));
+            await propietario.SaveChangesAsync();
+        }
+
+        var fin = DateTime.UtcNow;
+        var idAprobada = await RegistrarAsync(_gestora, aprobada.DocumentoOrigenId, validar: true);
+        var idRechazada = await RegistrarAsync(_gestora, rechazada.DocumentoOrigenId);
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        var aceptada = await EvidenciaDelVeredictoAsync(aprobada.DocumentoOrigenId, _gestora);
+        var denegada = await EvidenciaDelVeredictoAsync(rechazada.DocumentoOrigenId, _gestora, rechazo: "No se lee la fecha.");
+        await using (var tce = Contexto(_tce.Id, _gestora))
+        {
+            (await tce.VeredictosInbound.SingleAsync(v => v.Id == idAprobada)).Materializar(aceptada, DateTime.UtcNow);
+            (await tce.VeredictosInbound.SingleAsync(v => v.Id == idRechazada)).Materializar(denegada, DateTime.UtcNow);
+            await tce.SaveChangesAsync();
+        }
+
+        var corte = DateTime.UtcNow;
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tce.Id);
+        var usuario = new CurrentUserServiceFalso();
+        await using var db = Contexto(_tce.Id, _gestora, usuario);
+        var informe = new InformeSombraInbound(db, new TenantActualAmbiental { TenantId = _tce.Id }, usuario,
+            new TenantsSombraInbound(new HashSet<Guid> { _tce.Id }), TimeProvider.System);
+
+        var provisional = (await informe.MedirAsync(inicio, fin, fin, default)).Single();
+        provisional.SinVeredictoDefinitivo.Should().Be(3);
+        provisional.PrecisionAprobaciones.Should().BeNull();
+        var final = (await informe.MedirAsync(inicio, fin, corte, default)).Single();
+        final.TipoDocumentoId.Should().Be(_tipo);
+        final.Observaciones.Should().Be(3);
+        final.SinVeredictoDefinitivo.Should().Be(1);
+        final.AprobacionesConfirmadas.Should().Be(1);
+        final.AprobacionesRechazadas.Should().Be(1);
+        final.CausasDeAprobacionesNoConfirmadas.Should().ContainSingle()
+            .Which.Should().Be(new KeyValuePair<CausaRechazoEvidenciaInbound, int>(CausaRechazoEvidenciaInbound.Ilegible, 1));
+        final.PrecisionAprobaciones.Should().Be(0.5m);
+        final.OriginalesDistintosConAprobacionEvaluada.Should().Be(1);
+        (await informe.MedirAsync(fin, corte, corte, default)).Should().BeEmpty();
+        db.ChangeTracker.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Informe_sombra_no_pierde_una_propuesta_entre_periodos_contiguos_con_decimas_de_microsegundo()
+    {
+        var fila = Observacion(Objeto());
+        await using (var propietario = Contexto(_tce.Id))
+        {
+            propietario.ObservacionesSombraInbound.Add(fila);
+            await propietario.SaveChangesAsync();
+        }
+
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tce.Id);
+        var usuario = new CurrentUserServiceFalso();
+        await using var db = Contexto(_tce.Id, _gestora, usuario);
+        var informe = new InformeSombraInbound(db, new TenantActualAmbiental { TenantId = _tce.Id }, usuario,
+            new TenantsSombraInbound(new HashSet<Guid> { _tce.Id }), TimeProvider.System);
+        var t = fila.PropuestaEnUtc;
+        var frontera = t.AddTicks(1);
+        var corte = DateTime.UtcNow;
+        (await informe.MedirAsync(t.AddSeconds(-1), t, corte, default)).Should().BeEmpty();
+        (await informe.MedirAsync(t, frontera, corte, default)).Should().ContainSingle().Which.Observaciones.Should().Be(1);
+        (await informe.MedirAsync(frontera, corte, corte, default)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Informe_sombra_requiere_sistema_sin_sesion_y_un_solo_Tenant_explicito_habilitado()
+    {
+        var corte = DateTime.UtcNow;
+        var usuario = new CurrentUserServiceFalso();
+        await using var db = Contexto(_tce.Id, _gestora, usuario);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var lista = new TenantsSombraInbound(new HashSet<Guid> { _tce.Id });
+        var informe = new InformeSombraInbound(db, tenant, usuario, lista, TimeProvider.System);
+        var leer = () => informe.MedirAsync(corte.AddDays(-1), corte, corte, default);
+        await leer.Should().ThrowAsync<InvalidOperationException>();
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        await leer.Should().ThrowAsync<InvalidOperationException>();
+        using (AmbitoTenantExplicito.Establecer(_otro.Id))
+            await leer.Should().ThrowAsync<InvalidOperationException>();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tce.Id);
+        var conSesion = () => new InformeSombraInbound(db, tenant, Usuario(_tce.Id, _gestora), lista, TimeProvider.System)
+            .MedirAsync(corte.AddDays(-1), corte, corte, default);
+        await conSesion.Should().ThrowAsync<InvalidOperationException>();
+        var deshabilitado = () => new InformeSombraInbound(db, tenant, usuario, new(new HashSet<Guid>()), TimeProvider.System)
+            .MedirAsync(corte.AddDays(-1), corte, corte, default);
+        await deshabilitado.Should().ThrowAsync<InvalidOperationException>();
+        var futuro = () => informe.MedirAsync(corte.AddDays(-1), corte, corte.AddDays(1), default);
+        await futuro.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        (await leer()).Should().BeEmpty();
+    }
+}

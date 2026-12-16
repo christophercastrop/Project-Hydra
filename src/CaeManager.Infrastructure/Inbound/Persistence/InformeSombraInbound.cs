@@ -1,0 +1,59 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Infrastructure.Inbound.Persistence;
+
+public sealed class InformeSombraInbound(
+    CaeManagerDbContext db, ITenantActual tenantActual, ICurrentUserService usuario,
+    TenantsSombraInbound tenants, TimeProvider reloj) : IInformeSombraInbound
+{
+    public async Task<IReadOnlyList<ResultadoSombraInbound>> MedirAsync(
+        DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct)
+    {
+        MedicionSombraInbound.ExigirPeriodo(desdeUtc, hastaExclusivoUtc, corteUtc);
+        if (corteUtc > reloj.GetUtcNow().UtcDateTime)
+            throw new ArgumentOutOfRangeException(nameof(corteUtc), "El corte no puede estar en el futuro.");
+        if (AmbitoActorAuditoria.TipoActorActual != TipoActor.Sistema
+            || AmbitoTenantExplicito.TenantIdActual is not { } tenant || tenant == Guid.Empty
+            || tenantActual.TenantId != tenant || !tenants.Habilitados.Contains(tenant)
+            || await usuario.ObtenerUsuarioActualIdAsync() is not null)
+            throw new InvalidOperationException("La medición exige el Actor Sistema sin sesión en un Tenant TCE habilitado y explícito.");
+
+        // PostgreSQL almacena microsegundos y Npgsql trunca las fracciones. Para [desde, hasta)
+        // ambos límites se redondean hacia arriba. El corte inclusivo admite la truncación.
+        var inicioSql = TechoMicrosegundo(desdeUtc);
+        var finSql = TechoMicrosegundo(hastaExclusivoUtc);
+        return await InstantaneaDeLectura.EjecutarEstrictaAsync<IReadOnlyList<ResultadoSombraInbound>>(db, async dentro =>
+        {
+            var observaciones = db.ObservacionesSombraInbound.AsNoTracking()
+                .Where(o => o.TenantId == tenant && o.PropuestaEnUtc <= corteUtc);
+            var periodo = observaciones.Where(o => o.PropuestaEnUtc >= inicioSql && o.PropuestaEnUtc < finSql);
+
+            // Incluir intentos de otros meses y exposiciones del mismo PDF en otro Centro, solo para
+            // originales con alguna propuesta en el periodo. Un reintento no cambia la fecha de la muestra.
+            var filas = await observaciones.Where(o => periodo.Any(p => p.TenantOrigenId == o.TenantOrigenId
+                    && p.HuellaOriginalSha256 == o.HuellaOriginalSha256))
+                .ToListAsync(dentro);
+            if (filas.Count == 0)
+                return [];
+
+            var decisiones = await db.VeredictosInbound.AsNoTracking()
+                .Where(v => v.TenantId == tenant && v.Estado == EstadoVeredictoInbound.Materializado
+                    && v.MaterializadoEnUtc <= corteUtc && periodo.Any(p => p.ContratoAccesoId == v.ContratoAccesoId
+                        && p.DocumentoOrigenId == v.DocumentoOrigenId && p.TenantOrigenId == v.TenantOrigenId
+                        && p.TipoDocumentoId == v.TipoDocumentoId && p.HuellaOriginalSha256 == v.HuellaOriginalSha256))
+                .Select(MedicionSombraInbound.Proyectar).ToListAsync(dentro);
+            return MedicionSombraInbound.CalcularProyecciones(tenant, filas.Select(ObservacionValidacionInbound.Desde),
+                decisiones, desdeUtc, hastaExclusivoUtc, corteUtc);
+        }, ct);
+    }
+
+    private static DateTime TechoMicrosegundo(DateTime instante)
+    {
+        var resto = instante.Ticks % TimeSpan.TicksPerMicrosecond;
+        return resto == 0 ? instante : instante.AddTicks(TimeSpan.TicksPerMicrosecond - resto);
+    }
+}

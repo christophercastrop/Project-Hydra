@@ -824,6 +824,7 @@ public static class InfrastructureServiceCollectionExtensions
         {
             services.AddSingleton(new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TenantsSombraInbound(tenantsSombra));
             services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IRegistroSombraInbound, RegistroSombraInbound>();
+            services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IInformeSombraInbound, InformeSombraInbound>();
             services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.CapturaSombraInbound>();
         }
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ISerializacionFechasDocumentoOriginal,
