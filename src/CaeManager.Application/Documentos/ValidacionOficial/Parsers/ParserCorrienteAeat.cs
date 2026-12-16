@@ -36,10 +36,10 @@ public class ParserCorrienteAeat : ParserDocumentoOficialBase
         Obligatorio: true);
 
     protected override Regex PatronResultadoPositivo => new(
-        @"se\s+encuentra\s+al\s+corriente\s+de\s+sus\s+obligaciones\s+tributarias|POSITIVO",
+        @"\b(?:se\s+encuentra\s+al\s+corriente\s+de\s+sus\s+obligaciones\s+tributarias|POSITIVO)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     protected override Regex PatronResultadoNegativo => new(
-        @"no\s+se\s+encuentra\s+al\s+corriente|incumplimiento\s+de\s+obligaciones\s+tributarias|NEGATIVO",
+        @"\b(?:no\s+se\s+encuentra\s+al\s+corriente|incumplimiento\s+de\s+obligaciones\s+tributarias|NEGATIVO)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 }
