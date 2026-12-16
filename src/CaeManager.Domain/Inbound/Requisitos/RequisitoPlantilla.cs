@@ -79,6 +79,10 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
     public string? Criterio { get; private set; }
 
+    /// <summary>Solo para el cotejo en sombra de RNT y RLC. Es independiente de vigencia y tolerancia.</summary>
+    public int? MesesAtrasLiquidacionSombra { get; private set; }
+    public PerfilDocumentoOficial? PerfilLiquidacionSombra { get; private set; }
+
     /// <summary>
     /// Nacionalidad a la que se pide el requisito. En un requisito de Trabajador ya no decide nada desde el 2026-11-17: a quién
     /// se pide lo dice solo <see cref="TiposContratacion"/>, y a un extranjero se le pide con
@@ -224,6 +228,16 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
         var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
 
+        var mesesAtras = atributos.PeriodoLiquidacionSombra is { } cambio ? cambio.MesesAtras : MesesAtrasLiquidacionSombra;
+        if (mesesAtras is < 0 or > AtributosRequisito.VigenciaMaximaMeses)
+            throw new ArgumentException("Revisa el número de meses atrás del periodo de liquidación.", nameof(atributos.PeriodoLiquidacionSombra));
+        var perfil = mesesAtras.HasValue ? atributos.PeriodoLiquidacionSombra?.Perfil ?? PerfilLiquidacionSombra : null;
+        if (mesesAtras.HasValue && (Entidad != EntidadRequisito.Empresa || ambito != AmbitoDocumentoRequisito.GeneralTec
+            || perfil is not (PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc)
+            || atributos.PeriodoLiquidacionSombra is not null && tipo.PerfilDocumentoOficial != perfil))
+            throw new ArgumentException("El periodo de liquidación solo se configura para RNT o RLC de Empresa de ámbito general del Tenant TEC.",
+                nameof(atributos.PeriodoLiquidacionSombra));
+
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
         NivelOrigen = NivelDe(origen, requisitoBase);
@@ -235,6 +249,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         ToleranciaDias = tolerancia;
         BloqueaAcceso = atributos.BloqueaAcceso;
         Criterio = criterio;
+        MesesAtrasLiquidacionSombra = mesesAtras;
+        PerfilLiquidacionSombra = perfil;
         SePideA = sePideA;
         TiposContratacion = contratacion;
         _equivalencias = equivalencias;

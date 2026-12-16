@@ -19,6 +19,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -87,6 +89,35 @@ public class PlantillasRequisitosBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Periodo_sombra_impide_perder_el_mes_en_curso_al_revertir_la_migracion()
+    {
+        await using var contexto = Contexto(_propietario.Id);
+        var tipo = new TipoDocumento("Liquidación RNT", null, false, 0, AmbitoAplicacion.Empresa);
+        tipo.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
+        contexto.TiposDocumento.Add(tipo);
+        var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.Id == _plantilla);
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos with
+        {
+            PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, 0),
+            Equivalencias = []
+        });
+        await contexto.SaveChangesAsync();
+
+        var sql = contexto.GetService<IMigrator>().GenerateScript(
+            "20261216224700_PeriodoLiquidacionSombraInbound", "20261216211525_RegistraPropuestaCiegaInbound");
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var revertir = new NpgsqlCommand(sql, conexion);
+        var fallo = await FluentActions.Awaiting(() => revertir.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        fallo.Which.ConstraintName.Should().Be("CK_RequisitosPlantilla_ReversionSinPeriodoSombra");
+        await conexion.CloseAsync();
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var conservado = await lectura.RequisitosPlantilla.SingleAsync(r => r.Id == requisito.Id);
+        conservado.MesesAtrasLiquidacionSombra.Should().Be(0);
+        conservado.PerfilLiquidacionSombra.Should().Be(PerfilDocumentoOficial.Rnt);
+    }
 
     [Fact]
     public async Task La_ficha_resuelve_la_plantilla_del_Centro_y_no_distingue_un_Centro_ajeno_de_uno_inexistente()

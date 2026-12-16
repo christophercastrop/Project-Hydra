@@ -27,12 +27,15 @@ public class CotejoPorContratoTests
     private static void Sellar(EntidadConTenant entidad, Guid id) =>
         typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, id);
 
-    private RequisitoEnCapa Capa(int meses, string? criterio = null)
+    private RequisitoEnCapa Capa(int meses, string? criterio = null, int? desfase = null)
     {
         var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
         var requisito = plantilla.AnadirRequisito(_tipo, null, new(OrigenRequisito.PropioTenant,
             ModoVigenciaRequisito.Fija, meses, null, true, criterio, DestinatarioRequisito.Todos,
-            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        {
+            PeriodoLiquidacionSombra = new(_tipo.PerfilDocumentoOficial, desfase)
+        });
         Sellar(requisito, _tce);
         return new(requisito, TipoPlantillaRequisitos.DeCentro);
     }
@@ -109,6 +112,68 @@ public class CotejoPorContratoTests
         fila.VersionReglas.Should().StartWith("experimental-sello-2/");
         fila.Propuesta.Should().Be(esperado == MotivoCotejoSombra.Coincidencia
             ? PropuestaValidacionInbound.Validar : PropuestaValidacionInbound.Abstenerse);
+    }
+
+    [Fact]
+    public void El_periodo_de_liquidacion_se_conserva_al_editar_y_se_puede_retirar_expresamente()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var atributos = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 6, null,
+            true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        var inicial = atributos with { PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, 1) };
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(_tipo, null, inicial)).Should().Throw<ArgumentException>();
+        _tipo.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
+        var requisito = plantilla.AnadirRequisito(_tipo, null, inicial);
+        plantilla.EditarRequisito(requisito.Id, _tipo, null, atributos);
+        requisito.MesesAtrasLiquidacionSombra.Should().Be(1);
+        foreach (var invalido in new[] { -1, 121 })
+        {
+            FluentActions.Invoking(() => plantilla.EditarRequisito(requisito.Id, _tipo, null,
+                atributos with { PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, invalido) })).Should().Throw<ArgumentException>();
+            requisito.MesesAtrasLiquidacionSombra.Should().Be(1);
+        }
+        _tipo.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Ita);
+        plantilla.EditarRequisito(requisito.Id, _tipo, null, atributos);
+        requisito.PerfilLiquidacionSombra.Should().Be(PerfilDocumentoOficial.Rnt);
+        plantilla.EditarRequisito(requisito.Id, _tipo, null, atributos with { PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, null) });
+        requisito.MesesAtrasLiquidacionSombra.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(PerfilDocumentoOficial.Rnt)]
+    [InlineData(PerfilDocumentoOficial.Rlc)]
+    public void El_mes_lo_fija_el_Tenant_TCE_y_cambia_a_medianoche_en_Madrid(PerfilDocumentoOficial perfil)
+    {
+        _tipo.EstablecerPerfilDocumentoOficial(perfil);
+        var fecha = new DateOnly(2026, 12, 1);
+        var original = new VeredictoInbound.Objeto(_contrato, _tec, _documento, new string('b', 64), _tipo.Id, fecha, null);
+        var enero = new DateTime(2026, 12, 31, 23, 0, 0, DateTimeKind.Utc);
+        var lectura = new LecturaOficialSombra(_tec, _documento, original.HuellaOriginalSha256!, perfil,
+            enero.AddDays(-1), NivelConfianzaDocumental.FirmaValida, ResultadoCotejoDocumentoOficial.Coincide, fecha, "2026-12");
+        MotivoCotejoSombra Evaluar(DateTime instante, params RequisitoEnCapa[] capas) =>
+            CotejoOficialSombraInbound.ParaEmpresa(_tce, original, Exigencias(capas), "ES", lectura, instante)!.Value.Motivo;
+        var anterior = Capa(4, desfase: 1);
+        Evaluar(enero, anterior).Should().Be(MotivoCotejoSombra.Coincidencia);
+        Evaluar(enero.AddSeconds(-1), anterior).Should().Be(MotivoCotejoSombra.PeriodoNoCoincidente);
+        Evaluar(enero.AddSeconds(-1), Capa(3, desfase: 0)).Should().Be(MotivoCotejoSombra.Coincidencia);
+        Evaluar(enero, Capa(4)).Should().Be(MotivoCotejoSombra.PeriodoNoCoincidente);
+        Evaluar(enero, anterior, Capa(3)).Should().Be(MotivoCotejoSombra.PeriodoNoCoincidente);
+        Evaluar(enero, anterior, Capa(3, desfase: 2)).Should().Be(MotivoCotejoSombra.PeriodoNoCoincidente);
+        Evaluar(enero, anterior, Capa(3, desfase: 1)).Should().Be(MotivoCotejoSombra.Coincidencia);
+        Evaluar(enero, Capa(3, "Comprobar el justificante", 1)).Should().Be(MotivoCotejoSombra.CriteriosPendientes);
+
+        var febrero = enero.AddMonths(1);
+        var primera = CotejoOficialSombraInbound.ParaEmpresa(_tce, original, Exigencias(anterior), "ES", lectura, enero)!.Value;
+        var segunda = CotejoOficialSombraInbound.ParaEmpresa(_tce, original, Exigencias(Capa(4, desfase: 2)), "ES", lectura, febrero)!.Value;
+        segunda.Motivo.Should().Be(MotivoCotejoSombra.Coincidencia);
+        segunda.Observacion.Metodo.Should().NotBe(primera.Observacion.Metodo, "el mismo diciembre se exigió bajo dos reglas distintas");
+
+        var otro = perfil == PerfilDocumentoOficial.Rnt ? PerfilDocumentoOficial.Rlc : PerfilDocumentoOficial.Rnt;
+        _tipo.EstablecerPerfilDocumentoOficial(otro);
+        var cambiado = CotejoOficialSombraInbound.ParaEmpresa(_tce, original, Exigencias(anterior), "ES",
+            lectura with { Perfil = otro }, enero)!.Value;
+        cambiado.Motivo.Should().Be(MotivoCotejoSombra.PeriodoNoCoincidente);
+        cambiado.Observacion.Propuesta.Should().Be(PropuestaValidacionInbound.Abstenerse);
     }
 
     [Fact]

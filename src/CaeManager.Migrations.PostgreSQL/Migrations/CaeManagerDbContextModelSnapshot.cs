@@ -11144,6 +11144,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<int?>("MesesAtrasLiquidacionSombra")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ModoVigencia")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -11158,6 +11161,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("PerfilLiquidacionSombra")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<Guid>("PlantillaId")
                         .HasColumnType("uuid");
@@ -11211,6 +11218,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_RequisitosPlantilla_Entidad", "\"Entidad\" IN ('Empresa', 'Trabajador', 'VehiculoOMaquina')");
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_Equivalencias", "cardinality(\"Equivalencias\") <= 10");
+
+                            t.HasCheckConstraint("CK_RequisitosPlantilla_MesesAtrasLiquidacionSombra", "(\"MesesAtrasLiquidacionSombra\" IS NULL AND \"PerfilLiquidacionSombra\" IS NULL)\nOR (\"MesesAtrasLiquidacionSombra\" IS NOT NULL AND \"PerfilLiquidacionSombra\" IS NOT NULL\n    AND \"MesesAtrasLiquidacionSombra\" BETWEEN 0 AND 120\n    AND \"PerfilLiquidacionSombra\" IN ('Rnt', 'Rlc') AND \"Entidad\" = 'Empresa' AND \"AmbitoDocumento\" = 'GeneralTec')");
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_ModoVigencia", "\"ModoVigencia\" IN ('Fija', 'LaPoneElDocumento', 'SinVencimiento')");
 

@@ -137,6 +137,7 @@ public class CrearPlantillaRequisitosCommandHandler(
                 r.BloqueaAcceso, r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias.ToArray(), r.AmbitoDocumento)
             {
                 BloqueaPago = r.BloqueaPago,
+                PeriodoLiquidacionSombra = r.PerfilLiquidacionSombra is { } perfil ? new(perfil, r.MesesAtrasLiquidacionSombra) : null,
                 BaseNormativa = r.BaseNormativa,
                 ReferenciaNormativa = r.ReferenciaNormativa
             };

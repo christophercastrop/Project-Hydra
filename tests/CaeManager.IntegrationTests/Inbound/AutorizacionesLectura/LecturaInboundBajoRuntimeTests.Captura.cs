@@ -43,6 +43,10 @@ public partial class LecturaInboundBajoRuntimeTests
 
     [Theory]
     [InlineData("ciega")]
+    [InlineData("RNT")]
+    [InlineData("RLC")]
+    [InlineData("RLC otro periodo")]
+    [InlineData("RNT sin configurar")]
     [InlineData("deshecho")]
     [InlineData("otro Tenant")]
     [InlineData("otro actor")]
@@ -53,14 +57,25 @@ public partial class LecturaInboundBajoRuntimeTests
         byte[] bytes = [1, 2, 3];
         var referencia = $"{_contratista.Id:N}/empresa.pdf";
         var fecha = _hoy.AddMonths(-1);
+        var perfil = caso switch
+        {
+            "RNT" or "RNT sin configurar" => PerfilDocumentoOficial.Rnt,
+            "RLC" or "RLC otro periodo" => PerfilDocumentoOficial.Rlc,
+            _ => PerfilDocumentoOficial.Ita
+        };
+        var liquidacion = perfil is PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc;
+        if (liquidacion)
+            fecha = new DateOnly(fecha.Year, fecha.Month, 1);
+        var periodo = liquidacion ? fecha.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) : null;
         await using (var tec = Contexto(_contratista.Id))
         {
             var tipoTec = await tec.TiposDocumento.SingleAsync(t => t.Id == _tipoDeEmpresa);
-            tipoTec.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Ita);
+            tipoTec.EstablecerPerfilDocumentoOficial(perfil);
             var original = await tec.Documentos.SingleAsync(d => d.Id == _deEmpresa);
             tec.Entry(original).Property(d => d.ArchivoUrl).CurrentValue = referencia;
-            tec.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(_deEmpresa, PerfilDocumentoOficial.Ita,
-                NivelConfianzaDocumental.FirmaValida, null, null, null, fecha, null,
+            tec.Entry(original).Property(d => d.FechaEmision).CurrentValue = fecha;
+            tec.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(_deEmpresa, perfil,
+                NivelConfianzaDocumental.FirmaValida, null, null, null, fecha, periodo,
                 ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.RevisionRequerida, "Revisar", bytes));
             await tec.SaveChangesAsync();
         }
@@ -68,11 +83,15 @@ public partial class LecturaInboundBajoRuntimeTests
         await using var propietario = Contexto(_lector.Id);
         var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
             sensibilidad: SensibilidadDocumental.SinDatosPersonales);
-        tipo.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Ita);
+        tipo.EstablecerPerfilDocumentoOficial(perfil);
         propietario.TiposDocumento.Add(tipo);
         var plantilla = PlantillaRequisitos.ParaCentro(_vigente.CentroId);
         plantilla.AnadirRequisito(tipo, null, new(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 3, null,
-            true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        {
+            PeriodoLiquidacionSombra = liquidacion && caso != "RNT sin configurar"
+                ? new(perfil, caso == "RLC otro periodo" ? 2 : 1) : null
+        });
         propietario.PlantillasRequisitos.Add(plantilla);
         await propietario.SaveChangesAsync();
         if (caso == "deshecho")
@@ -114,11 +133,17 @@ public partial class LecturaInboundBajoRuntimeTests
         (await AccesosEnElTenantPropietarioAsync()).Count(a => a.DocumentoId == _deEmpresa)
             .Should().Be(caso == "avería" ? 4 : 2);
         var observaciones = await propietario.ObservacionesSombraInbound.AsNoTracking().ToListAsync();
-        if (caso == "ciega")
+        if (caso == "ciega" || liquidacion)
         {
             var fila = observaciones.Should().ContainSingle().Which;
             fila.OcultaAlGestorCae.Should().BeTrue();
-            fila.Propuesta.Should().Be(PropuestaValidacionInbound.Validar);
+            if (caso is "RLC otro periodo" or "RNT sin configurar")
+            {
+                fila.Propuesta.Should().Be(PropuestaValidacionInbound.Abstenerse);
+                fila.Motivo.Should().Be(MotivoCotejoSombra.PeriodoNoCoincidente);
+            }
+            else
+                fila.Propuesta.Should().Be(PropuestaValidacionInbound.Validar);
             fila.TipoDocumentoId.Should().Be(tipo.Id);
             fila.TenantOrigenId.Should().Be(_contratista.Id);
         }

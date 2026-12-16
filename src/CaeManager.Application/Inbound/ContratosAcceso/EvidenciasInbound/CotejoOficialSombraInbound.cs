@@ -37,7 +37,7 @@ public static class CotejoOficialSombraInbound
         Guid tenantTceId, Guid contratoId, Guid tenantTecId, DocumentoInboundDto listado, ArchivoInboundDto archivo,
         FechasDocumentoOriginalBloqueado bloqueado, ReadOnlySpan<byte> contenido, CatalogoValidacionInbound catalogo,
         ExigenciasDelCentro exigencias, string? paisEmpresaContratista, LecturaOficialSombra? lectura,
-        DateTime ahoraUtc, DateOnly? periodoExigido = null)
+        DateTime ahoraUtc)
     {
         if (listado.TrabajadorId is not null || listado.SoloConclusionAptitud || listado.SubidoPorQuienLee
             || listado.SubidoUtc.Kind != DateTimeKind.Utc || listado.SubidoUtc == default || listado.SubidoUtc > ahoraUtc
@@ -54,7 +54,7 @@ public static class CotejoOficialSombraInbound
         var original = new VeredictoInbound.Objeto(contratoId, tenantTecId, listado.DocumentoId,
             Convert.ToHexStringLower(SHA256.HashData(contenido)), tipo.Id, bloqueado.FechaEmision, bloqueado.FechaVencimiento);
         var resultado = ParaEmpresa(tenantTceId, original, exigencias, paisEmpresaContratista,
-            lectura, ahoraUtc, periodoExigido);
+            lectura, ahoraUtc);
         if (resultado is not { } fila)
             return null;
 
@@ -69,7 +69,7 @@ public static class CotejoOficialSombraInbound
 
     internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo)? ParaEmpresa(
         Guid tenantTceId, VeredictoInbound.Objeto original, ExigenciasDelCentro exigencias, string? paisEmpresaContratista,
-        LecturaOficialSombra? lectura, DateTime ahoraUtc, DateOnly? periodoExigido = null)
+        LecturaOficialSombra? lectura, DateTime ahoraUtc)
     {
         var tipo = exigencias.Tipo(original.TipoDocumentoId);
         if (tipo is null || tipo.Id != original.TipoDocumentoId || tipo.TenantId != tenantTceId || tipo.Archivado
@@ -88,11 +88,27 @@ public static class CotejoOficialSombraInbound
         var acreditados = string.IsNullOrWhiteSpace(tipo.CriteriosValidacion)
             && tipo.DatosAdicionales == DatosAdicionalesDocumento.Ninguno
             && pedido.Niveles.All(n => n.Requisito is { Criterio: null, AmbitoDocumento: AmbitoDocumentoRequisito.GeneralTec }
+                && (n.Requisito.PerfilLiquidacionSombra is null || n.Requisito.PerfilLiquidacionSombra == tipo.PerfilDocumentoOficial)
                 && n.Vigencias.Count > 0 && original.FechaEmision <= hoy
                 && ValoradorRequisitoInbound.ValorarVigencias(n.Vigencias, 0, original.FechaEmision,
                     original.FechaVencimiento, hoy).Estado == EstadoAptitudInbound.Apto);
         return Comparar(tenantTceId, original, tipo.PerfilDocumentoOficial, lectura, ahoraUtc,
-            Version(tipo, pedido), acreditados, periodoExigido);
+            Version(tipo, pedido), acreditados, PeriodoExigido(tipo.PerfilDocumentoOficial, pedido, hoy));
+    }
+
+    // El periodo procede exclusivamente de las capas efectivas del Tenant TCE. Ni la lectura del PDF ni
+    // la fecha declarada por el Tenant TEC pueden elegir el mes contra el que se comprueba el original.
+    private static DateOnly? PeriodoExigido(PerfilDocumentoOficial perfil, RequisitoEfectivo pedido, DateOnly hoy)
+    {
+        if (perfil is not (PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc))
+            return null;
+
+        if (pedido.Niveles.Any(n => n.Requisito?.PerfilLiquidacionSombra != perfil))
+            return null;
+        var meses = pedido.Niveles.Select(n => n.Requisito?.MesesAtrasLiquidacionSombra).Distinct().ToArray();
+        return meses is [int desfase] && desfase >= 0 && desfase < (hoy.Year - 1) * 12 + hoy.Month
+            ? new DateOnly(hoy.Year, hoy.Month, 1).AddMonths(-desfase)
+            : null;
     }
 
     // Dos capas idénticas y el orden de las filas no cambian la regla. Solo se conserva la huella.
@@ -118,7 +134,9 @@ public static class CotejoOficialSombraInbound
                 r.TiposContratacion,
                 Equivalencias = r.Equivalencias.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
             } : null,
-        })).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        }) + (n.Requisito?.MesesAtrasLiquidacionSombra is { } meses
+            ? FormattableString.Invariant($"/{n.Requisito.PerfilLiquidacionSombra}/{meses}") : string.Empty))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             tipo.PerfilDocumentoOficial,
