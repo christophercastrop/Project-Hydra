@@ -26,6 +26,43 @@ public class MedicionSombraInboundTests
         return v;
     }
 
+    [Fact]
+    public void La_cohorte_se_cierra_por_propuesta_y_el_corte_no_anticipa_la_materializacion()
+    {
+        var inicio = Ahora.AddMinutes(-1);
+        var fila = Propuesta();
+        var fuera = Propuesta() with { PropuestaEnUtc = Ahora };
+        var finales = new[] { Decision(fila) };
+        var provisional = MedicionSombraInbound.CalcularPeriodo(Tce, [fila, fuera], finales, inicio, Ahora, Ahora).Single();
+        provisional.Observaciones.Should().Be(1);
+        provisional.SinVeredictoDefinitivo.Should().Be(1);
+        provisional.PrecisionAprobaciones.Should().BeNull();
+        var cerrado = MedicionSombraInbound.CalcularPeriodo(Tce, [fila, fuera], finales, inicio, Ahora, Ahora.AddMinutes(1)).Single();
+        cerrado.AprobacionesConfirmadas.Should().Be(1);
+        cerrado.SinVeredictoDefinitivo.Should().Be(0);
+    }
+
+    [Fact]
+    public void Una_exposicion_anterior_al_mes_sigue_invalidando_la_revision_a_ciegas()
+    {
+        var fila = Propuesta();
+        var visible = Propuesta() with { OcultaAlGestorCae = false, PropuestaEnUtc = Ahora.AddDays(-10) };
+        var r = MedicionSombraInbound.CalcularPeriodo(Tce, [fila, visible], [Decision(fila)],
+            Ahora.AddDays(-1), Ahora, Ahora.AddHours(1)).Single();
+        r.NoComparables.Should().Be(1);
+        r.OriginalesDistintosConAprobacionEvaluada.Should().Be(0);
+    }
+
+    [Fact]
+    public void Las_decisiones_de_varios_contratos_sobre_el_mismo_PDF_no_son_originales_independientes()
+    {
+        var a = Propuesta();
+        var b = a with { Original = a.Original with { ContratoAccesoId = Guid.NewGuid() } };
+        var r = MedicionSombraInbound.Calcular(Tce, [a, b], [Decision(a), Decision(b)]).Single();
+        r.AprobacionesEvaluadas.Should().Be(2);
+        r.OriginalesDistintosConAprobacionEvaluada.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(20, 50, 30)]
     [InlineData(100, 0, 0)]
