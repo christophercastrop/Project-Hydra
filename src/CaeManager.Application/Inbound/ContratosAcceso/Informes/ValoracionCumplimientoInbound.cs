@@ -23,6 +23,8 @@ internal sealed record RequisitoDeSujetoInbound(
     Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado,
     IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivel)
 {
+    internal bool ReservadoEnPrevision { get; init; }
+
     /// <summary>
     /// IN-D7: lo subido sin validar cubre el requisito si cada nivel que lo exige tiene algo subido de un tipo de ese nivel
     /// (<paramref name="subidoDelTipo"/> dice si hay una entrada pendiente de veredicto de ese tipo para este contrato y este
@@ -137,7 +139,8 @@ internal static class ValoracionCumplimientoInbound
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
-        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null)
+        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null,
+        Guid? soloContrato = null)
     {
         if (centroIds.Count == 0)
             return [];
@@ -146,8 +149,11 @@ internal static class ValoracionCumplimientoInbound
             contratosContext.ContratosAcceso.AsNoTracking().Where(c => centroIds.Contains(c.CentroId)), alcanceDatos, cancellationToken);
         var sinVinculo = 0;
         var conVinculoAmbiguo = 0;
+        // En una previsión solo se valora un contrato. Los demás visibles siguen aportando
+        // los bloqueos del Centro en la consulta de «otros» de más abajo.
+        var seleccion = soloContrato is { } idElegido ? visibles.Where(c => c.Id == idElegido) : visibles;
         var contratos = await ValoradorRequisitoInbound.ContratosDelLoteQueCuentanAsync(
-            visibles, hoy, cancellationToken, informarSinValorar is null && registroVinculos is null ? null : RevisarVinculos);
+            seleccion, hoy, cancellationToken, informarSinValorar is null && registroVinculos is null ? null : RevisarVinculos);
         informarSinValorar?.Invoke(sinVinculo + conVinculoAmbiguo);
         if (sinVinculo > 0)
             registroVinculos?.LogWarning(
@@ -272,7 +278,13 @@ internal static class ValoracionCumplimientoInbound
         return exigidos
             .Select((exigido, i) => new RequisitoDeSujetoInbound(
                 exigido.TipoDocumentoId, trabajadorId, trabajadorNombre, valorados[i],
-                exigido.Niveles.Select(IReadOnlySet<Guid> (n) => n.Tipos).ToList()))
+                exigido.Niveles.Select(IReadOnlySet<Guid> (n) => n.Tipos).ToList())
+            {
+                // Una comparación entre fechas tampoco debe revelar cuándo deja de bloquear una equivalencia.
+                ReservadoEnPrevision = exigido.SoloBloqueoRevelaSalud || exigido.Niveles.Any(n =>
+                    n.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud &&
+                        (n.Tipos.Contains(e.TipoDocumentoId) || n.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true)))
+            })
             .ToList();
     }
 }
