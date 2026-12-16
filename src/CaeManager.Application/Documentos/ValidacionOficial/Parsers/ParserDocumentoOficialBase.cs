@@ -131,6 +131,14 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         // auto-validación igual que si no se hubiera encontrado nada.
         if (periodoTexto is not null && periodoNormalizado is null && AnclaPeriodo!.Obligatorio)
             faltantes.Add("periodo de liquidación (formato no reconocido)");
+        // En el RNT dos periodos distintos impiden deducir la fecha. No prueban por sí solos
+        // que se hayan combinado liquidaciones como en el RLC con justificante bancario.
+        if (Perfil == PerfilDocumentoOficial.Rnt && HayPeriodosDistintos(textoNormalizado))
+        {
+            periodoNormalizado = null;
+            faltantes.Add("periodo de liquidación ambiguo en el RNT");
+        }
+
         if (fecha is null && FechaEmisionEsPrimerDiaDelPeriodo && periodoNormalizado is not null)
         {
             var partes = periodoNormalizado.Split('-');
@@ -140,11 +148,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         // Distintos valores de periodo en el documento (no solo repeticiones
         // del mismo, típicas de cabeceras por página) delatan varias
         // liquidaciones bundladas en un único archivo.
-        var multiplesLiquidaciones = AdvertirSiMultiplesPeriodos
-            && RegexPeriodoPorForma.Matches(textoNormalizado)
-                .Select(m => NormalizarPeriodo(m.Groups["valor"].Value))
-                .Distinct()
-                .Count() > 1;
+        var multiplesLiquidaciones = AdvertirSiMultiplesPeriodos && HayPeriodosDistintos(textoNormalizado);
         if (multiplesLiquidaciones)
             faltantes.Add("el archivo contiene varias liquidaciones (periodos distintos) — sube un documento por periodo");
 
@@ -166,6 +170,11 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
             NormalizarCodigo(codigo), cif, razonSocial, fecha, periodoNormalizado,
             positivo, faltantes, multiplesLiquidaciones);
     }
+
+    private static bool HayPeriodosDistintos(string texto) =>
+        RegexPeriodoPorForma.Matches(texto)
+            .Select(m => NormalizarPeriodo(m.Groups["valor"].Value))
+            .Distinct().Skip(1).Any();
 
     private static string? ExtraerCifUnico(string texto, CampoAncla? ancla, List<string> faltantes)
     {
