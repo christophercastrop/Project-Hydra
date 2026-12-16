@@ -165,13 +165,15 @@ public static class HechosAvisosInbound
             foreach (var contrato in contratosPorCentro[centroId])
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                // El índice no identifica la Participación. Con más de una, la procedencia no es demostrable.
+                // B-21 tiene por origen el Tenant TEC del contrato. Una Participación retirada no
+                // vuelve ambigua la actual, que aplicará su propio corte de reingreso.
+                var destinataria = contrato.TenantContratistaId is { } tenantTec
+                    ? contrato.ParticipacionVigenteDe(tenantTec, hoy) : null;
                 var subidas = pendientesPorContrato[contrato.Id].ToList();
-                if (contrato.Participaciones.Count > 1)
-                {
-                    contarSubidasAmbiguas?.Invoke(subidas.Count);
-                    subidas.Clear();
-                }
+                var ambiguas = subidas.RemoveAll(p => destinataria is null
+                    || contrato.Participaciones.Count > 1 && p.SubidoEnUtc is null);
+                if (ambiguas != 0)
+                    contarSubidasAmbiguas?.Invoke(ambiguas);
                 var decisiones = veredictosPorContrato[contrato.Id].ToList();
                 var requisitos = exigencias.De(contrato, EntidadRequisito.Empresa, null);
                 foreach (var participacion in contrato.Participaciones)
@@ -186,7 +188,7 @@ public static class HechosAvisosInbound
                         if (exigencias.Tipo(requisito.TipoDocumentoId) is null)
                             continue;
                         hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion, requisito,
-                            propias, subidas, decisiones, ahoraUtc, fechasTipo));
+                            propias, participacion.Id == destinataria?.Id ? subidas : [], decisiones, ahoraUtc, fechasTipo));
                     }
                 }
             }
@@ -223,7 +225,7 @@ public static class HechosAvisosInbound
         var hayPendiente = false;
         foreach (var subida in pendientes.Where(p => p.TrabajadorOrigenId is null && p.EstaPendiente
             && p.TipoDocumentoId is { } tipo && tipos.Contains(tipo) && p.IndexadoEnUtc <= ahoraUtc
-            && participacion.AdmiteSubida(p.IndexadoEnUtc)))
+            && participacion.AdmiteSubida(p.SubidoEnUtc)))
         {
             hayPendiente = true;
             var instante = subida.IndexadoEnUtc;

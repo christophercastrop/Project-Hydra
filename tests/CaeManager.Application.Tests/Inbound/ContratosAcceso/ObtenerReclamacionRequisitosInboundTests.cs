@@ -83,7 +83,8 @@ public class ObtenerReclamacionRequisitosInboundTests
         var corte = Ahora.UtcDateTime.AddHours(-1);
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar", _formacion, Dia.AddMonths(-1));
-        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id, corte.AddDays(-2)));
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
+            corte.AddDays(-2), subidoEnUtc: corte.AddDays(-2)));
         var otroTec = Guid.NewGuid();
         var otra = AnadirParticipacion(otroTec, Dia.AddDays(-2));
         Dar(null, otra.RazonSocial, _seguro, Dia, venc: Dia.AddDays(90), tenantTecId: otroTec);
@@ -682,6 +683,34 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Una_subida_del_Tenant_TEC_vinculado_no_oculta_el_seguro_de_otra_Participacion()
+    {
+        var otra = AnadirParticipacion(Guid.NewGuid());
+        Subido(null, _seguro);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Which;
+        empresa.EmpresaContratistaId.Should().Be(otra.Id);
+        empresa.Pendientes.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(_seguro.Id);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task Una_indexacion_tardia_no_acredita_por_si_sola_una_subida_posterior_al_reingreso(int? minutos, bool reclamar)
+    {
+        var corte = Ahora.UtcDateTime.AddHours(-1);
+        AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(-2));
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
+            Ahora.UtcDateTime, minutos is { } m ? corte.AddMinutes(m) : null));
+
+        (await Consultar()).EmpresasContratistas.Any(e => e.EmpresaContratistaId == _montajes.Id).Should().Be(reclamar);
+    }
+
+    [Fact]
     public async Task Un_requisito_sin_documento_validado_con_un_documento_subido_sin_veredicto_no_se_reclama()
     {
         // IN-D7 (Chris, 2026-11-30): la Empresa contratista ya subió el seguro y espera veredicto.
@@ -1196,7 +1225,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var subido = PendienteValidacionInbound.Indexar(
             new PendienteValidacionInbound.Procedencia((contrato ?? _contrato).Id, Guid.NewGuid()), trabajador, tipo?.Id,
-            Ahora.UtcDateTime);
+            Ahora.UtcDateTime, subidoEnUtc: Ahora.UtcDateTime);
         _subidos.Add(subido);
         return subido;
     }

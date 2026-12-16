@@ -53,6 +53,11 @@ public class HechosAvisosInboundTests
 
         Hechos([anterior], participacion: nueva).Should().HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
         Hechos([anterior, posterior], participacion: nueva).Should().ContainSingle();
+        var diferida = PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), null, _tipo, Ahora, corte);
+        Hechos([], pendientes: [diferida], participacion: nueva).Should()
+            .HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
+        var reciente = PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), null, _tipo, Ahora, corte.AddSeconds(1));
+        Hechos([], pendientes: [reciente], participacion: nueva).Should().ContainSingle();
     }
 
     [Fact]
@@ -325,7 +330,7 @@ public class HechosAvisosInboundTests
                 Acreditar(contrato, otroOrigen, seguro, 20);
             }
             Acreditar(contrato, _origen, i == 0 ? poliza : seguro, i + 1);
-            datos.Pendientes.Add(PendienteValidacionInbound.Indexar(new(contrato.Id, Guid.NewGuid()), null, seguro.Id, Ahora));
+            datos.Pendientes.Add(PendienteValidacionInbound.Indexar(new(contrato.Id, Guid.NewGuid()), null, seguro.Id, Ahora, Ahora));
         }
 
         var lote = await HechosAvisosInbound.LeerLoteAsync(datos, tenant, centros, Ahora, CancellationToken.None);
@@ -334,7 +339,8 @@ public class HechosAvisosInboundTests
         foreach (var centro in centros)
             lote[centro.CentroId].Should().Equal(await LecturaAnteriorAsync(datos, centro));
         var hechos = lote.Values.SelectMany(h => h).ToList();
-        hechos.Where(h => h.Estado == EstadoParaAvisoInbound.PendienteDeValidar).Should().ContainSingle();
+        hechos.Where(h => h.Estado == EstadoParaAvisoInbound.PendienteDeValidar).Should().HaveCount(2,
+            "el contrato con dos Tenants TEC simulados solo atribuye la subida al vínculo que consta en el contrato");
         hechos.Where(h => h.Vencimiento.HasValue).Select(h => h.Vencimiento!.Value)
             .Should().BeEquivalentTo(new[] { Hoy.AddDays(1), Hoy.AddDays(3), Hoy.AddDays(20) });
 
@@ -365,7 +371,7 @@ public class HechosAvisosInboundTests
             {
                 var propias = datos.EvidenciasDeEmpresa.Where(e => e.ContratoAccesoId == contrato.Id
                     && e.TenantOrigenId == participacion.TenantContratistaId).ToList();
-                var subidas = datos.Pendientes.Where(p => contrato.Participaciones.Count == 1
+                var subidas = datos.Pendientes.Where(p => participacion.TenantContratistaId == contrato.TenantContratistaId
                     && p.ContratoAccesoId == contrato.Id).ToList();
                 foreach (var requisito in exigencias.De(contrato, EntidadRequisito.Empresa, null))
                     hechos.AddRange(HechosAvisosInbound.DeRequisito(centro.CentroId, contrato.Id, participacion,

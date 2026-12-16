@@ -13,6 +13,21 @@ public class PendienteValidacionInboundTests
         PendienteValidacionInbound.Indexar(Origen, trabajador, tipo, Ahora);
 
     [Fact]
+    public void La_subida_es_independiente_del_procesamiento_y_nunca_posterior()
+    {
+        var subida = Ahora.AddDays(-3);
+        var entrada = PendienteValidacionInbound.Indexar(Origen, null, null, Ahora, subida);
+        entrada.SubidoEnUtc.Should().Be(subida);
+        entrada.IndexadoEnUtc.Should().Be(Ahora);
+        Nueva().SubidoEnUtc.Should().BeNull();
+        foreach (var invalida in new[] { Ahora.AddSeconds(1), DateTime.SpecifyKind(subida, DateTimeKind.Unspecified) })
+        {
+            var indexar = () => PendienteValidacionInbound.Indexar(Origen, null, null, Ahora, invalida);
+            indexar.Should().Throw<ArgumentException>();
+        }
+    }
+
+    [Fact]
     public void Indexar_conserva_la_procedencia_el_sujeto_y_el_tipo_y_nace_pendiente()
     {
         var trabajador = Guid.NewGuid();
@@ -183,6 +198,6 @@ public class PendienteValidacionInboundTests
             .Select(p => p.Name)
             .Should().BeEquivalentTo(
                 "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId", "TipoDocumentoId",
-                "IndexadoEnUtc", "Estado", "ResueltoEnUtc", "EstaPendiente");
+                "IndexadoEnUtc", "SubidoEnUtc", "Estado", "ResueltoEnUtc", "EstaPendiente");
     }
 }

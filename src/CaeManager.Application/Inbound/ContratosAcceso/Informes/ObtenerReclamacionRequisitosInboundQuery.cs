@@ -224,8 +224,14 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
             cancellationToken, registroVinculos: registro, informarSinValorar: total => sinValorar = total);
-        var subidosSinValidar = await SubidosSinValidarAsync(
-            centros.SelectMany(c => c.Contratos).Select(c => c.Id).ToList(), cancellationToken);
+        // B-21 identifica al Tenant TEC por el vínculo del contrato. No atribuir una subida al resto
+        // de Participaciones ni extrapolarla a un reingreso futuro.
+        var participantes = new Dictionary<Guid, (Guid Id, bool ExigeFecha)>();
+        foreach (var contrato in centros.SelectMany(c => c.Contratos))
+            if (contrato.TenantContratistaId is { } origen
+                && contrato.ParticipacionVigenteDe(origen, diaDeNegocio) is { } actual)
+                participantes.Add(contrato.Id, (actual.Id, contrato.Participaciones.Count > 1));
+        var subidosSinValidar = await SubidosSinValidarAsync(participantes, cancellationToken);
         foreach (var centro in centros)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -236,9 +242,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                 {
                     // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
                     // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
-                    // shortcut: el corte usa IndexadoEnUtc, sustituirlo por la subida original antes de alimentar el índice B-21.
                     if (r.LoCubreLoSubidoSinValidar(tipo =>
-                            subidosSinValidar.TryGetValue((contratoId, r.TrabajadorOrigenId, tipo), out var entrada)
+                            subidosSinValidar.TryGetValue((participacion.Id, r.TrabajadorOrigenId, tipo), out var entrada)
                             && participacion.AdmiteSubida(entrada)))
                         continue;
 
@@ -296,19 +301,20 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     /// Contrato, sujeto y tipo de lo que la Empresa contratista subió y espera veredicto en esos contratos (índice B-21). Solo las
     /// entradas pendientes y con tipo del catálogo de este Tenant TCE; los contratos son los visibles que ya recorrió el valorador.
     /// </summary>
-    private async Task<Dictionary<(Guid ContratoAccesoId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId), DateTime>> SubidosSinValidarAsync(
-        List<Guid> contratoIds, CancellationToken cancellationToken)
+    private async Task<Dictionary<(Guid ParticipacionId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId), DateTime?>> SubidosSinValidarAsync(
+        Dictionary<Guid, (Guid Id, bool ExigeFecha)> participantes, CancellationToken cancellationToken)
     {
+        var contratoIds = participantes.Keys.ToList();
         if (contratoIds.Count == 0)
             return [];
 
-        // shortcut: B-21 no distingue la Participación y una subida podría ocultar la obligación de otra, resolver en 52.2 antes del segundo vínculo TEC.
         var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
             .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
             .Where(p => contratoIds.Contains(p.ContratoAccesoId))
-            .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value, p.IndexadoEnUtc })
+            .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value, p.SubidoEnUtc })
             .ToListAsync(cancellationToken);
-        return filas.GroupBy(f => (f.ContratoAccesoId, f.TrabajadorOrigenId, f.TipoDocumentoId))
-            .ToDictionary(g => g.Key, g => g.Max(f => f.IndexadoEnUtc));
+        return filas.Where(f => f.SubidoEnUtc.HasValue || !participantes[f.ContratoAccesoId].ExigeFecha)
+            .GroupBy(f => (participantes[f.ContratoAccesoId].Id, f.TrabajadorOrigenId, f.TipoDocumentoId))
+            .ToDictionary(g => g.Key, g => g.Max(f => f.SubidoEnUtc));
     }
 }
