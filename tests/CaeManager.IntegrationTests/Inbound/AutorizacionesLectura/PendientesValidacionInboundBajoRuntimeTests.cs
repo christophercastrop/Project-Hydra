@@ -15,6 +15,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -203,6 +205,7 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("DocumentoOrigenId")]
     [InlineData("TrabajadorOrigenId")]
     [InlineData("IndexadoEnUtc")]
+    [InlineData("SubidoEnUtc")]
     public async Task Ni_el_propietario_reescribe_la_procedencia_de_una_entrada_pendiente(string columna)
     {
         await IndexarAsync(_tce.Id, _usuarioTce, _contrato, _documento, _ana, _tipo);
@@ -211,6 +214,7 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
             "TenantId" => $"'{_otroTce.Id}'",
             "ContratoAccesoId" => $"'{_segundoContrato}'",
             "IndexadoEnUtc" => "\"IndexadoEnUtc\" - interval '1 minute'",
+            "SubidoEnUtc" => "\"IndexadoEnUtc\" - interval '1 minute'",
             _ => $"'{Guid.CreateVersion7()}'",
         };
 
@@ -218,6 +222,31 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         // por columna; esta es la defensa para el propietario y para un GRANT futuro más amplio.
         (await FallaComoPropietarioAsync($"""UPDATE public."{Tabla}" SET "{columna}" = {valor}"""))
             .SqlState.Should().Be("23514");
+    }
+
+    [Fact]
+    public async Task Revertir_no_puede_borrar_la_fecha_de_subida_del_original()
+    {
+        await using var contexto = Contexto(_tce.Id, _usuarioTce);
+        var ahora = DateTime.UtcNow;
+        var subida = ahora.AddDays(-1);
+        contexto.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(
+            new(_contrato, _documento), _ana, _tipo, ahora, subida));
+        await contexto.SaveChangesAsync();
+        var leida = await contexto.PendientesValidacionInbound.AsNoTracking().SingleAsync();
+        leida.SubidoEnUtc!.Value.Should().BeCloseTo(subida, TimeSpan.FromMicroseconds(1));
+        var sql = contexto.GetService<IMigrator>().GenerateScript(
+            "20261216232508_SubidaOriginalPendienteInbound", "20261216224700_PeriodoLiquidacionSombraInbound");
+        (await FallaComoPropietarioAsync(sql)).ConstraintName.Should().Be("CK_PendientesValidacionInbound_ReversionSinSubida");
+    }
+
+    [Fact]
+    public async Task El_indice_deniega_una_subida_posterior_a_la_indexacion()
+    {
+        var error = await FallaComoAsync(_tce.Id, _usuarioTce,
+            $"""INSERT INTO public."{Tabla}" ("Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "IndexadoEnUtc", "SubidoEnUtc", "Estado") VALUES ('{Guid.CreateVersion7()}', '{_tce.Id}', '{_contrato}', '{_documento}', now(), now() + interval '1 second', 'PendienteDeVeredicto')""");
+        error.SqlState.Should().Be("23514");
+        error.ConstraintName.Should().Be("CK_PendientesValidacionInbound_SubidaNoPosterior");
     }
 
     [Fact]
@@ -276,7 +305,7 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         (await TieneColumnaAsync("cae_app_runtime", "Estado")).Should().BeTrue();
         (await TieneColumnaAsync("cae_app_runtime", "ResueltoEnUtc")).Should().BeTrue();
         (await TieneColumnaAsync("cae_app_runtime", "TipoDocumentoId")).Should().BeTrue("la correspondencia puede llegar tarde");
-        foreach (var columna in new[] { "Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId", "IndexadoEnUtc" })
+        foreach (var columna in new[] { "Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId", "IndexadoEnUtc", "SubidoEnUtc" })
             (await TieneColumnaAsync("cae_app_runtime", columna)).Should().BeFalse(columna);
         (await TieneAsync("cae_app_soporte", "SELECT")).Should().BeTrue();
         foreach (var p in new[] { "INSERT", "UPDATE", "DELETE" })

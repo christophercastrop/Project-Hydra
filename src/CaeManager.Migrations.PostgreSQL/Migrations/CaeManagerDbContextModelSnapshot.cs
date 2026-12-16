@@ -10616,6 +10616,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("ResueltoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("SubidoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -10652,6 +10655,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_PendientesValidacionInbound_ResueltoNoAnterior", "\"ResueltoEnUtc\" IS NULL OR \"ResueltoEnUtc\" >= \"IndexadoEnUtc\"");
 
                             t.HasCheckConstraint("CK_PendientesValidacionInbound_ResueltoSegunEstado", "(\"Estado\" = 'PendienteDeVeredicto') = (\"ResueltoEnUtc\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_PendientesValidacionInbound_SubidaNoPosterior", "\"SubidoEnUtc\" IS NULL OR (isfinite(\"SubidoEnUtc\") AND \"SubidoEnUtc\" <= \"IndexadoEnUtc\")");
                         });
                 });
 
