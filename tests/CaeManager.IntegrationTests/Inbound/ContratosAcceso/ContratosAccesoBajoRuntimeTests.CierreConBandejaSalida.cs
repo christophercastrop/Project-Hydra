@@ -12,9 +12,11 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
@@ -73,15 +75,53 @@ public partial class ContratosAccesoBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Cerrar_espera_a_porteria_y_relee_la_version_sin_emitir_un_fin_obsoleto()
+    {
+        await using var porteria = Contexto(_propietario.Id, _administrador);
+        await using var gestion = Contexto(_propietario.Id, _administrador);
+        var contrato = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        await using var tx = await porteria.Database.BeginTransactionAsync();
+        await new RegistroAccesoRepository(porteria).BloquearVigenciaDelCentroAsync(contrato.CentroId);
+        var pid = ((NpgsqlConnection)porteria.Database.GetDbConnection()).ProcessID;
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var cierre = CerrarAsync(gestion, _propietario.Id, _administrador,
+            new CerrarContratoAccesoCommand(contrato.Id, DiaDeNegocio.Hoy(), contrato.Version), plazo.Token);
+        Result resultado;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, cierre, "el cierre espera a la entrada en curso");
+            await using var edicion = Contexto(_propietario.Id, _administrador);
+            var actual = await edicion.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+            actual.Renovar(DiaDeNegocio.Hoy().AddDays(40), _administrador, DateTime.UtcNow);
+            await edicion.SaveChangesAsync();
+        }
+        finally
+        {
+            await tx.CommitAsync();
+            resultado = await cierre;
+        }
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var vigente = await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        vigente.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        vigente.FechaCierreReal.Should().BeNull();
+        (await lectura.EventosBandejaSalida.AnyAsync(e => e.AgregadoId == vigente.Id
+            && e.Tipo == ContratoAccesoFinalizado.TipoEstable)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Cada_Tenant_propietario_solo_ve_su_evento_de_cierre_bajo_RLS()
     {
         var fechaCierre = DiaDeNegocio.Hoy();
         await using var propietario = Contexto(_propietario.Id, _administrador);
         await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
         (await CerrarAsync(propietario, _propietario.Id, _administrador,
-            new CerrarContratoAccesoCommand(_contratoVigente, fechaCierre))).EsExitoso.Should().BeTrue();
+            new CerrarContratoAccesoCommand(_contratoVigente, fechaCierre,
+                await propietario.ContratosAcceso.Where(c => c.Id == _contratoVigente).Select(c => c.Version).SingleAsync()))).EsExitoso.Should().BeTrue();
         (await CerrarAsync(ajeno, _ajeno.Id, _administradorAjeno,
-            new CerrarContratoAccesoCommand(_contratoAjeno, fechaCierre))).EsExitoso.Should().BeTrue();
+            new CerrarContratoAccesoCommand(_contratoAjeno, fechaCierre,
+                await ajeno.ContratosAcceso.Where(c => c.Id == _contratoAjeno).Select(c => c.Version).SingleAsync()))).EsExitoso.Should().BeTrue();
 
         // Sin filtro de EF ni predicado por Tenant: cada lectura tiene un evento propio como control positivo de RLS.
         (await propietario.EventosBandejaSalida.IgnoreQueryFilters()
@@ -118,15 +158,15 @@ public partial class ContratosAccesoBajoRuntimeTests
     }
 
     private static Task<Result> CerrarAsync(
-        CaeManagerDbContext contexto, Guid tenantId, Guid usuarioId, CerrarContratoAccesoCommand comando)
+        CaeManagerDbContext contexto, Guid tenantId, Guid usuarioId, CerrarContratoAccesoCommand comando, CancellationToken ct = default)
     {
         var usuario = new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: tenantId, papel: PapelActivo.TenantDeOrigen);
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var alcance = new AlcanceDatosService(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
         var reloj = TimeProvider.System;
         var handler = new CerrarContratoAccesoCommandHandler(new ContratoAccesoRepository(contexto), alcance, contexto,
-            new AutorizacionInbound(usuario), new BandejaSalidaEventos(contexto, reloj), reloj);
-        return handler.Handle(comando, CancellationToken.None);
+            new AutorizacionInbound(usuario), new BandejaSalidaEventos(contexto, reloj), reloj, new TransaccionDeComando(contexto), alcance);
+        return handler.Handle(comando, ct);
     }
 
     private sealed class CambiaVersionAlGuardarCierre(
