@@ -1,9 +1,11 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Autorizacion;
@@ -11,14 +13,109 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 
 public partial class ContratosAccesoBajoRuntimeTests
 {
+    [Fact]
+    public async Task SuspensionContrato_corta_la_vigencia_y_exige_releer_para_reanudar_con_auditoria()
+    {
+        var actor = new ActorSuspension(ActorAuditoria.Normal(_administrador));
+        await using var primero = Contexto(_propietario.Id, _administrador, actorAuditoria: actor);
+        await using var segundo = Contexto(_propietario.Id, _administrador, actorAuditoria: actor);
+        var hoy = DiaDeNegocio.Hoy();
+        var inicial = await segundo.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        var version = inicial.Version;
+        (await Cambiar(primero, AccionSuspensionContrato.Suspender, version)).EsExitoso.Should().BeTrue();
+        (await Vigente()).Should().BeFalse();
+        (await Cambiar(segundo, AccionSuspensionContrato.Reanudar, version)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        (await Vigente()).Should().BeFalse();
+        var suspendido = await segundo.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _contratoVigente);
+        (await Cambiar(segundo, AccionSuspensionContrato.Reanudar, suspendido.Version)).EsExitoso.Should().BeTrue();
+        (await Vigente()).Should().BeTrue();
+
+        await using var lectura = Contexto(_propietario.Id);
+        var registro = await lectura.RegistrosAuditoria.Where(r => r.EntidadTipo == nameof(ContratoAcceso)
+            && r.EntidadId == _contratoVigente).ToListAsync();
+        registro.Select(r => r.Accion).Should().BeEquivalentTo([RegistroAuditoria.AccionSuspendido, RegistroAuditoria.AccionReanudado]);
+        registro.Should().OnlyContain(r => r.ActorRealUsuarioId == _administrador && r.UsuarioId == _administrador
+            && r.DatosAntes != null && r.DatosDespues != null && r.DatosAntes != r.DatosDespues);
+
+        Task<bool> Vigente() => primero.ContratosAcceso.AsNoTracking().Where(ContratoAcceso.EstaVigenteEn(hoy))
+            .AnyAsync(c => c.Id == _contratoVigente);
+
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SuspensionContrato_se_ordena_con_entradas_y_bajas_del_centro(bool baja)
+    {
+        await using var gestion = Contexto(_propietario.Id, _administrador);
+        await using var otra = Contexto(_propietario.Id, _administrador);
+        var contrato = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        if (baja)
+        {
+            contrato.Suspender();
+            await gestion.SaveChangesAsync();
+        }
+
+        await using var tx = await gestion.Database.BeginTransactionAsync();
+        if (baja)
+        {
+            var centro = await gestion.Centros.SingleAsync(c => c.Id == contrato.CentroId);
+            centro.MarcarComoEliminado(_administrador);
+            await new CentroRepository(gestion).GuardarBajasAsync([centro.Id], ct => gestion.SaveChangesAsync(ct), default);
+        }
+        else
+            await new RegistroAccesoRepository(gestion).BloquearVigenciaDelCentroAsync(contrato.CentroId);
+
+        var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var cambio = Cambiar(otra, baja ? AccionSuspensionContrato.Reanudar : AccionSuspensionContrato.Suspender,
+            contrato.Version, plazo.Token);
+        Result resultado;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, cambio, "la transición espera al Centro");
+        }
+        finally
+        {
+            await tx.CommitAsync();
+            resultado = await cambio;
+        }
+
+        if (baja)
+            resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        else
+            resultado.EsExitoso.Should().BeTrue();
+        (await gestion.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _contratoVigente))
+            .Estado.Should().Be(EstadoContratoAcceso.Suspendido);
+    }
+
+    private Task<Result> Cambiar(CaeManagerDbContext db, AccionSuspensionContrato accion, Guid vista, CancellationToken ct = default)
+    {
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var alcance = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
+        return new CambiarSuspensionContratoAccesoCommandHandler(new ContratoAccesoRepository(db), db, alcance, db,
+            usuario, new AutorizacionInbound(usuario), alcance, new TransaccionDeComando(db))
+            .Handle(new(_contratoVigente, accion, vista), ct);
+    }
+
+    private sealed class ActorSuspension(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
