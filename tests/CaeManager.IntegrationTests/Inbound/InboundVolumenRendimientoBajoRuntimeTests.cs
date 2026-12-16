@@ -336,6 +336,39 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     }
 
     [Fact]
+    public async Task Prevision_de_acceso_comparte_la_aptitud_de_hoy_y_no_hace_consultas_por_dia()
+    {
+        var consultas = new List<string>();
+        await using var contexto = ContextoTce(consultas);
+        var centro = await contexto.Centros.AsNoTracking()
+            .Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var alcance = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        var actuales = await new ObtenerAptosHoyDelCentroQueryHandler(
+            contexto, contexto, contexto, contexto, alcance, puerta)
+            .Handle(new(centro), CancellationToken.None);
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, TimeProvider.System))
+            .BuildServiceProvider();
+        var handler = new ObtenerPrevisionAccesoInboundQueryHandler(contexto, contexto, contexto, contexto,
+            alcance, puerta, new Mediator(servicios), new InvalidadorAlcanceInerte());
+
+        consultas.Clear();
+        var manana = await handler.Handle(new(centro, 1), CancellationToken.None);
+        var lecturas = consultas.Count;
+        consultas.Clear();
+        var mes = await handler.Handle(new(centro, 30), CancellationToken.None);
+
+        lecturas.Should().BePositive();
+        consultas.Should().HaveCount(lecturas);
+        mes!.ConAptitudHoy.Should().Be(actuales.Count(f => f.Estado != EstadoAptitudInbound.NoApto));
+        mes.PrimerasPerdidas.Where(p => p.Dia == manana!.Hasta).Should().Equal(manana!.PrimerasPerdidas);
+        mes.PrimerasPerdidas.Sum(p => p.SinVinculoVigente + p.PorRequisitos).Should().BeLessThanOrEqualTo(mes.ConAptitudHoy);
+    }
+
+    [Fact]
     public async Task El_evaluador_de_aptitud_del_Centro_mayor_evalua_a_todos_sus_Trabajadores_y_se_publica_su_medida()
     {
         Guid centroMayor;

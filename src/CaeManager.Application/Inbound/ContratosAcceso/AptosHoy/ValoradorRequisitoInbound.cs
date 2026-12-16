@@ -29,6 +29,11 @@ internal sealed record RequisitoExigido(
     string Nombre, Guid TipoDocumentoId, IReadOnlyList<NivelRequisitoExigido> Niveles, bool SoloBloqueoRevelaSalud = false)
 {
     public bool NoAplica => Niveles.Count == 0;
+
+    // En una serie de días, hasta la desaparición de un bloqueo podría revelar una fecha de salud.
+    public bool ReservadoEnPrevision(IReadOnlyList<EvidenciaInbound> delSujeto) =>
+        SoloBloqueoRevelaSalud || Niveles.Any(n => n.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud
+            && (n.Tipos.Contains(e.TipoDocumentoId) || n.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true)));
 }
 
 /// <summary>El mejor resultado de un requisito para un sujeto. <see cref="ContratoAjenoId"/> lo rellena un «No apto» de otro contrato.</summary>

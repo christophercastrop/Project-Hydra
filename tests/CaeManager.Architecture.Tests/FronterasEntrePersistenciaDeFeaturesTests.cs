@@ -1008,6 +1008,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ICentrosQueryContext"),
         // IN-10. El mismo valorador del informe proyecta los requisitos a la fecha de renovación.
+        ("ContratosAcceso.ObtenerPrevisionAccesoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPrevisionAccesoInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerPrevisionRenovacionInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerPrevisionRenovacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         // Selector de reclamación (IN-52a): la misma valoración de requisitos que el informe, y la razón social de cada Empresa

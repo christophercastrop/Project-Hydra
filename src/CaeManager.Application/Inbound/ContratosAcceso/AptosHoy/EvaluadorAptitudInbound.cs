@@ -115,20 +115,33 @@ internal sealed class EvaluadorAptitudInbound(
         Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
         AlcanceEvaluacionAptitud alcance = AlcanceEvaluacionAptitud.CarteraDelActor, DateOnly? dia = null)
     {
+        var hoy = dia ?? DiaDeNegocio.Hoy();
+        var evaluar = await PrepararAsync(centroId, trabajadorId, cancellationToken, alcance, hoy, prevision: false);
+        return evaluar(hoy);
+    }
+
+    /// <summary>Foto de los vínculos actuales para previsión. Solo hoy incluye los requisitos de salud.</summary>
+    internal Task<Func<DateOnly, EvaluacionAptitudCentro>> PrepararPrevisionAsync(
+        Guid centroId, DateOnly hoy, CancellationToken ct) =>
+        PrepararAsync(centroId, null, ct, AlcanceEvaluacionAptitud.CarteraDelActor, hoy, prevision: true);
+
+    private async Task<Func<DateOnly, EvaluacionAptitudCentro>> PrepararAsync(
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        AlcanceEvaluacionAptitud alcance, DateOnly hoy, bool prevision)
+    {
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
-            return EvaluacionAptitudCentro.Vacia;
+            return _ => EvaluacionAptitudCentro.Vacia;
         var porCartera = alcance == AlcanceEvaluacionAptitud.CarteraDelActor;
         if (porCartera)
         {
             var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
             if (centrosVisibles is not null && !centrosVisibles.Contains(centroId))
-                return EvaluacionAptitudCentro.Vacia;
+                return _ => EvaluacionAptitudCentro.Vacia;
         }
 
         // Todo se lee sin seguimiento: el DbContext es el del circuito y vive mucho, y una entidad ya rastreada no se refresca. Con
         // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
         // veredicto se recalcula en cada lectura, también en la portería).
-        var hoy = dia ?? DiaDeNegocio.Hoy();
         // IN-44, parte 2c1: cuentan solo los contratos con alguna participación vigente y vinculada (ver el valorador).
         var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
 
@@ -140,7 +153,7 @@ internal sealed class EvaluadorAptitudInbound(
         }
 
         if (contratos.Count == 0)
-            return EvaluacionAptitudCentro.Vacia;
+            return _ => EvaluacionAptitudCentro.Vacia;
 
         // Con filtro, solo las evidencias de ese Trabajador y las de la Empresa contratista (sin Trabajador): las de otros
         // Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
@@ -165,13 +178,33 @@ internal sealed class EvaluadorAptitudInbound(
         // de cumplimiento): las capas que alcanzan al contrato (plantilla del Centro, exigencias de su Cliente empresarial y
         // plantillas de sus Actividades y de sus riesgos Validados), el país del contrato para SePideA, los ajustes «Modificar» e
         // «Incluir», los «No aplica» y las equivalencias.
-        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, ignorarInicioDelContrato: false,
+        var exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, prevision ? null : hoy, ignorarInicioDelContrato: false,
             cancellationToken);
 
         var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         var evidencias = await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
             contratosContext, evidenciasDelCentro, centroId, trabajadorId, cancellationToken, reemisiones);
+
+        var porContrato = evidencias.ToLookup(e => e.ContratoAccesoId);
+        return dia => EvaluarDia(contratos, dia, exigenciasEn(dia), porContrato, noAptosDelCentro, reemisiones,
+            prevision && dia != hoy ? hoy : null, cancellationToken);
+    }
+
+    private static EvaluacionAptitudCentro EvaluarDia(
+        IReadOnlyList<ContratoAcceso> actuales, DateOnly hoy, ExigenciasDelCentro exigencias,
+        ILookup<Guid, EvidenciaInbound> evidencias, ILookup<Guid, EvidenciaInbound> noAptosDelCentro,
+        HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, DateOnly? inicioPrevision, CancellationToken ct)
+    {
+        var proyectando = inicioPrevision.HasValue;
+        var contratos = proyectando ? actuales.Where(c => c.VigenteEn(hoy)).ToList() : actuales;
+        List<RequisitoValorado> Valorar(IReadOnlyList<RequisitoExigido> pedidos, List<EvidenciaInbound> documentos,
+            SujetoDelRequisitoInbound sujeto, ParticipacionContratoAcceso participacion, IReadOnlySet<Guid>? ajenas = null)
+        {
+            if (proyectando)
+                pedidos = pedidos.Where(p => !p.ReservadoEnPrevision(documentos)).ToList();
+            return ValoradorRequisitoInbound.Evaluar(pedidos, documentos, hoy, sujeto, ajenas, participacion);
+        }
 
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);
@@ -184,6 +217,7 @@ internal sealed class EvaluadorAptitudInbound(
         var contratosSinIdentidad = new List<(Guid Trabajador, Guid Origen, ContratoAcceso Contrato, Guid Empresa, List<RequisitoValorado> Requisitos)>();
         foreach (var contrato in contratos)
         {
+            ct.ThrowIfCancellationRequested();
             // Solo las capas que alcanzan a este contrato (CA-1, en el valorador): las exigencias de otro Cliente empresarial con
             // contrato en el mismo Centro no lo alcanzan.
             var exigidosEmpresa = exigencias.De(contrato, EntidadRequisito.Empresa, null);
@@ -191,14 +225,14 @@ internal sealed class EvaluadorAptitudInbound(
             // que no la tiene hoy (retirada, anulada, sin empezar, o más de una: no se elige) no dan fila ni acreditan nada aquí,
             // aunque otra participación del contrato siga activa. Los requisitos de Empresa se evalúan con las de su Tenant TEC, y
             // la Empresa contratista que se cita es la de esa participación.
-            foreach (var delTenantTec in evidencias.Where(e => e.ContratoAccesoId == contrato.Id).GroupBy(e => e.TenantOrigenId))
+            foreach (var delTenantTec in evidencias[contrato.Id].GroupBy(e => e.TenantOrigenId))
             {
-                if (contrato.ParticipacionVigenteDe(delTenantTec.Key, hoy) is not { } participacion)
+                if (contrato.ParticipacionVigenteDe(delTenantTec.Key, hoy) is not { } participacion
+                    || inicioPrevision is { } inicio && contrato.ParticipacionVigenteDe(delTenantTec.Key, inicio)?.Id != participacion.Id)
                     continue;
 
-                var evaluadasEmpresa = ValoradorRequisitoInbound.Evaluar(
-                    exigidosEmpresa, delTenantTec.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
-                    SujetoDelRequisitoInbound.EmpresaContratista, participacion: participacion);
+                var evaluadasEmpresa = Valorar(exigidosEmpresa, delTenantTec.Where(e => e.TrabajadorOrigenId is null).ToList(),
+                    SujetoDelRequisitoInbound.EmpresaContratista, participacion);
 
                 foreach (var porTrabajador in delTenantTec.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
                 {
@@ -211,9 +245,8 @@ internal sealed class EvaluadorAptitudInbound(
                     // acreditación positiva. Los del propio contrato ya están en `propias`.
                     var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
                     var evaluadas = evaluadasEmpresa.Concat(
-                        ValoradorRequisitoInbound.Evaluar(
-                            exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                            SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet(), participacion)).ToList();
+                        Valorar(exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(),
+                            SujetoDelRequisitoInbound.Trabajador, participacion, ajenas.Select(e => e.Id).ToHashSet())).ToList();
                     if (identidad is null)
                     {
                         // La pertenencia no debe delatar una tolerancia. Solo se mostrará si otro contrato

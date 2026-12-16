@@ -280,10 +280,7 @@ internal static class ValoracionCumplimientoInbound
                 exigido.TipoDocumentoId, trabajadorId, trabajadorNombre, valorados[i],
                 exigido.Niveles.Select(IReadOnlySet<Guid> (n) => n.Tipos).ToList())
             {
-                // Una comparación entre fechas tampoco debe revelar cuándo deja de bloquear una equivalencia.
-                ReservadoEnPrevision = exigido.SoloBloqueoRevelaSalud || exigido.Niveles.Any(n =>
-                    n.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud &&
-                        (n.Tipos.Contains(e.TipoDocumentoId) || n.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true)))
+                ReservadoEnPrevision = exigido.ReservadoEnPrevision(delSujeto)
             })
             .ToList();
     }
