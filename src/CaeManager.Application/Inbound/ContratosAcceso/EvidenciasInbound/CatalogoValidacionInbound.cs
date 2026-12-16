@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
-internal sealed record TipoValidacionInbound(Guid Id, string Nombre, AmbitoAplicacion AmbitoAplicacion, bool SoloConclusionAptitud);
+internal sealed record TipoValidacionInbound(Guid Id, string Nombre, AmbitoAplicacion AmbitoAplicacion, bool SoloConclusionAptitud,
+    bool RevelaSalud = false);
 
 /// <summary>El catálogo completo del Tenant TCE decide la unicidad antes de acotar al pedido del contrato.</summary>
 internal sealed class CatalogoValidacionInbound(IEnumerable<TipoValidacionInbound> activos)
@@ -21,7 +22,8 @@ internal sealed class CatalogoValidacionInbound(IEnumerable<TipoValidacionInboun
         new(await contexto.TiposDocumento
             .Where(t => !t.Archivado
                         && (t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || t.AmbitoAplicacion == AmbitoAplicacion.Empresa))
-            .Select(t => new TipoValidacionInbound(t.Id, t.Nombre, t.AmbitoAplicacion, t.SoloConclusionAptitud))
+            .Select(t => new TipoValidacionInbound(t.Id, t.Nombre, t.AmbitoAplicacion, t.SoloConclusionAptitud,
+                t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud))
             .ToListAsync(ct));
 
     public TipoValidacionInbound? Resolver(DocumentoInboundDto documento) =>
