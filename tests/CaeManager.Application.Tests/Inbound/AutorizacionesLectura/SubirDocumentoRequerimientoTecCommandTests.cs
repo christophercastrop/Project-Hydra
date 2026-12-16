@@ -172,7 +172,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
             _configuracion, usuario, new AutorizacionInboundQuePermite(),
             // La subida pide la Query sin veredictos: solo necesita la aplicabilidad.
-            new LectorVeredictosTecFalso { Prohibido = true });
+            _veredictosCorreccion ?? new LectorVeredictosTecFalso { Prohibido = true });
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
             puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, _bloqueo, mediador,
@@ -426,8 +426,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
         renovacion.FechaEmision.Should().Be(_hoy.AddDays(-1));
     }
 
+    private LectorVeredictosTecFalso? _veredictosCorreccion;
+
     [Theory]
     [InlineData("vigente")]
+    [InlineData("ya validado")]
     [InlineData("otra versión")]
     [InlineData("otro original")]
     [InlineData("varios vigentes")]
@@ -443,6 +446,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
         if (caso == "varios vigentes")
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id,
                 _hoy.AddMonths(-3), VigenciaDocumento.VenceEl(_hoy.AddDays(1))));
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        if (caso == "ya validado")
+            _veredictosCorreccion.Filas.Add(new VeredictoTecDto(requisito.ContratoAccesoId, original.Id,
+                requisito.TipoDocumentoId, EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow,
+                original.FechaEmision, original.FechaVencimiento, false));
         var (handler, mediador, _) = Montar();
         var correccion = Subida(requisito, _asignado.Id) with
         {

@@ -222,6 +222,36 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         }
     }
 
+    [Fact]
+    public async Task Una_correccion_desde_otra_pestana_no_pisa_la_nueva_version_pendiente()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        await using var pestana = proveedor.CreateAsyncScope();
+        var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
+        var visto = (await emisor.Send(new ObtenerRequerimientosTecQuery())).Single().PendienteDeValidacion;
+        visto.Should().NotBeNull();
+        await using (var segunda = proveedor.CreateAsyncScope())
+            (await SubirAsync(segunda.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+            fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+            Hoy, Hoy.AddYears(1), $"{Tec.Id:N}/correccion.pdf", null)
+        {
+            Corregir = visto
+        });
+
+        intento.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        await using var lectura = Runtime(Tec);
+        var documentos = await lectura.Documentos.AsNoTracking().ToListAsync();
+        documentos.Should().HaveCount(2);
+        documentos.Single(d => d.SustituidoEnUtc == null).Id.Should().NotBe(visto!.DocumentoId);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

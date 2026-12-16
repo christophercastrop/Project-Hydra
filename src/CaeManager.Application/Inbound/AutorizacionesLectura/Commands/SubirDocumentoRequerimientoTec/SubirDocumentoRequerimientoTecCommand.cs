@@ -279,9 +279,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
-        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Sin veredictos: aquí solo cuenta la
-        // aplicabilidad, y la subida no depende de lo que el Tenant TCE haya dicho de otro documento.
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), cancellationToken);
+        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Solo una corrección necesita
+        // comprobar que el original visto sigue pendiente de veredicto.
+        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: request.Corregir is not null), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
@@ -305,7 +305,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
         if (request.Corregir is { } visto &&
-            (visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
+            (requerimiento.PendienteDeValidacion != visto || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 

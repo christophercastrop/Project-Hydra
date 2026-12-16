@@ -509,6 +509,7 @@ public class ObtenerRequerimientosTecQueryTests
         conDocumento.DocumentoVencimiento.Should().Be(_hoy.AddMonths(6));
         conDocumento.DocumentosVigentes.Should().Be(1);
         conDocumento.PendienteDeValidacion.Should().Be(new OriginalParaCorreccionTec(original.Id, original.Version));
+        (await Leer(conVeredictos: false)).Single(f => f.SujetoId == _asignado.Id).PendienteDeValidacion.Should().BeNull();
         conDocumento.Sujeto.Should().Be(SujetoRequerimientoTec.Trabajador);
         conDocumento.SujetoNombre.Should().Be("Luis Gómez Ara");
         conDocumento.EmpresaNombre.Should().Be("Montajes Moncayo S.L.");
