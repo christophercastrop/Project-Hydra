@@ -33,7 +33,7 @@ namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
 /// (<see cref="VeredictosInboundSinConsumidorDePrueba"/>). El Tenant TCE es el Tenant propietario del veredicto; el otro
 /// Tenant no lo ve ni lo cambia.
 /// </summary>
-public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
+public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Tenant TCE");
