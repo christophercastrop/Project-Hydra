@@ -91,7 +91,11 @@ public record SubirDocumentoRequerimientoTecCommand(
     DateOnly FechaEmision,
     DateOnly? FechaVencimiento,
     string ArchivoUrl,
-    string? Comentarios) : ICommand<Guid>;
+    string? Comentarios) : ICommand<Guid>
+{
+    /// <summary>Si se corrige un PDF concreto, nunca convertir la corrección en un alta o renovar otro original.</summary>
+    public OriginalParaCorreccionTec? Corregir { get; init; }
+}
 
 public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<SubirDocumentoRequerimientoTecCommand>
 {
@@ -101,6 +105,11 @@ public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<
         RuleFor(c => c.TipoDocumentoId).NotEmpty();
         RuleFor(c => c.SujetoId).NotEmpty();
         RuleFor(c => c.Sujeto).IsInEnum();
+        When(c => c.Corregir is not null, () =>
+        {
+            RuleFor(c => c.Corregir!.DocumentoId).NotEmpty();
+            RuleFor(c => c.Corregir!.Version).NotEmpty();
+        });
         RuleFor(c => c.ArchivoUrl).NotEmpty().WithMessage("Elige el archivo del documento.");
         RuleFor(c => c.FechaEmision)
             .LessThanOrEqualTo(_ => DiaDeNegocio.Hoy())
@@ -111,6 +120,10 @@ public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<
 
 public static class SubirDocumentoRequerimientoTecErrores
 {
+    public static readonly Error OriginalCambiado = Error.Crear(
+        "RequerimientoTec.OriginalCambiado",
+        "El documento que ibas a corregir ha cambiado o ya no está vigente. Actualiza la lista antes de continuar.");
+
     public static readonly Error ArchivoYaUtilizado = Error.Crear(
         "RequerimientoTec.ArchivoYaUtilizado",
         "Este archivo ya está en uso. Vuelve a subir el PDF.");
@@ -291,6 +304,11 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return tipo;
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
+        if (request.Corregir is { } visto &&
+            (visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
+             actual.Id != visto.DocumentoId || actual.Version != visto.Version))
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+
         // También cuentan el historial y los demás sujetos. Con la propia clave vigente, RenovarDocumento
         // corregiría fechas en vez de crear una versión. Si la clave es la del Documento que confirmó un intento
         // anterior sin respuesta, Handle reconoce su Id reservado al terminar y devuelve el éxito.
@@ -370,7 +388,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var hoy = DiaDeNegocio.Hoy();
         var vigentes = candidatos.Where(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia)).ToList();
-        if (vigentes.Count == 0)
+        if (vigentes.Count == 0 || (request.Corregir is not null && vigentes.Count != 1))
             return null;
 
         var efectivo = DocumentoEfectivo.Ordenar(

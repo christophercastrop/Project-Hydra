@@ -200,6 +200,7 @@ public class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, Validada, documento.Id));
+        fila.PendienteDeValidacion.Should().BeNull();
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, "el estado sin veredicto sigue diciendo que hay documento");
         fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(6));
         fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
@@ -445,6 +446,7 @@ public class ObtenerRequerimientosTecQueryTests
         fila.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada, "como en la aptitud del Tenant TCE, vale cualquier Aceptado vigente");
         fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(2), "la vigencia es la del documento validado");
         fila.DocumentosVigentes.Should().Be(2);
+        fila.PendienteDeValidacion.Should().BeNull();
     }
 
     [Fact]
@@ -496,7 +498,7 @@ public class ObtenerRequerimientosTecQueryTests
         var otro = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         _trabajadores.ListaTrabajadores.Add(otro);
         Asignar(trabajadores: [_asignado, otro]);
-        DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        var original = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
 
         var filas = await Leer();
 
@@ -506,6 +508,7 @@ public class ObtenerRequerimientosTecQueryTests
         conDocumento.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
         conDocumento.DocumentoVencimiento.Should().Be(_hoy.AddMonths(6));
         conDocumento.DocumentosVigentes.Should().Be(1);
+        conDocumento.PendienteDeValidacion.Should().Be(new OriginalParaCorreccionTec(original.Id, original.Version));
         conDocumento.Sujeto.Should().Be(SujetoRequerimientoTec.Trabajador);
         conDocumento.SujetoNombre.Should().Be("Luis Gómez Ara");
         conDocumento.EmpresaNombre.Should().Be("Montajes Moncayo S.L.");
@@ -516,6 +519,7 @@ public class ObtenerRequerimientosTecQueryTests
         var sinDocumento = filas.Single(f => f.SujetoId == otro.Id);
         sinDocumento.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         sinDocumento.AdmiteSubida.Should().BeTrue();
+        sinDocumento.PendienteDeValidacion.Should().BeNull();
         sinDocumento.EstadoDocumento.Should().BeNull();
         sinDocumento.DocumentosVigentes.Should().Be(0);
     }
