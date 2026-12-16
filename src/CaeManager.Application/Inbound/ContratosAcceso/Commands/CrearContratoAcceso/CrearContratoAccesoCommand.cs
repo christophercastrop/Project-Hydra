@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -24,7 +25,23 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoA
 public record CrearContratoAccesoCommand(
     Guid ClienteEmpresarialId, Guid CentroId, Guid EmpresaContratistaId, DateOnly FechaInicio, DateOnly? FechaFin, string? Notas,
     CondicionesContratoAccesoDatos? Condiciones = null, string? ContactoNombre = null, string? ContactoCorreo = null)
-    : ICommand<Guid>, IComandoInbound;
+    : ICommand<Guid>, IComandoInbound
+{
+    /// <summary>
+    /// Prepara un alta editable desde una ficha ya autorizada. Conserva el Centro y las condiciones estructuradas.
+    /// El motivo de los cupos puede identificar a la Empresa anterior y se vuelve a pedir cuando hay cupos.
+    /// El alta ordinaria comprueba la cartera y la elegibilidad de la nueva Empresa contratista.
+    /// </summary>
+    public static CrearContratoAccesoCommand DesdeFicha(ContratoAccesoDto origen, Guid empresaContratistaId,
+        DateOnly inicio, DateOnly? fin, string contactoNombre, string contactoCorreo, string? motivoCupo = null)
+    {
+        ArgumentNullException.ThrowIfNull(origen);
+        var condiciones = new CondicionesContratoAccesoDatos(origen.Tipo, origen.PropiaActividad,
+            origen.NivelMaxSubcontrata, origen.CupoTrabajadores, origen.CupoSubcontratas, motivoCupo);
+        return new CrearContratoAccesoCommand(origen.ClienteEmpresarialId, origen.CentroId, empresaContratistaId,
+            inicio, fin, null, condiciones, contactoNombre, contactoCorreo);
+    }
+}
 
 public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContratoAccesoCommand>
 {
