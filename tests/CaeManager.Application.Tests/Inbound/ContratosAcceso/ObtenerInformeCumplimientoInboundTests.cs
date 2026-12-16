@@ -29,7 +29,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// hoy»); aquí se prueba el recuento y la autorización. Los datos son ficticios. La RLS entre Tenants TCE no se prueba en esta
 /// capa: los dobles no tienen Tenants.
 /// </summary>
-public class ObtenerInformeCumplimientoInboundTests
+public partial class ObtenerInformeCumplimientoInboundTests
 {
     // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
     private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);

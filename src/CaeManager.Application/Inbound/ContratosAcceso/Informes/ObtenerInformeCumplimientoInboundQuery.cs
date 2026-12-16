@@ -29,6 +29,15 @@ public record RecuentoCumplimientoInbound(
 
     public int TotalNoAlDia => RequisitosEmpresaNoAlDia + RequisitosTrabajadorNoAlDia;
 
+    internal static RecuentoCumplimientoInbound De(IReadOnlyList<RequisitoDeSujetoInbound> requisitos)
+    {
+        var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
+        var deTrabajadores = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
+        return new RecuentoCumplimientoInbound(
+            deEmpresa.Count(ValoracionCumplimientoInbound.AlDia), deEmpresa.Count(e => !ValoracionCumplimientoInbound.AlDia(e)),
+            deTrabajadores.Count(ValoracionCumplimientoInbound.AlDia), deTrabajadores.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
+    }
+
     public RecuentoCumplimientoInbound Sumar(RecuentoCumplimientoInbound otro) => new(
         RequisitosEmpresaAlDia + otro.RequisitosEmpresaAlDia, RequisitosEmpresaNoAlDia + otro.RequisitosEmpresaNoAlDia,
         RequisitosTrabajadorAlDia + otro.RequisitosTrabajadorAlDia, RequisitosTrabajadorNoAlDia + otro.RequisitosTrabajadorNoAlDia);
@@ -175,11 +184,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         foreach (var (_, participacion, requisitos) in participaciones)
         {
             var empresaContratistaId = participacion.EmpresaContratistaId;
-            var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
-            var deTrabajadores = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
-            var recuento = new RecuentoCumplimientoInbound(
-                deEmpresa.Count(ValoracionCumplimientoInbound.AlDia), deEmpresa.Count(e => !ValoracionCumplimientoInbound.AlDia(e)),
-                deTrabajadores.Count(ValoracionCumplimientoInbound.AlDia), deTrabajadores.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
+            var recuento = RecuentoCumplimientoInbound.De(requisitos);
             porEmpresa[empresaContratistaId] =
                 porEmpresa.TryGetValue(empresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }
