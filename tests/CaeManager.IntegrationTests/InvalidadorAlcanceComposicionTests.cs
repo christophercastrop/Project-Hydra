@@ -65,6 +65,7 @@ public class InvalidadorAlcanceComposicionTests
         var servicios = scope.ServiceProvider;
         (servicios.GetService<CapturaSombraInbound>() is not null).Should().Be(activa);
         (servicios.GetService<IRegistroSombraInbound>() is not null).Should().Be(activa);
+        (servicios.GetService<IInformeSombraInbound>() is not null).Should().Be(activa);
         if (activa)
             servicios.GetRequiredService<TenantsSombraInbound>().Habilitados.Should().Equal(id);
     }

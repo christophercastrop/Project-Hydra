@@ -1,6 +1,14 @@
+using System.Linq.Expressions;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+
+/// <summary>Solo para el Actor Sistema en un Tenant TCE explícito. Nunca expone observaciones individuales.</summary>
+public interface IInformeSombraInbound
+{
+    Task<IReadOnlyList<ResultadoSombraInbound>> MedirAsync(
+        DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct);
+}
 
 /// <summary>
 /// Observación de servidor tomada antes de decidir. El objeto incluye contrato, Tenant TEC, original, huella y fechas.
@@ -26,6 +34,8 @@ public sealed record ResultadoSombraInbound(
     public int AprobacionesEvaluadas => AprobacionesConfirmadas + AprobacionesRechazadas + AprobacionesIncompletas;
     /// <summary>Un PDF presentado en varios contratos puede generar varias decisiones sobre el mismo contenido.</summary>
     public int OriginalesDistintosConAprobacionEvaluada { get; init; }
+    public IReadOnlyDictionary<CausaRechazoEvidenciaInbound, int> CausasDeAprobacionesNoConfirmadas { get; init; }
+        = new Dictionary<CausaRechazoEvidenciaInbound, int>();
     public decimal? PrecisionAprobaciones => Proporcion(AprobacionesConfirmadas, AprobacionesEvaluadas);
     public decimal? Concordancia => Proporcion(Coincidencias, Comparables);
     public decimal? Cobertura => Proporcion(Comparables, Observaciones);
@@ -38,9 +48,21 @@ public sealed record ResultadoSombraInbound(
 /// </summary>
 public static class MedicionSombraInbound
 {
+    // Proyección de servidor. Excluye la identidad del Gestor CAE, el motivo libre y la referencia a la evidencia.
+    public sealed record Decision(Guid Id, Guid TenantId, VeredictoInbound.Objeto Original, EstadoVeredictoInbound Estado,
+        DateTime RegistradoEnUtc, DateTime? MaterializadoEnUtc, ViaVeredictoInbound Via, TipoVeredictoInbound Tipo,
+        CausaRechazoEvidenciaInbound? CausaRechazo);
+
+    public static Expression<Func<VeredictoInbound, Decision>> Proyectar { get; } = v =>
+        new Decision(v.Id, v.TenantId, new VeredictoInbound.Objeto(v.ContratoAccesoId, v.TenantOrigenId, v.DocumentoOrigenId,
+            v.HuellaOriginalSha256, v.TipoDocumentoId, v.FechaEmisionVista, v.FechaVencimientoVista),
+            v.Estado, v.RegistradoEnUtc, v.MaterializadoEnUtc, v.Via, v.Tipo, v.CausaRechazo);
+
+    private static readonly Func<VeredictoInbound, Decision> DesdeVeredicto = Proyectar.Compile();
+
     public static IReadOnlyList<ResultadoSombraInbound> Calcular(
         Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<VeredictoInbound> veredictos) =>
-        Medir(tenantTceId, observaciones, veredictos, null, null, null);
+        Medir(tenantTceId, observaciones, veredictos.Select(DesdeVeredicto), null, null, null);
 
     /// <summary>
     /// Agrupa por fecha de propuesta en [desde, hasta). Una decisión posterior al periodo puede resolverla
@@ -48,16 +70,26 @@ public static class MedicionSombraInbound
     /// </summary>
     public static IReadOnlyList<ResultadoSombraInbound> CalcularPeriodo(
         Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<VeredictoInbound> veredictos,
+        DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc) =>
+        CalcularProyecciones(tenantTceId, observaciones, veredictos.Select(DesdeVeredicto), desdeUtc, hastaExclusivoUtc, corteUtc);
+
+    public static IReadOnlyList<ResultadoSombraInbound> CalcularProyecciones(
+        Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<Decision> veredictos,
         DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc)
+    {
+        ExigirPeriodo(desdeUtc, hastaExclusivoUtc, corteUtc);
+        return Medir(tenantTceId, observaciones, veredictos, desdeUtc, hastaExclusivoUtc, corteUtc);
+    }
+
+    public static void ExigirPeriodo(DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc)
     {
         if (desdeUtc.Kind != DateTimeKind.Utc || hastaExclusivoUtc.Kind != DateTimeKind.Utc || corteUtc.Kind != DateTimeKind.Utc
             || desdeUtc >= hastaExclusivoUtc || corteUtc < hastaExclusivoUtc)
             throw new ArgumentException("Indica un periodo UTC válido y un corte al finalizar el periodo o posterior.");
-        return Medir(tenantTceId, observaciones, veredictos, desdeUtc, hastaExclusivoUtc, corteUtc);
     }
 
     private static IReadOnlyList<ResultadoSombraInbound> Medir(
-        Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<VeredictoInbound> veredictos,
+        Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<Decision> veredictos,
         DateTime? desde, DateTime? hasta, DateTime? corte)
     {
         if (tenantTceId == Guid.Empty)
@@ -67,8 +99,7 @@ public static class MedicionSombraInbound
             .Where(v => v.TenantId == tenantTceId && v.Estado == EstadoVeredictoInbound.Materializado)
             .Where(v => corte is null || v.MaterializadoEnUtc <= corte)
             .DistinctBy(v => v.Id)
-            .ToLookup(v => new VeredictoInbound.Objeto(v.ContratoAccesoId, v.TenantOrigenId, v.DocumentoOrigenId,
-                v.HuellaOriginalSha256, v.TipoDocumentoId, v.FechaEmisionVista, v.FechaVencimientoVista));
+            .ToLookup(v => v.Original);
 
         var propias = observaciones.Where(o => o.TenantTceId == tenantTceId).ToArray();
         // Si se mostró una propuesta antes de decidir sobre el mismo PDF, incluso en otro Centro
@@ -88,6 +119,7 @@ public static class MedicionSombraInbound
                 int total = 0, sinFinal = 0, noComparables = 0, abstenciones = 0, aciertos = 0;
                 int confirmadas = 0, rechazadas = 0, incompletas = 0, falsosRechazos = 0, falsosIncompletos = 0;
                 var originales = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var causas = new Dictionary<CausaRechazoEvidenciaInbound, int>();
 
                 // Un reintento idéntico no multiplica la muestra. Si hay predicciones contradictorias
                 // para el mismo caso, no se puede escoger retrospectivamente la que acertó.
@@ -134,7 +166,11 @@ public static class MedicionSombraInbound
                     if (real == observacion.Propuesta)
                         aciertos++;
                     if (observacion.Propuesta == PropuestaValidacionInbound.Validar)
+                    {
                         originales.Add(original.HuellaOriginalSha256!);
+                        if (decision.Tipo == TipoVeredictoInbound.Rechazado && decision.CausaRechazo is { } causa)
+                            causas[causa] = causas.GetValueOrDefault(causa) + 1;
+                    }
                     switch (observacion.Propuesta, real)
                     {
                         case (PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Validar): confirmadas++; break;
@@ -149,7 +185,8 @@ public static class MedicionSombraInbound
                     total, sinFinal, noComparables, abstenciones, aciertos, confirmadas, rechazadas, incompletas,
                     falsosRechazos, falsosIncompletos)
                 {
-                    OriginalesDistintosConAprobacionEvaluada = originales.Count
+                    OriginalesDistintosConAprobacionEvaluada = originales.Count,
+                    CausasDeAprobacionesNoConfirmadas = causas.AsReadOnly()
                 };
             }).ToArray();
     }

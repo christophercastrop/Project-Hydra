@@ -162,6 +162,9 @@ public class MedicionSombraInboundTests
         r.PrecisionAprobaciones.Should().Be(correctas / 100m);
         r.AprobacionesRechazadas.Should().Be(rechazadas);
         r.AprobacionesIncompletas.Should().Be(incompletas);
+        r.CausasDeAprobacionesNoConfirmadas.Values.Sum().Should().Be(rechazadas + incompletas);
+        r.CausasDeAprobacionesNoConfirmadas.GetValueOrDefault(CausaRechazoEvidenciaInbound.FaltaFirmaOSello).Should().Be(rechazadas);
+        r.CausasDeAprobacionesNoConfirmadas.GetValueOrDefault(CausaRechazoEvidenciaInbound.Incompleto).Should().Be(incompletas);
         r.AprobacionesEvaluadas.Should().Be(100);
         r.Cobertura.Should().Be(1m);
     }
