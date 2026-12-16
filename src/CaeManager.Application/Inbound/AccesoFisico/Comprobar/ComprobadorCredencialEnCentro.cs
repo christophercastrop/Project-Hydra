@@ -185,11 +185,24 @@ internal sealed class ComprobadorCredencialEnCentro(
             return new CredencialComprobada(credencial, fechaMaxima, null, null, RequiereReemision: true);
 
         // La Participación que ampara la entrada es la misma que acaba de dar la aptitud.
-        var participacionId = aptitud is null
-            ? null
-            : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
+        if (aptitud is null)
+            return new CredencialComprobada(credencial, fechaMaxima, null, null);
 
-        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId);
+        var vigente = evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId];
+        var participacion = vigente.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy);
+        var limite = fechaMaxima;
+        if (vigente.FechaFin is { } fin && fin < limite)
+            limite = fin;
+        if (vigente.FechaCierreReal is { } cierre && cierre < limite)
+            limite = cierre;
+        if (participacion?.FechaRetirada is { } retirada && retirada <= limite)
+            limite = retirada.AddDays(-1);
+
+        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacion?.Id)
+        {
+            LimiteContractualDelPase = aptitud.Dto.Estado is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia
+                ? limite : null
+        };
     }
 
     private static DateOnly FechaMaximaEn(CredencialVerificada verificada, Guid centroId) =>
@@ -230,6 +243,8 @@ internal sealed record CredencialComprobada(
 
         return registros.CoincideIdentidadDeSalidaAsync(ultimo!.Id, Credencial.Id, Credencial.Serie, bloquear, ct);
     }
+
+    internal DateOnly? LimiteContractualDelPase { get; init; }
 
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {

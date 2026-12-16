@@ -94,6 +94,12 @@ public record ComprobacionCredencialDto(
     bool SoloSalida = false,
     bool RequiereReemision = false)
 {
+    /// <summary>
+    /// Último día posible según el QR y el contrato que ampara la entrada actual. No anticipa aptitud futura
+    /// ni expone vencimientos médicos. Se vuelve a comprobar cada entrada.
+    /// </summary>
+    public DateOnly? LimiteContractualDelPase { get; init; }
+
     public static ComprobacionCredencialDto NoValida { get; } =
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
 
@@ -274,7 +280,10 @@ public class ComprobarCredencialQueryHandler(
             comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, fechaMaxima,
             completa ? Completos(aptitud.Pendientes) : DePorteria(aptitud.Pendientes),
             completa ? credencial.TrabajadorOrigenId : null,
-            completa ? aptitud.Dto.ContratoAccesoId : null));
+            completa ? aptitud.Dto.ContratoAccesoId : null)
+        {
+            LimiteContractualDelPase = comprobada.LimiteContractualDelPase
+        });
     }
 
     /// <summary>

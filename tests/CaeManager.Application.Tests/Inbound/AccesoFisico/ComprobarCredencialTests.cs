@@ -218,8 +218,26 @@ public partial class ComprobarCredencialTests
         dto.DocumentoIdentidad.Should().Be("****678Z");
         (dto.EmpresaContratistaId, dto.EmpresaContratista).Should().Be((_contrato.EmpresaContratistaId, "Montajes Moncayo S.L."));
         dto.FechaMaxima.Should().Be(FechaMaxima);
+        dto.LimiteContractualDelPase.Should().Be(FechaMaxima);
         dto.RequisitosPendientes.Should().BeEmpty();
         dto.TrabajadorId.Should().BeNull("el id del Trabajador en su Tenant TEC no es para la portería");
+        dto.ContratoAccesoId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_contrato_acortado_limita_el_pase_aunque_el_QR_firmado_tenga_mas_vigencia()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        var fin = new DateOnly(2026, 11, 20);
+        _contrato.Actualizar(fin, CambioNotasContrato.Conservar, _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(token);
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.FechaMaxima.Should().Be(FechaMaxima);
+        dto.LimiteContractualDelPase.Should().Be(fin);
         dto.ContratoAccesoId.Should().BeNull();
     }
 
@@ -426,6 +444,7 @@ public partial class ComprobarCredencialTests
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         dto.RequisitosPendientes.Should().BeEmpty();
         dto.EmpresaContratistaId.Should().BeNull("sin participación vigente no hay Empresa contratista que citar");
+        dto.LimiteContractualDelPase.Should().BeNull();
         _contrato.TenantContratistaId.Should().Be(_tenantContratista, "el contrato sigue vinculado: esa columna ya no decide");
     }
 
