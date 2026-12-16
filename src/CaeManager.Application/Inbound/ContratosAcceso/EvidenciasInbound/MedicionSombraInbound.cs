@@ -2,19 +2,19 @@ using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
-/// <summary>Una abstención no equivale a un rechazo ni a un acierto.</summary>
-public enum PropuestaValidacionInbound { Abstenerse, Validar, Rechazar, Incompleto }
-
-/// <summary>La versión de reglas identifica los criterios evaluados, también cuando no interviene IA.</summary>
-public sealed record MetodoValidacionInbound(string VersionReglas, string? Modelo = null, string? VersionPrompt = null);
-
 /// <summary>
 /// Observación de servidor tomada antes de decidir. El objeto incluye contrato, Tenant TEC, original, huella y fechas.
 /// No se almacenan aquí nombres, motivos libres, identificadores personales ni el contenido del PDF.
 /// </summary>
 public sealed record ObservacionValidacionInbound(
     Guid TenantTceId, VeredictoInbound.Objeto Original, MetodoValidacionInbound Metodo,
-    DateTime PropuestaEnUtc, PropuestaValidacionInbound Propuesta, bool OcultaAlGestorCae);
+    DateTime PropuestaEnUtc, PropuestaValidacionInbound Propuesta, bool OcultaAlGestorCae)
+{
+    public static ObservacionValidacionInbound Desde(ObservacionSombraInbound fila) =>
+        new(fila.TenantId, new(fila.ContratoAccesoId, fila.TenantOrigenId, fila.DocumentoOrigenId,
+            fila.HuellaOriginalSha256, fila.TipoDocumentoId, fila.FechaEmision, fila.FechaVencimiento),
+            new(fila.VersionReglas, fila.Modelo, fila.VersionPrompt), fila.PropuestaEnUtc, fila.Propuesta, fila.OcultaAlGestorCae);
+}
 
 public sealed record ResultadoSombraInbound(
     Guid TipoDocumentoId, MetodoValidacionInbound Metodo, bool OcultaAlGestorCae,

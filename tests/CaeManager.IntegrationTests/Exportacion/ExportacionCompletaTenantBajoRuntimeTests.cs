@@ -3,7 +3,11 @@ using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Exportacion;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
@@ -135,6 +139,43 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_exportacion_de_sombra_solo_trae_las_observaciones_del_Tenant_TCE_pedido()
+    {
+        async Task<Guid> SembrarObservacion(Guid tce, Guid empresaContratista)
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(tce);
+            var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
+            var centro = new Centro(clienteEmpresarial.Id, clienteEmpresarial.Id, "Centro de prueba");
+            var tipo = new TipoDocumento("Documento de prueba en sombra", null, false, 1, AmbitoAplicacion.Empresa);
+            _propietario.AddRange(clienteEmpresarial, centro, tipo);
+            await _propietario.SaveChangesAsync();
+            var contrato = ContratoAcceso.Crear(clienteEmpresarial.Id, centro.Id, empresaContratista,
+                new DateOnly(2026, 1, 1), null, null);
+            _propietario.ContratosAcceso.Add(contrato);
+            await _propietario.SaveChangesAsync();
+            var original = new VeredictoInbound.Objeto(contrato.Id, Guid.NewGuid(), Guid.NewGuid(),
+                new string('b', 64), tipo.Id, new DateOnly(2026, 1, 2), null);
+            var fila = ObservacionSombraInbound.Crear(original, new("reglas-1"), PropuestaValidacionInbound.Abstenerse,
+                MotivoCotejoSombra.SinLectura, true);
+            _propietario.ObservacionesSombraInbound.Add(fila);
+            await _propietario.SaveChangesAsync();
+            return fila.Id;
+        }
+
+        var propia = await SembrarObservacion(_tenantA, _empresaA);
+        var ajena = await SembrarObservacion(_tenantB, _empresaB);
+        using var destino = new MemoryStream();
+        await using var runtime = CrearRuntime();
+        var resultado = await ExportacionCompletaTenant.ExportarAsync(
+            runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
+        resultado.Recuentos["ObservacionSombraInbound"].Should().Be(1);
+        destino.Position = 0;
+        using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
+        using var observaciones = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/ObservacionSombraInbound.json")));
+        observaciones.RootElement.GetRawText().Should().Contain(propia.ToString()).And.NotContain(ajena.ToString());
+    }
+
+    [Fact]
     public async Task El_zip_trae_los_datos_del_Tenant_pedido_y_nada_del_ajeno_ni_secretos()
     {
         using var destino = new MemoryStream();
@@ -200,6 +241,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         // Decisión de Legal y cumplimiento (2026-11-17): la actividad de Soporte TALVEG no es dato del Tenant
         // propietario; se declara en el manifiesto y no sale como fichero vacío.
         entradas.Select(e => e.Name).Should().NotContain("datos/RegistroActividadSoporte.json");
+        entradas.Select(e => e.Name).Should().Contain("datos/ObservacionSombraInbound.json");
         manifiesto.RootElement.GetProperty("noIncluido")
             .GetProperty(ExportacionCompletaTenant.NoIncluidoActividadSoporte).GetString().Should().Be(
                 "registro de seguridad del que TALVEG es responsable; disponible a petición como información de cumplimiento (DPA § 10.1, art. 28.3.h RGPD)");

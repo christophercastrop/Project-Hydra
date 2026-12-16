@@ -23,12 +23,6 @@ public sealed record LecturaOficialSombra(
     }
 }
 
-public enum MotivoCotejoSombra
-{
-    SinLectura, OtroOriginal, AnalisisPosterior, PerfilNoCompatible, FirmaInsuficiente, DatosSinConfirmar,
-    FechaNoCoincidente, FueraDeVigencia, PeriodoNoCoincidente, CriteriosPendientes, Coincidencia
-}
-
 /// <summary>El cotejo es determinista y ciego. No emite veredictos, autorizaciones ni rechazos.</summary>
 public static class CotejoOficialSombraInbound
 {

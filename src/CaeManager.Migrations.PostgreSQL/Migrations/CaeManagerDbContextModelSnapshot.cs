@@ -10205,6 +10205,90 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<string>("HuellaOriginalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Modelo")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<bool>("OcultaAlGestorCae")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Propuesta")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("PropuestaEnUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VersionPrompt")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("VersionReglas")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TipoDocumentoId", "PropuestaEnUtc")
+                        .HasDatabaseName("IX_ObservacionesSombra_TipoFecha");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ObservacionesSombra_Variante");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta"), false);
+
+                    b.ToTable("ObservacionesSombraInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ObservacionesSombra_Metodo", "\"VersionReglas\" COLLATE \"C\" ~ '^[!-~]+$'\nAND ((\"Modelo\" IS NULL AND \"VersionPrompt\" IS NULL AND \"Motivo\" <> 'PropuestaModelo')\n    OR (\"Modelo\" IS NOT NULL AND \"VersionPrompt\" IS NOT NULL AND \"Motivo\" = 'PropuestaModelo'\n        AND \"Modelo\" COLLATE \"C\" ~ '^[!-~]+$' AND \"VersionPrompt\" COLLATE \"C\" ~ '^[!-~]+$'))");
+
+                            t.HasCheckConstraint("CK_ObservacionesSombra_Original", "\"TenantOrigenId\" <> \"TenantId\" AND \"TenantOrigenId\" <> '00000000-0000-0000-0000-000000000000'\nAND \"DocumentoOrigenId\" <> '00000000-0000-0000-0000-000000000000'\nAND \"HuellaOriginalSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_ObservacionesSombra_Propuesta", "(\"Motivo\" = 'PropuestaModelo' AND \"Propuesta\" IN ('Abstenerse','Validar','Rechazar','Incompleto'))\nOR (\"Motivo\" = 'Coincidencia' AND \"Propuesta\" = 'Validar')\nOR (\"Propuesta\" = 'Abstenerse' AND \"Motivo\" IN\n    ('SinLectura','OtroOriginal','AnalisisPosterior','PerfilNoCompatible','FirmaInsuficiente',\n     'DatosSinConfirmar','FechaNoCoincidente','FueraDeVigencia','PeriodoNoCoincidente','CriteriosPendientes'))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16636,6 +16720,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TipoDocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound", b =>
                 {
                     b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
                         .WithMany()
