@@ -31,7 +31,7 @@ public class ParserCorrienteAeat : ParserDocumentoOficialBase
     protected override CampoAncla AnclaCif => new(RegexCifComun, Obligatorio: true);
 
     protected override CampoAncla AnclaFechaEmision => new(
-        new Regex(@"(?:a\s+(?<valor>\d{1,2}\s+de\s+\p{L}+\s+de\s+\d{4}))|(?:fecha\s*[:\.]?\s*(?<valor>\d{1,2}[/\-]\d{1,2}[/\-]\d{4}))",
+        new Regex(@"(?:a\s+(?<valor>\d{1,2}\s+de\s+\p{L}+\s+de\s+\d{4})|fecha\s*[:\.]?\s*(?<valor>\d{1,2}[/\-]\d{1,2}[/\-]\d{4}))(?!\d)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled),
         Obligatorio: true);
 
