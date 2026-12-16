@@ -677,6 +677,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // Públicas por su forma (SECURITY DEFINER, contexto firmado), pero aún sin EXECUTE para ningún rol de aplicación.
         var publicasSinGrantTodavia = new Dictionary<string, string>
         {
+            ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
             // IN-43b: puesto, Actividades y riesgos del perfil de los Trabajadores del contrato, con la condición de X-1. El
             // Tenant lector y el usuario salen del contexto firmado; el contrato no los elige. Su lector C#
             // (LectorPerfilesInboundEnBase, ExigirFueraDeTransaccion) existe desde la PR 2a, pero sin consumidor: el GRANT a

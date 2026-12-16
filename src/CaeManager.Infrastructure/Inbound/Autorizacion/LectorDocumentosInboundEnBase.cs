@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Persistence;
@@ -88,6 +89,26 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
             : null;
     }
 
+    public async Task<(ArchivoInboundDto Archivo, LecturaOficialSombra? Lectura)?> AperturaSombraAsync(
+        Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default)
+    {
+        ExigirFueraDeTransaccion();
+        var fila = await dbContext.Database.SqlQuery<FilaSombra>($"SELECT * FROM public.app_inbound_apertura_sombra({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);
+        if (fila.SingleOrDefault() is not { } a)
+            return null;
+
+        var archivo = new ArchivoInboundDto(a.DocumentoId, a.TenantPropietarioId, a.ArchivoUrl, a.SoloConclusionAptitud);
+        LecturaOficialSombra? lectura = null;
+        if (a.Huella is { } huella && a.AnalizadaEnUtc is { } fecha
+            && Enum.TryParse<PerfilDocumentoOficial>(a.Perfil, out var perfil) && perfil.ToString() == a.Perfil
+            && Enum.TryParse<NivelConfianzaDocumental>(a.Confianza, out var confianza) && Enum.IsDefined(confianza)
+            && confianza.ToString() == a.Confianza
+            && Enum.TryParse<ResultadoCotejoDocumentoOficial>(a.Cotejo, out var cotejo) && Enum.IsDefined(cotejo)
+            && cotejo.ToString() == a.Cotejo)
+            lectura = new(a.TenantPropietarioId, a.DocumentoId, huella, perfil, fecha, confianza, cotejo, a.Emision, a.Periodo);
+        return (archivo, lectura);
+    }
+
     // La traza de AccesosLecturaInbound la inserta la propia función en la sentencia que da la lectura. Dentro de una
     // transacción del llamante, su rollback la borraría y quedaría una lectura sin registro: se rechaza antes de llamar,
     // tanto la transacción de EF como una ambiental (System.Transactions), en la que Npgsql se alista solo.
@@ -130,7 +151,18 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         public DateTime SubidoUtc { get; init; }
     }
 
-    private sealed class FilaArchivo
+    private sealed class FilaSombra : FilaArchivo
+    {
+        public string? Huella { get; init; }
+        public string? Perfil { get; init; }
+        public DateTime? AnalizadaEnUtc { get; init; }
+        public string? Confianza { get; init; }
+        public string? Cotejo { get; init; }
+        public DateOnly? Emision { get; init; }
+        public string? Periodo { get; init; }
+    }
+
+    private class FilaArchivo
     {
         public Guid DocumentoId { get; init; }
         public Guid TenantPropietarioId { get; init; }
