@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -30,6 +31,42 @@ public sealed record LecturaOficialSombra(
 /// <summary>El cotejo es determinista y ciego. No emite veredictos, autorizaciones ni rechazos.</summary>
 public static class CotejoOficialSombraInbound
 {
+    // Tras la apertura autorizada y dentro de la serialización del original. El perfil del Tenant TEC
+    // nunca elige un tipo en el Tenant TCE ni se toma la huella de la propia lectura como prueba del PDF.
+    internal static ObservacionSombraInbound? Preparar(
+        Guid tenantTceId, Guid contratoId, Guid tenantTecId, DocumentoInboundDto listado, ArchivoInboundDto archivo,
+        FechasDocumentoOriginalBloqueado bloqueado, ReadOnlySpan<byte> contenido, CatalogoValidacionInbound catalogo,
+        ExigenciasDelCentro exigencias, string? paisEmpresaContratista, LecturaOficialSombra? lectura,
+        DateTime ahoraUtc, DateOnly? periodoExigido = null)
+    {
+        if (listado.TrabajadorId is not null || listado.SoloConclusionAptitud || listado.SubidoPorQuienLee
+            || listado.SubidoUtc.Kind != DateTimeKind.Utc || listado.SubidoUtc == default || listado.SubidoUtc > ahoraUtc
+            || lectura?.AnalizadaEnUtc < listado.SubidoUtc
+            || archivo.DocumentoId != listado.DocumentoId || archivo.SoloConclusionAptitud || contenido.IsEmpty
+            || !OriginalesInbound.EsDelTenantDelContrato(archivo, tenantTecId)
+            || !bloqueado.ArchivoCoincide || !bloqueado.CoincidenCon(listado)
+            || catalogo.Resolver(listado) is not { SoloConclusionAptitud: false } tipo
+            || exigencias.Tipo(tipo.Id) is not { } vigente
+            || !string.Equals(vigente.Nombre.Trim(), listado.TipoDocumentoNombre.Trim(), StringComparison.OrdinalIgnoreCase)
+            || vigente.PerfilDocumentoOficial == PerfilDocumentoOficial.Ninguno)
+            return null;
+
+        var original = new VeredictoInbound.Objeto(contratoId, tenantTecId, listado.DocumentoId,
+            Convert.ToHexStringLower(SHA256.HashData(contenido)), tipo.Id, bloqueado.FechaEmision, bloqueado.FechaVencimiento);
+        var resultado = ParaEmpresa(tenantTceId, original, exigencias, paisEmpresaContratista,
+            lectura, ahoraUtc, periodoExigido);
+        if (resultado is not { } fila)
+            return null;
+
+        var motivo = fila.Motivo;
+        if (motivo == MotivoCotejoSombra.Coincidencia && (listado.EstadoVigencia, listado.FechaVencimiento)
+            is not ((EstadoVigenciaDocumento.NoCaduca, null) or (EstadoVigenciaDocumento.VenceEnFecha, not null)))
+            motivo = MotivoCotejoSombra.CriteriosPendientes;
+        return ObservacionSombraInbound.Crear(original, fila.Observacion.Metodo,
+            motivo == MotivoCotejoSombra.Coincidencia ? PropuestaValidacionInbound.Validar : PropuestaValidacionInbound.Abstenerse,
+            motivo, ocultaAlGestorCae: true);
+    }
+
     internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo)? ParaEmpresa(
         Guid tenantTceId, VeredictoInbound.Objeto original, ExigenciasDelCentro exigencias, string? paisEmpresaContratista,
         LecturaOficialSombra? lectura, DateTime ahoraUtc, DateOnly? periodoExigido = null)
@@ -111,7 +148,13 @@ public static class CotejoOficialSombraInbound
         var motivo = Evaluar();
         var propuesta = motivo == MotivoCotejoSombra.Coincidencia
             ? PropuestaValidacionInbound.Validar : PropuestaValidacionInbound.Abstenerse;
-        return (new(tenantTceId, original, new($"oficial-1/{perfilExigido}/{versionCriterios}"),
+        // El sello de órgano no identifica por sí solo al emisor. Medimos esa hipótesis experimental
+        // a ciegas y separada de cualquier contraste real del código con el organismo.
+        var metodo = lectura?.Confianza == NivelConfianzaDocumental.VerificadoOficialmente
+            ? "emisor-confirmado-2" : "experimental-sello-2";
+        var mes = perfilExigido is PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc
+            ? periodoExigido?.ToString("yyyy-MM", CultureInfo.InvariantCulture) ?? "sin-mes" : "na";
+        return (new(tenantTceId, original, new($"{metodo}/{perfilExigido}/{mes}/{versionCriterios}"),
             ahoraUtc, propuesta, OcultaAlGestorCae: true), motivo);
 
         MotivoCotejoSombra Evaluar()
