@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 
@@ -39,4 +40,8 @@ public record RequisitoPlantillaDto(
     TiposContratacion TiposContratacion,
     IReadOnlyList<string> Equivalencias,
     AmbitoDocumentoRequisito AmbitoDocumento,
-    bool Activo);
+    bool Activo)
+{
+    public int? MesesAtrasLiquidacionSombra { get; init; }
+    public PerfilDocumentoOficial? PerfilLiquidacionSombra { get; init; }
+}

@@ -26,6 +26,9 @@ public sealed record AtributosRequisito(
 
     public const int VigenciaMaximaMeses = 120;
 
+    /// <summary>Omitir conserva el desfase al editar. Un cambio con valor nulo lo retira expresamente.</summary>
+    public CambioPeriodoLiquidacionSombra? PeriodoLiquidacionSombra { get; init; }
+
     public const int MaximoEquivalencias = 10;
 
     public const int LongitudMaximaEquivalencia = 200;
@@ -48,3 +51,6 @@ public sealed record AtributosRequisito(
     /// <summary>Referencia opcional de la base normativa (un enlace o un identificador oficial); exige la cita.</summary>
     public string? ReferenciaNormativa { get; init; }
 }
+
+/// <summary>Mes natural de liquidación exigido por el Tenant TCE respecto al día de la revisión. Cero indica el mes en curso.</summary>
+public sealed record CambioPeriodoLiquidacionSombra(PerfilDocumentoOficial Perfil, int? MesesAtras);

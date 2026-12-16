@@ -22,12 +22,20 @@ public class RecargaPlantillaRequisitosBajoRuntimeTests(DosTenantsTceFixture dat
         var destino = await datos.CrearCentroAsync(datos.X, "B10380228", "Planta de destino");
         var plantilla = PlantillaRequisitos.ParaCentro(origen);
         var tipo = new TipoDocumento("Formación para la copia", null, false, 0, AmbitoAplicacion.Trabajador);
+        var liquidacion = new TipoDocumento("Liquidación mensual", null, false, 0, AmbitoAplicacion.Empresa);
+        liquidacion.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rlc);
+        plantilla.AnadirRequisito(liquidacion, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.Fija, 3, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        {
+            PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rlc, 1)
+        });
         var inicial = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
             ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, "Revisar", DestinatarioRequisito.Todos,
             TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
         await using (var alta = datos.Runtime(datos.X))
         {
-            alta.TiposDocumento.Add(tipo);
+            alta.TiposDocumento.AddRange(tipo, liquidacion);
             alta.PlantillasRequisitos.Add(plantilla);
             await alta.SaveChangesAsync();
         }
@@ -43,7 +51,12 @@ public class RecargaPlantillaRequisitosBajoRuntimeTests(DosTenantsTceFixture dat
         resultado.EsExitoso.Should().BeTrue();
 
         await using var lectura = datos.Runtime(datos.X);
-        var copia = await lectura.RequisitosPlantilla.SingleAsync(r => r.PlantillaId == resultado.Valor);
+        var copiados = await lectura.RequisitosPlantilla.Where(r => r.PlantillaId == resultado.Valor).ToListAsync();
+        copiados.Should().HaveCount(2);
+        copiados.Single(r => r.TipoDocumentoId == liquidacion.Id).MesesAtrasLiquidacionSombra.Should().Be(1);
+        copiados.Single(r => r.TipoDocumentoId == liquidacion.Id).PerfilLiquidacionSombra.Should().Be(PerfilDocumentoOficial.Rlc);
+        var copia = copiados.Single(r => r.TipoDocumentoId == tipo.Id);
+        copia.MesesAtrasLiquidacionSombra.Should().BeNull();
         copia.Id.Should().NotBe(inicial.Id);
         copia.TipoDocumentoId.Should().Be(tipo.Id);
         copia.Criterio.Should().Be("Revisar");
