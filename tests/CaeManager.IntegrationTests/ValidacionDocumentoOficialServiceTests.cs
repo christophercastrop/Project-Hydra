@@ -102,14 +102,15 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         ]);
 
     [Fact]
-    public async Task Auto_valida_cuando_la_firma_es_valida_y_los_datos_cotejan()
+    public async Task Vincula_el_original_y_exige_revision_aunque_la_firma_sea_valida_y_los_datos_cotejen()
     {
         var documento = await CrearDocumentoAsync();
         var servicio = CrearServicio(Result.Exito(FirmaSelloDeOrgano()));
 
         await servicio.ProcesarDocumentoAsync(documento.Id);
 
-        var verificacion = await _dbContext.VerificacionesDocumentoOficial.SingleAsync(v => v.DocumentoId == documento.Id);
+        var verificacion = await _dbContext.VerificacionesDocumentoOficial.AsNoTracking().SingleAsync(v => v.DocumentoId == documento.Id);
+        verificacion.HuellaOriginalSha256.Should().Be("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
         verificacion.Decision.Should().Be(DecisionValidacionOficial.RevisionRequerida);
         verificacion.ResultadoCotejo.Should().Be(ResultadoCotejoDocumentoOficial.Coincide);
         verificacion.CodigoVerificacion.Should().Be("ABC123DEF456GHI7");
@@ -346,11 +347,16 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
             .ProcesarDocumentoAsync(documento.Id);
 
         // Renovación: el archivo nuevo sí viene firmado y coteja.
-        await CrearServicio(Result.Exito(FirmaSelloDeOrgano())).ProcesarDocumentoAsync(documento.Id);
+        var anterior = await _dbContext.VerificacionesDocumentoOficial.AsNoTracking().SingleAsync(v => v.DocumentoId == documento.Id);
+        anterior.HuellaOriginalSha256.Should().NotBeNull();
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), almacenamiento: new AlmacenamientoFalso([4, 5, 6]))
+            .ProcesarDocumentoAsync(documento.Id);
 
-        var verificaciones = await _dbContext.VerificacionesDocumentoOficial
+        var verificaciones = await _dbContext.VerificacionesDocumentoOficial.AsNoTracking()
             .Where(v => v.DocumentoId == documento.Id).ToListAsync();
         verificaciones.Should().ContainSingle().Which.Decision.Should().Be(DecisionValidacionOficial.RevisionRequerida);
+        verificaciones.Single().HuellaOriginalSha256.Should().NotBe(anterior.HuellaOriginalSha256)
+            .And.Be("787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472");
     }
 
     [Fact]
@@ -511,7 +517,7 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         public Result<IReadOnlyList<string>> ExtraerTextoPorPagina(byte[] contenidoPdf) => resultado;
     }
 
-    private sealed class AlmacenamientoFalso : IFileStorageService
+    private sealed class AlmacenamientoFalso(byte[]? original = null) : IFileStorageService
     {
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -519,7 +525,7 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
             Task.FromResult("falso.pdf");
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+            Task.FromResult<Stream>(new MemoryStream(original ?? [1, 2, 3]));
     }
 
     /// <summary>Mismo comportamiento que DiskFileStorageService.AbrirAsync cuando el archivo no existe.</summary>

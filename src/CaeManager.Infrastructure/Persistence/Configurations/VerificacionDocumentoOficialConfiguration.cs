@@ -10,6 +10,7 @@ public class VerificacionDocumentoOficialConfiguration : IEntityTypeConfiguratio
     {
         builder.ToTable("VerificacionesDocumentoOficial");
         builder.HasKey(v => v.Id);
+        builder.Property(v => v.HuellaOriginalSha256).HasMaxLength(64);
 
         builder.Property(v => v.Perfil).IsRequired().HasConversion<string>();
         builder.Property(v => v.NivelConfianza).IsRequired().HasConversion<string>();

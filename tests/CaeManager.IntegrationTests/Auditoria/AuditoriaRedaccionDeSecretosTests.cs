@@ -272,7 +272,7 @@ public class AuditoriaRedaccionDeSecretosTests : IAsyncLifetime
             contexto.AddRange(tipo, empresa, documento, conexion);
             contexto.Add(new VerificacionDocumentoOficial(documento.Id, PerfilDocumentoOficial.CorrienteTgss,
                 NivelConfianzaDocumental.FirmaValidaSinRevocacion, codigo, null, null, null, null,
-                ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.AutoValidado, ""));
+                ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.AutoValidado, "", [1, 2, 3]));
             contexto.Add(new EventoWebhook(conexion.Id, payload));
             await contexto.SaveChangesAsync();
         }
@@ -280,6 +280,8 @@ public class AuditoriaRedaccionDeSecretosTests : IAsyncLifetime
         var verificacion = await ObtenerRegistroAsync(nameof(VerificacionDocumentoOficial));
         var evento = await ObtenerRegistroAsync(nameof(EventoWebhook));
         verificacion.DatosDespues.Should().NotContain(codigo).And.Contain("\"CodigoVerificacion\":\"***\"");
+        verificacion.DatosDespues.Should().NotContain("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81")
+            .And.Contain("\"HuellaOriginalSha256\":\"***\"");
         evento.DatosDespues.Should().NotContain(payload).And.Contain("\"PayloadCrudo\":\"***\"");
     }
 

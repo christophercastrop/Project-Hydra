@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Documentos;
@@ -24,6 +25,9 @@ public class VerificacionDocumentoOficial : EntidadConTenant
     public const int LongitudMaximaMotivos = 1000;
 
     public Guid DocumentoId { get; private set; }
+    /// <summary>Nula para análisis históricos. Nunca se reconstruye desde el archivo actual.</summary>
+    public string? HuellaOriginalSha256 { get; private set; }
+
     public PerfilDocumentoOficial Perfil { get; private set; }
     public NivelConfianzaDocumental NivelConfianza { get; private set; }
 
@@ -65,7 +69,8 @@ public class VerificacionDocumentoOficial : EntidadConTenant
         string? periodoDetectado,
         ResultadoCotejoDocumentoOficial resultadoCotejo,
         DecisionValidacionOficial decision,
-        string motivos)
+        string motivos,
+        byte[]? original = null)
     {
         if (documentoId == Guid.Empty)
             throw new ArgumentException("La verificación debe estar ligada a un documento.", nameof(documentoId));
@@ -75,6 +80,7 @@ public class VerificacionDocumentoOficial : EntidadConTenant
             throw new ArgumentException("Una decisión distinta de auto-validado debe explicar sus motivos.", nameof(motivos));
 
         DocumentoId = documentoId;
+        HuellaOriginalSha256 = original is null ? null : Convert.ToHexStringLower(SHA256.HashData(original));
         Perfil = perfil;
         NivelConfianza = nivelConfianza;
         CodigoVerificacion = Truncar(codigoVerificacion, LongitudMaximaCodigoVerificacion);

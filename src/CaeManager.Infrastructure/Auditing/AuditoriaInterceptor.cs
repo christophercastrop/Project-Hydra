@@ -199,7 +199,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         [typeof(ClaveApi)] = [nameof(ClaveApi.HashClave)],
         [typeof(ClaveIntegracionTenant)] = [nameof(ClaveIntegracionTenant.HashClave)],
         [typeof(ConexionIntegracion)] = [nameof(ConexionIntegracion.UltimoError)],
-        [typeof(VerificacionDocumentoOficial)] = [nameof(VerificacionDocumentoOficial.CodigoVerificacion)],
+        [typeof(VerificacionDocumentoOficial)] =
+            [nameof(VerificacionDocumentoOficial.CodigoVerificacion), nameof(VerificacionDocumentoOficial.HuellaOriginalSha256)],
         [typeof(EventoWebhook)] = [nameof(EventoWebhook.PayloadCrudo)],
         [typeof(DocumentoGenerado)] = [nameof(DocumentoGenerado.CodigoSeguroVerificacion), nameof(DocumentoGenerado.DatosUtilizadosJson)],
         [typeof(LoteGeneracionDocumento)] = [nameof(LoteGeneracionDocumento.ContextoJson)],
