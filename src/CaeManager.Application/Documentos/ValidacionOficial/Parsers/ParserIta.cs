@@ -22,7 +22,7 @@ public class ParserIta : ParserDocumentoOficialBase
     protected override CampoAncla AnclaCif => new(RegexCifComun, Obligatorio: true);
 
     protected override CampoAncla AnclaFechaEmision => new(
-        new Regex(@"Trabajadores\s+en\s+Alta\s+a\s+fecha\s*[:\.]?\s*(?<valor>\d{1,2}[/\-\s]\d{1,2}[/\-\s]\d{4})",
+        new Regex(@"Trabajadores\s+en\s+Alta\s+a\s+fecha\s*[:\.]?\s*(?<valor>\d{1,2}[/\-\s]\d{1,2}[/\-\s]\d{4})(?!\d)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled),
         Obligatorio: true);
 
