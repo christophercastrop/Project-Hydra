@@ -71,7 +71,70 @@ public class PlantillaRequisitosHandlersTests
     private static AlcanceDatosServiceFalso Portal() => new(tieneAccesoTotal: false, ladoDeGestion: false, centroIdsParaGestion: []);
 
     private CrearPlantillaRequisitosCommandHandler Crear(IAlcanceDatosService alcance) =>
-        new(_plantillas, _catalogo, _centros, _empresas, alcance, _unitOfWork, new AutorizacionInboundQuePermite());
+        new(_plantillas, _catalogo, _centros, _empresas, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), _tipos);
+
+    private CrearPlantillaRequisitosCommand Copiar(PlantillaRequisitos origen) =>
+        new(TipoPlantillaRequisitos.DeCentro, _centro.Id) { CopiarRequisitosDe = new(origen.Id, origen.Version) };
+
+    [Fact]
+    public async Task Copiar_crea_requisitos_activos_independientes_con_los_criterios_del_origen()
+    {
+        var origen = PlantillaDe(PlantillaRequisitos.ParaCentro(_centroAjeno.Id));
+        var original = origen.AnadirRequisito(TipoGuardado(), null,
+            Basicos with { Criterio = "Comprobar el periodo", Equivalencias = ["Alternativa"] });
+        origen.RetirarRequisito(origen.AnadirRequisito(TipoGuardado(), null, Basicos).Id);
+        var version = origen.Version;
+
+        var resultado = await Crear(Total()).Handle(Copiar(origen), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+        var destino = _plantillas.Plantillas.Single(p => p.Id == resultado.Valor);
+        var copia = destino.Requisitos.Should().ContainSingle().Which;
+        copia.Id.Should().NotBe(original.Id);
+        copia.PlantillaId.Should().Be(destino.Id);
+        copia.TipoDocumentoId.Should().Be(original.TipoDocumentoId);
+        copia.Criterio.Should().Be(original.Criterio);
+        copia.BloqueaAcceso.Should().BeTrue();
+        copia.Equivalencias.Should().Equal("Alternativa");
+        destino.RetirarRequisito(copia.Id);
+        original.Activo.Should().BeTrue();
+        origen.Version.Should().Be(version);
+    }
+
+    [Theory]
+    [InlineData("sin cartera")]
+    [InlineData("retirada")]
+    [InlineData("otra capa")]
+    [InlineData("versión obsoleta")]
+    [InlineData("sin versión")]
+    [InlineData("tipo archivado")]
+    public async Task Una_copia_invalida_no_registra_ni_una_plantilla_parcial(string caso)
+    {
+        var origen = PlantillaDe(caso == "otra capa"
+            ? PlantillaRequisitos.ParaActividad(_actividad)
+            : PlantillaRequisitos.ParaCentro(_centroAjeno.Id));
+        origen.AnadirRequisito(TipoGuardado(), null, Basicos);
+        var tipo = TipoGuardado();
+        origen.AnadirRequisito(tipo, null, Basicos);
+        var solicitud = Copiar(origen);
+        switch (caso)
+        {
+            case "sin versión":
+                solicitud = solicitud with { CopiarRequisitosDe = new(origen.Id, Guid.Empty) };
+                new CrearPlantillaRequisitosCommandValidator().Validate(solicitud).IsValid.Should().BeFalse();
+                break;
+            case "versión obsoleta": origen.AnadirRequisito(TipoGuardado(), null, Basicos); break;
+            case "retirada": origen.Retirar(); break;
+            case "tipo archivado": tipo.Archivar(null); break;
+        }
+
+        var resultado = await Crear(caso == "sin cartera" ? Acotado() : Total()).Handle(solicitud, default);
+
+        resultado.EsExitoso.Should().BeFalse();
+        _plantillas.Plantillas.Should().ContainSingle().Which.Should().BeSameAs(origen);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
 
     private AnadirRequisitoAPlantillaCommandHandler Anadir(IAlcanceDatosService alcance) =>
         new(_plantillas, _tipos, _catalogo, alcance, _unitOfWork, new AutorizacionInboundQuePermite());
