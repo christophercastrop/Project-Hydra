@@ -817,6 +817,15 @@ public static class InfrastructureServiceCollectionExtensions
         // Encargo pleno (2026-10-15): si el Tenant propietario tiene Administrador propio que pueda actuar.
         services.AddScoped<CaeManager.Application.Tenants.ITenantConAdministradorPropio, TenantConAdministradorPropioEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorDocumentosInbound, LectorDocumentosInboundEnBase>();
+        var tenantsSombra = configuration.GetSection("Inbound:Validacion:TenantsSombra").GetChildren()
+            .Select(c => Guid.TryParse(c.Value, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty).ToHashSet();
+        if (tenantsSombra.Count > 0 && bool.TryParse(configuration["Inbound:Validacion:Habilitado"], out var habilitado) && habilitado)
+        {
+            services.AddSingleton(new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TenantsSombraInbound(tenantsSombra));
+            services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IRegistroSombraInbound, RegistroSombraInbound>();
+            services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.CapturaSombraInbound>();
+        }
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ISerializacionFechasDocumentoOriginal,
             SerializacionFechasDocumentoOriginal>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IProteccionLoteInbound,

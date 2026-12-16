@@ -175,6 +175,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
     [
         // La construyen ComprobarCredencialQueryHandler, RegistrarEntradaCommandHandler y RegistrarSalidaCommandHandler.
         "AccesoFisico.Comprobar.ComprobadorCredencialEnCentro",
+        // La apertura individual vuelve a comprobar ambas capacidades al bloquear el Documento original.
+        "ContratosAcceso.EvidenciasInbound.CapturaSombraInbound",
     ];
 
     private static IEnumerable<Type> ClasesConPuerta() =>

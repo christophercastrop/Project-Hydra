@@ -610,6 +610,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
+            ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
+            ["app_inbound_registrar_sombra"] = "p_contrato uuid, p_documento uuid, p_archivo text, p_origen uuid, p_tipo uuid, p_huella text, p_emision date, p_vencimiento date, p_reglas text, p_motivo text",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
             // Lectura inversa X-2 (P0b): los veredictos, con la asignación Confirmada y el Trabajador vivo
@@ -677,7 +679,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // Públicas por su forma (SECURITY DEFINER, contexto firmado), pero aún sin EXECUTE para ningún rol de aplicación.
         var publicasSinGrantTodavia = new Dictionary<string, string>
         {
-            ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
             // IN-43b: puesto, Actividades y riesgos del perfil de los Trabajadores del contrato, con la condición de X-1. El
             // Tenant lector y el usuario salen del contexto firmado; el contrato no los elige. Su lector C#
             // (LectorPerfilesInboundEnBase, ExigirFueraDeTransaccion) existe desde la PR 2a, pero sin consumidor: el GRANT a

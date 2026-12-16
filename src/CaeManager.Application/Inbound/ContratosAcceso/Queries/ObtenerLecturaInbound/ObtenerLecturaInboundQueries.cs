@@ -92,7 +92,7 @@ public class ObtenerArchivoInboundQueryHandler(
     internal static async Task<ContenidoArchivoInboundDto?> AbrirTrasLaCapacidadAsync(
         Guid contratoAccesoId, Guid documentoId, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
         ICurrentUserService currentUser, ILectorDocumentosInbound lector, IAlmacenOriginalesInbound almacenOriginales,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, CapturaSombraInbound? sombra = null)
     {
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(contratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken))
             return null;
@@ -106,19 +106,33 @@ public class ObtenerArchivoInboundQueryHandler(
 
         // La referencia sale de la función de la base, que ya comprobó la autorización y dejó la traza de la apertura; aun
         // así tiene que ser de la carpeta del Tenant del contrato, y no sale de aquí: solo el contenido y su tipo MIME.
-        var archivo = await lector.ArchivoAutorizadoAsync(contratoAccesoId, documentoId, cancellationToken);
-        if (archivo is null || !OriginalesInbound.EsDelTenantDelContrato(archivo, tenantPropietario))
+        var usuario = sombra is null ? null : await sombra.UsuarioAutorizadoAsync(contratoAccesoId, cancellationToken);
+        var apertura = usuario is null ? null : await lector.AperturaSombraAsync(contratoAccesoId, documentoId, cancellationToken);
+        var archivo = usuario is null
+            ? await lector.ArchivoAutorizadoAsync(contratoAccesoId, documentoId, cancellationToken)
+            : apertura?.Archivo;
+        if (archivo is null || archivo.DocumentoId != documentoId || !OriginalesInbound.EsDelTenantDelContrato(archivo, tenantPropietario))
             return null;
 
+        byte[] contenido;
         try
         {
-            var contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
-            return new ContenidoArchivoInboundDto(contenido, OriginalesInbound.TipoMime(archivo.ArchivoUrl!));
+            contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
         }
         catch (FileNotFoundException)
         {
             return null;
         }
+        if (usuario is { } id)
+        {
+            var resultado = await sombra!.RegistrarAsync(id, contratoAccesoId, archivo, apertura?.Lectura, contenido, cancellationToken);
+            if (resultado == ResultadoAperturaSombra.Reabrir)
+                return await AbrirTrasLaCapacidadAsync(contratoAccesoId, documentoId, contratosContext, alcanceDatos,
+                    currentUser, lector, almacenOriginales, cancellationToken);
+            if (resultado != ResultadoAperturaSombra.Entregar)
+                return null;
+        }
+        return new ContenidoArchivoInboundDto(contenido, OriginalesInbound.TipoMime(archivo.ArchivoUrl!));
     }
 }
 
@@ -140,7 +154,7 @@ public record ObtenerArchivoParaValidarInboundQuery(Guid ContratoAccesoId, Guid 
 public class ObtenerArchivoParaValidarInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUser,
     ILectorDocumentosInbound lector, IAlmacenOriginalesInbound almacenOriginales, IAutorizacionInbound autorizacionInbound,
-    IProteccionLoteInbound? proteccion = null)
+    IProteccionLoteInbound? proteccion = null, CapturaSombraInbound? sombra = null)
     : IRequestHandler<ObtenerArchivoParaValidarInboundQuery, ContenidoArchivoInboundDto?>
 {
     public async Task<ContenidoArchivoInboundDto?> Handle(ObtenerArchivoParaValidarInboundQuery request, CancellationToken cancellationToken)
@@ -152,7 +166,7 @@ public class ObtenerArchivoParaValidarInboundQueryHandler(
 
         var archivo = await ObtenerArchivoInboundQueryHandler.AbrirTrasLaCapacidadAsync(
             request.ContratoAccesoId, request.DocumentoId, contratosContext, alcanceDatos, currentUser, lector, almacenOriginales,
-            cancellationToken);
+            cancellationToken, request.ParaLote ? null : sombra);
         if (!request.ParaLote || archivo is null || proteccion is null
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuario)
             return archivo;

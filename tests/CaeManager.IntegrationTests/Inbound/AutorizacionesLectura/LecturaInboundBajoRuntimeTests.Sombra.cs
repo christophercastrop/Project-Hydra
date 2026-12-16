@@ -100,7 +100,7 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Apertura_sombra_no_admite_transaccion_ni_ejecucion_runtime_sin_consumidor()
+    public async Task Apertura_sombra_no_admite_transaccion_y_el_runtime_firmado_deja_traza()
     {
         await using var db = ContextoQueEjecuta(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(db);
@@ -111,8 +111,8 @@ public partial class LecturaInboundBajoRuntimeTests
             await abrir.Should().ThrowAsync<InvalidOperationException>();
 
         await using var runtime = Contexto(_lector.Id, _usuarioLector);
-        var sinPermiso = () => new LectorDocumentosInboundEnBase(runtime).AperturaSombraAsync(_vigente.Id, _deEmpresa);
-        (await sinPermiso.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
-        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty();
+        var firmado = await new LectorDocumentosInboundEnBase(runtime).AperturaSombraAsync(_vigente.Id, _deEmpresa);
+        firmado!.Value.Archivo.DocumentoId.Should().Be(_deEmpresa);
+        (await AccesosEnElTenantPropietarioAsync()).Should().ContainSingle();
     }
 }
