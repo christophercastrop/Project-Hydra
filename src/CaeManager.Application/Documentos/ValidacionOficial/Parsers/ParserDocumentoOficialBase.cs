@@ -115,7 +115,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         var faltantes = new List<string>();
 
         var codigo = ExtraerCampo(textoNormalizado, AnclaCodigoVerificacion, "código de verificación", faltantes);
-        var cif = ExtraerCampo(textoNormalizado, AnclaCif, "CIF", faltantes);
+        var cif = ExtraerCifUnico(textoNormalizado, AnclaCif, faltantes);
         var razonSocial = ExtraerCampo(textoNormalizado, AnclaRazonSocial, "razón social", faltantes);
         var fechaTexto = ExtraerCampo(textoNormalizado, AnclaFechaEmision, "fecha de emisión", faltantes);
         var periodoTexto = ExtraerCampo(textoNormalizado, AnclaPeriodo, "periodo de liquidación", faltantes);
@@ -163,8 +163,22 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         }
 
         return new DatosDocumentoOficialExtraidos(
-            NormalizarCodigo(codigo), NormalizarCif(cif), razonSocial, fecha, periodoNormalizado,
+            NormalizarCodigo(codigo), cif, razonSocial, fecha, periodoNormalizado,
             positivo, faltantes, multiplesLiquidaciones);
+    }
+
+    private static string? ExtraerCifUnico(string texto, CampoAncla? ancla, List<string> faltantes)
+    {
+        if (ancla is null) return null;
+        var identificadores = ancla.Patron.Matches(texto)
+            .Select(m => NormalizarCif(m.Groups["valor"].Value))
+            .Where(c => c is not null).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        if (identificadores.Length == 1) return identificadores[0];
+        if (identificadores.Length > 1)
+            faltantes.Add("hay varios identificadores fiscales y se debe comprobar a qué Empresa corresponde el documento");
+        else if (ancla.Obligatorio)
+            faltantes.Add("CIF");
+        return null;
     }
 
     private static string? ExtraerCampo(string texto, CampoAncla? ancla, string nombre, List<string> faltantes)

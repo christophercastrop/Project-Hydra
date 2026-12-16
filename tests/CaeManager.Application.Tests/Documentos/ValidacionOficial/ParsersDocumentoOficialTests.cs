@@ -93,6 +93,35 @@ public class ParsersDocumentoOficialTests
     }
 
     [Fact]
+    public void Dos_empresas_distintas_no_se_atribuyen_a_la_primera_encontrada()
+    {
+        var texto = PlantillaTgssPositiva + " Código de Empresario: 0B87654321";
+        var datos = new ParserCorrienteTgss().Extraer(texto);
+
+        datos.Cif.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("varios identificadores fiscales"));
+    }
+
+    [Fact]
+    public void La_repeticion_del_mismo_identificador_no_es_ambigua()
+    {
+        var datos = new ParserCorrienteTgss().Extraer(PlantillaTgssPositiva + " CIF: b12345678");
+        datos.Cif.Should().Be("B12345678");
+        datos.CamposObligatoriosFaltantes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("POSITIVOS")]
+    [InlineData("POSITIVO123")]
+    [InlineData("NEGATIVOpendiente")]
+    public void El_resultado_del_certificado_exige_la_palabra_completa(string valor)
+    {
+        var datos = new ParserCorrienteTgss().Extraer(PlantillaTgssPositiva.Replace("POSITIVO", valor));
+        datos.ResultadoPositivo.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("declaración de resultado"));
+    }
+
+    [Fact]
     public void Tgss_en_negativo_jamas_da_positivo()
     {
         var texto = PlantillaTgssPositiva.Replace(
@@ -122,6 +151,22 @@ public class ParsersDocumentoOficialTests
         var extraido = new ParserCorrienteTgss().Extraer(texto);
 
         extraido.FechaEmision.Should().Be(new DateOnly(2026, 8, 4));
+    }
+
+    [Fact]
+    public void Aeat_no_confunde_un_resultado_incrustado_en_un_codigo_con_una_declaracion()
+    {
+        var datos = new ParserCorrienteAeat().Extraer(
+            "NIF: A87654321 fecha: 15/07/2026 Código Seguro de Verificación: ABCDPOSITIVO1234");
+        datos.ResultadoPositivo.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("declaración de resultado"));
+    }
+
+    [Fact]
+    public void Aeat_la_declaracion_negativa_tiene_prioridad_sobre_la_frase_positiva()
+    {
+        var datos = new ParserCorrienteAeat().Extraer("La entidad no se encuentra al corriente de sus obligaciones tributarias.");
+        datos.ResultadoPositivo.Should().BeFalse();
     }
 
     [Fact]
