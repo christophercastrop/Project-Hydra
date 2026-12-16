@@ -780,6 +780,8 @@ public class ContratoAccesoAutorizacionTests
         (await handler.Handle(orden, default)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
         (await Cerrar(DespuesDelInicio, bandeja, new(ladoDeGestion: false)).Handle(orden, default))
             .Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+            (await Cerrar(DespuesDelInicio, bandeja).Handle(orden, default)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
         contrato.FechaCierreReal.Should().BeNull();
         bandeja.Registrados.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
