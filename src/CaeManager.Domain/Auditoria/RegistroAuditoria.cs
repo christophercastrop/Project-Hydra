@@ -78,11 +78,17 @@ public class RegistroAuditoria : EntidadConTenant
 
     /// <summary>
     /// Acciones de negocio del <b>contrato de acceso Inbound</b> (plan backend Inbound § 7, tarjeta 45): la ampliación de
-    /// su vigencia, su baja antes de empezar (D-21), su finalización y el cambio de sus condiciones (tipo, propia
+    /// su vigencia, su suspensión y reanudación, su baja antes de empezar (D-21), su finalización y el cambio de sus condiciones (tipo, propia
     /// actividad, nivel máximo de subcontrata y cupos con su motivo). Las escribe el interceptor a petición del contrato,
     /// vía <see cref="IAccionAuditoriaPropia"/>, con los valores de antes y de después como cualquier modificación.
     /// </summary>
     public const string AccionRenovado = "Renovado";
+
+    /// <inheritdoc cref="AccionRenovado"/>
+    public const string AccionSuspendido = "Suspendido";
+
+    /// <inheritdoc cref="AccionRenovado"/>
+    public const string AccionReanudado = "Reanudado";
 
     /// <inheritdoc cref="AccionRenovado"/>
     public const string AccionCancelado = "Cancelado";

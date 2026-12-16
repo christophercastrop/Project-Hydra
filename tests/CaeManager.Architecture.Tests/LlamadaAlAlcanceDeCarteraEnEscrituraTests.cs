@@ -230,6 +230,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.ActualizarContratoAccesoCommandHandler",
         "ContratosAcceso.AnadirParticipacionContratoAccesoCommandHandler",
         "ContratosAcceso.AnularParticipacionContratoAccesoCommandHandler",
+        "ContratosAcceso.CambiarSuspensionContratoAccesoCommandHandler",
         "ContratosAcceso.CancelarContratoAccesoCommandHandler",
         "ContratosAcceso.CerrarContratoAccesoCommandHandler",
         "ContratosAcceso.CrearContratoAccesoCommandHandler",

@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrat
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
@@ -42,10 +43,53 @@ public class VersionVistaComandosContratoTests
 {
     private static readonly DateOnly Inicio = new(2026, 3, 1);
 
+    [Fact]
+    public async Task SuspensionContrato_exige_cartera_centro_version_y_transicion_explicita()
+    {
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio, null, null);
+        var repositorio = new ContratoAccesoRepositorioFalso();
+        repositorio.Agregar(contrato);
+        var consultas = new ContratosAccesoQueryContextFalso();
+        consultas.ListaContratos.Add(contrato);
+        var unidad = new UnitOfWorkFalso();
+        var suspender = new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version);
+        var reanudar = suspender with { Accion = AccionSuspensionContrato.Reanudar };
+        var invalida = suspender with { Accion = default };
+        new CambiarSuspensionContratoAccesoCommandValidator().Validate(invalida).IsValid.Should().BeFalse();
+        (await Ejecutar(invalida)).EsExitoso.Should().BeFalse();
+        (await Ejecutar(reanudar)).EsExitoso.Should().BeFalse();
+        (await Ejecutar(suspender, new(ladoDeGestion: false))).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        (await Ejecutar(suspender, new(false, [], centroIdsVisibles: [contrato.CentroId]))).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        (await Ejecutar(suspender, new(false, [contrato.ClienteEmpresarialId], centroIdsVisibles: []))).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        (await Ejecutar(suspender with { Version = Guid.NewGuid() })).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        unidad.VecesGuardado.Should().Be(0);
+        (await Ejecutar(suspender)).EsExitoso.Should().BeTrue();
+        contrato.VigenteEn(Inicio).Should().BeFalse();
+        (await Ejecutar(suspender)).EsExitoso.Should().BeFalse();
+        consultas.CentrosDeBaja.Add(contrato.CentroId);
+        (await Ejecutar(reanudar)).Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        unidad.VecesGuardado.Should().Be(1);
+        consultas.CentrosDeBaja.Clear();
+        (await Ejecutar(reanudar)).EsExitoso.Should().BeTrue();
+        contrato.VigenteEn(Inicio).Should().BeTrue();
+        (await Ejecutar(suspender)).EsExitoso.Should().BeTrue();
+        contrato.Finalizar(Inicio, Inicio);
+        (await Ejecutar(reanudar)).EsExitoso.Should().BeFalse();
+        contrato.VigenteEn(Inicio).Should().BeFalse();
+        unidad.VecesGuardado.Should().Be(3);
+
+        Task<Result> Ejecutar(CambiarSuspensionContratoAccesoCommand orden, AlcanceDatosServiceFalso? cartera = null) =>
+            new CambiarSuspensionContratoAccesoCommandHandler(repositorio, consultas, cartera ?? new(), unidad,
+                new CurrentUserServiceFalso(Guid.NewGuid()), new AutorizacionInboundQuePermite(), new InvalidadorAlcanceInerte(),
+                new TransaccionDeComandoFalsa())
+                .Handle(orden, default);
+    }
+
     public static TheoryData<Type> Comandos => new()
     {
         typeof(ActualizarContratoAccesoCommand),
         typeof(RenovarContratoAccesoCommand),
+        typeof(CambiarSuspensionContratoAccesoCommand),
         typeof(FijarCondicionesContratoAccesoCommand),
         typeof(CancelarContratoAccesoCommand),
         typeof(EliminarContratoAccesoCommand),
@@ -152,6 +196,7 @@ public class VersionVistaComandosContratoTests
         {
             nameof(ActualizarContratoAccesoCommand) => new ActualizarContratoAccesoCommand(contrato.Id, hoy.AddDays(40), CambioNotasContrato.Fijar("Cambiada"), Guid.Empty),
             nameof(RenovarContratoAccesoCommand) => new RenovarContratoAccesoCommand(contrato.Id, hoy.AddDays(40), Guid.Empty),
+            nameof(CambiarSuspensionContratoAccesoCommand) => new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Suspender, Guid.Empty),
             nameof(FijarCondicionesContratoAccesoCommand) => new FijarCondicionesContratoAccesoCommand(contrato.Id, new(Tipo: TipoContratoAcceso.Obra), Guid.Empty),
             nameof(CancelarContratoAccesoCommand) => new CancelarContratoAccesoCommand(contrato.Id, Guid.Empty),
             nameof(EliminarContratoAccesoCommand) => new EliminarContratoAccesoCommand(contrato.Id, Guid.Empty),
@@ -198,7 +243,8 @@ public class VersionVistaComandosContratoTests
         servicios.RemoveAll<TimeProvider>();
         servicios.RemoveAll<IAutorizacionInbound>();
         servicios.AddSingleton<IContratoAccesoRepository>(repositorio);
-        servicios.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [contrato.ClienteEmpresarialId]));
+        servicios.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [contrato.ClienteEmpresarialId], centroIdsVisibles: [contrato.CentroId]));
         servicios.AddSingleton<IUnitOfWork>(unitOfWork);
         servicios.AddSingleton<IPoliticaNotaInterna>(new PoliticaNotaInternaFalsa(true));
         servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComandoFalsa());
