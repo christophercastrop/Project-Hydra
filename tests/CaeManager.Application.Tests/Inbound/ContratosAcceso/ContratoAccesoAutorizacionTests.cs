@@ -110,6 +110,34 @@ public class ContratoAccesoAutorizacionTests
 
     // ── Alta ─────────────────────────────────────────────────────────────────────────
 
+    [Fact]
+    public async Task Preparar_desde_otra_ficha_solo_reutiliza_el_Centro_y_las_condiciones_estructuradas()
+    {
+        var anterior = ContratoAcceso.Crear(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null,
+            "Nota reservada", ConCupo.ADominio().Valor);
+        anterior.EstablecerContacto("Contacto anterior", "anterior@example.org");
+        var ficha = ContratoAccesoDto.Desde(anterior, Inicio, conNotaInterna: true);
+        var inicio = Inicio.AddMonths(1);
+        var alta = CrearContratoAccesoCommand.DesdeFicha(ficha, _contratista.Id, inicio, inicio.AddMonths(3),
+            ContactoNombre, ContactoCorreo);
+
+        alta.Notas.Should().BeNull();
+        alta.Condiciones.Should().Be(ConCupo with { MotivoCupo = null });
+        new CrearContratoAccesoCommandValidator().Validate(alta).IsValid.Should().BeFalse();
+        var revisada = alta with { Condiciones = alta.Condiciones! with { MotivoCupo = "Aforo revisado" } };
+        new CrearContratoAccesoCommandValidator().Validate(revisada).IsValid.Should().BeTrue();
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(revisada, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var nuevo = _repositorio.Contratos.Should().ContainSingle().Which;
+        nuevo.Id.Should().NotBe(ficha.Id);
+        nuevo.CentroId.Should().Be(ficha.CentroId);
+        nuevo.FechaInicio.Should().Be(inicio);
+        nuevo.ContactoNombre.Should().Be(ContactoNombre);
+        nuevo.ContactoCorreo.Should().Be(ContactoCorreo);
+        nuevo.Participaciones.Should().ContainSingle(p => p.EmpresaContratistaId == _contratista.Id);
+    }
+
     private CrearContratosAccesoCommand AltaAgrupada(params Guid[] ids) =>
         new(new CrearContratoAccesoCommand(_cliente.Id, ids[0], _contratista.Id, Inicio, Inicio.AddMonths(3), "Turno de mañana",
             new(TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 2, 10, 4, "Aforo"),
