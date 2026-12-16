@@ -1065,6 +1065,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
+        // Al copiar requisitos se comprueba cada tipo vigente igual que en el alta individual.
+        ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ITipoDocumentoRepository"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
         // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
         ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),
