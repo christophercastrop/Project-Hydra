@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Documentos;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -69,6 +70,11 @@ public interface ILectorDocumentosInbound
     /// tiene archivo.
     /// </summary>
     Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default);
+
+    /// <summary>Apertura X-1 con señales para el cotejo ciego. Solo tras verificar la cartera y ambas capacidades.</summary>
+    Task<(ArchivoInboundDto Archivo, LecturaOficialSombra? Lectura)?> AperturaSombraAsync(
+        Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("El lector no admite cotejo en sombra.");
 }
 
 /// <param name="AutorizacionId">

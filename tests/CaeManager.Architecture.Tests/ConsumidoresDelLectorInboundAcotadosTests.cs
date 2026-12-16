@@ -147,9 +147,10 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     }
 
     [Fact]
-    public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
+    public void Solo_los_handlers_de_veredicto_y_la_captura_ciega_piden_el_bloqueo_del_Documento_original()
     {
-        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler), typeof(RegistrarVeredictoInboundCommandHandler)];
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler),
+            typeof(RegistrarVeredictoInboundCommandHandler), typeof(CapturaSombraInbound)];
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [
@@ -160,7 +161,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "la relectura deja traza en el Tenant propietario y solo se pide después de decidir la cartera");
 
         NombranEnIl(AdaptadorFechas).Select(Exterior).Where(t => t != AdaptadorFechas).Distinct().Should().BeEquivalentTo([registroDi],
-            "una dependencia del adaptador concreto también debe pasar por el puerto reservado a los handlers de veredicto");
+            "una dependencia del adaptador concreto también debe pasar por el puerto reservado a la validación");
 
         foreach (var handler in handlers)
             handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)

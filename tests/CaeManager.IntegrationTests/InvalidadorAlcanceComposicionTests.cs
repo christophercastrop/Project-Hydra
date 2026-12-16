@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -50,13 +51,33 @@ public class InvalidadorAlcanceComposicionTests
         otroScope.ServiceProvider.GetRequiredService<IInvalidadorAlcance>().Should().NotBeSameAs(invalidador);
     }
 
-    private static ServiceProvider ProveedorConLaComposicionReal()
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("false", "habilitado", false)]
+    [InlineData("true", "invalido", false)]
+    [InlineData("true", null, false)]
+    [InlineData("true", "habilitado", true)]
+    public void Captura_ciega_requiere_validacion_y_un_Tenant_explicito(string? validacion, string? seleccion, bool activa)
+    {
+        var id = Guid.NewGuid();
+        using var proveedor = ProveedorConLaComposicionReal(validacion, seleccion == "habilitado" ? id.ToString() : seleccion);
+        using var scope = proveedor.CreateScope();
+        var servicios = scope.ServiceProvider;
+        (servicios.GetService<CapturaSombraInbound>() is not null).Should().Be(activa);
+        (servicios.GetService<IRegistroSombraInbound>() is not null).Should().Be(activa);
+        if (activa)
+            servicios.GetRequiredService<TenantsSombraInbound>().Habilitados.Should().Equal(id);
+    }
+
+    private static ServiceProvider ProveedorConLaComposicionReal(string? validacion = null, string? tenant = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:CaeManagerDb"] = "Host=localhost;Database=no_se_conecta;Username=x;Password=x",
             ["ConnectionStrings:CaeManagerDbRuntime"] = "Host=localhost;Database=no_se_conecta;Username=x;Password=x",
+            ["Inbound:Validacion:Habilitado"] = validacion,
+            ["Inbound:Validacion:TenantsSombra:0"] = tenant,
             // WebApplication.CreateBuilder() arranca en Production: sin esto, el registro
             // de Data Protection se niega por falta de certificado (P1-F3), que aquí no se prueba.
             ["DataProtection:PermitirClavesSinCifrar"] = "true",

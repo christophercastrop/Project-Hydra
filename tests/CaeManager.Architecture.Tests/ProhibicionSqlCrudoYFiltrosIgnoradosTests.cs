@@ -222,7 +222,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
-        // B-26. La función reutiliza una sola apertura X-1 y su traza. Todavía sin EXECUTE de aplicación.
+        // B-26. La función reutiliza una sola apertura X-1 y su traza. El registro no devuelve la muestra.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RegistroSombraInbound.cs",
+            "await dbContext.Database.ExecuteSqlAsync($\"\"\"")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaSombra>($"SELECT * FROM public.app_inbound_apertura_sombra({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
         // El veredicto bloquea el Documento original autorizado. Los dos identificadores y la referencia van parametrizados.
