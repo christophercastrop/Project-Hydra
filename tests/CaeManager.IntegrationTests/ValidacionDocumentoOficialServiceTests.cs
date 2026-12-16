@@ -1,9 +1,11 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -349,6 +351,8 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         // Renovación: el archivo nuevo sí viene firmado y coteja.
         var anterior = await _dbContext.VerificacionesDocumentoOficial.AsNoTracking().SingleAsync(v => v.DocumentoId == documento.Id);
         anterior.HuellaOriginalSha256.Should().NotBeNull();
+        var lecturaPrevia = LecturaOficialSombra.Desde(anterior);
+        lecturaPrevia.Should().BeNull("el original sin firma no aporta una lectura suficiente");
         await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), almacenamiento: new AlmacenamientoFalso([4, 5, 6]))
             .ProcesarDocumentoAsync(documento.Id);
 
@@ -357,6 +361,21 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         verificaciones.Should().ContainSingle().Which.Decision.Should().Be(DecisionValidacionOficial.RevisionRequerida);
         verificaciones.Single().HuellaOriginalSha256.Should().NotBe(anterior.HuellaOriginalSha256)
             .And.Be("787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472");
+
+        var nueva = verificaciones.Single();
+        var lectura = LecturaOficialSombra.Desde(nueva);
+        lectura.Should().NotBeNull();
+        var anteriorVisto = new VeredictoInbound.Objeto(Guid.NewGuid(), nueva.TenantId, documento.Id,
+            anterior.HuellaOriginalSha256, Guid.NewGuid(), documento.FechaEmision, null);
+        var tce = Guid.NewGuid();
+        var instante = nueva.CreadaEnUtc.AddMinutes(1);
+        var obsoleta = CotejoOficialSombraInbound.Comparar(tce, anteriorVisto, nueva.Perfil, lectura, instante, "v1", true);
+        obsoleta.Motivo.Should().Be(MotivoCotejoSombra.OtroOriginal);
+        obsoleta.Observacion.Propuesta.Should().Be(PropuestaValidacionInbound.Abstenerse);
+        var actual = CotejoOficialSombraInbound.Comparar(tce, anteriorVisto with { HuellaOriginalSha256 = nueva.HuellaOriginalSha256 },
+            nueva.Perfil, lectura, instante, "v1", true);
+        actual.Observacion.Propuesta.Should().Be(PropuestaValidacionInbound.Validar);
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
     }
 
     [Fact]

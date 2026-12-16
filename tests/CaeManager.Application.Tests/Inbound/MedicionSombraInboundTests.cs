@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 
@@ -24,6 +25,90 @@ public class MedicionSombraInboundTests
         if (materializar)
             v.Materializar(Guid.NewGuid(), Ahora.AddMinutes(1));
         return v;
+    }
+
+    [Fact]
+    public void La_lectura_de_una_version_oficial_se_mide_con_el_veredicto_real_sin_exponer_identificadores_fiscales()
+    {
+        var original = Propuesta().Original;
+        var verificacion = new VerificacionDocumentoOficial(original.DocumentoOrigenId, PerfilDocumentoOficial.Rlc,
+            NivelConfianzaDocumental.FirmaValida, "reservado", "B12345678", "Empresa de prueba", original.FechaEmision,
+            "2026-12", ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.RevisionRequerida,
+            "Revisar", [1, 2, 3]);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(verificacion, Tec);
+        var lectura = LecturaOficialSombra.Desde(verificacion)!;
+        lectura.ToString().Should().NotContain("B12345678").And.NotContain("reservado");
+        original = original with { HuellaOriginalSha256 = lectura.HuellaSha256 };
+        var (fila, motivo) = CotejoOficialSombraInbound.Comparar(Tce, original, PerfilDocumentoOficial.Rlc,
+            lectura with { AnalizadaEnUtc = Ahora.AddHours(-2) }, Ahora.AddMinutes(-1), "v1", true, original.FechaEmision);
+        motivo.Should().Be(MotivoCotejoSombra.Coincidencia);
+        fila.OcultaAlGestorCae.Should().BeTrue();
+        fila.Metodo.Modelo.Should().BeNull();
+        var r = MedicionSombraInbound.Calcular(Tce, [fila],
+            [Decision(fila, CausaRechazoEvidenciaInbound.Incompleto)]).Single();
+        r.AprobacionesIncompletas.Should().Be(1);
+        r.PrecisionAprobaciones.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("sin lectura")]
+    [InlineData("huella")]
+    [InlineData("Tenant TEC")]
+    [InlineData("otro original")]
+    [InlineData("futuro")]
+    [InlineData("perfil")]
+    [InlineData("firma")]
+    [InlineData("sin CIF")]
+    [InlineData("periodo")]
+    [InlineData("sin periodo exigido")]
+    [InlineData("fecha")]
+    [InlineData("vencido")]
+    [InlineData("criterio")]
+    public void El_cotejo_incierto_se_abstiene_sin_proponer_rechazo(string caso)
+    {
+        var original = Propuesta().Original;
+        var lectura = new LecturaOficialSombra(Tec, original.DocumentoOrigenId, original.HuellaOriginalSha256!,
+            PerfilDocumentoOficial.Rnt, Ahora.AddHours(-1), NivelConfianzaDocumental.FirmaValida,
+            ResultadoCotejoDocumentoOficial.Coincide, original.FechaEmision, "2026-12");
+        var senales = caso switch
+        {
+            "sin lectura" => null,
+            "huella" => lectura with { HuellaSha256 = new string('b', 64) },
+            "Tenant TEC" => lectura with { TenantTecId = Guid.NewGuid() },
+            "otro original" => lectura with { DocumentoId = Guid.NewGuid() },
+            "futuro" => lectura with { AnalizadaEnUtc = Ahora.AddDays(1) },
+            "perfil" => lectura with { Perfil = PerfilDocumentoOficial.Rlc },
+            "firma" => lectura with { Confianza = NivelConfianzaDocumental.FirmaValidaSinRevocacion },
+            "sin CIF" => lectura with { Cotejo = ResultadoCotejoDocumentoOficial.ParserSinDatos },
+            "periodo" => lectura with { Periodo = "2026-11" },
+            "fecha" => lectura with { Emision = null },
+            _ => lectura
+        };
+        if (caso == "vencido")
+            original = original with { FechaVencimiento = original.FechaEmision.AddDays(2) };
+        var (fila, motivo) = CotejoOficialSombraInbound.Comparar(Tce, original, PerfilDocumentoOficial.Rnt,
+            senales, Ahora, "v1", caso != "criterio", caso == "sin periodo exigido" ? null : original.FechaEmision);
+        fila.Propuesta.Should().Be(PropuestaValidacionInbound.Abstenerse);
+        motivo.Should().NotBe(MotivoCotejoSombra.Coincidencia);
+    }
+
+    [Fact]
+    public void Los_reintentos_pertenecen_al_primer_mes_y_una_contradiccion_no_inflara_el_siguiente()
+    {
+        var inicio = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var primera = Propuesta() with { PropuestaEnUtc = inicio.AddMinutes(-1) };
+        var segunda = primera with { PropuestaEnUtc = inicio };
+        var cambio = segunda with { Propuesta = PropuestaValidacionInbound.Rechazar };
+        var corte = Ahora.AddMinutes(1);
+        var finales = new[] { Decision(primera) };
+        var noviembre = MedicionSombraInbound.CalcularPeriodo(Tce, [segunda, primera], finales, inicio.AddMonths(-1), inicio, corte).Single();
+        noviembre.AprobacionesConfirmadas.Should().Be(1);
+        var contradictoria = MedicionSombraInbound.CalcularPeriodo(Tce, [cambio, primera], finales, inicio.AddMonths(-1), inicio, corte).Single();
+        contradictoria.NoComparables.Should().Be(1);
+        MedicionSombraInbound.CalcularPeriodo(Tce, [primera, cambio], finales, inicio, Ahora, corte).Should().BeEmpty();
+        var posterior = cambio with { PropuestaEnUtc = corte.AddSeconds(1) };
+        MedicionSombraInbound.CalcularPeriodo(Tce, [primera, posterior], finales, inicio.AddMonths(-1), inicio, corte)
+            .Single().AprobacionesConfirmadas.Should().Be(1);
     }
 
     [Fact]

@@ -78,8 +78,11 @@ public static class MedicionSombraInbound
             .ToDictionary(g => g.Key, g => g.Min(o => o.PropuestaEnUtc));
 
         return propias
-            .Where(o => desde is null || o.PropuestaEnUtc >= desde && o.PropuestaEnUtc < hasta)
-            .GroupBy(o => (o.Original.TipoDocumentoId, o.Metodo, o.OcultaAlGestorCae))
+            .Where(o => corte is null || o.PropuestaEnUtc <= corte)
+            .GroupBy(o => (o.Original, o.Metodo, o.OcultaAlGestorCae))
+            .Select(caso => (Primera: caso.MinBy(o => o.PropuestaEnUtc)!, Intentos: caso))
+            .Where(c => desde is null || c.Primera.PropuestaEnUtc >= desde && c.Primera.PropuestaEnUtc < hasta)
+            .GroupBy(c => (c.Primera.Original.TipoDocumentoId, c.Primera.Metodo, c.Primera.OcultaAlGestorCae))
             .Select(grupo =>
             {
                 int total = 0, sinFinal = 0, noComparables = 0, abstenciones = 0, aciertos = 0;
@@ -88,12 +91,11 @@ public static class MedicionSombraInbound
 
                 // Un reintento idéntico no multiplica la muestra. Si hay predicciones contradictorias
                 // para el mismo caso, no se puede escoger retrospectivamente la que acertó.
-                foreach (var caso in grupo.GroupBy(o => o.Original))
+                foreach (var (observacion, intentos) in grupo)
                 {
                     total++;
-                    var observacion = caso.First();
-                    var original = caso.Key;
-                    if (caso.Any(o => o != observacion) || !EsValida(observacion))
+                    var original = observacion.Original;
+                    if (intentos.Any(o => o.Propuesta != observacion.Propuesta || !EsValida(o)))
                     {
                         noComparables++;
                         continue;
@@ -145,7 +147,10 @@ public static class MedicionSombraInbound
 
                 return new ResultadoSombraInbound(grupo.Key.TipoDocumentoId, grupo.Key.Metodo, grupo.Key.OcultaAlGestorCae,
                     total, sinFinal, noComparables, abstenciones, aciertos, confirmadas, rechazadas, incompletas,
-                    falsosRechazos, falsosIncompletos) { OriginalesDistintosConAprobacionEvaluada = originales.Count };
+                    falsosRechazos, falsosIncompletos)
+                {
+                    OriginalesDistintosConAprobacionEvaluada = originales.Count
+                };
             }).ToArray();
     }
 
