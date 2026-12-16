@@ -6934,6 +6934,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaEmisionDetectada")
                         .HasColumnType("date");
 
+                    b.Property<string>("HuellaOriginalSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Motivos")
                         .IsRequired()
                         .HasMaxLength(1000)

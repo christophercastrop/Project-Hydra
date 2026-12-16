@@ -210,7 +210,8 @@ public class MigracionesTests : IAsyncLifetime
             "20261213230000_RestringeNoAplicaALasAsignacionesDelContratoTec",
             "20261214000000_ContrastaIdentidadCredencialAcceso",
             "20261214020000_AnadeConfirmacionParaCaducidadesInbound",
-            "20261214040000_SerializaConcesionAdministradorConCartera");
+            "20261214040000_SerializaConcesionAdministradorConCartera",
+            "20261216195802_VinculaVerificacionOficialAlOriginal");
     }
 
     [Fact]

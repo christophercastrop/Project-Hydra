@@ -98,7 +98,7 @@ public class ValidacionDocumentoOficialService(
                 codigoVerificacion: null, cifDetectado: null, razonSocialDetectada: null,
                 fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida,
-                "El archivo no se pudo leer como PDF.");
+                "El archivo no se pudo leer como PDF.", contenido);
         }
         else
         {
@@ -181,7 +181,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel,
                 extraidoPrevio?.CodigoVerificacion, extraidoPrevio?.Cif, extraidoPrevio?.RazonSocial,
                 extraidoPrevio?.FechaEmision, extraidoPrevio?.Periodo,
-                ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida, motivo);
+                ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida, motivo, contenido);
         }
 
         var resultadoTexto = textoPrevio;
@@ -191,7 +191,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel, codigoVerificacion: null, cifDetectado: null,
                 razonSocialDetectada: null, fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.ParserSinDatos, DecisionValidacionOficial.RevisionRequerida,
-                "No se pudo extraer el texto digital del documento.");
+                "No se pudo extraer el texto digital del documento.", contenido);
         }
 
         if (parserDelPerfil is null)
@@ -201,7 +201,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel, codigoVerificacion: null, cifDetectado: null,
                 razonSocialDetectada: null, fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.ParserSinDatos, DecisionValidacionOficial.RevisionRequerida,
-                "El perfil de documento oficial no tiene parser disponible.");
+                "El perfil de documento oficial no tiene parser disponible.", contenido);
         }
 
         if (extraidoPrevio is null)
@@ -212,7 +212,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel, codigoVerificacion: null, cifDetectado: null,
                 razonSocialDetectada: null, fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.ParserSinDatos, DecisionValidacionOficial.RevisionRequerida,
-                "El documento firmado no tiene capa de texto que cotejar.");
+                "El documento firmado no tiene capa de texto que cotejar.", contenido);
         }
 
         var extraido = extraidoPrevio;
@@ -273,7 +273,7 @@ public class ValidacionDocumentoOficialService(
         return new VerificacionDocumentoOficial(
             documentoId, perfil, nivel, extraido.CodigoVerificacion, extraido.Cif,
             extraido.RazonSocial, extraido.FechaEmision, extraido.Periodo,
-            cotejo, decision, string.Join(" ", motivos));
+            cotejo, decision, string.Join(" ", motivos), contenido);
     }
 
     /// <summary>Los perfiles oficiales viven en tipos de Ámbito Empresa o Cliente — el CIF sale del propietario correspondiente.</summary>
