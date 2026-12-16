@@ -427,6 +427,46 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Theory]
+    [InlineData("vigente")]
+    [InlineData("otra versión")]
+    [InlineData("otro original")]
+    [InlineData("varios vigentes")]
+    [InlineData("retirado")]
+    [InlineData("sin versión")]
+    public async Task Una_correccion_solo_renueva_el_original_visto_por_el_Tenant_TEC(string caso)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        if (caso != "retirado")
+            _documentos.ListaDocumentos.Add(original);
+        if (caso == "varios vigentes")
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id,
+                _hoy.AddMonths(-3), VigenciaDocumento.VenceEl(_hoy.AddDays(1))));
+        var (handler, mediador, _) = Montar();
+        var correccion = Subida(requisito, _asignado.Id) with
+        {
+            Corregir = new(caso == "otro original" ? Guid.NewGuid() : original.Id,
+                caso switch { "otra versión" => Guid.NewGuid(), "sin versión" => Guid.Empty, _ => original.Version })
+        };
+
+        var resultado = await handler.Handle(correccion, default);
+
+        if (caso == "vigente")
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+            renovacion.Id.Should().Be(original.Id);
+            renovacion.Version.Should().Be(original.Version);
+        }
+        else
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task La_clave_del_PDF_de_otro_Trabajador_no_sirve_para_alta_ni_renovacion(bool renovacion)

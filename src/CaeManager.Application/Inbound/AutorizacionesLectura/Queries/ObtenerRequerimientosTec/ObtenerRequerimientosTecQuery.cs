@@ -108,7 +108,12 @@ public sealed record RequerimientoTecDto(
 {
     /// <summary>Los niveles y el catálogo del Tenant TEC admiten la subida directa para este sujeto.</summary>
     public bool AdmiteSubida { get; init; }
+
+    /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
+    public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
 }
+
+public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version);
 
 /// <summary>
 /// El veredicto del Tenant TCE que vale para un requerimiento (P-4: sin identidad de quién validó o rechazó).
@@ -280,6 +285,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Select(d => new
                 {
                     d.Id,
+                    d.Version,
                     d.TipoDocumentoId,
                     d.TrabajadorId,
                     d.EmpresaId,
@@ -369,7 +375,12 @@ public class ObtenerRequerimientosTecQueryHandler(
 
             var (documento, veredicto) = vigentes[0];
             return DocumentalDe(VigenciaDocumento.Rehidratar(documento.EstadoVigencia, documento.FechaVencimiento),
-                vigentes.Count, veredicto);
+                vigentes.Count, veredicto) with
+            {
+                Pendiente = vigentes.Count == 1 && veredicto is null
+                    ? new OriginalParaCorreccionTec(documento.Id, documento.Version)
+                    : null
+            };
         }
 
         Documental DocumentalDe(VigenciaDocumento vigencia, int cuantos, VeredictoTecDto? veredicto) =>
@@ -449,6 +460,8 @@ public class ObtenerRequerimientosTecQueryHandler(
     {
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
+        var admiteSubida = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento))
+            && CriterioSubidaRequerimientoTec.ResolverTipoPropio(tiposDelNombre, primero.TipoDocumentoNombre, sujeto).EsExitoso;
         var criterios = ordenados.Select(n => n.Criterio).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.Ordinal).ToList();
         var equivalentes = ordenados.Skip(1).Aggregate(
             (IEnumerable<string>)(primero.TiposEquivalentesNombres ?? []),
@@ -471,8 +484,8 @@ public class ObtenerRequerimientosTecQueryHandler(
             documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0,
             tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {
-            AdmiteSubida = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento))
-                && CriterioSubidaRequerimientoTec.ResolverTipoPropio(tiposDelNombre, primero.TipoDocumentoNombre, sujeto).EsExitoso,
+            AdmiteSubida = admiteSubida,
+            PendienteDeValidacion = admiteSubida ? documento?.Pendiente : null,
         };
     }
 
@@ -483,7 +496,10 @@ public class ObtenerRequerimientosTecQueryHandler(
     private static int OrdenDeCapa(string capa) =>
         Enum.TryParse<TipoPlantillaRequisitos>(capa, ignoreCase: false, out var tipo) && Enum.IsDefined(tipo) ? (int)tipo : int.MaxValue;
 
-    private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto);
+    private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto)
+    {
+        public OriginalParaCorreccionTec? Pendiente { get; init; }
+    }
 }
 
 /// <summary>
