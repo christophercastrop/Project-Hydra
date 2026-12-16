@@ -55,7 +55,7 @@ public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
                 contratos.ContratosAcceso.AsNoTracking().Where(c => c.Id == request.ContratoAccesoId), alcance, dentro);
             var centro = await visibles.Select(c => (Guid?)c.CentroId).SingleOrDefaultAsync(dentro);
             if (centro is not { } centroId
-                || await alcance.ObtenerCentroIdsVisiblesAsync(dentro) is { } permitidos && !permitidos.Contains(centroId)
+                || !await alcance.CentroVisibleAsync(centroId, dentro)
                 || !await contratos.CentrosVigentes.AnyAsync(id => id == centroId, dentro))
                 return null;
 

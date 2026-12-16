@@ -103,6 +103,8 @@ public partial class ObtenerInformeCumplimientoInboundTests
     {
         _contrato.Actualizar(HoyRenovacion, CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
         var fin = HoyRenovacion.AddMonths(1);
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+            (await Prever(fin)).Should().BeNull();
         (await Prever(fin, linea: false)).Should().BeNull();
         (await Prever(fin, puerta: new AutorizacionInboundSoloCon(CapacidadInbound.GestionarInbound))).Should().BeNull();
         (await Prever(fin, puerta: new AutorizacionInboundSoloCon(CapacidadInbound.ValidarInbound))).Should().BeNull();
