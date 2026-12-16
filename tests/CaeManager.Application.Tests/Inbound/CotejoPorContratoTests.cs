@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -44,13 +46,86 @@ public class CotejoPorContratoTests
         var lectura = new LecturaOficialSombra(_tec, _documento, original.HuellaOriginalSha256!, _tipo.PerfilDocumentoOficial,
             _ahora.AddDays(-1), NivelConfianzaDocumental.FirmaValida, ResultadoCotejoDocumentoOficial.Coincide,
             original.FechaEmision, null);
-        var exigencias = new ExigenciasDelCentro(
+        return CotejoOficialSombraInbound.ParaEmpresa(_tce, original, Exigencias(capas), "ES", lectura, _ahora);
+    }
+
+    private ExigenciasDelCentro Exigencias(params RequisitoEnCapa[] capas) =>
+        new(
             new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>> { [_contrato] = capas },
             Array.Empty<ExcepcionRequisito>().ToLookup(x => x.ContratoAccesoId),
             Array.Empty<EquivalenciaDocumental>().ToLookup(x => x.RequisitoId),
             Array.Empty<AjusteRequisitoContrato>().ToLookup(x => x.ContratoAccesoId),
             new Dictionary<Guid, TipoDocumento> { [_tipo.Id] = _tipo }, DiaDeNegocio.De(_ahora));
-        return CotejoOficialSombraInbound.ParaEmpresa(_tce, original, exigencias, "ES", lectura, _ahora);
+
+    [Theory]
+    [InlineData("original", MotivoCotejoSombra.Coincidencia)]
+    [InlineData("otra huella", MotivoCotejoSombra.OtroOriginal)]
+    [InlineData("otro perfil", MotivoCotejoSombra.PerfilNoCompatible)]
+    [InlineData("sin fecha confirmada", MotivoCotejoSombra.CriteriosPendientes)]
+    [InlineData("ambiguo", null)]
+    [InlineData("autorrevisión", null)]
+    [InlineData("cambio de archivo", null)]
+    [InlineData("cambio de fecha", null)]
+    [InlineData("otra carpeta", null)]
+    [InlineData("análisis anterior", null)]
+    [InlineData("trabajador", null)]
+    [InlineData("solo conclusión", null)]
+    public void La_apertura_conserva_la_correspondencia_de_la_cola_y_la_huella_independiente_del_original(
+        string caso, MotivoCotejoSombra? esperado)
+    {
+        var tipo = new TipoValidacionInbound(_tipo.Id, _tipo.Nombre, AmbitoAplicacion.Empresa, false);
+        var segundo = tipo with
+        {
+            Id = Guid.NewGuid(),
+            AmbitoAplicacion = caso == "ambiguo" ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador
+        };
+        var catalogo = new CatalogoValidacionInbound([tipo, segundo]);
+        var fecha = new DateOnly(2026, 11, 1);
+        var listado = new DocumentoInboundDto(_documento, caso == "trabajador" ? Guid.NewGuid() : null,
+            null, null, null, " certificado tgss ", fecha, null,
+            caso == "sin fecha confirmada" ? EstadoVigenciaDocumento.SinConfirmar : EstadoVigenciaDocumento.NoCaduca,
+            false, caso == "autorrevisión", _ahora.AddDays(-2));
+        var carpeta = caso == "otra carpeta" ? _tce : _tec;
+        var archivo = new ArchivoInboundDto(_documento, _tec, $"{carpeta:N}/original.pdf", caso == "solo conclusión");
+        var bloqueo = new FechasDocumentoOriginalBloqueado(caso == "cambio de fecha" ? fecha.AddDays(1) : fecha,
+            null, caso != "cambio de archivo");
+        var huella = Convert.ToHexStringLower(SHA256.HashData("original"u8));
+        var lectura = new LecturaOficialSombra(_tec, _documento, caso == "otra huella" ? new string('b', 64) : huella,
+            caso == "otro perfil" ? PerfilDocumentoOficial.Ita : _tipo.PerfilDocumentoOficial,
+            _ahora.AddDays(caso == "análisis anterior" ? -3 : -1), NivelConfianzaDocumental.FirmaValida,
+            ResultadoCotejoDocumentoOficial.Coincide, fecha, null);
+        var fila = CotejoOficialSombraInbound.Preparar(_tce, _contrato, _tec, listado, archivo, bloqueo, "original"u8,
+            catalogo, Exigencias(Capa(3)), "ES", lectura, _ahora);
+        if (esperado is null)
+        {
+            fila.Should().BeNull();
+            return;
+        }
+
+        fila!.Motivo.Should().Be(esperado.Value);
+        fila.HuellaOriginalSha256.Should().Be(huella);
+        fila.TipoDocumentoId.Should().Be(_tipo.Id);
+        fila.OcultaAlGestorCae.Should().BeTrue();
+        fila.VersionReglas.Should().StartWith("experimental-sello-2/");
+        fila.Propuesta.Should().Be(esperado == MotivoCotejoSombra.Coincidencia
+            ? PropuestaValidacionInbound.Validar : PropuestaValidacionInbound.Abstenerse);
+    }
+
+    [Fact]
+    public void La_hipotesis_del_sello_se_mide_aparte_del_emisor_confirmado_y_del_mes_exigido()
+    {
+        var fecha = new DateOnly(2026, 11, 1);
+        var original = new VeredictoInbound.Objeto(_contrato, _tec, _documento, new string('b', 64), _tipo.Id, fecha, null);
+        var lectura = new LecturaOficialSombra(_tec, _documento, original.HuellaOriginalSha256!, PerfilDocumentoOficial.Rlc,
+            _ahora.AddDays(-1), NivelConfianzaDocumental.FirmaValida, ResultadoCotejoDocumentoOficial.Coincide, fecha, "2026-11");
+        MetodoValidacionInbound Metodo(LecturaOficialSombra datos, DateOnly mes) =>
+            CotejoOficialSombraInbound.Comparar(_tce, original, datos.Perfil, datos, _ahora, "v1", true, mes).Observacion.Metodo;
+        var sello = Metodo(lectura, fecha);
+        sello.VersionReglas.Should().StartWith("experimental-sello-2/Rlc/2026-11/");
+        Metodo(lectura, fecha.AddDays(10)).Should().Be(sello);
+        Metodo(lectura, fecha.AddMonths(1)).Should().NotBe(sello);
+        Metodo(lectura with { Confianza = NivelConfianzaDocumental.VerificadoOficialmente }, fecha)
+            .VersionReglas.Should().StartWith("emisor-confirmado-2/");
     }
 
     [Fact]

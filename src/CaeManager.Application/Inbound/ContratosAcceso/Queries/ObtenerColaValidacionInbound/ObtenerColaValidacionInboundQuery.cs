@@ -107,16 +107,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
 
         // Por nombre y ámbito: un Documento de Trabajador nunca se empareja con un tipo de Empresa del mismo nombre. Con dos
         // candidatos no hay coincidencia única y la fila va sin tipo, como si el catálogo no tuviera ninguno.
-        var tipos = (await tiposContext.TiposDocumento
-                .Where(t => !t.Archivado
-                            && (t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || t.AmbitoAplicacion == AmbitoAplicacion.Empresa))
-                .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion, t.SoloConclusionAptitud })
-                .ToListAsync(cancellationToken))
-            .GroupBy(t => t.AmbitoAplicacion)
-            .ToDictionary(ambito => ambito.Key, ambito => ambito
-                .GroupBy(t => t.Nombre.Trim(), StringComparer.OrdinalIgnoreCase)
-                .Where(nombre => nombre.Count() == 1)
-                .ToDictionary(nombre => nombre.Key, nombre => nombre.Single(), StringComparer.OrdinalIgnoreCase));
+        var tipos = await CatalogoValidacionInbound.LeerAsync(tiposContext, cancellationToken);
 
         // El lector comprueba las autorizaciones y lista los originales por lotes de contratos legibles.
         // Cada listado concedido deja su traza en el Tenant propietario, incluso sin pendientes.
@@ -214,8 +205,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     continue;
 
                 var deTrabajador = documento.TrabajadorId is not null;
-                var ambito = deTrabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
-                var tipo = tipos.GetValueOrDefault(ambito)?.GetValueOrDefault(documento.TipoDocumentoNombre.Trim());
+                var tipo = tipos.Resolver(documento);
                 cola.Add(new DocumentoPendienteInboundDto(
                     contrato.Id,
                     documento.DocumentoId,
