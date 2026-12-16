@@ -18,6 +18,61 @@ namespace CaeManager.Application.Tests.Documentos.ValidacionOficial;
 /// </summary>
 public class ParsersDocumentoOficialTests
 {
+    [Theory]
+    [InlineData("a 18 de marzo de 20260")]
+    [InlineData("Fecha: 18/03/20260")]
+    public void Aeat_no_trunca_el_anio_de_emision(string leyenda) =>
+        new ParserCorrienteAeat().Extraer(leyenda).FechaEmision.Should().BeNull();
+
+    [Theory]
+    [InlineData("1 de enero de 0000")]
+    [InlineData("5 de mayo de 20260")]
+    [InlineData("123 de junio de 2026")]
+    public void Una_fecha_literal_imposible_o_parcial_no_es_fecha_de_emision(string fecha) =>
+        ParserDocumentoOficialBase.NormalizarFecha(fecha).Should().BeNull();
+
+    [Theory]
+    [InlineData("00/2026")]
+    [InlineData("13/2026")]
+    [InlineData("2026-13")]
+    [InlineData("0000-01")]
+    [InlineData("١/2026")]
+    public void Un_periodo_invalido_no_puede_originar_una_fecha_de_liquidacion(string periodo) =>
+        ParserDocumentoOficialBase.NormalizarPeriodo(periodo).Should().BeNull();
+
+    [Theory]
+    [InlineData("1/2026")]
+    [InlineData("01 / 2026")]
+    [InlineData("2026-1")]
+    [InlineData("2026-01")]
+    public void Se_conservan_los_formatos_de_periodo_admitidos(string periodo) =>
+        ParserDocumentoOficialBase.NormalizarPeriodo(periodo).Should().Be("2026-01");
+
+    [Theory]
+    [InlineData("Trabajadores en Alta a fecha 10/03/20260")]
+    [InlineData("Trabajadores en Alta a fecha 31/02/2026")]
+    public void Ita_no_recorta_ni_corrige_fechas_no_validas(string leyenda)
+    {
+        var datos = new ParserIta().Extraer($"Código de Empresario: 90B12345678 {leyenda}");
+
+        datos.FechaEmision.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("fecha de emisión"));
+    }
+
+    [Theory]
+    [InlineData("Información obtenida a 1 de enero de 0000")]
+    [InlineData("Información obtenida a 5 de mayo de 20260")]
+    [InlineData("Información obtenida a 05/05/20260")]
+    public void Tgss_envia_a_revision_una_fecha_invalida_aunque_el_resultado_sea_positivo(string leyenda)
+    {
+        var datos = new ParserCorrienteTgss().Extraer(
+            $"Código de Empresario: 90B12345678 {leyenda} El presente certificado tiene carácter POSITIVO");
+
+        datos.ResultadoPositivo.Should().BeTrue();
+        datos.FechaEmision.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("fecha de emisión"));
+    }
+
     private const string PlantillaTgssPositiva =
         "TESORERÍA GENERAL DE LA SEGURIDAD SOCIAL CERTIFICACIÓN Razón social: CONSTRUCCIONES IBERTEC S.A. " +
         "Código de Empresario: 0B12345678 " +

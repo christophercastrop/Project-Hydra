@@ -27,7 +27,7 @@ public class ParserCorrienteTgss : ParserDocumentoOficialBase
     // como literal (4 de agosto de 2026); «.» donde iría la vocal
     // acentuada, el extractor pierde las tildes.
     protected override CampoAncla AnclaFechaEmision => new(
-        new Regex(@"obtenida\s+a\s+(?:(?<valor>\d{1,2}\s+de\s+\p{L}+\s+de\s+\d{4})|(?<valor>\d{1,2}[/\-]\d{1,2}[/\-]\d{4}))",
+        new Regex(@"obtenida\s+a\s+(?:(?<valor>\d{1,2}\s+de\s+\p{L}+\s+de\s+\d{4})|(?<valor>\d{1,2}[/\-]\d{1,2}[/\-]\d{4}))(?!\d)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled),
         Obligatorio: true);
 

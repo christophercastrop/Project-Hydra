@@ -201,7 +201,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha))
             return fecha;
 
-        var literal = Regex.Match(texto, @"(?<dia>\d{1,2})\s+de\s+(?<mes>\p{L}+)\s+de\s+(?<anio>\d{4})",
+        var literal = Regex.Match(texto, @"(?<!\d)(?<dia>\d{1,2})\s+de\s+(?<mes>\p{L}+)\s+de\s+(?<anio>\d{4})(?!\d)",
             RegexOptions.IgnoreCase);
         if (!literal.Success) return null;
 
@@ -214,7 +214,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         // documento no dice, y ese valor puede acabar cotejándose contra la
         // fecha que el usuario introdujo como si fuera un hecho fiable.
         return int.TryParse(literal.Groups["dia"].Value, out var dia) && int.TryParse(literal.Groups["anio"].Value, out var anio)
-            && dia is >= 1 and <= 31 && dia <= DateTime.DaysInMonth(anio, mes)
+            && anio is >= 1 and <= 9999 && dia is >= 1 and <= 31 && dia <= DateTime.DaysInMonth(anio, mes)
             ? new DateOnly(anio, mes, dia)
             : null;
     }
@@ -224,13 +224,13 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
     {
         if (string.IsNullOrWhiteSpace(texto)) return null;
 
-        var mesAnio = Regex.Match(texto, @"^(?<mes>\d{1,2})\s*/\s*(?<anio>\d{4})$");
-        if (mesAnio.Success)
-            return $"{mesAnio.Groups["anio"].Value}-{int.Parse(mesAnio.Groups["mes"].Value):00}";
+        var periodo = Regex.Match(texto,
+            @"^(?:(?<mes>[0-9]{1,2})\s*/\s*(?<anio>[0-9]{4})|(?<anio>[0-9]{4})-(?<mes>[0-9]{1,2}))$");
+        if (!periodo.Success || periodo.Groups["anio"].Value == "0000"
+            || !int.TryParse(periodo.Groups["mes"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var mes)
+            || mes is < 1 or > 12)
+            return null;
 
-        var anioMes = Regex.Match(texto, @"^(?<anio>\d{4})-(?<mes>\d{1,2})$");
-        return anioMes.Success
-            ? $"{anioMes.Groups["anio"].Value}-{int.Parse(anioMes.Groups["mes"].Value):00}"
-            : null;
+        return FormattableString.Invariant($"{periodo.Groups["anio"].Value}-{mes:00}");
     }
 }
