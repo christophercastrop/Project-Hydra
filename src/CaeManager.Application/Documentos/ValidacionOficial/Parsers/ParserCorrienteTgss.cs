@@ -38,8 +38,8 @@ public class ParserCorrienteTgss : ParserDocumentoOficialBase
     // sí (y evita falsos positivos si "positivo" aparece en minúsculas en
     // otro contexto del documento).
     protected override Regex PatronResultadoPositivo => new(
-        @"certificado\s+tiene\s+car.cter\s+POSITIVO", RegexOptions.Compiled);
+        @"\bcertificado\s+tiene\s+car.cter\s+POSITIVO\b", RegexOptions.Compiled);
 
     protected override Regex PatronResultadoNegativo => new(
-        @"certificado\s+tiene\s+car.cter\s+NEGATIVO", RegexOptions.Compiled);
+        @"\bcertificado\s+tiene\s+car.cter\s+NEGATIVO\b", RegexOptions.Compiled);
 }
