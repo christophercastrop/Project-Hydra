@@ -284,6 +284,18 @@ public class ParsersDocumentoOficialTests
         var extraido = new ParserRnt().Extraer(texto);
 
         extraido.MultiplesLiquidacionesDetectadas.Should().BeFalse();
+        extraido.Periodo.Should().BeNull();
+        extraido.FechaEmision.Should().BeNull();
+        extraido.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("periodo de liquidación ambiguo"));
+    }
+
+    [Fact]
+    public void Rnt_con_cabeceras_repetidas_del_mismo_mes_conserva_el_periodo()
+    {
+        var extraido = new ParserRnt().Extraer("CIF: B12345678 Periodo de liquidación 06/2026 Página 2 Periodo de liquidación 6/2026");
+        extraido.Periodo.Should().Be("2026-06");
+        extraido.FechaEmision.Should().Be(new DateOnly(2026, 6, 1));
+        extraido.CamposObligatoriosFaltantes.Should().BeEmpty();
     }
 
     [Fact]
