@@ -1,0 +1,175 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using FluentAssertions;
+
+namespace CaeManager.Application.Tests.Inbound;
+
+public class MedicionSombraInboundTests
+{
+    private static readonly DateTime Ahora = new(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly Guid Tce = Guid.NewGuid(), Tec = Guid.NewGuid(), Tipo = Guid.NewGuid(), Persona = Guid.NewGuid();
+
+    private static ObservacionValidacionInbound Propuesta(PropuestaValidacionInbound valor = PropuestaValidacionInbound.Validar) =>
+        new(Tce, new(Guid.NewGuid(), Tec, Guid.NewGuid(), new string('a', 64), Tipo, new DateOnly(2026, 12, 1), null),
+            new("reglas-1"), Ahora.AddMinutes(-1), valor, true);
+
+    private static VeredictoInbound Decision(ObservacionValidacionInbound o, CausaRechazoEvidenciaInbound? causa = null,
+        bool materializar = true, ViaVeredictoInbound via = ViaVeredictoInbound.Manual)
+    {
+        var v = causa is { } c
+            ? VeredictoInbound.Rechazar(o.Original, via, c, "Falta la firma", Persona, Ahora)
+            : VeredictoInbound.Validar(o.Original, via, Persona, Ahora);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(v, o.TenantTceId);
+        if (materializar)
+            v.Materializar(Guid.NewGuid(), Ahora.AddMinutes(1));
+        return v;
+    }
+
+    [Theory]
+    [InlineData(20, 50, 30)]
+    [InlineData(100, 0, 0)]
+    public void La_precision_se_mide_sobre_las_aprobaciones_propuestas(int correctas, int rechazadas, int incompletas)
+    {
+        var filas = Enumerable.Range(0, 100).Select(_ => Propuesta()).ToArray();
+        var finales = filas.Select((o, i) => Decision(o, i < correctas ? null :
+            i < correctas + rechazadas ? CausaRechazoEvidenciaInbound.FaltaFirmaOSello : CausaRechazoEvidenciaInbound.Incompleto));
+
+        var r = MedicionSombraInbound.Calcular(Tce, filas, finales).Single();
+
+        r.PrecisionAprobaciones.Should().Be(correctas / 100m);
+        r.AprobacionesRechazadas.Should().Be(rechazadas);
+        r.AprobacionesIncompletas.Should().Be(incompletas);
+        r.AprobacionesEvaluadas.Should().Be(100);
+        r.Cobertura.Should().Be(1m);
+    }
+
+    [Fact]
+    public void Ni_los_rechazos_acertados_ni_las_abstenciones_inflan_la_precision()
+    {
+        var a = Propuesta(PropuestaValidacionInbound.Rechazar);
+        var b = Propuesta(PropuestaValidacionInbound.Incompleto);
+        var c = Propuesta(PropuestaValidacionInbound.Abstenerse);
+        var d = Propuesta(PropuestaValidacionInbound.Rechazar);
+        var r = MedicionSombraInbound.Calcular(Tce, [a, b, c, d],
+            [Decision(a, CausaRechazoEvidenciaInbound.FaltaFirmaOSello), Decision(b), Decision(c), Decision(d)]).Single();
+
+        r.PrecisionAprobaciones.Should().BeNull();
+        r.Abstenciones.Should().Be(1);
+        r.RechazosDeValidados.Should().Be(1);
+        r.IncompletosValidados.Should().Be(1);
+        r.Concordancia.Should().Be(1m / 3);
+        r.Cobertura.Should().Be(0.75m);
+    }
+
+    [Fact]
+    public void El_veredicto_de_otra_version_fecha_contrato_tipo_o_Tenant_no_resuelve_la_propuesta()
+    {
+        var a = Propuesta();
+        var o = a.Original;
+        var otro = a with { TenantTceId = Guid.NewGuid() };
+        VeredictoInbound Para(VeredictoInbound.Objeto original) => Decision(a with { Original = original });
+        var r = MedicionSombraInbound.Calcular(Tce, [a, otro],
+        [
+            Decision(otro), Para(o with { TenantOrigenId = Guid.NewGuid() }),
+            Para(o with { DocumentoOrigenId = Guid.NewGuid() }), Para(o with { TipoDocumentoId = Guid.NewGuid() }),
+            Para(o with { ContratoAccesoId = Guid.NewGuid() }), Para(o with { HuellaOriginalSha256 = new string('b', 64) }),
+            Para(o with { FechaEmision = o.FechaEmision.AddDays(-1) }), Para(o with { FechaVencimiento = o.FechaEmision }),
+        ]).Single();
+
+        r.Observaciones.Should().Be(1);
+        r.SinVeredictoDefinitivo.Should().Be(1);
+        r.Concordancia.Should().BeNull();
+    }
+
+    [Fact]
+    public void Solo_cuenta_el_veredicto_materializado_una_vez_incluso_en_lote()
+    {
+        var a = Propuesta();
+        var b = Propuesta();
+        var deshecho = Decision(a, materializar: false);
+        deshecho.Deshacer(Persona, Ahora.AddSeconds(1));
+        var descartado = Decision(b, materializar: false);
+        descartado.Descartar(Ahora.AddMinutes(1));
+        var final = Decision(a, via: ViaVeredictoInbound.Lote);
+        var r = MedicionSombraInbound.Calcular(Tce, [a, a, b],
+            [deshecho, descartado, final, final, Decision(b, materializar: false)]).Single();
+
+        r.Observaciones.Should().Be(2);
+        r.AprobacionesConfirmadas.Should().Be(1);
+        r.SinVeredictoDefinitivo.Should().Be(1);
+        r.Cobertura.Should().Be(0.5m);
+    }
+
+    [Fact]
+    public void Las_propuestas_tardias_ambiguas_o_sin_huella_no_aportan_aciertos()
+    {
+        var a = Propuesta() with { PropuestaEnUtc = Ahora };
+        var b = Propuesta();
+        var c = Propuesta();
+        var d = Propuesta();
+        d = d with { Original = d.Original with { HuellaOriginalSha256 = null } };
+        var r = MedicionSombraInbound.Calcular(Tce,
+            [a, b, b with { Propuesta = PropuestaValidacionInbound.Rechazar }, c, d],
+            [Decision(a), Decision(b), Decision(c), Decision(c), Decision(d)]).Single();
+
+        r.NoComparables.Should().Be(4);
+        r.Comparables.Should().Be(0);
+        r.PrecisionAprobaciones.Should().BeNull();
+    }
+
+    [Fact]
+    public void Separa_el_tipo_la_muestra_ciega_y_las_versiones_del_metodo()
+    {
+        var a = Propuesta();
+        var ia = new MetodoValidacionInbound("reglas-1", "modelo-1", "prompt-1");
+        ObservacionValidacionInbound[] filas =
+        [
+            a, a with { OcultaAlGestorCae = false, Original = a.Original with { HuellaOriginalSha256 = new string('b', 64) } },
+            a with { Metodo = ia },
+            a with { Metodo = ia with { VersionPrompt = "prompt-2" } },
+            a with { Metodo = ia with { Modelo = "modelo-2" } },
+            a with { Metodo = new("reglas-2") },
+            a with { Original = a.Original with { TipoDocumentoId = Guid.NewGuid() } },
+        ];
+        var grupos = MedicionSombraInbound.Calcular(Tce, filas, [Decision(a), Decision(filas[1])]);
+
+        grupos.Should().HaveCount(7);
+        grupos.Count(g => g.AprobacionesConfirmadas == 1).Should().Be(6);
+        grupos.Count(g => !g.OcultaAlGestorCae).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void La_propuesta_visible_sobre_el_mismo_PDF_en_otro_Centro_contamina_solo_las_decisiones_posteriores(
+        int segundos, bool expuesta)
+    {
+        var ciega = Propuesta();
+        var visible = Propuesta() with
+        {
+            OcultaAlGestorCae = false,
+            Metodo = new("reglas-2"),
+            PropuestaEnUtc = Ahora.AddSeconds(segundos),
+        };
+        var r = MedicionSombraInbound.Calcular(Tce, [ciega, visible], [Decision(ciega)]).Single(g => g.OcultaAlGestorCae);
+
+        r.NoComparables.Should().Be(expuesta ? 1 : 0);
+        r.AprobacionesConfirmadas.Should().Be(expuesta ? 0 : 1);
+    }
+
+    [Fact]
+    public void La_muestra_no_se_contamina_con_propuestas_de_otros_Tenants()
+    {
+        var ciega = Propuesta();
+        var otroTce = ciega with { OcultaAlGestorCae = false, TenantTceId = Guid.NewGuid() };
+        var otroTec = ciega with
+        {
+            OcultaAlGestorCae = false,
+            Original = ciega.Original with { TenantOrigenId = Guid.NewGuid() },
+        };
+        var r = MedicionSombraInbound.Calcular(Tce, [ciega, otroTce, otroTec], [Decision(ciega)]).Single(g => g.OcultaAlGestorCae);
+        r.AprobacionesConfirmadas.Should().Be(1);
+    }
+}
