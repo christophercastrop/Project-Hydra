@@ -62,7 +62,12 @@ public record DocumentoPendienteInboundDto(
     DateTime SubidoUtc)
 {
     public GrupoValidacionInboundDto? GrupoElegible { get; init; }
+    public IReadOnlyList<AntecedenteValidacionInboundDto> Anteriores { get; init; } = [];
 }
+
+/// <summary>Decisión firme del Tenant TCE. No contiene el original ni el texto libre del rechazo.</summary>
+public sealed record AntecedenteValidacionInboundDto(DateTime DecisionEnUtc, EstadoEvidenciaInbound Estado,
+    CausaRechazoEvidenciaInbound? Causa, DateOnly FechaEmision);
 
 public class ObtenerColaValidacionInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext,
@@ -129,6 +134,11 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     e.TrabajadorOrigenId,
                     e.FechaEmision,
                     e.FechaVencimiento,
+                    e.SubidoEnUtc,
+                    e.SoloConclusionAptitud,
+                    Rechazada = e.Estado == EstadoEvidenciaInbound.Rechazada,
+                    CausaRechazo = e.Estado == EstadoEvidenciaInbound.Rechazada ? e.CausaRechazo : null,
+                    DecisionEnUtc = e.Estado == EstadoEvidenciaInbound.Rechazada ? e.RechazadaEnUtc : e.ValidadaEnUtc,
                     PosibleBloqueo = bloquea,
                     RecuperablePorCorte = e.SubidoEnUtc == null
                 }))
@@ -143,11 +153,19 @@ public class ObtenerColaValidacionInboundQueryHandler(
                         TrabajadorOrigenId = (Guid?)null,
                         FechaEmision = default(DateOnly),
                         FechaVencimiento = (DateOnly?)null,
+                        SubidoEnUtc = (DateTime?)null,
+                        SoloConclusionAptitud = false,
+                        Rechazada = false,
+                        CausaRechazo = (CausaRechazoEvidenciaInbound?)null,
+                        DecisionEnUtc = (DateTime?)null,
                         PosibleBloqueo = false,
                         RecuperablePorCorte = false
                     }))
                 .ToListAsync(cancellationToken);
         var conVeredictoPorContrato = registros.ToLookup(e => e.ContratoAccesoId);
+        // La ventana de veredicto y las evidencias sin fecha de subida no acreditan una versión anterior.
+        var anteriores = registros.Where(e => e.SubidoEnUtc.HasValue && !e.SoloConclusionAptitud)
+            .ToLookup(e => (e.ContratoAccesoId, e.TenantOrigenId, e.TipoDocumentoId, e.TrabajadorOrigenId));
         var conCorte = contratos.Where(c => c.Participaciones.Any(p => p.VigenteEn(hoy) && p.CorteRequisitosEnUtc != null))
             .Select(c => c.Id).ToHashSet();
         var certificados = registros.Where(e => e.RecuperablePorCorte && e.PosibleBloqueo && conCorte.Contains(e.ContratoAccesoId))
@@ -225,7 +243,22 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     // Basta con que lo sea el original o el tipo del Tenant TCE: el Command pediría la conclusión.
                     documento.SoloConclusionAptitud || tipo?.SoloConclusionAptitud == true,
                     documento.SubidoPorQuienLee,
-                    documento.SubidoUtc));
+                    documento.SubidoUtc)
+                {
+                    Anteriores = tipo is { RevelaSalud: false, SoloConclusionAptitud: false }
+                        && !documento.SoloConclusionAptitud && vigentes is [var participacion]
+                        && contrato.TenantContratistaId is { } origen
+                        ? anteriores[(contrato.Id, origen, tipo.Id, documento.TrabajadorId)]
+                            .Where(e => e.DocumentoOrigenId != documento.DocumentoId
+                                && e.SubidoEnUtc < documento.SubidoUtc && e.DecisionEnUtc < documento.SubidoUtc
+                                && participacion.AdmiteSubida(e.SubidoEnUtc))
+                            .OrderByDescending(e => e.DecisionEnUtc).ThenBy(e => e.DocumentoOrigenId)
+                            .Select(e => new AntecedenteValidacionInboundDto(e.DecisionEnUtc!.Value,
+                                e.Rechazada ? EstadoEvidenciaInbound.Rechazada : EstadoEvidenciaInbound.Aceptada,
+                                e.CausaRechazo, e.FechaEmision))
+                            .ToArray()
+                        : []
+                });
 
                 if (lecturaLote is null || tipo is null || !deTrabajador || cola[^1].SoloConclusionAptitud || documento.SubidoPorQuienLee)
                     continue;

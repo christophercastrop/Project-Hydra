@@ -1004,6 +1004,61 @@ public partial class EvidenciasInboundTests
         ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible ?? _cliente],
             empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cola_solo_muestra_decisiones_firmes_previas_del_mismo_requisito_y_Trabajador(bool rechazo)
+    {
+        var comando = rechazo ? ComandoRechazo() : Comando();
+        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var previa = _repositorio.Agregadas.Single();
+        var decision = previa.RechazadaEnUtc ?? previa.ValidadaEnUtc;
+        var actual = _lector.Documentos.Single() with
+        {
+            DocumentoId = Guid.NewGuid(),
+            TipoDocumentoNombre = _tipoFormacion.Nombre,
+            SubidoUtc = decision.AddMinutes(1)
+        };
+        _lector.Documentos.Clear();
+        _lector.Documentos.Add(actual);
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), TrabajadorId = Guid.NewGuid() });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), TipoDocumentoNombre = "Sin correspondencia" });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SoloConclusionAptitud = true });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SubidoUtc = decision });
+
+        var cola = await Cola().Handle(new(), CancellationToken.None);
+
+        cola.Should().HaveCount(5);
+        cola.Single(d => d.DocumentoOrigenId == actual.DocumentoId).Anteriores.Should().ContainSingle()
+            .Which.Should().Be(new AntecedenteValidacionInboundDto(decision, previa.Estado, previa.CausaRechazo, previa.FechaEmision));
+        cola.Where(d => d.DocumentoOrigenId != actual.DocumentoId).SelectMany(d => d.Anteriores).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_revalidacion_posterior_a_la_subida_no_se_anticipa_ni_arrastra_la_causa_anterior()
+    {
+        (await Registrar().Handle(ComandoRechazo(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var previa = _repositorio.Agregadas.Single();
+        var aceptada = previa.RechazadaEnUtc!.Value.AddHours(1);
+        previa.Validar(Guid.NewGuid(), aceptada);
+        var entreAmbas = _lector.Documentos.Single() with
+        {
+            DocumentoId = Guid.NewGuid(),
+            TipoDocumentoNombre = _tipoFormacion.Nombre,
+            SubidoUtc = aceptada.AddMinutes(-1)
+        };
+        var posterior = entreAmbas with { DocumentoId = Guid.NewGuid(), SubidoUtc = aceptada.AddMinutes(1) };
+        _lector.Documentos.Clear();
+        _lector.Documentos.Add(entreAmbas);
+        _lector.Documentos.Add(posterior);
+
+        var cola = await Cola().Handle(new(), CancellationToken.None);
+
+        cola.Single(d => d.DocumentoOrigenId == entreAmbas.DocumentoId).Anteriores.Should().BeEmpty();
+        cola.Single(d => d.DocumentoOrigenId == posterior.DocumentoId).Anteriores.Should().ContainSingle()
+            .Which.Should().Be(new AntecedenteValidacionInboundDto(aceptada, EstadoEvidenciaInbound.Aceptada, null, previa.FechaEmision));
+    }
+
     private async Task<bool> EnCola() =>
         (await Cola().Handle(new(), CancellationToken.None)).Any(d => d.DocumentoOrigenId == _documento);
 
