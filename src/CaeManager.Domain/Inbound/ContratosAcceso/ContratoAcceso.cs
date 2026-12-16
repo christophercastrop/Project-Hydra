@@ -516,18 +516,20 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         Estado = EstadoContratoAcceso.Rechazado;
     }
 
-    /// <summary>Activo → Suspendido (el comando y sus avisos entran con B-18).</summary>
+    /// <summary>Activo → Suspendido. Conserva la vigencia pactada y las asignaciones.</summary>
     public void Suspender()
     {
         ExigirEstado("suspender", EstadoContratoAcceso.Activo);
         Estado = EstadoContratoAcceso.Suspendido;
+        _accionAuditoria = RegistroAuditoria.AccionSuspendido;
     }
 
-    /// <summary>Suspendido → Activo (el comando entra con B-18).</summary>
+    /// <summary>Suspendido → Activo, siempre que no exista un cierre real.</summary>
     public void Reanudar()
     {
         ExigirEstado("reanudar", EstadoContratoAcceso.Suspendido);
         Estado = EstadoContratoAcceso.Activo;
+        _accionAuditoria = RegistroAuditoria.AccionReanudado;
     }
 
     /// <summary>

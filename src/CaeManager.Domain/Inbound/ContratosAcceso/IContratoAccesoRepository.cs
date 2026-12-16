@@ -2,6 +2,9 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 
 public interface IContratoAccesoRepository
 {
+    /// <summary>Serializa la transición con las entradas y la baja del Centro hasta confirmar la transacción.</summary>
+    Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken ct);
+
     Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>

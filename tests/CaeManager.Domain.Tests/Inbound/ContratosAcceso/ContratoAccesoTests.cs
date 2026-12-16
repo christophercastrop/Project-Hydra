@@ -427,6 +427,7 @@ public class ContratoAccesoTests
         var contrato = EnEstado(EstadoContratoAcceso.Suspendido);
         var auditable = (IAccionAuditoriaPropia)contrato;
 
+        auditable.ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionSuspendido);
         FluentActions.Invoking(() => contrato.Finalizar(Inicio.AddDays(diasDesdeElInicioAlCierre), hoy))
             .Should().Throw<InvalidOperationException>()
             .WithMessage("Un contrato de acceso suspendido que aún no ha empezado no se puede finalizar: se elimina.");
@@ -744,6 +745,8 @@ public class ContratoAccesoTests
     public static TheoryData<string, string> AccionDeAuditoria() => new()
     {
         { "Renovar", RegistroAuditoria.AccionRenovado },
+        { "Suspender", RegistroAuditoria.AccionSuspendido },
+        { "Reanudar", RegistroAuditoria.AccionReanudado },
         { "Cancelar", RegistroAuditoria.AccionCancelado },
         { "Finalizar", RegistroAuditoria.AccionFinalizado },
         { "FijarCondiciones", RegistroAuditoria.AccionCondicionesFijadas },
@@ -760,6 +763,12 @@ public class ContratoAccesoTests
         switch (accion)
         {
             case "Renovar": contrato.Renovar(Fin.AddMonths(1), Usuario, Ahora); break;
+            case "Suspender": contrato.Suspender(); break;
+            case "Reanudar":
+                contrato.Suspender();
+                auditable.ConsumirAccionAuditoria();
+                contrato.Reanudar();
+                break;
             case "Cancelar": contrato.Cancelar(Inicio.AddDays(-1), tieneActividad: false); break;
             case "Finalizar": contrato.Finalizar(Inicio.AddDays(5)); break;
             case "FijarCondiciones":

@@ -88,6 +88,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Commands.ActualizarContratoAcceso.ActualizarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.AnadirParticipacionContratoAcceso.AnadirParticipacionContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.AnularParticipacionContratoAcceso.AnularParticipacionContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Commands.CambiarSuspensionContratoAcceso.CambiarSuspensionContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CancelarContratoAcceso.CancelarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CerrarContratoAcceso.CerrarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CrearContratoAcceso.CrearContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
