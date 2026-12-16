@@ -42,7 +42,7 @@ public static class ContratoAccesoAutorizacion
 
         async Task<bool> PermitidoAsync(ContratoAcceso contrato) =>
             await GestionableAsync(contrato.ClienteEmpresarialId, alcance, ct)
-            && (await alcance.ObtenerCentroIdsVisiblesAsync(ct) is not { } centros || centros.Contains(contrato.CentroId));
+            && await alcance.CentroVisibleAsync(contrato.CentroId, ct);
     }
 
     public static async Task<bool> VisibleAsync(

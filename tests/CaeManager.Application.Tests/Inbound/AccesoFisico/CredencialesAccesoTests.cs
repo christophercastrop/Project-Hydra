@@ -466,6 +466,43 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task La_revision_por_fin_exige_el_contrato_terminado_y_conserva_el_carne_si_aparece_otro_contrato()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version)
+        {
+            ContratoFinalizadoId = _contrato.Id
+        };
+        var handler = Revocar(new AlcanceDatosServiceFalso());
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+            (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (await handler.Handle(orden with { ContratoFinalizadoId = Guid.NewGuid() }, default))
+            .Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        var perdida = orden with { Motivo = MotivoRevocacionCredencial.PerdidaOExtravio };
+        new RevocarCredencialCommandValidator().Validate(perdida).IsValid.Should().BeFalse();
+        (await handler.Handle(perdida, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+
+        var otro = ContratoDe(_cliente);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        _evidencias.Add(Evidencia(otro.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+        _unidad.Guardados.Should().Be(1);
+        otro.Finalizar(new DateOnly(2026, 11, 2));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
+        _repositorio.OtrosContratosAsignados = [Guid.NewGuid()];
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _repositorio.OtrosContratosAsignados = [];
+        (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+        credencial.RevocadaPorUsuarioId.Should().Be(_usuario);
+    }
+
+    [Fact]
     public async Task Regenerar_exige_un_contrato_Activo_pero_revocar_no()
     {
         var credencial = await EmitidaAsync();
