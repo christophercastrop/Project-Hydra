@@ -377,7 +377,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             return DocumentalDe(VigenciaDocumento.Rehidratar(documento.EstadoVigencia, documento.FechaVencimiento),
                 vigentes.Count, veredicto) with
             {
-                Pendiente = vigentes.Count == 1 && veredicto is null
+                Pendiente = request.ConVeredictos && vigentes.Count == 1 && veredicto is null
                     ? new OriginalParaCorreccionTec(documento.Id, documento.Version)
                     : null
             };
