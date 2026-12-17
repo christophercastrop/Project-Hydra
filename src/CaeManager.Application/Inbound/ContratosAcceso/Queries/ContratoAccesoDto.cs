@@ -44,6 +44,9 @@ public record ContratoAccesoDto(
     /// <summary>Depende solo de la política de lectura, incluso cuando las notas están vacías.</summary>
     public bool NotasVisibles { get; init; }
 
+    /// <summary>Fin contratado anterior al día de negocio, sin cierre real y todavía renovable por estado.</summary>
+    public bool VencidoSinCierre { get; init; }
+
     /// <summary>En el índice del listado, la lista vacía indica que no se consultaron las participaciones.</summary>
     public bool ParticipacionesCargadas { get; init; } = true;
 
@@ -57,7 +60,12 @@ public record ContratoAccesoDto(
             c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
             incluirParticipaciones ? ProyectarParticipaciones(c) : [],
             c.TenantContratistaId is not null)
-        { NotasVisibles = conNotaInterna, ParticipacionesCargadas = incluirParticipaciones };
+        {
+            NotasVisibles = conNotaInterna,
+            ParticipacionesCargadas = incluirParticipaciones,
+            VencidoSinCierre = c.FechaFin < hoy && c.FechaCierreReal is null
+                && c.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
+        };
 
     private static IReadOnlyList<ParticipacionContratoAccesoDto> ProyectarParticipaciones(ContratoAcceso contrato)
     {

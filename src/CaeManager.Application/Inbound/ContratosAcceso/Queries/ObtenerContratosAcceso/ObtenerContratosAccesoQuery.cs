@@ -32,13 +32,15 @@ public record ObtenerContratosAccesoQuery(
     /// <summary>Para ordenar, filtrar y contar antes de paginar. Omite las Participaciones de Empresa.</summary>
     public bool SoloIndice { get; init; }
 
+    public bool SoloVencidosSinCierre { get; init; }
+
     /// <summary>Contratos de la página ya ordenada por la pantalla. No amplía la Asignación de Cartera.</summary>
     public IReadOnlyList<Guid>? IdsPagina { get; init; }
 }
 
 /// <summary>
 /// Listado acotado por el mismo alcance que <c>ObtenerContratoAccesoPorIdQuery</c>: los Clientes empresariales visibles
-/// del actor (sin restricción para acceso total). Ordenado por inicio, el más reciente primero.
+/// del actor (sin restricción para acceso total). Primero los vencidos sin cierre y después por inicio descendente.
 /// </summary>
 public class ObtenerContratosAccesoQueryHandler(
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna, IAutorizacionInbound autorizacionInbound)
@@ -64,6 +66,10 @@ public class ObtenerContratosAccesoQueryHandler(
             consulta = consulta.Where(ContratoAcceso.EstaVigenteEn(fecha));
 
         var hoy = DiaDeNegocio.Hoy();
+        System.Linq.Expressions.Expression<Func<ContratoAcceso, bool>> vencido = c => c.FechaFin != null && c.FechaFin < hoy
+            && c.FechaCierreReal == null && (c.Estado == EstadoContratoAcceso.Activo || c.Estado == EstadoContratoAcceso.Suspendido);
+        if (request.SoloVencidosSinCierre)
+            consulta = consulta.Where(vencido);
         if (request.SoloProximosAVencer)
         {
             if (request.DiasParaVencer < 0)
@@ -81,7 +87,7 @@ public class ObtenerContratosAccesoQueryHandler(
         if (!request.SoloIndice)
             consulta = consulta.Include(c => c.Participaciones);
         var contratos = await consulta
-            .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
+            .OrderByDescending(vencido).ThenByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
 
         var conNotaInterna = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);

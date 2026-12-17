@@ -1738,6 +1738,9 @@ public class ContratoAccesoAutorizacionTests
         var activo = Crear(hoy);
         var suspendido = Crear(hoy.AddDays(30));
         suspendido.Suspender();
+        var vencido = Crear(hoy.AddDays(-1));
+        var suspendidoVencido = Crear(hoy.AddDays(-1));
+        suspendidoVencido.Suspender();
         var finalizado = Crear(fin);
         finalizado.Finalizar(hoy);
         var suspendidoFinalizado = Crear(fin);
@@ -1750,10 +1753,15 @@ public class ContratoAccesoAutorizacionTests
         var fueraDeCartera = ContratoAcceso.Crear(_otroCliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, fin, null);
         var contexto = new ContratosAccesoQueryContextFalso();
         contexto.ListaContratos.AddRange([activo, suspendido, finalizado, suspendidoFinalizado, cancelado, rechazado,
-            Crear(null), Crear(fin, pendiente: true), Crear(hoy.AddDays(-1)), Crear(hoy.AddDays(31)), fueraDeCartera]);
+            Crear(null), Crear(fin, pendiente: true), vencido, suspendidoVencido, Crear(hoy.AddDays(31)), fueraDeCartera]);
         var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
 
         var listado = await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None);
+        listado.Take(2).Select(c => c.Id).Should().BeEquivalentTo([vencido.Id, suspendidoVencido.Id]);
+        listado.Where(c => c.VencidoSinCierre).Select(c => c.Id).Should().BeEquivalentTo([vencido.Id, suspendidoVencido.Id]);
+        var vencidos = await handler.Handle(new ObtenerContratosAccesoQuery { SoloVencidosSinCierre = true }, default);
+        vencidos.Select(c => c.Id).Should().Equal(listado.Take(2).Select(c => c.Id));
+        vencidos.Single(c => c.Id == suspendidoVencido.Id).Estado.Should().Be(EstadoContratoAcceso.Suspendido);
         var previstosPorLaWeb = listado.Where(c => c.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
             && c.FechaFin is { } fechaFin && fechaFin >= hoy && fechaFin.DayNumber - hoy.DayNumber <= 30);
         var resultado = await handler.Handle(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true), CancellationToken.None);
