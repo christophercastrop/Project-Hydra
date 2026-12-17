@@ -981,6 +981,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.RegistrarSalidaManualCommandHandler", "IUsuarioControlAccesoCentroRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IPlantillasRequisitosQueryContext"),

@@ -215,7 +215,8 @@ public partial class ObtenerPresentesAhoraQueryTests
 
         resultado.Total.Should().Be(2);
         typeof(PresenteAhoraDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
-            ["Trabajador", "EmpresaContratistaId", "EmpresaContratista", "EntradaUtc"], "ni el Id del Trabajador ni el de su Tenant TEC");
+            ["Trabajador", "EmpresaContratistaId", "EmpresaContratista", "EntradaUtc", "EntradaParaSalidaManualId"], "ni el Id del Trabajador ni el de su Tenant TEC");
+        resultado.Presentes.Should().OnlyContain(p => p.EntradaParaSalidaManualId == null);
     }
 
     [Fact]
@@ -319,7 +320,8 @@ public partial class ObtenerPresentesAhoraQueryTests
     [Fact]
     public async Task La_porteria_ve_los_presentes_de_su_Centro_asignado_y_nada_de_otro_Centro_del_Tenant()
     {
-        Entrada(_contratoA, _ana, A(8));
+        Entrada(_contratoA, _ana, A(7));
+        var vigente = Entrada(_contratoA, _ana, A(8));
         Entrada(_contratoB, _luis, A(8), "Luis Gil");
 
         var sinEmpresas = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: []);
@@ -327,6 +329,7 @@ public partial class ObtenerPresentesAhoraQueryTests
         var noAsignado = await Porteria(_portero).Handle(new(_centroB.Id), CancellationToken.None);
 
         asignado.Presentes.Select(p => (p.Trabajador, p.EmpresaContratista)).Should().Equal(("Ana Pérez", "Montajes Moncayo S.L."));
+        asignado.Presentes.Single().EntradaParaSalidaManualId.Should().Be(vigente.Id);
         noAsignado.Should().Be(PresentesAhoraDto.Vacio(_centroB.Id));
     }
 

@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -9,6 +10,7 @@ using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -202,9 +204,11 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task La_salida_relee_la_asignacion_tras_esperar_al_Trabajador_o_a_la_retirada(bool esperaAlTrabajador)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task La_salida_relee_la_asignacion_tras_esperar_al_Trabajador_o_a_la_retirada(bool esperaAlTrabajador, bool manual)
     {
         await SembrarEntradaAsync();
         await using var gestion = Contexto(_tceX.Id, _gestor, Roles.GestorCae);
@@ -218,7 +222,9 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
             await asignaciones.BloquearDeUsuarioAsync(_tceX.Id, _portero);
 
         await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
-        var pendiente = Salida(puesto, _asignado.CentroId, Guid.NewGuid());
+        var pendiente = manual
+            ? SalidaManual(puesto, _asignado.CentroId, await puesto.RegistrosAcceso.Select(r => r.Id).SingleAsync())
+            : Salida(puesto, _asignado.CentroId, Guid.NewGuid());
         var resultado = await ConfirmarTrasEsperaAsync(gestion, pendiente, async () =>
         {
             if (esperaAlTrabajador)
@@ -230,6 +236,70 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         await using var control = Contexto(_tceX.Id);
         (await control.RegistrosAcceso.Select(r => r.Tipo).ToListAsync()).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    [Fact]
+    public async Task Salida_manual_solo_de_la_estancia_elegida_y_sin_autorizar_otra_entrada()
+    {
+        await SembrarEntradaAsync();
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var entrada = await puesto.RegistrosAcceso.SingleAsync();
+        (await SalidaManual(puesto, _noAsignado.CentroId, entrada.Id)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await SalidaManual(puesto, _asignado.CentroId, Guid.NewGuid())).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        // El cambio a Gestor CAE deja sin efecto la antigua asignación de portería si el Centro queda fuera de su cartera.
+        await using var gestion = Contexto(_tceX.Id, _portero, Roles.GestorCae);
+        (await SalidaManual(gestion, _asignado.CentroId, entrada.Id, Roles.GestorCae))
+            .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        await using var otro = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var resultados = await Task.WhenAll(SalidaManual(puesto, _asignado.CentroId, entrada.Id),
+            SalidaManual(otro, _asignado.CentroId, entrada.Id));
+        resultados.Count(r => r.EsExitoso).Should().Be(1);
+        resultados.Single(r => !r.EsExitoso).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+
+        await using var control = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var salida = await control.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Salida);
+        salida.Medio.Should().Be(MedioRegistroAcceso.Manual);
+        salida.RegistradoPorUsuarioId.Should().Be(_portero);
+        salida.VeredictoAlRegistrar.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        salida.CredencialId.Should().Be(entrada.CredencialId);
+        salida.ParticipacionContratoAccesoId.Should().Be(entrada.ParticipacionContratoAccesoId);
+        var nueva = RegistroAcceso.RegistrarEnPorteria(salida, TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            _asignado, new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, _portero, Guid.NewGuid(), null);
+        control.RegistrosAcceso.Add(nueva);
+        await control.SaveChangesAsync();
+        (await SalidaManual(puesto, _asignado.CentroId, entrada.Id)).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        (await control.RegistrosAcceso.CountAsync()).Should().Be(3);
+        (await SalidaManual(puesto, _asignado.CentroId, nueva.Id)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Salida_manual_recupera_la_confirmacion_perdida_con_una_unica_traza_del_actor_real()
+    {
+        await SembrarEntradaAsync();
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        await using var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso, perdida);
+        var entradaId = await puesto.RegistrosAcceso.Select(r => r.Id).SingleAsync();
+        var resultado = await SalidaManual(puesto, _asignado.CentroId, entradaId);
+
+        perdida.Provocada.Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue();
+        await using var control = Contexto(_tceX.Id);
+        var salida = await control.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Salida);
+        var traza = await control.RegistrosAuditoria.SingleAsync(r => r.Accion == RegistroAuditoria.AccionSalidaRegistrada);
+        traza.ActorRealUsuarioId.Should().Be(_portero);
+        traza.EntidadId.Should().Be(salida.Id);
+    }
+
+    private Task<Result<RegistroAccesoDto>> SalidaManual(CaeManagerDbContext contexto, Guid centroId, Guid entradaId,
+        string rol = Roles.ControlAcceso)
+    {
+        var usuario = new CurrentUserServiceFalso(_portero, rol, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        var handler = new RegistrarSalidaManualCommandHandler(contexto, new UsuarioControlAccesoCentroRepository(contexto),
+            new AlcanceDatosServiceFalso(centroIds: []), usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(contexto),
+            new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte(), TimeProvider.System);
+        return handler.Handle(new RegistrarSalidaManualCommand(centroId, entradaId), CancellationToken.None);
     }
 
     private async Task SembrarEntradaAsync()
@@ -404,13 +474,16 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
+        PerdidaDeRespuestaDelCommit? perdida = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (perdida is not null)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_portero))), perdida);
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

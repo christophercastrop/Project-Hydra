@@ -432,6 +432,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(ImportarEmpresasContratistasCommand)] = "Importa filas de Empresas por CIF.",
         [typeof(RegistrarEntradaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
         [typeof(RegistrarSalidaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
+        [typeof(RegistrarSalidaManualCommand)] = "Sin capacidad de control en el Centro se rechaza antes de buscar la entrada.",
     };
 
     [Fact]

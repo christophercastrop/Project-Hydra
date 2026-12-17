@@ -266,6 +266,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // Control de acceso, sin cartera, por su Centro asignado (ComprobadorCredencialEnCentro).
         "AccesoFisico.RegistrarEntradaCommandHandler",
         "AccesoFisico.RegistrarSalidaCommandHandler",
+        "AccesoFisico.RegistrarSalidaManualCommandHandler",
         // CarteraReglasAviso exige cartera de gestión y, para escribir sobre una regla existente,
         // visibilidad de todos los Centros de Trabajo a los que se aplica la regla.
         "ReglasAviso.GuardarReglaAvisoInboundCommandHandler",

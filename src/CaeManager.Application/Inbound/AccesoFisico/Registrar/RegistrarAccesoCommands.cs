@@ -322,7 +322,7 @@ internal sealed class RegistradorAcceso(
             ? Result.Exito(Dto(registro, yaRegistrado: true))
             : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
 
-    private static RegistroAccesoDto Dto(RegistroAcceso registro, bool yaRegistrado) =>
+    internal static RegistroAccesoDto Dto(RegistroAcceso registro, bool yaRegistrado) =>
         new(registro.Id, registro.Tipo, registro.VeredictoAlRegistrar, registro.OcurridoEnUtc, yaRegistrado)
         {
             HoraCorregida = registro.HoraCorregida

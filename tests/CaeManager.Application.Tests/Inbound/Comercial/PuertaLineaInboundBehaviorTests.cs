@@ -88,7 +88,7 @@ public class PuertaLineaInboundBehaviorTests
     public static TheoryData<Type> ComandosInbound()
     {
         var datos = new TheoryData<Type>();
-        foreach (var tipo in TiposMarcados().Where(t => t != typeof(RegistrarSalidaCommand)))
+        foreach (var tipo in TiposMarcados().Where(t => t != typeof(RegistrarSalidaCommand) && t != typeof(RegistrarSalidaManualCommand)))
             datos.Add(tipo);
         return datos;
     }
@@ -105,6 +105,18 @@ public class PuertaLineaInboundBehaviorTests
             VeredictoRegistroAcceso.Autorizado, Ahora, false));
         var (respuesta, llego) = await EjecutarAsync(
             new RegistrarSalidaCommand(null, Guid.NewGuid(), Guid.NewGuid()), exito, TenantActivo, sinServicios: true);
+
+        llego.Should().BeTrue();
+        respuesta.Should().BeSameAs(exito);
+    }
+
+    [Fact]
+    public async Task La_salida_manual_de_una_entrada_abierta_tambien_pasa_sin_la_linea()
+    {
+        var exito = Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Salida,
+            VeredictoRegistroAcceso.NoAutorizado, Ahora, false));
+        var (respuesta, llego) = await EjecutarAsync(
+            new RegistrarSalidaManualCommand(Guid.NewGuid(), Guid.NewGuid()), exito, TenantActivo, sinServicios: true);
 
         llego.Should().BeTrue();
         respuesta.Should().BeSameAs(exito);

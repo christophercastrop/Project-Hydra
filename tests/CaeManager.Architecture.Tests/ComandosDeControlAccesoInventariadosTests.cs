@@ -26,7 +26,8 @@ public class ComandosDeControlAccesoInventariadosTests
         "CaeManager.Web",
     ];
 
-    private static readonly Type[] ComandosEsperados = [typeof(RegistrarEntradaCommand), typeof(RegistrarSalidaCommand)];
+    private static readonly Type[] ComandosEsperados =
+        [typeof(RegistrarEntradaCommand), typeof(RegistrarSalidaCommand), typeof(RegistrarSalidaManualCommand)];
 
     private static List<Type> Marcados() =>
         EnsambladosDeSrc.SelectMany(n => Assembly.Load(n).GetTypes())

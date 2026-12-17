@@ -18,7 +18,11 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 /// pide D-3 queda fuera: <c>RegistroAcceso</c> no guarda el documento y leerlo de la credencial exige un contexto de lectura que
 /// no existe.
 /// </summary>
-public sealed record PresenteAhoraDto(string Trabajador, Guid EmpresaContratistaId, string? EmpresaContratista, DateTime EntradaUtc);
+public sealed record PresenteAhoraDto(string Trabajador, Guid EmpresaContratistaId, string? EmpresaContratista, DateTime EntradaUtc)
+{
+    /// <summary>Solo en portería, para confirmar la salida de esta entrada concreta.</summary>
+    public Guid? EntradaParaSalidaManualId { get; init; }
+}
 
 /// <summary>El recuento por Empresa contratista de la lista de presentes, para la cabecera impresa de la evacuación.</summary>
 public sealed record RecuentoPresentesEmpresaDto(Guid EmpresaContratistaId, string? EmpresaContratista, int Presentes);
@@ -46,7 +50,7 @@ internal static class PresentesAhora
 {
     public static async Task<PresentesAhoraDto> LeerAsync(
         IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
-        Guid centroId, CancellationToken cancellationToken)
+        Guid centroId, CancellationToken cancellationToken, bool enPorteria = false)
     {
         // Una asignación de portería o una cartera ya calculada pueden sobrevivir a la baja lógica del Centro.
         var centro = await centros.Centros.Where(c => c.Id == centroId && !c.EstaEliminado)
@@ -61,7 +65,7 @@ internal static class PresentesAhora
             .Where(e => e.Id == ordenados
                 .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
                 .Select(x => x.Id).First())
-            .Select(e => new { e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
+            .Select(e => new { e.Id, e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
             .ToListAsync(cancellationToken);
 
         if (presentes.Count == 0)
@@ -77,7 +81,10 @@ internal static class PresentesAhora
         string? Empresa(Guid id) => razonesSociales.GetValueOrDefault(id);
 
         var lista = presentes
-            .Select(p => new PresenteAhoraDto(p.SujetoNombre, p.EmpresaContratistaId, Empresa(p.EmpresaContratistaId), p.OcurridoEnUtc))
+            .Select(p => new PresenteAhoraDto(p.SujetoNombre, p.EmpresaContratistaId, Empresa(p.EmpresaContratistaId), p.OcurridoEnUtc)
+            {
+                EntradaParaSalidaManualId = enPorteria ? p.Id : null
+            })
             .OrderBy(p => p.EmpresaContratista ?? string.Empty, StringComparer.InvariantCultureIgnoreCase)
             .ThenBy(p => p.EmpresaContratistaId)
             .ThenBy(p => p.Trabajador, StringComparer.InvariantCultureIgnoreCase)
@@ -167,6 +174,6 @@ public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
         if (!puede)
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas.Empresas, request.CentroId, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, empresas.Empresas, request.CentroId, cancellationToken, enPorteria: true);
     }
 }
