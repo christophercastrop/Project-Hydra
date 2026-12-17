@@ -1037,6 +1037,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "IEmpresasQueryContext"),
         // Informe de cumplimiento (IN-53a): el mismo valorador de requisitos que «Aptos hoy» (plantillas y tipos), más el nombre
         // del Centro y de la Empresa contratista local de cada fila, solo para pintar.
+        // B-42 agrega las marcas No aplica y las decisiones por nivel sin identificar personas.
+        ("ContratosAcceso.ObtenerRendimientoTceQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerRendimientoTceQueryHandler", "ILineaInboundQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IEmpresasQueryContext"),

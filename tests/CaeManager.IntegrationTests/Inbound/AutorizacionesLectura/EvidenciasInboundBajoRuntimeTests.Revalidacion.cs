@@ -312,6 +312,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await Ejecutar(retomar, relevo: true)).EsExitoso.Should().BeTrue();
         (await Recuperar(_contrato.CentroId)).Should().BeEmpty();
         (await CoberturaDeAsync(s)).Should().Be(RestriccionCobertura.Rechazada);
+        var actividad = await ActividadAsync();
+        actividad.RevalidacionesPorNivel.Should().Be(new DecisionesConfirmadasTce(0, 1, 0));
+        actividad.Manuales.Total.Should().Be(0);
         (await EnColaAsync(s)).Should().BeNull();
         await using var control = Contexto(_lector.Id, _usuarioLector);
         var original = await control.EvidenciasInbound.SingleAsync(e => e.Id == s.EvidenciaId);
@@ -404,6 +407,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 _ana, "Visita temporal", "Ana Ruiz", "Dirección de PRL", respaldo.Id, _usuarioLector,
                 _hoy, _hoy.AddDays(1), _hoy));
             await cambio.SaveChangesAsync();
+            (await ActividadAsync()).MarcasNoAplica.Should().Be(1);
             (await previa.Handle(consulta, default)).Should().BeNull();
             (await Crear(db).Handle(orden, default)).EsFallido.Should().BeTrue();
             (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(0);

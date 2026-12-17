@@ -750,6 +750,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var veredicto = await lectura.VeredictosInbound.SingleAsync(v => v.Id == alta.Valor);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         var instante = veredicto.MaterializadoEnUtc!.Value;
+        var actividad = await ActividadAsync();
+        actividad.Manuales.Incompletas.Should().Be(1);
+        actividad.OriginalesConTiempoMedible.Should().Be(1);
+        actividad.MediaSegundosDesdeSubidaHastaVeredicto!.Value.Should().BeApproximately(
+            (veredicto.RegistradoEnUtc - subida).TotalSeconds, 0.00001);
+        actividad.Manuales.Rechazadas.Should().Be(1);
+        actividad.Manuales.Total.Should().Be(1);
+        actividad.PorLote.Total.Should().Be(0);
         (await ContarAsync(lectura, instante.AddMilliseconds(-1))).Should().Be(1);
         (await ContarAsync(lectura, instante)).Should().Be(0);
         (await lectura.PendientesValidacionInbound.SingleAsync()).EstaPendiente.Should().BeTrue();
@@ -795,10 +803,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         estados[siguiente.Valor].Should().Be(EstadoVeredictoInbound.Materializado);
     }
 
-    private MaterializarVeredictosInboundCommandHandler CrearMaterializacion(CaeManagerDbContext cola, IUnitOfWork unidad, TimeProvider reloj) =>
-        new(new AutorizacionInboundQuePermite(), cola, Alcance(), Usuario(),
+    private MaterializarVeredictosInboundCommandHandler CrearMaterializacion(CaeManagerDbContext cola, IUnitOfWork unidad,
+        TimeProvider reloj, IAlcanceDatosService? alcance = null) =>
+        new(new AutorizacionInboundQuePermite(), cola, alcance ?? Alcance(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), cola, new VeredictoInboundRepository(cola),
-            CrearRegistro(cola, cola), unidad, cola, reloj, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+            CrearRegistro(cola, cola, alcance), unidad, cola, reloj, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     [Fact]
     public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
