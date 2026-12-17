@@ -436,6 +436,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
     [InlineData("varios vigentes")]
     [InlineData("retirado")]
     [InlineData("sin versión")]
+    [InlineData("en revisión")]
+    [InlineData("revisión distinta")]
+    [InlineData("revisión confirmada")]
+    [InlineData("sin referencia a revisión")]
     public async Task Una_correccion_solo_renueva_el_original_visto_por_el_Tenant_TEC(string caso)
     {
         var requisito = Requisito("Formación en altura");
@@ -447,20 +451,30 @@ public class SubirDocumentoRequerimientoTecCommandTests
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id,
                 _hoy.AddMonths(-3), VigenciaDocumento.VenceEl(_hoy.AddDays(1))));
         _veredictosCorreccion = new LectorVeredictosTecFalso();
-        if (caso == "ya validado")
+        var revision = new RevisionNivelTecDto(requisito.RequisitoId, EstadoRevisionNivelTec.Pendiente, DateTime.UtcNow, false);
+        var revisando = caso.Contains("revisión", StringComparison.Ordinal);
+        if (caso == "ya validado" || revisando)
             _veredictosCorreccion.Filas.Add(new VeredictoTecDto(requisito.ContratoAccesoId, original.Id,
                 requisito.TipoDocumentoId, EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow,
-                original.FechaEmision, original.FechaVencimiento, false));
+                original.FechaEmision, original.FechaVencimiento, false)
+            {
+                Revisiones = !revisando ? [] : [caso == "revisión confirmada"
+                    ? revision with { Estado = EstadoRevisionNivelTec.Validada } : revision]
+            });
         var (handler, mediador, _) = Montar();
         var correccion = Subida(requisito, _asignado.Id) with
         {
             Corregir = new(caso == "otro original" ? Guid.NewGuid() : original.Id,
                 caso switch { "otra versión" => Guid.NewGuid(), "sin versión" => Guid.Empty, _ => original.Version })
+            {
+                RevisionPendiente = !revisando || caso == "sin referencia a revisión" ? null
+                    : caso == "revisión distinta" ? revision with { FechaUtc = revision.FechaUtc.AddMinutes(-1) } : revision
+            }
         };
 
         var resultado = await handler.Handle(correccion, default);
 
-        if (caso == "vigente")
+        if (caso is "vigente" or "en revisión")
         {
             resultado.EsExitoso.Should().BeTrue();
             var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;

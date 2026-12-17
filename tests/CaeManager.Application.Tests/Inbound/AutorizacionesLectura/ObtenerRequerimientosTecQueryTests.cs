@@ -202,7 +202,8 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var fila = (await Leer()).Single();
         fila.Veredicto.Should().BeNull();
-        fila.PendienteDeValidacion.Should().BeNull();
+        fila.PendienteDeValidacion.Should().Be(new OriginalParaCorreccionTec(documento.Id, documento.Version)
+        { RevisionPendiente = revision });
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
         fila.Niveles.Single(n => n.RequisitoId == requisito.RequisitoId).Revision.Should().BeNull();
         fila.Niveles.Single(n => n.RequisitoId == otro.RequisitoId).Revision.Should().Be(revision);
@@ -220,6 +221,28 @@ public partial class ObtenerRequerimientosTecQueryTests
             Revisiones = [revision with { Estado = EstadoRevisionNivelTec.Validada }]
         };
         (await Leer()).Single().Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+    }
+
+    [Fact]
+    public async Task RevalidacionB23_la_sustitucion_real_deja_solo_el_nuevo_original_pendiente_de_validacion()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+        var revision = new RevisionNivelTecDto(requisito.RequisitoId, EstadoRevisionNivelTec.Pendiente, Rechazada, false);
+        _veredictos.Filas[0] = _veredictos.Filas[0] with { Revisiones = [revision] };
+        (await Leer()).Single().PendienteDeValidacion!.RevisionPendiente.Should().Be(revision);
+        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(8)));
+        (await Leer()).Single().PendienteDeValidacion.Should().BeNull("hay dos originales vigentes");
+        anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        var fila = (await Leer()).Single();
+        fila.Veredicto.Should().BeNull();
+        fila.DocumentosVigentes.Should().Be(1);
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        fila.Niveles.Single().Revision.Should().BeNull();
+        fila.PendienteDeValidacion.Should().Be(new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version));
     }
 
     [Fact]
@@ -262,6 +285,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         };
         var fila = (await Leer()).Single();
         fila.RequiereRenovacion.Should().BeTrue();
+        fila.PendienteDeValidacion.Should().BeNull();
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         fila.DocumentoVencimiento.Should().Be(documento.FechaEmision.AddMonths(1));
         fila.Veredicto.Should().BeNull();

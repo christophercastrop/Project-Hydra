@@ -123,7 +123,11 @@ public sealed record RequerimientoTecDto(
     internal Guid CentroDelContratoId { get; init; }
 }
 
-public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version);
+public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
+{
+    /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
+    public RevisionNivelTecDto? RevisionPendiente { get; init; }
+}
 
 /// <summary>
 /// El veredicto del Tenant TCE que vale para un requerimiento (P-4: sin identidad de quién validó o rechazó).
@@ -429,6 +433,11 @@ public class ObtenerRequerimientosTecQueryHandler(
                     {
                         Revisiones = revisiones,
                         RequiereRenovacion = renovar,
+                        Pendiente = !renovar && revision.Estado == EstadoRevisionNivelTec.Pendiente
+                            && vigentes.Count == 1 && vigentes[0].Documento.Id == impedimento.Original.Documento.Id
+                            ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version)
+                            { RevisionPendiente = revision }
+                            : null,
                         Vencimiento = bloqueantes.Count == 0 ? null : valoracion.Vencimiento,
                         Veredicto = renovar || revision.Estado == EstadoRevisionNivelTec.Pendiente ? null
                             : new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, null, revision.FechaUtc,

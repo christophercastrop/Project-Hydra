@@ -197,6 +197,38 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task RevalidacionB23_la_correccion_del_Tec_retira_de_la_cola_el_original_y_conserva_su_historial()
+    {
+        var s = await AbrirRevalidacionAsync();
+        var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
+        var accionAnterior = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, nivel, AccionRevalidacionInbound.Validar);
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var anterior = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+        var ruta = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF corregido"u8.ToArray()), "corregido.pdf");
+        var nuevo = Documento.DeTrabajador(_ana, anterior.TipoDocumentoId, _hoy,
+            VigenciaDocumento.VenceEl(_hoy.AddYears(1)), ruta);
+        tec.Documentos.Add(nuevo);
+        await tec.SaveChangesAsync();
+        anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+        (await Ejecutar(accionAnterior)).EsFallido.Should().BeTrue();
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        var cola = new ObtenerColaValidacionInboundQueryHandler(tce, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(tce),
+            tce, tce, tce, tce, tce, new AutorizacionInboundQuePermite(), tce);
+        var filas = await cola.Handle(new(), default);
+        filas.Should().NotContain(f => f.DocumentoOrigenId == _formacion);
+        var pendiente = filas.Single(f => f.DocumentoOrigenId == nuevo.Id);
+        pendiente.Revalidaciones.Should().BeEmpty();
+        pendiente.NuevaVersionEnRevision.Should().BeTrue();
+        (await tce.Set<DecisionRevalidacionInbound>().AnyAsync()).Should().BeFalse();
+        var evidencia = await tce.EvidenciasInbound.SingleAsync(e => e.Id == s.EvidenciaId);
+        evidencia.Version.Should().Be(s.VersionEvidencia);
+        var requisito = await tce.Set<RequisitoPlantilla>().SingleAsync(r => r.Id == s.RequisitoId);
+        var cobertura = await CoberturasRevalidacionInbound.LeerAsync(tce, [requisito], [_contrato.Id], default);
+        cobertura!.Restriccion(requisito.Id, evidencia, s.ParticipacionId).Should().Be(RestriccionCobertura.Pendiente);
+    }
+
+    [Fact]
     public async Task RevalidacionB23_un_archivo_sustituido_con_fechas_intactas_no_admite_veredicto()
     {
         var s = await AbrirRevalidacionAsync();
