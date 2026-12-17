@@ -97,6 +97,9 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound",
         // B-30 solo ofrece la plantilla para preparar el original. Publicar o retirar un PDF no acredita el requisito.
         // IN-26. Matriz informativa de coordinación preventiva sin efecto sobre la aptitud.
+        // IN-26. La planificación no acredita presencia ni concede acceso.
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro",
         "CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro",
         // Copia sin firma del Tenant TEC. Nunca acredita el cumplimiento de un requisito.

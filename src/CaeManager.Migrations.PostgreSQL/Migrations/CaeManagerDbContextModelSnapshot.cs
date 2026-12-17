@@ -9986,6 +9986,117 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActividadContratoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActividadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CanceladoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EmpresaContratistaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("HastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ModificadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ModificadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ParticipacionContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ZonaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ActividadContratoId");
+
+                    b.HasIndex("TenantId", "ZonaId", "CentroId");
+
+                    b.HasIndex("TenantId", "CentroId", "DesdeUtc", "HastaUtc")
+                        .HasFilter("\"CanceladoEnUtc\" IS NULL");
+
+                    b.HasIndex("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId");
+
+                    b.HasIndex("TenantId", "ZonaId", "ParticipacionContratoAccesoId", "ActividadContratoId", "DesdeUtc", "HastaUtc")
+                        .IsUnique()
+                        .HasDatabaseName("UX_TrabajoProgramadoCentro_Franja")
+                        .HasFilter("\"CanceladoEnUtc\" IS NULL");
+
+                    b.ToTable("TrabajosProgramadosCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TrabajoProgramadoCentro_Franja", "\"DesdeUtc\" < \"HastaUtc\" AND \"ModificadoEnUtc\" <= \"DesdeUtc\" AND isfinite(\"HastaUtc\") AND isfinite(\"DesdeUtc\")");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ModificadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ModificadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId");
+
+                    b.ToTable("ZonasTrabajoCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ZonaTrabajoCentro_Nombre", "\"Nombre\" = btrim(\"Nombre\") AND length(\"Nombre\") > 0 AND \"Nombre\" !~ '[[:cntrl:]]'");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16949,6 +17060,40 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ActividadContratoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ZonaId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId")
+                        .HasPrincipalKey("TenantId", "Id", "ContratoAccesoId", "EmpresaContratistaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", b =>
                 {
                     b.HasOne("CaeManager.Domain.Centros.Centro", null)
                         .WithMany()
