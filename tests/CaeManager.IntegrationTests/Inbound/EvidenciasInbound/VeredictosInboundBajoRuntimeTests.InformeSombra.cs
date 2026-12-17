@@ -69,6 +69,12 @@ public partial class VeredictosInboundBajoRuntimeTests
         (await informe.MedirAsync(fin, corte, corte, default)).Should().BeEmpty();
         var comparacion = (await informe.CompararAsync(inicio, fin, corte, corte, default)).Single();
         comparacion.Anterior.Should().BeEquivalentTo(final);
+        var conPlazo = (await informe.CompararConSeguimientoAsync(inicio, fin, corte, corte,
+            TimeSpan.FromDays(1), default)).Single();
+        conPlazo.Anterior!.SinSeguimientoCompleto.Should().Be(3);
+        conPlazo.Anterior.Observaciones.Should().Be(0);
+        conPlazo.Anterior.PrecisionAprobaciones.Should().BeNull();
+        conPlazo.Anterior.CoberturaRevisionAprobaciones.Should().BeNull();
         comparacion.Actual.Should().BeNull();
         comparacion.VariacionPrecisionAprobaciones.Should().BeNull();
         (final.MedianaHastaVeredicto > TimeSpan.Zero).Should().BeTrue();

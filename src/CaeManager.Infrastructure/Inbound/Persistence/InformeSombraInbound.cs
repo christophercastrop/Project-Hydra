@@ -16,12 +16,22 @@ public sealed class InformeSombraInbound(
             MedicionSombraInbound.CalcularProyecciones(tenant, filas, decisiones, desdeUtc, hastaExclusivoUtc, corteUtc));
 
     public Task<IReadOnlyList<ComparacionSombraInbound>> CompararAsync(
-        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct)
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct) =>
+        CompararPeriodosAsync(desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc, null, ct);
+
+    public Task<IReadOnlyList<ComparacionSombraInbound>> CompararConSeguimientoAsync(
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan seguimiento, CancellationToken ct) =>
+        CompararPeriodosAsync(desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc, seguimiento, ct);
+
+    private Task<IReadOnlyList<ComparacionSombraInbound>> CompararPeriodosAsync(
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan? seguimiento, CancellationToken ct)
     {
+        if (seguimiento <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(seguimiento));
         MedicionSombraInbound.ExigirPeriodo(desdeUtc, separacionUtc, corteUtc);
         MedicionSombraInbound.ExigirPeriodo(separacionUtc, hastaExclusivoUtc, corteUtc);
         return LeerAsync(desdeUtc, hastaExclusivoUtc, corteUtc, ct, (tenant, filas, decisiones) =>
-            MedicionSombraInbound.CompararProyecciones(tenant, filas, decisiones, desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc));
+            MedicionSombraInbound.CompararProyecciones(tenant, filas, decisiones, desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc, seguimiento));
     }
 
     private async Task<IReadOnlyList<T>> LeerAsync<T>(DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc,

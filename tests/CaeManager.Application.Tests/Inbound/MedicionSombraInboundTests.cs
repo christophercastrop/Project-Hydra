@@ -196,6 +196,66 @@ public class MedicionSombraInboundTests
     }
 
     [Fact]
+    public void El_seguimiento_igual_no_premia_las_decisiones_rapidas_ni_incorpora_las_tardias()
+    {
+        var plazo = TimeSpan.FromMinutes(2);
+        var anterior = Propuesta() with { PropuestaEnUtc = Ahora.AddDays(-30) };
+        var actual = Propuesta();
+        var temprana = Propuesta() with { PropuestaEnUtc = actual.PropuestaEnUtc.AddTicks(1) };
+        var tardia = Propuesta();
+        var abstencion = Propuesta(PropuestaValidacionInbound.Abstenerse);
+        var decidir = MedicionSombraInbound.Proyectar.Compile();
+        var limite = Ahora.AddMinutes(1);
+        var serie = MedicionSombraInbound.CompararProyecciones(Tce,
+            [anterior, anterior with { PropuestaEnUtc = Ahora, Propuesta = PropuestaValidacionInbound.Rechazar },
+                actual, temprana, tardia, abstencion],
+            [decidir(Decision(anterior)) with { RegistradoEnUtc = anterior.PropuestaEnUtc.AddMinutes(1),
+                MaterializadoEnUtc = anterior.PropuestaEnUtc + plazo },
+                decidir(Decision(actual)), decidir(Decision(temprana)),
+                decidir(Decision(tardia)) with { MaterializadoEnUtc = limite.AddTicks(1) }],
+            Ahora.AddDays(-31), Ahora.AddDays(-1), Ahora, limite, plazo).Single();
+        serie.Anterior!.AprobacionesConfirmadas.Should().Be(1);
+        serie.Actual!.Seguimiento.Should().Be(plazo);
+        serie.Actual.SinSeguimientoCompleto.Should().Be(1);
+        serie.Actual.Observaciones.Should().Be(3);
+        serie.Actual.AbstencionesAlCotejar.Should().Be(1);
+        serie.Actual.AprobacionesConfirmadas.Should().Be(1);
+        serie.Actual.AprobacionesSinVeredictoDefinitivo.Should().Be(1);
+        serie.OriginalesEvaluadosEnAmbosPeriodos.Should().Be(1);
+        serie.VariacionCoberturaRevision.Should().Be(-0.5m);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void La_contradiccion_se_cuenta_aparte_hasta_el_ultimo_tick_inclusivo(int ticks, int contradicciones)
+    {
+        var fila = Propuesta();
+        var otra = fila with { PropuestaEnUtc = Ahora.AddMinutes(1).AddTicks(ticks), Propuesta = PropuestaValidacionInbound.Rechazar };
+        var decision = MedicionSombraInbound.Proyectar.Compile()(Decision(fila));
+        var r = MedicionSombraInbound.CompararProyecciones(Tce, [otra, fila], [decision],
+            Ahora.AddDays(-2), Ahora.AddDays(-1), Ahora, Ahora.AddDays(1), TimeSpan.FromMinutes(2)).Single().Actual!;
+        r.CasosConAprobacionContradictoria.Should().Be(contradicciones);
+        r.NoComparables.Should().Be(contradicciones);
+        r.AprobacionesPropuestas.Should().Be(1 - contradicciones);
+        r.AprobacionesConfirmadas.Should().Be(1 - contradicciones);
+    }
+
+    [Fact]
+    public void La_ventana_se_aplica_al_veredicto_materializado_incluso_si_el_corte_global_es_posterior()
+    {
+        var fila = Propuesta();
+        var decision = MedicionSombraInbound.Proyectar.Compile()(Decision(fila));
+        var comparar = (TimeSpan plazo) => MedicionSombraInbound.CompararProyecciones(Tce, [fila], [decision],
+            Ahora.AddDays(-2), Ahora.AddDays(-1), Ahora, Ahora.AddDays(1), plazo).Single().Actual!;
+        comparar(TimeSpan.FromMinutes(2) - TimeSpan.FromTicks(1)).SinVeredictoDefinitivo.Should().Be(1);
+        comparar(TimeSpan.FromMinutes(2)).AprobacionesConfirmadas.Should().Be(1);
+        comparar(TimeSpan.MaxValue).SinSeguimientoCompleto.Should().Be(1);
+        var invalido = () => comparar(TimeSpan.Zero);
+        invalido.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void La_comparacion_distingue_los_PDF_repetidos_los_reintentos_y_los_cambios_de_metodo()
     {
         var anterior = Propuesta() with { PropuestaEnUtc = Ahora.AddDays(-31) };
