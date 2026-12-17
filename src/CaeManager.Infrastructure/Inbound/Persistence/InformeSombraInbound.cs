@@ -138,9 +138,8 @@ public sealed class InformeSombraInbound(
 
             var decisiones = await db.VeredictosInbound.AsNoTracking()
                 .Where(v => v.TenantId == tenant && v.Estado == EstadoVeredictoInbound.Materializado
-                    && v.MaterializadoEnUtc <= corteUtc && periodo.Any(p => p.ContratoAccesoId == v.ContratoAccesoId
-                        && p.DocumentoOrigenId == v.DocumentoOrigenId && p.TenantOrigenId == v.TenantOrigenId
-                        && p.TipoDocumentoId == v.TipoDocumentoId && p.HuellaOriginalSha256 == v.HuellaOriginalSha256))
+                    && v.MaterializadoEnUtc <= corteUtc && periodo.Any(p => p.TenantOrigenId == v.TenantOrigenId
+                        && p.HuellaOriginalSha256 == v.HuellaOriginalSha256))
                 .Select(MedicionSombraInbound.Proyectar).ToListAsync(dentro);
             return calcular(tenant, filas.Select(ObservacionValidacionInbound.Desde).ToArray(), decisiones);
         }, ct);

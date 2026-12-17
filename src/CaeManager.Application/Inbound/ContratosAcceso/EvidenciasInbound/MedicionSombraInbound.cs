@@ -283,6 +283,29 @@ public static class MedicionSombraInbound
             .ToLookup(v => v.Original);
 
         var propias = observaciones.Where(o => o.TenantTceId == tenantTceId).ToArray();
+        // El ZIP puede haber revelado una propuesta ya resuelta antes de recibir otra copia.
+        // Sin prueba de que no hubo descarga, la nueva decisión no acredita independencia.
+        var exportables = propias.Where(o => o.OcultaAlGestorCae)
+            .GroupBy(o => (o.Original.TenantOrigenId, o.Original.HuellaOriginalSha256))
+            .ToDictionary(g => g.Key, g => PrimeraExportacionPosible(g));
+
+        DateTime? PrimeraExportacionPosible(IEnumerable<ObservacionValidacionInbound> copias)
+        {
+            DateTime? libre = null;
+            foreach (var copia in copias.OrderBy(o => o.PropuestaEnUtc))
+            {
+                if (libre <= copia.PropuestaEnUtc)
+                    break;
+                var resuelta = finales[copia.Original].Where(v => v.RegistradoEnUtc > copia.PropuestaEnUtc
+                        && v.Via is ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote)
+                    .Min(v => v.MaterializadoEnUtc);
+                if (resuelta is null)
+                    return null;
+                if (libre is null || resuelta > libre)
+                    libre = resuelta;
+            }
+            return libre;
+        }
         // El veredicto no conserva el mes ni la huella de los criterios. Dos criterios oficiales
         // observados antes de decidir impiden atribuir el resultado a cualquiera de los dos.
         var criterios = propias.Select(o => (o.Original, o.PropuestaEnUtc, Clave: CriterioOficial(o.Metodo)))
@@ -359,9 +382,10 @@ public static class MedicionSombraInbound
                         continue;
                     }
                     var decision = decisiones[0];
+                    var identidadPdf = (original.TenantOrigenId, original.HuellaOriginalSha256);
                     var expuesta = observacion.OcultaAlGestorCae
-                        && visibles.TryGetValue((original.TenantOrigenId, original.HuellaOriginalSha256), out var visibleDesde)
-                        && visibleDesde <= decision.RegistradoEnUtc;
+                        && (visibles.TryGetValue(identidadPdf, out var visibleDesde) && visibleDesde <= decision.RegistradoEnUtc
+                            || exportables.TryGetValue(identidadPdf, out var exportableDesde) && exportableDesde <= observacion.PropuestaEnUtc);
                     MotivoExclusionSombra? exclusion = decisiones.Length != 1 ? MotivoExclusionSombra.VariosVeredictos
                         : decision.RegistradoEnUtc <= observacion.PropuestaEnUtc ? MotivoExclusionSombra.PropuestaTardia
                         : decision.Via is not (ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote) ? MotivoExclusionSombra.ViaDesconocida

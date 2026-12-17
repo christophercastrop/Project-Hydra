@@ -212,7 +212,8 @@ public class MedicionSombraInboundTests
     public void El_seguimiento_igual_no_premia_las_decisiones_rapidas_ni_incorpora_las_tardias()
     {
         var plazo = TimeSpan.FromMinutes(2);
-        var anterior = Propuesta() with { PropuestaEnUtc = Ahora.AddDays(-30) };
+        // El PDF aparece en ambos periodos antes de que su primera propuesta sea exportable.
+        var anterior = Propuesta() with { PropuestaEnUtc = Ahora.AddSeconds(-150) };
         var actual = Propuesta();
         var temprana = Propuesta() with { PropuestaEnUtc = actual.PropuestaEnUtc.AddTicks(1) };
         var tardia = Propuesta();
@@ -226,7 +227,7 @@ public class MedicionSombraInboundTests
                 MaterializadoEnUtc = anterior.PropuestaEnUtc + plazo },
                 decidir(Decision(actual)), decidir(Decision(temprana)),
                 decidir(Decision(tardia)) with { MaterializadoEnUtc = limite.AddTicks(1) }],
-            Ahora.AddDays(-31), Ahora.AddDays(-1), Ahora, limite, plazo).Single();
+            Ahora.AddDays(-31), actual.PropuestaEnUtc, Ahora, limite, plazo).Single();
         serie.Anterior!.AprobacionesConfirmadas.Should().Be(1);
         serie.Actual!.Seguimiento.Should().Be(plazo);
         serie.Actual.SinSeguimientoCompleto.Should().Be(1);
@@ -631,6 +632,24 @@ public class MedicionSombraInboundTests
 
         r.NoComparables.Should().Be(expuesta ? 1 : 0);
         r.AprobacionesConfirmadas.Should().Be(expuesta ? 0 : 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Una_copia_posterior_solo_es_ciega_si_el_ZIP_seguia_bloqueado(bool solapada)
+    {
+        var primera = Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-10) };
+        var copia = Propuesta();
+        var previa = VeredictoInbound.Validar(primera.Original, ViaVeredictoInbound.Manual, Persona, Ahora.AddMinutes(-5));
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(previa, Tce);
+        previa.Materializar(Guid.NewGuid(), Ahora.AddMinutes(-3));
+        var pendientes = new List<ObservacionValidacionInbound> { primera, copia };
+        if (solapada)
+            pendientes.Add(Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-6) });
+        var r = MedicionSombraInbound.Calcular(Tce, pendientes, [previa, Decision(copia)]).Single();
+        r.AprobacionesConfirmadas.Should().Be(solapada ? 2 : 1);
+        r.NoComparables.Should().Be(solapada ? 0 : 1);
     }
 
     [Fact]
