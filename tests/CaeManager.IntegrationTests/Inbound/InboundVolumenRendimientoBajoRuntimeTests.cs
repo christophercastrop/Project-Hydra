@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
@@ -6,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -16,6 +18,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
@@ -333,6 +336,39 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             Publicar($"AVISO (no bloquea, H-5): NO cumple el umbral de la § 2. {aviso.Message}");
         }
+    }
+
+    [Fact]
+    public async Task Impresion_de_aptos_hoy_deja_una_traza_sin_el_contenido_y_sin_transaccion_externa()
+    {
+        await using var contexto = ContextoTce();
+        var centro = await contexto.Centros.AsNoTracking()
+            .Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var alcance = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<ObtenerAptosHoyDelCentroQuery, IReadOnlyList<AptoHoyDto>>>(
+                new ObtenerAptosHoyDelCentroQueryHandler(contexto, contexto, contexto, contexto, alcance, puerta))
+            .BuildServiceProvider();
+        var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(fixture.Siembra.GestoraCaeId));
+        var registro = new RegistroExportacionService(actor,
+            new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
+        var handler = new PrepararImpresionAptosHoyQueryHandler(puerta, alcance, contexto, contexto,
+            new Mediator(servicios), contexto, new InvalidadorAlcanceInerte(), UsuarioGestora(), actor,
+            new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, registro, TimeProvider.System);
+        await using (var externa = await contexto.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead))
+        {
+            (await handler.Handle(new(centro), default)).Should().BeNull();
+            await externa.RollbackAsync();
+        }
+        var copia = await handler.Handle(new(centro), default);
+        copia!.Personas.Should().NotBeEmpty().And.OnlyContain(p => p.DocumentoParcial == "" || p.DocumentoParcial.StartsWith("****"));
+        await using var lectura = ContextoTce();
+        var trazas = await lectura.RegistrosAuditoria.Where(r => r.Accion == RegistroAuditoria.AccionExportacion).ToListAsync();
+        var traza = trazas.Single(r => r.DatosDespues?.Contains("impresion-aptos-hoy", StringComparison.Ordinal) == true);
+        traza.ActorRealUsuarioId.Should().Be(fixture.Siembra.GestoraCaeId);
+        traza.DatosDespues.Should().NotContain(copia.Personas.First().Nombre).And.NotContain("****");
     }
 
     [Fact]

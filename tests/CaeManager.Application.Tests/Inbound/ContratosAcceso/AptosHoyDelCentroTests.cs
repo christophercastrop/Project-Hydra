@@ -866,6 +866,9 @@ public class AptosHoyDelCentroTests
         completa.ContratoAccesoId.Should().Be(_contrato.Id, "quien valida ve el contrato que da el estado");
         restringida.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         restringida.ContratoAccesoId.Should().Be(reciente.Id, "citar el menos favorable delataría dónde está el motivo");
+        var impresion = (await Consultar(diaImpresion: DiaDeNegocio.De(Ahora.UtcDateTime))).Should().ContainSingle().Subject;
+        impresion.Should().BeEquivalentTo(restringida, "la copia del Gestor CAE tampoco debe identificar el contrato que causó el bloqueo");
+        (await Consultar(diaImpresion: new DateOnly(2000, 1, 1))).Should().BeEmpty("el día de la copia precede al contrato");
         restringida.EmpresaContratistaId.Should().Be(reciente.EmpresaContratistaId);
         restringida.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, reciente.EmpresaContratistaId]);
     }
@@ -1249,13 +1252,17 @@ public class AptosHoyDelCentroTests
     }
 
     private async Task<IReadOnlyList<AptoHoyDto>> Consultar(
-        AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, DateTimeOffset? ahora = null, IAutorizacionInbound? autorizacion = null)
+        AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, DateTimeOffset? ahora = null, IAutorizacionInbound? autorizacion = null,
+        DateOnly? diaImpresion = null)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(ahora ?? Ahora));
         var handler = new ObtenerAptosHoyDelCentroQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
             alcance ?? new AlcanceDatosServiceFalso(), autorizacion ?? new AutorizacionInboundQuePermite());
-        return await handler.Handle(new ObtenerAptosHoyDelCentroQuery(centro ?? _centro), CancellationToken.None);
+        return await handler.Handle(new ObtenerAptosHoyDelCentroQuery(centro ?? _centro)
+        {
+            DiaImpresion = diaImpresion
+        }, CancellationToken.None);
     }
 
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound

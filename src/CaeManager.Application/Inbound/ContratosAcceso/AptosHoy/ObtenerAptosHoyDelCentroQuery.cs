@@ -111,7 +111,10 @@ public static class DniParcialAptosHoy
 /// en el día de negocio de hoy (<see cref="DiaDeNegocio.Hoy()"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<AptoHoyDto>>;
+public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<AptoHoyDto>>
+{
+    internal DateOnly? DiaImpresion { get; init; }
+}
 
 /// <summary>
 /// Lee contratos, evidencias, plantillas y tipos de documento propios del Tenant TCE con RLS y una proyección de asignaciones
@@ -210,12 +213,13 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return [];
         // Duda 6 (DECISION_LOG del 2026-11-14): fuera del Gestor CAE, nunca el motivo. La proyección completa pide Validar.
-        var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
+        var completa = request.DiaImpresion is null
+            && await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
 
         // La evaluación (alcance del actor, contratos, requisitos y evidencias) vive en EvaluadorAptitudInbound, que también usa la
         // comprobación de credencial; aquí solo queda la autorización de la capacidad y la proyección por rol.
         var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
-        var evaluacion = await evaluador.EvaluarAsync(request.CentroId, null, cancellationToken);
+        var evaluacion = await evaluador.EvaluarAsync(request.CentroId, null, cancellationToken, dia: request.DiaImpresion);
 
         // La restricción va antes de ordenar: el orden no puede delatar un «en tolerancia» que la proyección restringida oculta.
         return evaluacion.Trabajadores
