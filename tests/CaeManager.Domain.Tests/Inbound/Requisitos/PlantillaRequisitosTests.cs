@@ -152,6 +152,61 @@ public class PlantillaRequisitosTests
     }
 
     [Fact]
+    public void La_edicion_solo_para_nuevos_respeta_las_altas_anteriores_incluso_si_se_edita_dos_veces_sin_altas()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos with { Equivalencias = ["Certificado equivalente"] });
+        var inicial = RevisionRequisito.AntesDeEditar(requisito, 0, false);
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with { Criterio = "Intermedio" });
+        var intermedio = RevisionRequisito.AntesDeEditar(requisito, 0, false);
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with
+        {
+            Criterio = "Primera alta",
+            ModoVigencia = ModoVigenciaRequisito.Fija,
+            VigenciaMeses = 4,
+            BloqueaAcceso = false,
+            TiposContratacion = TiposContratacion.Autonomo
+        });
+        var primera = RevisionRequisito.AntesDeEditar(requisito, 2, false);
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with { Criterio = "Última edición" });
+        var historial = new HistorialRequisito([inicial, intermedio, primera]);
+        var anterior = historial.ParaContrato(requisito, 0);
+        anterior.Id.Should().Be(requisito.Id);
+        anterior.Criterio.Should().Be(Basicos.Criterio);
+        anterior.Equivalencias.Should().Equal("Certificado equivalente");
+        anterior.BloqueaAcceso.Should().BeTrue();
+        historial.ParaContrato(requisito, 1).VigenciaMeses.Should().Be(4);
+        historial.ParaContrato(requisito, 2).TiposContratacion.Should().Be(TiposContratacion.Autonomo);
+        historial.ParaContrato(requisito, 3).Should().BeSameAs(requisito);
+        requisito.Criterio.Should().Be("Última edición");
+        plantilla.RetirarRequisito(requisito.Id);
+        historial.ParaContrato(requisito, 0).Activo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Una_edicion_para_existentes_corta_la_busqueda_de_versiones_previas()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos);
+        var inicial = RevisionRequisito.AntesDeEditar(requisito, 2, false);
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with { Criterio = "Segunda" });
+        var segunda = RevisionRequisito.AntesDeEditar(requisito, 3, true);
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with { Criterio = "Para todos" });
+        var tercera = RevisionRequisito.AntesDeEditar(requisito, 3, false);
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with { Criterio = "Solo nuevos" });
+        var historial = new HistorialRequisito([inicial, segunda, tercera]);
+        historial.ParaContrato(requisito, 0).Criterio.Should().Be("Para todos");
+        historial.ParaContrato(requisito, 3).Criterio.Should().Be("Para todos");
+        historial.ParaContrato(requisito, 4).Criterio.Should().Be("Solo nuevos");
+        FluentActions.Invoking(() => new HistorialRequisito([tercera, inicial])).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => historial.ParaContrato(requisito, -1)).Should().Throw<ArgumentOutOfRangeException>();
+        var ajeno = new HistorialRequisito([inicial with { TenantId = Guid.NewGuid() }]);
+        FluentActions.Invoking(() => ajeno.ParaContrato(requisito, 0)).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Editar_no_cambia_el_tipo_ni_toca_un_requisito_retirado_ni_ajeno()
     {
         var plantilla = DeCentro();

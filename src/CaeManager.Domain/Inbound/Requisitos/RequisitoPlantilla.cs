@@ -150,6 +150,30 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
     internal void Retirar() => Activo = false;
 
+    // Proyección de lectura. Conserva la identidad y el estado de retirada actual. Nunca se adjunta
+    // al agregado ni se vuelve a normalizar contra una versión posterior del catálogo de base.
+    internal RequisitoPlantilla ConAtributosAnteriores(RevisionRequisito anterior)
+    {
+        var copia = (RequisitoPlantilla)MemberwiseClone();
+        copia.Origen = anterior.Origen;
+        copia.NivelOrigen = anterior.NivelOrigen;
+        copia.BaseNormativa = anterior.BaseNormativa;
+        copia.ReferenciaNormativa = anterior.ReferenciaNormativa;
+        copia.ModoVigencia = anterior.ModoVigencia;
+        copia.VigenciaMeses = anterior.VigenciaMeses;
+        copia.ToleranciaDias = anterior.ToleranciaDias;
+        copia.BloqueaAcceso = anterior.BloqueaAcceso;
+        copia.BloqueaPago = anterior.BloqueaPago;
+        copia.Criterio = anterior.Criterio;
+        copia.MesesAtrasLiquidacionSombra = anterior.MesesAtrasLiquidacionSombra;
+        copia.PerfilLiquidacionSombra = anterior.PerfilLiquidacionSombra;
+        copia.SePideA = anterior.SePideA;
+        copia.TiposContratacion = anterior.TiposContratacion;
+        copia._equivalencias = [.. anterior.Equivalencias];
+        copia.AmbitoDocumento = anterior.AmbitoDocumento;
+        return copia;
+    }
+
     internal static EntidadRequisito EntidadDe(TipoDocumento tipo) => tipo.AmbitoAplicacion switch
     {
         AmbitoAplicacion.Empresa => EntidadRequisito.Empresa,
