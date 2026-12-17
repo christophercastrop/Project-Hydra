@@ -1017,6 +1017,7 @@ public partial class EvidenciasInboundTests
         {
             DocumentoId = Guid.NewGuid(),
             TipoDocumentoNombre = _tipoFormacion.Nombre,
+            EvidenciaAnteriorId = previa.Id,
             SubidoUtc = decision.AddMinutes(1)
         };
         _lector.Documentos.Clear();
@@ -1024,11 +1025,13 @@ public partial class EvidenciasInboundTests
         _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), TrabajadorId = Guid.NewGuid() });
         _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), TipoDocumentoNombre = "Sin correspondencia" });
         _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SoloConclusionAptitud = true });
-        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SubidoUtc = decision });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SubidoUtc = decision, EvidenciaAnteriorId = null });
 
         var cola = await Cola().Handle(new(), CancellationToken.None);
 
         cola.Should().HaveCount(5);
+        cola.Single(d => d.DocumentoOrigenId == actual.DocumentoId).NuevaVersionEnRevision.Should().Be(!rechazo);
+        cola.Where(d => d.DocumentoOrigenId != actual.DocumentoId).Should().OnlyContain(d => !d.NuevaVersionEnRevision);
         cola.Single(d => d.DocumentoOrigenId == actual.DocumentoId).Anteriores.Should().ContainSingle()
             .Which.Should().Be(new AntecedenteValidacionInboundDto(decision, previa.Estado, previa.CausaRechazo, previa.FechaEmision));
         cola.Where(d => d.DocumentoOrigenId != actual.DocumentoId).SelectMany(d => d.Anteriores).Should().BeEmpty();

@@ -68,6 +68,8 @@ public record DocumentoPendienteInboundDto(
 {
     public GrupoValidacionInboundDto? GrupoElegible { get; init; }
     public PreviaPlazoValidacionInbound? PreviaPlazo { get; init; }
+    /// <summary>CA-18. Indica sustitución. La aptitud actual sigue dependiendo de la vigencia de las evidencias.</summary>
+    public bool NuevaVersionEnRevision { get; init; }
     public IReadOnlyList<AntecedenteValidacionInboundDto> Anteriores { get; init; } = [];
 }
 
@@ -135,6 +137,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .Where(e => contratoIds.Contains(e.ContratoAccesoId))
                 .Select(ValoradorRequisitoInbound.ConPosibleBloqueoDeRevalidacion((e, bloquea) => new
                 {
+                    EvidenciaId = e.Id,
                     e.ContratoAccesoId,
                     e.DocumentoOrigenId,
                     e.TenantOrigenId,
@@ -154,6 +157,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
                     .Select(v => new
                     {
+                        EvidenciaId = Guid.Empty,
                         v.ContratoAccesoId,
                         v.DocumentoOrigenId,
                         v.TenantOrigenId,
@@ -259,6 +263,13 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.SubidoPorQuienLee,
                     documento.SubidoUtc)
                 {
+                    NuevaVersionEnRevision = documento.EvidenciaAnteriorId is { } previa && previa != Guid.Empty
+                        && tipo is { RevelaSalud: false, SoloConclusionAptitud: false } && !documento.SoloConclusionAptitud
+                        && vigentes is [var actual] && contrato.TenantContratistaId is { } tec
+                        && conVeredictoPorContrato[contrato.Id].Any(e => e.EvidenciaId == previa && !e.Rechazada
+                            && !e.SoloConclusionAptitud && e.TenantOrigenId == tec && e.TipoDocumentoId == tipo.Id
+                            && e.TrabajadorOrigenId == documento.TrabajadorId && e.DocumentoOrigenId != documento.DocumentoId
+                            && e.SubidoEnUtc <= documento.SubidoUtc && actual.AdmiteSubida(e.SubidoEnUtc)),
                     Anteriores = anteriores is not null && tipo is { RevelaSalud: false, SoloConclusionAptitud: false }
                         && !documento.SoloConclusionAptitud && vigentes is [var participacion]
                         && contrato.TenantContratistaId is { } origen

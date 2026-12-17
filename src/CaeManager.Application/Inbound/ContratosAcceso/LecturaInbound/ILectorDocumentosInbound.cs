@@ -124,7 +124,12 @@ public record DocumentoInboundDto(
     EstadoVigenciaDocumento EstadoVigencia,
     bool SoloConclusionAptitud,
     bool SubidoPorQuienLee,
-    DateTime SubidoUtc);
+    DateTime SubidoUtc)
+{
+    /// <summary>CA-18. Solo la evidencia propia del Tenant TCE vinculada por una cadena de sustitución acreditada.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? EvidenciaAnteriorId { get; init; }
+}
 
 /// <summary>
 /// La apertura de un Documento original autorizado, tal como la devuelve <c>app_inbound_archivo_autorizado</c>. Es la única

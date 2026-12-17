@@ -569,6 +569,61 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_cola_distingue_sustituciones_encadenadas_de_otro_original_y_no_enlaza_salud()
+    {
+        var validada = await RegistrarAsync(_formacion, _tipoFormacionX);
+        await RegistrarAsync(_aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto);
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var primero = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+        var certificado = await tec.Documentos.SingleAsync(d => d.Id == _aptitudMarcada);
+        async Task<Documento> Version(Documento anterior, bool sustituye)
+        {
+            var nueva = Documento.DeTrabajador(_ana, anterior.TipoDocumentoId, _hoy,
+                VigenciaDocumento.VenceEl(_hoy.AddYears(2)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+            tec.Documentos.Add(nueva);
+            await tec.SaveChangesAsync();
+            if (sustituye)
+            {
+                anterior.SustituirPor(nueva, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                await tec.SaveChangesAsync();
+            }
+            return nueva;
+        }
+
+        var segunda = await Version(primero, true);
+        var tercera = await Version(segunda, true);
+        var independiente = await Version(tercera, false);
+        var salud = await Version(certificado, true);
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var contrato = await db.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato.Id);
+        var otra = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380228");
+        db.Empresas.Add(otra);
+        contrato.AnadirParticipacion(otra.Id, _hoy.AddDays(-6));
+        await db.SaveChangesAsync();
+        var lector = new LectorDocumentosInboundEnBase(db);
+        var originales = await lector.DocumentosAutorizadosAsync(_contrato.Id);
+        originales.Single(d => d.DocumentoId == tercera.Id).EvidenciaAnteriorId.Should().Be(validada);
+        originales.Single(d => d.DocumentoId == independiente.Id).EvidenciaAnteriorId.Should().BeNull();
+        originales.Single(d => d.DocumentoId == salud.Id).EvidenciaAnteriorId.Should().BeNull();
+        var cola = new ObtenerColaValidacionInboundQueryHandler(db, Alcance(), Usuario(), lector,
+            db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
+        var filas = await cola.Handle(new(), default);
+        filas.Where(f => f.NuevaVersionEnRevision).Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(tercera.Id);
+        filas.Select(f => f.DocumentoOrigenId).Should().BeEquivalentTo([tercera.Id, independiente.Id, salud.Id]);
+        (await db.EvidenciasInbound.SingleAsync(e => e.Id == validada)).Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
+
+        var corte = primero.CreadoEnUtc;
+        var alta = DiaDeNegocio.De(corte);
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, alta.AddDays(-1), _usuarioLector, corte.AddDays(-1));
+        await db.SaveChangesAsync();
+        contrato.AnadirParticipacion(contrato.EmpresaContratistaId, alta, TratamientoRequisitosReingreso.Limpiar, _usuarioLector, corte);
+        await db.SaveChangesAsync();
+        var trasElCorte = await lector.DocumentosAutorizadosAsync(_contrato.Id);
+        trasElCorte.Single(d => d.DocumentoId == tercera.Id).EvidenciaAnteriorId.Should().BeNull();
+        (await cola.Handle(new(), default)).Single(f => f.DocumentoOrigenId == tercera.Id).NuevaVersionEnRevision.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Incompleto_se_materializa_bajo_runtime_con_la_misma_causa_y_el_mismo_motivo()
     {
         var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.");

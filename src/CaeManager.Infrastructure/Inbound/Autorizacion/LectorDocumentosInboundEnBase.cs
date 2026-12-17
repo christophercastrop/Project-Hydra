@@ -37,7 +37,10 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
             .Select(d => new DocumentoInboundDto(
                 d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
                 d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
-                d.SubidoPorQuienLee, d.SubidoUtc))
+                d.SubidoPorQuienLee, d.SubidoUtc)
+            {
+                EvidenciaAnteriorId = d.EvidenciaAnteriorId
+            })
             .ToList();
     }
 
@@ -149,6 +152,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         // (migración MarcaInboundSubidoPorQuienLee); ningún identificador de usuario del Tenant propietario sale de ella.
         public bool SubidoPorQuienLee { get; init; }
         public DateTime SubidoUtc { get; init; }
+        public Guid? EvidenciaAnteriorId { get; init; }
     }
 
     private sealed class FilaSombra : FilaArchivo
