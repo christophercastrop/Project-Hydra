@@ -47,9 +47,8 @@ public sealed class ClosedXmlLectorEmpresasContratistas(IOptions<OpcionesLimites
         int? columnaCif = null, columnaRazonSocial = null;
         foreach (var celda in hoja.Row(FilaCabecera).CellsUsed())
         {
-            var cabecera = Normalizar(Texto(celda));
-            var esCif = CabecerasCif.Contains(cabecera);
-            if (!esCif && cabecera != CabeceraRazonSocial)
+            var identificador = EsColumnaFiscal(Texto(celda));
+            if (identificador is not bool esCif)
                 continue;
 
             // Dos columnas con la misma cabecera: elegir una sería descartar la otra en silencio.
@@ -92,7 +91,13 @@ public sealed class ClosedXmlLectorEmpresasContratistas(IOptions<OpcionesLimites
         return texto.Length > TopeCaracteresPorCelda ? texto[..TopeCaracteresPorCelda] : texto;
     }
 
-    /// <summary>Minúsculas, sin tildes y con los espacios repetidos reducidos a uno, para reconocer la cabecera.</summary>
+    /// <summary>Identificación fiscal, razón social o columna desconocida.</summary>
+    internal static bool? EsColumnaFiscal(string? texto)
+    {
+        var nombre = Normalizar(texto);
+        return CabecerasCif.Contains(nombre) ? true : nombre == CabeceraRazonSocial ? false : null;
+    }
+
     private static string Normalizar(string? texto)
     {
         if (string.IsNullOrWhiteSpace(texto)) return string.Empty;

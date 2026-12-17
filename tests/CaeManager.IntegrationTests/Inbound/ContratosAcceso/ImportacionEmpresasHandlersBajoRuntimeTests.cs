@@ -45,6 +45,8 @@ public class ImportacionEmpresasHandlersBajoRuntimeTests(DosTenantsTceFixture da
             new FilaImportadaEmpresaContratista(2, Cif, ResultadoFilaEmpresaContratista.Creada, idX, null));
 
         var repetida = await ImportarAsync(datos.X, "Otra razón social S.L.");
+        var repetidaCsv = await ImportarAsync(datos.X, "Otra razón social S.L.", desdeCsv: true);
+        repetidaCsv.Filas.Should().Equal(repetida.Filas);
         repetida.Filas.Should().ContainSingle().Which.Should().Be(
             new FilaImportadaEmpresaContratista(2, Cif, ResultadoFilaEmpresaContratista.Reutilizada, idX, null));
         (await ComprobarEmpresaAsync(datos.X, nombreX)).Should().Be(idX);
@@ -62,7 +64,7 @@ public class ImportacionEmpresasHandlersBajoRuntimeTests(DosTenantsTceFixture da
         return empresa.Id;
     }
 
-    private async Task<InformeImportacionEmpresasContratistas> ImportarAsync(Tenant tenant, string nombre)
+    private async Task<InformeImportacionEmpresasContratistas> ImportarAsync(Tenant tenant, string nombre, bool desdeCsv = false)
     {
         using var libro = new XLWorkbook();
         var hoja = libro.Worksheets.Add("Empresas");
@@ -90,6 +92,13 @@ public class ImportacionEmpresasHandlersBajoRuntimeTests(DosTenantsTceFixture da
             sp => new ImportarEmpresasContratistasCommandHandler(autorizacion, sp.GetRequiredService<ISender>(),
                 new PuertaAccesoDatos(), escritura));
         await using var proveedor = servicios.BuildServiceProvider();
+        if (desdeCsv)
+        {
+            var filas = LectorEmpresasContratistasCsv.Leer(System.Text.Encoding.UTF8.GetBytes($"CIF;Razón social\n{Cif};{nombre}"), ';');
+            var resultado = await proveedor.GetRequiredService<IMediator>().Send(new ImportarEmpresasContratistasCommand(filas));
+            resultado.EsExitoso.Should().BeTrue();
+            return resultado.Valor!;
+        }
         using var limitador = new LimitadorAnalisisImportacion(
             Options.Create(new OpcionesLimitesImportacion { AnalisisConcurrentes = 1, EsperaSegundos = 0 }));
         var respuesta = await ImportacionEmpresasContratistasEndpoints.ImportarAsync(
