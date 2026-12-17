@@ -1013,7 +1013,8 @@ public partial class DocumentosGen2Tests : BunitContext
 
         cut.WaitForAssertion(() => cut.FindAll(".barra-filtros-pastillas").Should().NotBeEmpty());
         cut.Find(".cabecera-pagina .menu-acciones-disparador").Click();
-        cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Should().HaveCount(2);
+        cut.WaitForAssertion(() =>
+            cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Should().HaveCount(2));
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Should().NotBeEmpty();
     }
 
@@ -1172,7 +1173,8 @@ public partial class DocumentosGen2Tests : BunitContext
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Should().NotBeEmpty();
         cut.FindAll(".barra-filtros-pastillas a").Should().BeEmpty();
         cut.Find(".cabecera-pagina .menu-acciones-disparador").Click();
-        cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Should().HaveCount(2);
+        cut.WaitForAssertion(() =>
+            cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Should().HaveCount(2));
         cut.FindAll(".barra-filtros-pastillas a").Should().BeEmpty();
     }
 
