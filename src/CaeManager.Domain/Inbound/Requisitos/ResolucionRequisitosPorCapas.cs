@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Trabajadores;
 
 namespace CaeManager.Domain.Inbound.Requisitos;
@@ -12,6 +13,11 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// riesgos Validados.
 /// </summary>
 public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa);
+
+/// <summary>Proyección de la lectura vigente para una simulación. No contiene el convenio ni otorga acceso al perfil.</summary>
+public sealed record PerfilLeidoParaSimulacion(
+    Guid TenantTceId, Guid ContratoAccesoId, Guid TenantTecId, Guid TrabajadorId,
+    Guid PuestoId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIds);
 
 /// <summary>Cómo vence un nivel: el modo y, con vigencia fija, los meses.</summary>
 public sealed record VigenciaNivel
@@ -188,6 +194,72 @@ public static class ResolucionRequisitosPorCapas
         DateOnly dia)
     {
         ArgumentNullException.ThrowIfNull(capas);
+        return ResolverCapasSeleccionadas(capas.Where(c => c.Capa != TipoPlantillaRequisitos.PorPuesto),
+            contratoAccesoId, paisEmpresaContratista, excepciones, equivalencias, ajustes, entidad, sujetoId, tipoContratacion, dia);
+    }
+
+    /// <summary>
+    /// IN-43b. Previa aislada para los dos lados de un contrato. Las capas del contrato ya vienen resueltas para su alta.
+    /// Sin lectura vigente se ignora incluso la corrección. La corrección sustituye solo lo declarado por el Tenant TEC.
+    /// </summary>
+    public static IReadOnlyList<RequisitoEfectivo> SimularParaTrabajador(
+        IEnumerable<RequisitoEnCapa> capasDelContrato, Guid tenantTceId, Guid contratoAccesoId, long ordenAlta,
+        Guid tenantTecId, Guid trabajadorId, TipoContratacion? tipoContratacion, DateOnly dia,
+        PerfilLeidoParaSimulacion? lectura, IEnumerable<CorreccionPerfilTrabajador> correcciones,
+        IEnumerable<PlantillaRequisitos> plantillas, IEnumerable<ExcepcionRequisito> excepciones,
+        IEnumerable<EquivalenciaDocumental> equivalencias, IEnumerable<AjusteRequisitoContrato> ajustes)
+    {
+        if (tenantTceId == Guid.Empty || contratoAccesoId == Guid.Empty || tenantTecId == Guid.Empty
+            || tenantTceId == tenantTecId || trabajadorId == Guid.Empty || ordenAlta < 0)
+            throw new ArgumentException("La simulación requiere dos Tenants distintos, contrato, orden de alta y Trabajador.");
+
+        var comunes = capasDelContrato.Where(c => c.Requisito.TenantId == tenantTceId && c.Capa != TipoPlantillaRequisitos.PorPuesto);
+        var capas = comunes.Concat(Individuales()).DistinctBy(c => c.Requisito.Id);
+        return ResolverCapasSeleccionadas(capas, contratoAccesoId, null,
+                excepciones.Where(e => e.TenantId == tenantTceId && !e.EstaEliminado),
+                equivalencias.Where(e => e.TenantId == tenantTceId && !e.EstaEliminado),
+                ajustes.Where(a => a.TenantId == tenantTceId && !a.EstaEliminado),
+                EntidadRequisito.Trabajador, trabajadorId, tipoContratacion, dia)
+            .Where(r => r.Niveles.Count > 0).ToImmutableArray();
+
+        IEnumerable<RequisitoEnCapa> Individuales()
+        {
+            if (lectura is null)
+                yield break;
+            if (lectura.TenantTceId != tenantTceId || lectura.ContratoAccesoId != contratoAccesoId
+                || lectura.TenantTecId != tenantTecId || lectura.TrabajadorId != trabajadorId)
+                throw new ArgumentException("La lectura no corresponde a esta asignación.", nameof(lectura));
+
+            var correccion = correcciones.Where(c => c.TenantId == tenantTceId && c.ContratoAccesoId == contratoAccesoId
+                    && c.TenantOrigenId == tenantTecId && c.TrabajadorOrigenId == trabajadorId && c.VigenteDesde <= dia)
+                .OrderByDescending(c => c.Revision).FirstOrDefault();
+            var puesto = correccion?.PuestoId ?? lectura.PuestoId;
+            var actividades = (correccion?.ActividadIds ?? lectura.ActividadIds).ToHashSet();
+            var riesgos = (correccion?.RiesgoIds ?? lectura.RiesgoIds).ToHashSet();
+            foreach (var p in plantillas.Where(p => p.Activa && !p.EstaEliminado && p.TenantId == tenantTceId))
+            {
+                var aplica = p.Tipo switch
+                {
+                    TipoPlantillaRequisitos.PorPuesto => p.PuestoId == puesto,
+                    TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } a && actividades.Contains(a),
+                    TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } r && riesgos.Contains(r),
+                    _ => false
+                };
+                if (!aplica)
+                    continue;
+                foreach (var requisito in p.Requisitos.Where(r => r.TenantId == tenantTceId && r.Activo && r.Entidad == EntidadRequisito.Trabajador))
+                    yield return new(requisito.HistorialEdiciones.ParaContrato(requisito, ordenAlta), p.Tipo);
+            }
+        }
+    }
+
+    private static IReadOnlyList<RequisitoEfectivo> ResolverCapasSeleccionadas(
+        IEnumerable<RequisitoEnCapa> capas, Guid contratoAccesoId, string? paisEmpresaContratista,
+        IEnumerable<ExcepcionRequisito> excepciones, IEnumerable<EquivalenciaDocumental> equivalencias,
+        IEnumerable<AjusteRequisitoContrato> ajustes, EntidadRequisito entidad, Guid? sujetoId,
+        TipoContratacion? tipoContratacion, DateOnly dia)
+    {
+        ArgumentNullException.ThrowIfNull(capas);
         ArgumentNullException.ThrowIfNull(excepciones);
         ArgumentNullException.ThrowIfNull(equivalencias);
         ArgumentNullException.ThrowIfNull(ajustes);
@@ -198,7 +270,6 @@ public static class ResolucionRequisitosPorCapas
 
         var ajustesVigentes = ajustes.Where(a => a.ContratoAccesoId == contratoAccesoId && a.EstaVigente(dia)).ToList();
         var candidatos = capas
-            .Where(c => c.Capa != TipoPlantillaRequisitos.PorPuesto)
             .Where(c => c.Requisito.Activo && c.Requisito.Entidad == entidad)
             .Where(c => SeLePide(entidad, c.Requisito.TiposContratacion, tipoContratacion))
             .Where(c => entidad != EntidadRequisito.Empresa || SePideALaEmpresa(c.Requisito.SePideA, pais))
