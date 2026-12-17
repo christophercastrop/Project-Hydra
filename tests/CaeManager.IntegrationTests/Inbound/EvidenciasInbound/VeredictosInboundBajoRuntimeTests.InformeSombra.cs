@@ -12,6 +12,54 @@ namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
 public partial class VeredictosInboundBajoRuntimeTests
 {
     [Fact]
+    public async Task Informe_sombra_mide_desde_el_veredicto_incluso_sin_observaciones_en_el_periodo()
+    {
+        var conPropuesta = Objeto();
+        var abstencion = Objeto();
+        var omitida = Objeto();
+        await using (var propietario = Contexto(_tce.Id))
+        {
+            propietario.ObservacionesSombraInbound.AddRange(Observacion(conPropuesta),
+                ObservacionSombraInbound.Crear(conPropuesta, new MetodoValidacionInbound("reglas-2"),
+                    PropuestaValidacionInbound.Validar, MotivoCotejoSombra.Coincidencia, true),
+                Observacion(abstencion, abstenerse: true));
+            await propietario.SaveChangesAsync();
+        }
+
+        var inicio = DateTime.UtcNow;
+        var casos = new Dictionary<Guid, Guid>();
+        foreach (var original in new[] { conPropuesta, abstencion, omitida })
+            casos.Add(original.DocumentoOrigenId, await RegistrarAsync(_gestora, original.DocumentoOrigenId, validar: true));
+        var fin = DateTime.UtcNow;
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        await using (var tce = Contexto(_tce.Id, _gestora))
+        {
+            foreach (var (documento, id) in casos)
+            {
+                var evidencia = await EvidenciaDelVeredictoAsync(documento, _gestora);
+                (await tce.VeredictosInbound.SingleAsync(v => v.Id == id)).Materializar(evidencia, DateTime.UtcNow);
+            }
+            await tce.SaveChangesAsync();
+        }
+
+        var corte = DateTime.UtcNow;
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tce.Id);
+        var usuario = new CurrentUserServiceFalso();
+        await using var db = Contexto(_tce.Id, _gestora, usuario);
+        var informe = new InformeSombraInbound(db, new TenantActualAmbiental { TenantId = _tce.Id }, usuario,
+            new TenantsSombraInbound(new HashSet<Guid> { _tce.Id }), TimeProvider.System);
+        (await informe.MedirAsync(inicio, fin, corte, default)).Should().BeEmpty();
+        (await informe.MedirCapturaAsync(inicio, fin, fin, default)).Should().BeEmpty();
+        (await informe.MedirCapturaAsync(fin, corte, corte, default)).Should().BeEmpty();
+        var fila = (await informe.MedirCapturaAsync(inicio, fin, corte, default)).Single();
+        fila.Should().Be(new CoberturaCapturaSombraInbound(_tipo, ViaVeredictoInbound.Manual, 3, 0, 2, 1, 1));
+        fila.SinObservacionPrevia.Should().Be(1);
+        fila.SoloAbstenciones.Should().Be(1);
+        fila.CoberturaPropuestasOcultas.Should().Be(1m / 3);
+    }
+
+    [Fact]
     public async Task Informe_sombra_separa_el_corte_del_periodo_y_solo_compara_decisiones_materializadas()
     {
         var aprobada = Objeto();
@@ -146,6 +194,8 @@ public partial class VeredictosInboundBajoRuntimeTests
         var lista = new TenantsSombraInbound(new HashSet<Guid> { _tce.Id });
         var informe = new InformeSombraInbound(db, tenant, usuario, lista, TimeProvider.System);
         var leer = () => informe.MedirAsync(corte.AddDays(-1), corte, corte, default);
+        var captura = () => informe.MedirCapturaAsync(corte.AddDays(-1), corte, corte, default);
+        await captura.Should().ThrowAsync<InvalidOperationException>();
         var comparar = () => informe.CompararAsync(corte.AddDays(-2), corte.AddDays(-1), corte, corte, default);
         await comparar.Should().ThrowAsync<InvalidOperationException>();
         await leer.Should().ThrowAsync<InvalidOperationException>();

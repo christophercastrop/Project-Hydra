@@ -11,6 +11,18 @@ public class MedicionSombraInboundTests
     private static readonly DateTime Ahora = new(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
     private static readonly Guid Tce = Guid.NewGuid(), Tec = Guid.NewGuid(), Tipo = Guid.NewGuid(), Persona = Guid.NewGuid();
 
+    [Fact]
+    public void La_cobertura_total_incluye_los_veredictos_sin_huella_aunque_no_se_puedan_cotejar()
+    {
+        var fila = new CoberturaCapturaSombraInbound(Tipo, ViaVeredictoInbound.Manual, 100, 90, 10, 10, 10);
+        fila.CoberturaPropuestasOcultas.Should().Be(0.10m);
+        fila.CoberturaPropuestasOcultasConHuella.Should().Be(1m);
+        var historica = new CoberturaCapturaSombraInbound(Tipo, ViaVeredictoInbound.Lote, 10, 10, 0, 0, 0);
+        historica.CoberturaObservaciones.Should().Be(0m);
+        historica.CoberturaObservacionesConHuella.Should().BeNull();
+        historica.SinObservacionPrevia.Should().Be(0);
+    }
+
     private static ObservacionValidacionInbound Propuesta(PropuestaValidacionInbound valor = PropuestaValidacionInbound.Validar) =>
         new(Tce, new(Guid.NewGuid(), Tec, Guid.NewGuid(), new string('a', 64), Tipo, new DateOnly(2026, 12, 1), null),
             new("reglas-1"), Ahora.AddMinutes(-1), valor, true);

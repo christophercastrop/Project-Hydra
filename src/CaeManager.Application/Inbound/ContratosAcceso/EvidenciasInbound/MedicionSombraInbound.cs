@@ -6,6 +6,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// <summary>Solo para el Actor Sistema en un Tenant TCE explícito. Nunca expone observaciones individuales.</summary>
 public interface IInformeSombraInbound
 {
+    Task<IReadOnlyList<CoberturaCapturaSombraInbound>> MedirCapturaAsync(
+        DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct);
+
     Task<IReadOnlyList<ResultadoSombraInbound>> MedirAsync(
         DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct);
 
@@ -14,6 +17,24 @@ public interface IInformeSombraInbound
 
     Task<IReadOnlyList<ComparacionSombraInbound>> CompararConSeguimientoAsync(
         DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan seguimiento, CancellationToken ct);
+}
+
+/// <summary>
+/// Por fecha de registro del veredicto humano, materializado al corte. Incluye tipos aún sin lector y separa el lote.
+/// Cada veredicto cuenta una vez, aunque haya varios métodos o reintentos. La presencia de una propuesta oculta
+/// no demuestra su acierto ni la independencia del veredicto. Esas comprobaciones corresponden al cotejo.
+/// </summary>
+public sealed record CoberturaCapturaSombraInbound(
+    Guid TipoDocumentoId, ViaVeredictoInbound Via, int Veredictos, int SinHuella,
+    int ConObservacionPrevia, int ConPropuestaPrevia, int ConPropuestaOcultaPrevia)
+{
+    public int ConHuella => Veredictos - SinHuella;
+    public int SinObservacionPrevia => ConHuella - ConObservacionPrevia;
+    public int SoloAbstenciones => ConObservacionPrevia - ConPropuestaPrevia;
+    public decimal? CoberturaObservaciones => Veredictos == 0 ? null : (decimal)ConObservacionPrevia / Veredictos;
+    public decimal? CoberturaPropuestasOcultas => Veredictos == 0 ? null : (decimal)ConPropuestaOcultaPrevia / Veredictos;
+    public decimal? CoberturaObservacionesConHuella => ConHuella == 0 ? null : (decimal)ConObservacionPrevia / ConHuella;
+    public decimal? CoberturaPropuestasOcultasConHuella => ConHuella == 0 ? null : (decimal)ConPropuestaOcultaPrevia / ConHuella;
 }
 
 /// <summary>Periodos contiguos de propuesta al mismo corte. La variación es una diferencia de proporciones.</summary>
