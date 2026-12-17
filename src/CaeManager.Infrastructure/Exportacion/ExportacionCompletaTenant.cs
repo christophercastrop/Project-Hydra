@@ -7,6 +7,7 @@ using CaeManager.Application.Exportacion;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -126,6 +127,8 @@ public static class ExportacionCompletaTenant
     private static readonly IReadOnlyDictionary<string, string> NoIncluido = new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
         [NoIncluidoActividadSoporte] = MotivoActividadSoporte,
+        ["Observaciones en sombra pendientes de decisión humana"] =
+            "Las propuestas ocultas se incluyen al materializarse el veredicto humano del mismo original. La espera preserva la revisión ciega.",
         ["TareaAsistente, TurnoTareaAsistente, PasoTareaAsistente"] =
             "RLS las acota a la persona que las creó; la exportación corre sin sesión de usuario y no las ve.",
         ["Asignaciones de Operación y de Cartera, encargos, solicitudes y propuestas de cartera"] =
@@ -533,8 +536,25 @@ public static class ExportacionCompletaTenant
         escritor.WriteEndObject();
     }
 
-    private static IAsyncEnumerable<object> Leer(CaeManagerDbContext contexto, Type tipo, Guid tenantId) =>
-        (IAsyncEnumerable<object>)LeerConjuntoGenerico.MakeGenericMethod(tipo).Invoke(null, [contexto, tenantId])!;
+    private static IAsyncEnumerable<object> Leer(CaeManagerDbContext contexto, Type tipo, Guid tenantId)
+    {
+        if (tipo == typeof(ObservacionSombraInbound))
+        {
+            // La decisión ha de existir ya en la misma instantánea del ZIP. Un veredicto deshecho,
+            // descartado o de otra versión del PDF no levanta la reserva.
+            var decisiones = ConsultaDeTenant<VeredictoInbound>(contexto, tenantId)
+                .Where(v => v.Estado == EstadoVeredictoInbound.Materializado
+                    && (v.Via == ViaVeredictoInbound.Manual || v.Via == ViaVeredictoInbound.Lote));
+            return ConsultaDeTenant<ObservacionSombraInbound>(contexto, tenantId)
+                .Where(o => !o.OcultaAlGestorCae || decisiones.Any(v =>
+                    v.ContratoAccesoId == o.ContratoAccesoId && v.TenantOrigenId == o.TenantOrigenId
+                    && v.DocumentoOrigenId == o.DocumentoOrigenId && v.TipoDocumentoId == o.TipoDocumentoId
+                    && v.HuellaOriginalSha256 == o.HuellaOriginalSha256 && v.FechaEmisionVista == o.FechaEmision
+                    && v.FechaVencimientoVista == o.FechaVencimiento && v.RegistradoEnUtc > o.PropuestaEnUtc))
+                .AsAsyncEnumerable();
+        }
+        return (IAsyncEnumerable<object>)LeerConjuntoGenerico.MakeGenericMethod(tipo).Invoke(null, [contexto, tenantId])!;
+    }
 
     private static IAsyncEnumerable<object> LeerConjunto<T>(CaeManagerDbContext contexto, Guid tenantId) where T : EntidadConTenant =>
         ConsultaDeTenant<T>(contexto, tenantId).AsAsyncEnumerable();
