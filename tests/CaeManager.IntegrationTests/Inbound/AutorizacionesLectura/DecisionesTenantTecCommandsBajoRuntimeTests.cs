@@ -177,8 +177,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             .EsExitoso.Should().BeTrue();
         (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Proponer().Handle(alta, default), Roles.GestorCae))
             .EsExitoso.Should().BeFalse();
-        var creada = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(alta, default));
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        var creada = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(alta, default), interceptor: perdida);
         creada.EsExitoso.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1);
         await using (var sinCuentaPropia = Contexto(_tec.Id, _gestorTec, Roles.GestorCae))
         {
             // Mismo Tenant TEC y contexto firmado, sin pasar por la autorización del comando.

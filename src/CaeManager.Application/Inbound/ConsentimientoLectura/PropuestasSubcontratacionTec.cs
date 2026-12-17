@@ -15,6 +15,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 public interface IPropuestasSubcontratacionTec
 {
     void Agregar(PropuestaSubcontratacionTec propuesta);
+    Task<bool> ConfirmadaAsync(Guid id, Guid tenantTecId, Guid actor, DateTime? retirada, CancellationToken ct);
     Task<PropuestaSubcontratacionTec?> ParaRetirarAsync(Guid id, Guid tenantTecId, CancellationToken ct);
     Task<IReadOnlyList<ResumenPropuestaTec>> ConsultarAsync(Guid tenantTecId, Guid? contratoId, bool incluirRetiradas,
         Guid? despuesDe, CancellationToken ct);
@@ -64,9 +65,29 @@ public sealed class GestionarPropuestaSubcontratacionTecCommandHandler(
         if (tenant.TenantId is not { } propio)
             return Result.Fallo<Guid>(PropuestaTecErrores.NoDisponible);
 
-        var id = Guid.Empty;
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        Guid? guardada = null;
+        DateTime? retirada = null;
+        try
         {
+            var resultado = await transaccion.EjecutarConRecuperacionAsync(EjecutarAsync, cancellationToken);
+            return resultado.EsFallido ? Result.Fallo<Guid>(resultado.Error) : (Result<Guid>)resultado;
+        }
+        catch (ConfirmacionDeComandoInciertaException) when (guardada.HasValue)
+        {
+            // Una propuesta sin testigo de auditoría se atribuye solo por el Id generado en este intento.
+            // Para retirar se exige además el instante y el Actor real de la retirada.
+            var vigente = await AutoridadAsync(CancellationToken.None);
+            if (vigente.EsFallido || vigente.Valor != autoridad.Valor || tenant.TenantId != propio
+                || !await propuestas.ConfirmadaAsync(guardada.Value, propio, autoridad.Valor, retirada, CancellationToken.None))
+                throw;
+            return Result.Exito(guardada.Value);
+        }
+
+        async Task<Result> EjecutarAsync(CancellationToken ct)
+        {
+            guardada = null;
+            retirada = null;
+            Guid id;
             var vigente = await AutoridadAsync(ct);
             if (vigente.EsFallido || vigente.Valor != autoridad.Valor || tenant.TenantId != propio)
                 return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
@@ -114,6 +135,7 @@ public sealed class GestionarPropuestaSubcontratacionTecCommandHandler(
                 if (propuesta is null || propuesta.RetiradaEnUtc.HasValue || ahora < propuesta.PropuestaEnUtc)
                     return Result.Fallo(PropuestaTecErrores.NoDisponible);
                 propuesta.Retirar(autoridad.Valor, ahora);
+                retirada = ahora;
                 id = propuesta.Id;
             }
             else
@@ -130,9 +152,9 @@ public sealed class GestionarPropuestaSubcontratacionTecCommandHandler(
                     ? PropuestaTecErrores.NoDisponible : PropuestaTecErrores.Cambio);
             }
 
-            return Result.Exito();
-        }, cancellationToken);
-        return resultado.EsFallido ? Result.Fallo<Guid>(resultado.Error) : Result.Exito(id);
+            guardada = id;
+            return Result.Exito(id);
+        }
     }
 }
 

@@ -11,6 +11,11 @@ public sealed class PropuestasSubcontratacionTec(CaeManagerDbContext db) : IProp
 
     public void Agregar(PropuestaSubcontratacionTec propuesta) => Propuestas.Add(propuesta);
 
+    public Task<bool> ConfirmadaAsync(Guid id, Guid tenantTecId, Guid actor, DateTime? retirada, CancellationToken ct) =>
+        Propuestas.AsNoTracking().AnyAsync(p => p.Id == id && p.TenantId == tenantTecId &&
+            (retirada == null ? p.PropuestaPorUsuarioId == actor
+                : p.RetiradaPorUsuarioId == actor && p.RetiradaEnUtc == retirada), ct);
+
     public Task<PropuestaSubcontratacionTec?> ParaRetirarAsync(Guid id, Guid tenantTecId, CancellationToken ct) =>
         Propuestas.SingleOrDefaultAsync(p => p.Id == id && p.TenantId == tenantTecId && p.RetiradaEnUtc == null, ct);
 
