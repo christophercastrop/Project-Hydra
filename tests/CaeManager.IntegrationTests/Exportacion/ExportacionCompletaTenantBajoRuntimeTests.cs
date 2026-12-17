@@ -141,7 +141,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task La_exportacion_de_sombra_solo_trae_las_observaciones_del_Tenant_TCE_pedido()
     {
-        async Task<Guid> SembrarObservacion(Guid tce, Guid empresaContratista)
+        async Task<(Guid Pendiente, Guid Visible)> SembrarObservacion(Guid tce, Guid empresaContratista)
         {
             using var ambito = AmbitoTenantExplicito.Establecer(tce);
             var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
@@ -157,9 +157,12 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
                 new string('b', 64), tipo.Id, new DateOnly(2026, 1, 2), null);
             var fila = ObservacionSombraInbound.Crear(original, new("reglas-1"), PropuestaValidacionInbound.Abstenerse,
                 MotivoCotejoSombra.SinLectura, true);
-            _propietario.ObservacionesSombraInbound.Add(fila);
+            var visible = ObservacionSombraInbound.Crear(original with { DocumentoOrigenId = Guid.NewGuid(),
+                HuellaOriginalSha256 = new string('c', 64) }, new("reglas-2"), PropuestaValidacionInbound.Abstenerse,
+                MotivoCotejoSombra.SinLectura, false);
+            _propietario.ObservacionesSombraInbound.AddRange(fila, visible);
             await _propietario.SaveChangesAsync();
-            return fila.Id;
+            return (fila.Id, visible.Id);
         }
 
         var propia = await SembrarObservacion(_tenantA, _empresaA);
@@ -168,11 +171,13 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         await using var runtime = CrearRuntime();
         var resultado = await ExportacionCompletaTenant.ExportarAsync(
             runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
-        resultado.Recuentos["ObservacionSombraInbound"].Should().Be(1);
         destino.Position = 0;
         using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
         using var observaciones = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/ObservacionSombraInbound.json")));
-        observaciones.RootElement.GetRawText().Should().Contain(propia.ToString()).And.NotContain(ajena.ToString());
+        observaciones.RootElement.GetRawText().Should().Contain(propia.Visible.ToString())
+            .And.NotContain(propia.Pendiente.ToString()).And.NotContain("reglas-1")
+            .And.NotContain(ajena.Visible.ToString()).And.NotContain(ajena.Pendiente.ToString());
+        resultado.Recuentos["ObservacionSombraInbound"].Should().Be(1);
     }
 
     [Fact]
