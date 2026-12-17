@@ -201,8 +201,33 @@ public class LecturaInboundPorParticipacionTests
             nameof(AnadeTratamientoRequisitosReingresoInbound),
             nameof(RestringeNoAplicaALasAsignacionesDelContratoTec),
             nameof(RevisionRequisitoPorAltaTec),
+            nameof(VeredictosTecPorNivel),
             // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
             nameof(ContrastaIdentidadCredencialAcceso));
+    }
+
+    [Fact]
+    public void La_revision_de_cada_nivel_conserva_los_filtros_de_la_evidencia_y_el_propietario()
+    {
+        var migracion = new VeredictosTecPorNivel();
+        const string firma = "public.app_inbound_tec_veredictos()";
+        var anterior = new AnadeTratamientoRequisitosReingresoInbound().UpOperations
+            .OfType<SqlOperation>().Select(o => o.Sql.ReplaceLineEndings("\n"))
+            .Single(s => s.StartsWith("CREATE OR REPLACE FUNCTION " + firma, StringComparison.Ordinal));
+        var arriba = SqlDe(migracion.UpOperations).Single();
+        var abajo = SqlDe(migracion.DownOperations).Single(s => s.Contains(firma, StringComparison.Ordinal));
+        abajo.Should().Contain(anterior.Replace("CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ", StringComparison.Ordinal));
+        foreach (var sql in new[] { arriba, abajo })
+        {
+            sql.Should().Contain("pg_get_userbyid(p.proowner)")
+                .And.Contain("ALTER FUNCTION " + firma + " OWNER TO %I")
+                .And.Contain("REVOKE ALL ON FUNCTION " + firma + " FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+                .And.Contain("GRANT EXECUTE ON FUNCTION " + firma + " TO cae_app_runtime;");
+        }
+        var desde = anterior.IndexOf("FROM public.\"EvidenciasInbound\" e", StringComparison.Ordinal);
+        arriba.Should().Contain(anterior[desde..]).And.Contain("public.app_inbound_tec_requerimientos()")
+            .And.Contain("d.\"Estado\" = 'Materializado'").And.Contain("s.\"TenantOrigenId\" = v_tec")
+            .And.NotContain("d.\"MotivoRechazo\"").And.NotContain("d.\"RegistradoPorUsuarioId\"");
     }
 
     [Fact]

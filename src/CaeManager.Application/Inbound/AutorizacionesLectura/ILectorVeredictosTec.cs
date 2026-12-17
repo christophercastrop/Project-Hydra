@@ -44,4 +44,18 @@ public sealed record VeredictoTecDto(
     DateTime FechaVeredictoUtc,
     DateOnly? FechaEmision,
     DateOnly? FechaVencimiento,
-    bool TipoTceAdmiteTolerancia);
+    bool TipoTceAdmiteTolerancia)
+{
+    public IReadOnlyList<RevisionNivelTecDto>? Revisiones { get; init; }
+}
+
+public enum EstadoRevisionNivelTec
+{
+    Pendiente,
+    Validada,
+    Rechazada,
+    Incompleta
+}
+
+/// <summary>Solo se comunica la revisión vigente de un nivel visible para el sujeto de este original.</summary>
+public sealed record RevisionNivelTecDto(Guid RequisitoId, EstadoRevisionNivelTec Estado, DateTime FechaUtc, bool Conservada);

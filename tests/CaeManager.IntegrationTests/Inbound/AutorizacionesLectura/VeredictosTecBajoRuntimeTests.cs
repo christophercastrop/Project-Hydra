@@ -400,7 +400,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     {
         (await ColumnasAsync(Funcion)).Should().Equal(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "Revisiones");
     }
 
     [Fact]
@@ -437,6 +437,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         // Sin IMigrator: el SQL de la migración sobre el catálogo ya migrado, en una transacción que se deshace.
         var migracion = new LecturaVeredictosTecPorAsignacion();
         var reingreso = new AnadeTratamientoRequisitosReingresoInbound();
+        var porNivel = new VeredictosTecPorNivel();
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -445,6 +446,11 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         migrada.Runtime.Should().BeTrue("control: el catálogo migrado");
 
         // Las columnas de IN-48 permanecen. Se deshacen y restauran solo las funciones, en el orden de las migraciones.
+        foreach (var operacion in porNivel.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        var sinNiveles = await CatalogoAsync(conexion, transaccion);
+        sinNiveles.Propietario.Should().Be(migrada.Propietario);
+        sinNiveles.Definicion.Should().NotContain("\"Revisiones\" text");
         foreach (var operacion in reingreso.DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         var sinReingreso = await CatalogoAsync(conexion, transaccion);
@@ -463,6 +469,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         (await CatalogoAsync(conexion, transaccion)).Should().Be(sinReingreso);
         foreach (var operacion in reingreso.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await CatalogoAsync(conexion, transaccion)).Should().Be(sinNiveles);
+        foreach (var operacion in porNivel.UpOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         (await CatalogoAsync(conexion, transaccion)).Should().Be(migrada, "el Up deja exactamente el catálogo migrado");
 

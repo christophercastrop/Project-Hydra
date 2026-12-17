@@ -194,6 +194,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
     {
         var tarea = fila switch
         {
+            { RequiereRenovacion: true } => TareaDocumentalTec.Renovar,
             { Estado: EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso } => TareaDocumentalTec.AportarTrasReingreso,
             {
                 Veredicto.Estado: EstadoVeredictoTec.Aceptada,

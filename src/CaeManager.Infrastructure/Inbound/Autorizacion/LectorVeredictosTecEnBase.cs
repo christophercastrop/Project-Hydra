@@ -30,8 +30,30 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
                 // Una causa sin equivalente Inbound se calla en vez de tumbar la lectura entera del Tenant TEC: es menos
                 // información, nunca otra.
                 f.CausaRechazo is null ? null : PorNombre<CausaRechazoEvidenciaInbound>(f.CausaRechazo),
-                f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento, f.TipoTceAdmiteTolerancia))
+                f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento, f.TipoTceAdmiteTolerancia)
+            {
+                Revisiones = LeerRevisiones(f.Revisiones)
+            })
             .ToList();
+    }
+
+    private static IReadOnlyList<RevisionNivelTecDto>? LeerRevisiones(string? json)
+    {
+        if (json is null)
+            return null;
+
+        using var documento = System.Text.Json.JsonDocument.Parse(json);
+        var revisiones = new List<RevisionNivelTecDto>();
+        foreach (var fila in documento.RootElement.EnumerateArray())
+        {
+            var estado = fila.GetProperty("Estado").GetString();
+            var fecha = fila.GetProperty("FechaUtc").GetDateTimeOffset().UtcDateTime;
+            revisiones.Add(new(fila.GetProperty("RequisitoId").GetGuid(),
+                PorNombre<EstadoRevisionNivelTec>(estado ?? "")
+                    ?? throw new InvalidOperationException("Estado de revisión de requisito desconocido."), fecha,
+                fila.GetProperty("Conservada").GetBoolean()));
+        }
+        return revisiones;
     }
 
     // Solo el nombre exacto de un valor definido: Enum.TryParse aceptaría también un número o una lista con comas.
@@ -51,5 +73,6 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
         public DateOnly? FechaEmision { get; init; }
         public DateOnly? FechaVencimiento { get; init; }
         public bool TipoTceAdmiteTolerancia { get; init; }
+        public string? Revisiones { get; init; }
     }
 }

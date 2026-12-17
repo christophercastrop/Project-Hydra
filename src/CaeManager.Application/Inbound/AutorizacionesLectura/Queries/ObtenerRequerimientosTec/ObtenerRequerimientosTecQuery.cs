@@ -50,7 +50,10 @@ public enum EstadoRequerimientoTecSinVeredicto
 /// </param>
 /// <param name="CapaPlantilla">La capa del nivel, como la devuelve la lectura X-2 (<see cref="RequisitoTecDto.CapaPlantilla"/>).</param>
 /// <param name="AmbitoDocumento">GeneralTec, EspecificoTce o EspecificoCentro (<see cref="RequisitoTecDto.AmbitoDocumento"/>).</param>
-public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlantilla, string AmbitoDocumento);
+public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlantilla, string AmbitoDocumento)
+{
+    public RevisionNivelTecDto? Revision { get; init; }
+}
 
 /// <summary>
 /// Un requerimiento: la clave (contrato de acceso, tipo de documento del Tenant TCE, sujeto asignado), que se calcula al leer
@@ -111,6 +114,7 @@ public sealed record RequerimientoTecDto(
 
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
+    public bool RequiereRenovacion { get; init; }
 
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
@@ -354,44 +358,84 @@ public class ObtenerRequerimientosTecQueryHandler(
             {
                 var bloqueantes = niveles.Where(nivel => nivel.BloqueaAcceso).ToList();
                 // La tolerancia del catálogo del Tenant TCE permite el acceso sin prorrogar el vencimiento que ve el Tenant TEC.
-                var porNivel = (bloqueantes.Count > 0 ? bloqueantes : niveles).Select(nivel =>
+                var porNivel = niveles.Select(nivel =>
                 {
                     var plazos = VigenciasDe(nivel).ToList();
-                    return ValoradorRequisitoInbound.MejorEvidencia(aceptados, candidata =>
-                        ValoradorRequisitoInbound.ValorarVigencias(
-                            plazos, candidata.Veredicto!.TipoTceAdmiteTolerancia ? nivel.ToleranciaDias ?? 0 : 0,
-                            candidata.Veredicto.FechaEmision!.Value, candidata.Veredicto.FechaVencimiento, hoy));
-                });
-                var (evidencia, valoracion) = ValoradorRequisitoInbound.PeorNivel(porNivel, n => n.Resultado);
+                    var opciones = aceptados.Select(d =>
+                    {
+                        var v = d.Veredicto!;
+                        var revision = v.Revisiones?.SingleOrDefault(r => r.RequisitoId == nivel.RequisitoId);
+                        var resultado = ValoradorRequisitoInbound.ValorarVigencias(plazos,
+                            v.TipoTceAdmiteTolerancia ? nivel.ToleranciaDias ?? 0 : 0, v.FechaEmision!.Value, v.FechaVencimiento, hoy);
+                        return (Original: d, Revision: revision, Resultado: resultado);
+                    }).ToList();
+                    // Si dos originales acreditan el mismo nivel, una revisión pendiente del primero
+                    // no debe ocultar la aprobación vigente del segundo.
+                    var disponibles = opciones.Where(o => o.Revision is null or { Estado: EstadoRevisionNivelTec.Validada }).ToList();
+                    var pendientes = opciones.Where(o => o.Revision?.Estado == EstadoRevisionNivelTec.Pendiente
+                        && o.Resultado.Estado != EstadoAptitudInbound.NoApto).ToList();
+                    var candidatas = disponibles.Any(o => o.Resultado.Estado != EstadoAptitudInbound.NoApto) ? disponibles
+                        : pendientes.Count > 0 ? pendientes
+                        : disponibles.Count > 0 ? disponibles : opciones;
+                    var mejor = ValoradorRequisitoInbound.MejorEvidencia(candidatas, o => o.Resultado).Evidencia;
+                    return (Nivel: nivel, mejor.Original, mejor.Revision, mejor.Resultado);
+                }).ToList();
+                var revisiones = porNivel.Where(n => n.Revision is not null).ToDictionary(n => n.Nivel.RequisitoId, n => n.Revision!);
+                var exigidos = porNivel.Where(n => bloqueantes.Count == 0 || n.Nivel.BloqueaAcceso).ToList();
+                var impedimento = exigidos.Where(n => n.Revision is { Estado: not EstadoRevisionNivelTec.Validada })
+                    .OrderBy(n => n.Revision!.Estado == EstadoRevisionNivelTec.Pendiente)
+                    .ThenByDescending(n => n.Revision!.FechaUtc).FirstOrDefault();
+                var peor = ValoradorRequisitoInbound.PeorNivel(exigidos, n => n.Resultado);
+                var evidencia = peor.Original;
+                var valoracion = peor.Resultado;
 
-                if (valoracion.Vencimiento < hoy)
+                if (valoracion.Vencimiento < hoy || impedimento.Revision is not null)
                 {
+                    var referencia = impedimento.Revision is null ? evidencia.Documento : impedimento.Original.Documento;
                     // La renovación aún sin veredicto no hereda la aceptación vencida. Solo se
                     // ofrece corrección cuando se identifica un único original vigente posterior.
-                    if (vigentes.Count == 1 && vigentes[0].Veredicto is null)
+                    if (vigentes.Count == 1 || impedimento.Revision is not null)
                     {
-                        var nuevo = vigentes[0].Documento;
-                        if (nuevo.CreadoEnUtc > evidencia.Documento.CreadoEnUtc
-                            || nuevo.CreadoEnUtc == evidencia.Documento.CreadoEnUtc && nuevo.FechaEmision > evidencia.Documento.FechaEmision)
-                            return DocumentalDe(VigenciaDocumento.Rehidratar(nuevo.EstadoVigencia, nuevo.FechaVencimiento), 1, null) with
+                        var nuevo = vigentes.FirstOrDefault(d => d.Veredicto is null &&
+                            (d.Documento.CreadoEnUtc > referencia.CreadoEnUtc
+                            || d.Documento.CreadoEnUtc == referencia.CreadoEnUtc && d.Documento.FechaEmision > referencia.FechaEmision)).Documento;
+                        if (nuevo is not null)
+                            return DocumentalDe(VigenciaDocumento.Rehidratar(nuevo.EstadoVigencia, nuevo.FechaVencimiento), vigentes.Count, null) with
                             {
-                                Pendiente = new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version)
+                                Revisiones = revisiones,
+                                Pendiente = vigentes.Count == 1 ? new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version) : null
                             };
                     }
                     var posterior = vigentes.FirstOrDefault(d =>
                         d.Veredicto is { Estado: EstadoVeredictoTec.Rechazada }
-                        && (d.Documento.CreadoEnUtc > evidencia.Documento.CreadoEnUtc
-                            || d.Documento.CreadoEnUtc == evidencia.Documento.CreadoEnUtc
-                            && d.Documento.FechaEmision > evidencia.Documento.FechaEmision));
+                        && (d.Documento.CreadoEnUtc > referencia.CreadoEnUtc
+                            || d.Documento.CreadoEnUtc == referencia.CreadoEnUtc
+                            && d.Documento.FechaEmision > referencia.FechaEmision));
                     if (posterior.Veredicto is not null)
                         return DocumentalDe(VigenciaDocumento.Rehidratar(posterior.Documento!.EstadoVigencia, posterior.Documento.FechaVencimiento),
-                            vigentes.Count, posterior.Veredicto);
+                            vigentes.Count, posterior.Veredicto) with
+                        {
+                            Revisiones = revisiones
+                        };
                 }
 
                 var vigencia = valoracion.Vencimiento is { } vence
                     ? VigenciaDocumento.VenceEl(vence)
                     : valoracion.Estado == EstadoAptitudInbound.Apto ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar;
-                var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto);
+                if (impedimento.Revision is { } revision)
+                {
+                    var renovar = valoracion.Estado == EstadoAptitudInbound.NoApto;
+                    return DocumentalDe(vigencia, vigentes.Count, null) with
+                    {
+                        Revisiones = revisiones,
+                        RequiereRenovacion = renovar,
+                        Vencimiento = bloqueantes.Count == 0 ? null : valoracion.Vencimiento,
+                        Veredicto = renovar || revision.Estado == EstadoRevisionNivelTec.Pendiente ? null
+                            : new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, null, revision.FechaUtc,
+                                impedimento.Original.Documento.Id, revision.Estado == EstadoRevisionNivelTec.Incompleta)
+                    };
+                }
+                var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with { Revisiones = revisiones };
                 return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
             }
 
@@ -502,10 +546,14 @@ public class ObtenerRequerimientosTecQueryHandler(
             primero.ContratoAccesoId, primero.TipoDocumentoId, sujeto, sujetoId,
             primero.TenantTceNombre, primero.ClienteEmpresarialNombre, primero.CentroNombre, primero.TipoDocumentoNombre,
             criterios.Count == 0 ? null : string.Join(" · ", criterios),
-            ordenados.Select(n => new NivelRequerimientoTecDto(n.RequisitoId, n.CapaPlantilla, n.AmbitoDocumento)).ToList(),
+            ordenados.Select(n => new NivelRequerimientoTecDto(n.RequisitoId, n.CapaPlantilla, n.AmbitoDocumento)
+            {
+                Revision = documento?.Revisiones?.GetValueOrDefault(n.RequisitoId)
+            }).ToList(),
             ordenados.Any(n => n.BloqueaAcceso), empresaNombre, sujetoNombre,
             documento switch
             {
+                { RequiereRenovacion: true } => EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
                 { Cuantos: > 0 } => EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
                 null when primero.TratamientoReingreso == TratamientoRequisitosReingreso.Rechazar =>
                     EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso,
@@ -515,6 +563,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {
             AdmiteSubida = admiteSubida,
+            RequiereRenovacion = documento?.RequiereRenovacion == true,
             CentroDelContratoId = primero.CentroId,
             PendienteDeValidacion = admiteSubida ? documento?.Pendiente : null,
         };
@@ -530,6 +579,8 @@ public class ObtenerRequerimientosTecQueryHandler(
     private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto)
     {
         public OriginalParaCorreccionTec? Pendiente { get; init; }
+        public bool RequiereRenovacion { get; init; }
+        public IReadOnlyDictionary<Guid, RevisionNivelTecDto>? Revisiones { get; init; }
     }
 }
 

@@ -1,4 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -84,7 +86,18 @@ public partial class EvidenciasInboundBajoRuntimeTests
             """).SingleAsync();
         meses.Should().Be(10);
         var coberturas = await CoberturasRevalidacionInbound.LeerAsync(contexto, [requisito], [_contrato.Id], CancellationToken.None);
-        return coberturas!.Restriccion(requisito.Id, evidencia, solicitud.ParticipacionId);
+        var cobertura = coberturas!.Restriccion(requisito.Id, evidencia, solicitud.ParticipacionId);
+        var veredictos = await new LectorVeredictosTecEnBase(tec).VeredictosAsync();
+        var nivel = veredictos.Single(v => v.DocumentoOrigenId == solicitud.DocumentoOrigenId
+            && v.ContratoAccesoId == solicitud.ContratoAccesoId).Revisiones.Should().ContainSingle().Which;
+        nivel.RequisitoId.Should().Be(requisito.Id);
+        nivel.Conservada.Should().BeFalse();
+        nivel.Estado.Should().Be(cobertura == RestriccionCobertura.Pendiente
+            ? EstadoRevisionNivelTec.Pendiente : EstadoRevisionNivelTec.Validada);
+        await using var ajeno = Contexto(_otro.Id, _usuarioOtro);
+        (await new LectorVeredictosTecEnBase(ajeno).VeredictosAsync())
+            .Should().NotContain(v => v.DocumentoOrigenId == solicitud.DocumentoOrigenId);
+        return cobertura;
     }
 
     [Fact]
@@ -238,6 +251,12 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var tx = await conexion.BeginTransactionAsync();
+        await tx.SaveAsync("antes_de_revertir_tec");
+        var sqlTec = new VeredictosTecPorNivel().DownOperations.OfType<SqlOperation>().First().Sql;
+        await using var revertirTec = new NpgsqlCommand(sqlTec, conexion, tx);
+        var falloTec = await FluentActions.Awaiting(() => revertirTec.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        falloTec.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        await tx.RollbackAsync("antes_de_revertir_tec");
         var sql = new RevalidacionPorRequisitoInbound().DownOperations.OfType<SqlOperation>().Single().Sql;
         await using var revertir = new NpgsqlCommand(sql, conexion, tx);
         var error = await FluentActions.Awaiting(() => revertir.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
