@@ -40,6 +40,77 @@ namespace CaeManager.IntegrationTests.Inbound.Cumplimiento;
 public sealed class CumplimientoInboundBajoRuntimeTests
 {
     [Fact]
+    public async Task Expediente_de_inspeccion_distingue_dia_observado_y_omite_salud_y_datos_sin_trazabilidad()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy);
+        var tce = new Tenant("Tenant TCE de inspección");
+        var tec = new Tenant("Tenant TEC de inspección");
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var propietario = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(db, tec.Id, hoy, reloj);
+        var despacho = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despacho.DespacharTenantAsync(tce.Id, default);
+        var id = Guid.NewGuid();
+        var traza = new RegistroDelExpediente();
+        var puerta = new PuertaExpediente();
+        var handler = new PrepararExpedienteInspeccionInboundQueryHandler(puerta,
+            new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), db, db, db, db, db,
+            new CurrentUserServiceFalso(id, tenantOrigenId: tce.Id), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(id)),
+            new TenantActualAmbiental { TenantId = tce.Id }, traza, reloj);
+        var pregunta = new PrepararExpedienteInspeccionInboundQuery(contrato.Id, contrato.Participaciones.Single().Id, null, hoy);
+        var salud = await db.EvidenciasInbound.SingleAsync(e => e.TipoDocumentoId == tipos[3].Id);
+
+        (await handler.Handle(pregunta, default)).Should().BeNull("el Actor Sistema de la siembra no exporta");
+        sistema.Dispose();
+        (await handler.Handle(pregunta with { Fecha = hoy.AddDays(1) }, default)).Should().BeNull();
+        (await handler.Handle(pregunta with { TrabajadorOrigenId = salud.TrabajadorOrigenId }, default)).Should().BeNull();
+        (await handler.Handle(pregunta with { ParticipacionId = Guid.NewGuid() }, default)).Should().BeNull();
+        traza.Registros.Should().BeEmpty();
+
+        var copia = await handler.Handle(pregunta, default);
+        copia.Should().NotBeNull();
+        copia!.VeredictosMaterializados.Should().BeEmpty("las evidencias de la siembra no tienen un veredicto B-22 enlazado");
+        copia.EstadosObservados.Should().HaveCount(4).And.OnlyContain(f => f.ObservadoDesde == hoy);
+        var json = System.Text.Encoding.UTF8.GetString(copia.ExportarJson());
+        json.Should().NotContain(tipos[3].Id.ToString()).And.NotContain("12345678Z").And.NotContain("copia.pdf");
+        traza.Registros.Should().ContainSingle().Which["finalidad"].Should().Be("expediente-inspeccion-inbound");
+
+        reloj.FijarDia(hoy.AddDays(3));
+        using (AmbitoActorAuditoria.EstablecerSistema())
+            await PublicarPasadaAsync(arnes, despacho, tce.Id, hoy.AddDays(3));
+        (await handler.Handle(pregunta, default))!.EstadosObservados.Should().Equal(copia.EstadosObservados);
+        var actual = await handler.Handle(pregunta with { Fecha = hoy.AddDays(3) }, default);
+        actual!.EstadosObservados.Single(e => e.TipoDocumentoId == tipos[0].Id).ObservadoDesde.Should().Be(hoy.AddDays(3));
+
+        traza.TrasRegistrar = () => puerta.Permite = false;
+        (await handler.Handle(pregunta, default)).Should().BeNull("la autorización se vuelve a comprobar tras registrar la exportación");
+    }
+
+    private sealed class PuertaExpediente : CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound
+    {
+        public bool Permite { get; set; } = true;
+        public Task<bool> TieneAsync(CaeManager.Application.Inbound.Autorizacion.CapacidadInbound capacidad,
+            CancellationToken cancellationToken) => Task.FromResult(Permite);
+    }
+
+    private sealed class RegistroDelExpediente : IRegistroExportacionService
+    {
+        public List<IReadOnlyDictionary<string, string>> Registros { get; } = [];
+        public Action? TrasRegistrar { get; set; }
+        public Task RegistrarAsync(string entidadTipo, int filas, IReadOnlyDictionary<string, string> criterios,
+            CancellationToken cancellationToken = default)
+        {
+            Registros.Add(criterios);
+            TrasRegistrar?.Invoke();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task El_despacho_materializa_el_valorador_con_historial_RLS_y_minimo_de_datos_de_salud()
     {
         var hoy = DiaDeNegocio.Hoy();
