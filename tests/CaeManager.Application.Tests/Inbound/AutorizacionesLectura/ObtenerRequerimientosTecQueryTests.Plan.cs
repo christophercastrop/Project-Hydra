@@ -157,6 +157,63 @@ public partial class ObtenerRequerimientosTecQueryTests
         (await Leer()).Single().PendienteDeValidacion.Should().Be(tarea.OriginalParaCorreccion);
     }
 
+    [Theory]
+    [InlineData(EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    [InlineData(EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
+    public async Task Plan_subsana_el_original_vigente_con_revision_por_nivel_aunque_haya_una_aceptacion_vencida(
+        EstadoRevisionNivelTec estado, TareaDocumentalTec esperada)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        anterior.CorregirVigencia(_hoy.AddMonths(-3), anterior.Vigencia);
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(requisito, nuevo, EstadoVeredictoTec.Aceptada, Validada);
+        var revision = new RevisionNivelTecDto(requisito.RequisitoId, estado, Rechazada, false);
+        _veredictos.Filas[1] = _veredictos.Filas[1] with { Revisiones = [revision] };
+
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+
+        tarea.Tarea.Should().Be(esperada);
+        tarea.OriginalParaCorreccion.Should().Be(new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version)
+        {
+            Rechazo = new(_contrato, requisito.TipoDocumentoId, Rechazada, estado == EstadoRevisionNivelTec.Incompleta, revision)
+        });
+        filas.Single().RequiereRenovacion.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(EstadoRevisionNivelTec.Rechazada)]
+    [InlineData(EstadoRevisionNivelTec.Incompleta)]
+    [InlineData(EstadoRevisionNivelTec.Pendiente)]
+    public async Task Plan_renueva_si_la_revision_esta_en_tolerancia_pero_no_quedan_originales_vigentes(EstadoRevisionNivelTec estado)
+    {
+        var requisito = Requisito(_formacion.Nombre) with { ToleranciaDias = 7 };
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        foreach (var dias in new[] { -30, -1 })
+        {
+            var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(dias)));
+            documento.CorregirVigencia(_hoy.AddMonths(-3), documento.Vigencia);
+            Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada, tipoTceAdmiteTolerancia: true);
+        }
+        _veredictos.Filas[1] = _veredictos.Filas[1] with { Revisiones = [new(requisito.RequisitoId, estado, Rechazada, false)] };
+
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+        filas.Single().DocumentosVigentes.Should().Be(0);
+        tarea.Tarea.Should().Be(TareaDocumentalTec.Renovar);
+        tarea.OriginalParaCorreccion.Should().BeNull();
+        tarea.AdmiteSubida.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Plan_distingue_renovacion_correccion_y_documento_incompleto_sin_copiar_el_motivo()
     {

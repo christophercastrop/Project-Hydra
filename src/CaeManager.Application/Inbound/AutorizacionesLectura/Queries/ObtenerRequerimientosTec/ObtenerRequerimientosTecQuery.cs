@@ -386,8 +386,13 @@ public class ObtenerRequerimientosTecQueryHandler(
                     var disponibles = opciones.Where(o => o.Revision is null or { Estado: EstadoRevisionNivelTec.Validada }).ToList();
                     var pendientes = opciones.Where(o => o.Revision?.Estado == EstadoRevisionNivelTec.Pendiente
                         && o.Resultado.Estado != EstadoAptitudInbound.NoApto).ToList();
+                    // Si la aceptación anterior venció, la tarea corresponde a la revisión del original
+                    // todavía vigente. ParaSubsanar exige además que sea único antes de ofrecer su versión.
+                    var subsanables = opciones.Where(o => o.Revision?.Estado is EstadoRevisionNivelTec.Rechazada or EstadoRevisionNivelTec.Incompleta
+                        && o.Resultado.Estado != EstadoAptitudInbound.NoApto).ToList();
                     var candidatas = disponibles.Any(o => o.Resultado.Estado != EstadoAptitudInbound.NoApto) ? disponibles
                         : pendientes.Count > 0 ? pendientes
+                        : subsanables.Count > 0 ? subsanables
                         : disponibles.Count > 0 ? disponibles : opciones;
                     var mejor = ValoradorRequisitoInbound.MejorEvidencia(candidatas, o => o.Resultado).Evidencia;
                     return (Nivel: nivel, mejor.Original, mejor.Revision, mejor.Resultado);
@@ -438,7 +443,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                     : valoracion.Estado == EstadoAptitudInbound.Apto ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar;
                 if (impedimento.Revision is { } revision)
                 {
-                    var renovar = valoracion.Estado == EstadoAptitudInbound.NoApto;
+                    // La tolerancia del Tenant TCE no proporciona al Tenant TEC un original vigente que subsanar.
+                    var renovar = vigentes.Count == 0 || valoracion.Estado == EstadoAptitudInbound.NoApto;
                     return DocumentalDe(vigencia, vigentes.Count, null) with
                     {
                         Revisiones = revisiones,
