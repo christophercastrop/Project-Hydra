@@ -942,6 +942,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IUsuarioControlAccesoCentroRepository"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IPendientesValidacionInboundQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IVeredictosInboundQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),

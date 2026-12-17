@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 
 namespace CaeManager.Application.Inbound.AccesoFisico.Comprobar;
@@ -200,6 +201,8 @@ internal sealed class ComprobadorCredencialEnCentro(
 
         return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacion?.Id)
         {
+            ParticipacionDelIndice = vigente.TenantContratistaId == credencial.TenantOrigenId ? participacion : null,
+            VersionContrato = vigente.Version,
             LimiteContractualDelPase = aptitud.Dto.Estado is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia
                 ? limite : null
         };
@@ -231,6 +234,9 @@ internal sealed record CredencialComprobada(
     CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
     bool SoloSalida = false, bool RequiereReemision = false)
 {
+    internal ParticipacionContratoAcceso? ParticipacionDelIndice { get; init; }
+    internal Guid VersionContrato { get; init; }
+
     // El carné de la entrada permite salir incluso tras su retirada. Para otro carné solo
     // cuenta el cotejo actual de identidad de la estancia, sin exigir aptitud ni asignación.
     public Task<bool> PuedeCerrarEntradaAsync(

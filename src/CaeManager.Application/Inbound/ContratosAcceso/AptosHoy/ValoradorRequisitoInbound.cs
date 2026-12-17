@@ -49,6 +49,8 @@ internal sealed record RequisitoValorado(
     string Nombre, SujetoDelRequisitoInbound Sujeto, ResultadoRequisito Resultado, bool RevelaSalud, bool HayRechazada,
     bool NoAplica = false, TratamientoRequisitosReingreso? Tratamiento = null)
 {
+    internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
+
     public CausaNoAptitudInbound? CausaParaMostrar =>
         !RevelaSalud && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
             && Tratamiento is TratamientoRequisitosReingreso.Rechazar or TratamientoRequisitosReingreso.Limpiar
@@ -554,7 +556,12 @@ internal static class ValoradorRequisitoInbound
                     && porNivel.Any(n => n.Resultado.Estado == peor.Estado && n.Resultado.ContratoAjenoId is null))
                     peor = peor with { ContratoAjenoId = null };
                 return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada),
-                    Tratamiento: participacion?.TratamientoCorte);
+                    Tratamiento: participacion?.TratamientoCorte)
+                {
+                    TiposPorNivelBloqueado = revelaSalud || peor.Estado != EstadoAptitudInbound.NoApto ? []
+                        : efectivo.Niveles.Where((_, i) => porNivel[i].Resultado.Estado == EstadoAptitudInbound.NoApto)
+                            .Select(n => n.Tipos).ToArray()
+                };
             })
             .ToList();
 

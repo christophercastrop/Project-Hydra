@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
@@ -38,7 +39,7 @@ public enum ResultadoComprobacionCredencial
 }
 
 /// <summary>
-/// D-1. El Tenant TCE no distingue entre un documento sin aportar y uno pendiente de validar.
+/// D-N1. Solo se indica revisión pendiente cuando el índice acredita la subida para todos los niveles bloqueados.
 /// Tras un corte se muestra el efecto de la reincorporación hasta validar una nueva subida.
 /// </summary>
 public enum EstadoRequisitoPendiente
@@ -52,11 +53,12 @@ public enum EstadoRequisitoPendiente
     /// <summary>Solo en la proyección completa: un requisito que revela salud y no se acredita (art. 9 RGPD), sin fecha.</summary>
     NoAcreditado = 6,
     PendienteDeSubir = 7,
+    PendienteDeValidar = 8,
 }
 
 /// <summary>
-/// Un requisito que bloquea y no está en Apto. Con <paramref name="ConsulteACoordinacion"/> (portería y requisito que revela salud)
-/// no lleva nombre, sujeto, estado ni fecha: la pantalla muestra solo «Acceso denegado, consulte a coordinación».
+/// Un requisito que bloquea y no está en Apto. La revisión pendiente deriva a coordinación sin permitir la entrada.
+/// En portería todos los requisitos que revelan salud se agrupan sin nombre, sujeto, estado ni fecha.
 /// </summary>
 public record RequisitoPendienteDto(
     string? Requisito,
@@ -182,7 +184,10 @@ public class ComprobarCredencialQueryHandler(
     IAutorizacionInbound autorizacionInbound,
     IActorAuditoria actorAuditoria,
     IRegistroAccesoDatoSensibleRepository trazas,
-    ILectorUltimoRegistroAcceso registros)
+    ILectorUltimoRegistroAcceso registros,
+    IPendientesValidacionInboundQueryContext indice,
+    IVeredictosInboundQueryContext veredictos,
+    TimeProvider? reloj = null)
     : IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>
 {
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
@@ -241,7 +246,8 @@ public class ComprobarCredencialQueryHandler(
                 .ContainsKey(request.CentroId))
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, DiaDeNegocio.Hoy(), cancellationToken, deBaja)
+        var corte = (reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, DiaDeNegocio.De(corte), cancellationToken, deBaja)
             is not { } comprobada)
             return Denegar();
 
@@ -276,14 +282,55 @@ public class ComprobarCredencialQueryHandler(
             .Select(e => e.RazonSocial)
             .FirstOrDefaultAsync(cancellationToken);
 
+        var pendientes = await DistinguirSubidasAsync(comprobada, aptitud.Pendientes, corte, cancellationToken);
         return Result.Exito(new ComprobacionCredencialDto(
             comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, fechaMaxima,
-            completa ? Completos(aptitud.Pendientes) : DePorteria(aptitud.Pendientes),
+            completa ? Completos(pendientes) : DePorteria(pendientes),
             completa ? credencial.TrabajadorOrigenId : null,
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
             LimiteContractualDelPase = comprobada.LimiteContractualDelPase
         });
+    }
+
+    private async Task<IReadOnlyList<RequisitoPendienteEvaluado>> DistinguirSubidasAsync(
+        CredencialComprobada comprobada, IReadOnlyList<RequisitoPendienteEvaluado> pendientes, DateTime corte, CancellationToken ct)
+    {
+        if (comprobada.Resultado != ResultadoComprobacionCredencial.NoAutorizado
+            || comprobada.ParticipacionDelIndice is not { } participacion || comprobada.RequiereReemision)
+            return pendientes;
+
+        var tipos = pendientes.Where(p => !p.RevelaSalud).SelectMany(p => p.TiposPorNivelBloqueado)
+            .SelectMany(n => n).Distinct().ToArray();
+        if (tipos.Length == 0)
+            return pendientes;
+
+        // Reconciliar hasta la segunda lectura incluye los veredictos aplicados mientras se calculaba
+        // la aptitud. Solo cuentan subidas ya indexadas al escanear y con el mismo vínculo vigente.
+        var lectura = (reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        if (lectura < corte || DiaDeNegocio.De(lectura) != DiaDeNegocio.De(corte))
+            return pendientes;
+        var trabajador = comprobada.Credencial.TrabajadorOrigenId;
+        var vinculo = contratosContext.ContratosAcceso.Where(c => c.Id == participacion.ContratoAccesoId
+            && c.Version == comprobada.VersionContrato && c.TenantContratistaId == comprobada.Credencial.TenantOrigenId
+            && c.Participaciones.Any(a => a.Id == participacion.Id && a.Version == participacion.Version
+                && a.TenantContratistaId == comprobada.Credencial.TenantOrigenId && !a.EstaEliminado));
+        var filas = await PendientesSinVeredicto.AlCorte(indice.PendientesValidacionInbound.AsNoTracking(),
+                contratosContext.ContratosAcceso, evidenciasContext.EvidenciasInbound, veredictos.VeredictosInbound, lectura)
+            .Where(p => p.ContratoAccesoId == participacion.ContratoAccesoId && p.TipoDocumentoId != null && p.IndexadoEnUtc <= corte
+                && vinculo.Any(c => c.TenantId == p.TenantId)
+                && tipos.Contains(p.TipoDocumentoId.Value) && (p.TrabajadorOrigenId == null || p.TrabajadorOrigenId == trabajador)
+                && p.SubidoEnUtc != null && p.SubidoEnUtc <= p.IndexadoEnUtc)
+            .Select(p => new { p.TrabajadorOrigenId, Tipo = p.TipoDocumentoId!.Value, p.SubidoEnUtc }).ToListAsync(ct);
+        var subidos = filas.Where(f => participacion.AdmiteSubida(f.SubidoEnUtc))
+            .Select(f => (f.TrabajadorOrigenId, f.Tipo)).ToHashSet();
+        return pendientes.Select(p =>
+        {
+            Guid? sujeto = p.Sujeto == SujetoDelRequisitoInbound.Trabajador ? trabajador : null;
+            return !p.RevelaSalud && p.TiposPorNivelBloqueado.Count > 0
+                && p.TiposPorNivelBloqueado.All(n => n.Any(t => subidos.Contains((sujeto, t))))
+                ? p with { PendienteDeValidar = true } : p;
+        }).ToArray();
     }
 
     /// <summary>
@@ -294,7 +341,7 @@ public class ComprobarCredencialQueryHandler(
     {
         var lista = pendientes
             .Where(p => !p.RevelaSalud)
-            .Select(p => new RequisitoPendienteDto(p.Nombre, p.Sujeto, Estado(p), p.Vencimiento, false))
+            .Select(p => new RequisitoPendienteDto(p.Nombre, p.Sujeto, Estado(p), p.Vencimiento, p.PendienteDeValidar))
             .ToList();
         if (pendientes.Any(p => p.RevelaSalud))
             lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
@@ -305,10 +352,11 @@ public class ComprobarCredencialQueryHandler(
         pendientes
             .Select(p => new RequisitoPendienteDto(
                 p.Nombre, p.Sujeto, p.RevelaSalud ? EstadoRequisitoPendiente.NoAcreditado : Estado(p),
-                p.RevelaSalud ? null : p.Vencimiento, false))
+                p.RevelaSalud ? null : p.Vencimiento, p.PendienteDeValidar))
             .ToList();
 
     private static EstadoRequisitoPendiente Estado(RequisitoPendienteEvaluado pendiente) =>
+        pendiente.PendienteDeValidar ? EstadoRequisitoPendiente.PendienteDeValidar :
         pendiente.Estado == EstadoAptitudInbound.EnTolerancia
             ? EstadoRequisitoPendiente.EnTolerancia
             : pendiente.Causa switch

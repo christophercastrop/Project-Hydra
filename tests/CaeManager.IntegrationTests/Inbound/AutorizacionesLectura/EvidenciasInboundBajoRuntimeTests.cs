@@ -1342,7 +1342,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var comprobar = new ComprobarCredencialQueryHandler(firmante, credenciales, asignaciones,
             porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion,
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(portero)),
-            new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros);
+            new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros,
+            porteria, porteria);
         var denegada = (await comprobar.Handle(new("token", centro), default)).Valor;
         denegada.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         denegada.RequiereReemision.Should().BeTrue();
@@ -1413,8 +1414,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await EntrarAsync(porteria, portero, actual)).EsExitoso.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar(bool conNuevaSubida)
     {
         var (evidencia, portero, credencial) = await PrepararEntradaAutorizadaAsync();
         var centro = _contrato.CentroId;
@@ -1428,7 +1431,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var comprobar = new ComprobarCredencialQueryHandler(firmante, credenciales, asignaciones,
             porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion,
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(portero)),
-            new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros);
+            new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros,
+            porteria, porteria);
         var antes = await comprobar.Handle(new("token", centro), CancellationToken.None);
         antes.Valor.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
 
@@ -1438,6 +1442,21 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
                     "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
+        }
+
+        if (conNuevaSubida)
+        {
+            await RegistrarAsync(_aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto);
+            await using var tce = Contexto(_lector.Id, _usuarioLector);
+            var ahora = DateTime.UtcNow;
+            tce.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()),
+                _ana, _tipoFormacionX, ahora, ahora));
+            await tce.SaveChangesAsync();
+            var comprobacion = (await comprobar.Handle(new("token", centro), default)).Valor;
+            comprobacion.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+            var pendiente = comprobacion.RequisitosPendientes.Should().ContainSingle().Which;
+            pendiente.Estado.Should().Be(EstadoRequisitoPendiente.PendienteDeValidar);
+            pendiente.ConsulteACoordinacion.Should().BeTrue();
         }
 
         var registrar = new RegistrarEntradaCommandHandler(firmante, credenciales, asignaciones,

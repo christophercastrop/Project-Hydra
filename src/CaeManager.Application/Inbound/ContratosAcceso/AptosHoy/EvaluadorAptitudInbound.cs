@@ -40,7 +40,11 @@ internal sealed record AptitudTrabajadorEvaluada(
 /// </param>
 internal sealed record RequisitoPendienteEvaluado(
     string Nombre, SujetoDelRequisitoInbound Sujeto, EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa,
-    DateOnly? Vencimiento, bool RevelaSalud, bool HayRechazada);
+    DateOnly? Vencimiento, bool RevelaSalud, bool HayRechazada)
+{
+    internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
+    internal bool PendienteDeValidar { get; init; }
+}
 
 /// <summary>El resultado de evaluar el Centro: un Trabajador por entrada y lo necesario para citar su contrato.</summary>
 internal sealed record EvaluacionAptitudCentro(
@@ -370,7 +374,10 @@ internal sealed class EvaluadorAptitudInbound(
                 e.Nombre, e.Sujeto, e.Resultado.Estado,
                 e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.CausaParaMostrar,
                 e.RevelaSalud ? null : e.Resultado.Vencimiento,
-                e.RevelaSalud, e.HayRechazada))
+                e.RevelaSalud, e.HayRechazada)
+            {
+                TiposPorNivelBloqueado = e.TiposPorNivelBloqueado
+            })
             .ToList();
 
         return new FilaInterna(
