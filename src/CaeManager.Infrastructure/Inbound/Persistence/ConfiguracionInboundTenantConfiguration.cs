@@ -27,6 +27,9 @@ public class ConfiguracionInboundTenantConfiguration : IEntityTypeConfiguration<
                 "CK_ConfiguracionesInboundTenant_ModosCadena",
                 string.Join(" AND ", ColumnasModoCadena.Select(ContratoAccesoConfiguration.EnValoresDe<ModoCadena>)));
             t.HasCheckConstraint(
+                "CK_ConfiguracionesInboundTenant_AltaSubcontratacion",
+                ContratoAccesoConfiguration.EnValoresDe<ModoAltaSubcontratacion>(nameof(ConfiguracionInboundTenant.AltaSubcontratacion)));
+            t.HasCheckConstraint(
                 "CK_ConfiguracionesInboundTenant_AltaPorCif",
                 ContratoAccesoConfiguration.EnValoresDe<ModoAltaPorCif>(nameof(ConfiguracionInboundTenant.AltaPorCif)));
         });
@@ -35,6 +38,8 @@ public class ConfiguracionInboundTenantConfiguration : IEntityTypeConfiguration<
         foreach (var columna in ColumnasModoCadena)
             builder.Property(columna).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(c => c.AltaPorCif).HasConversion<string>().HasMaxLength(30);
+        builder.Property(c => c.AltaSubcontratacion).HasConversion<string>().HasMaxLength(30)
+            .HasDefaultValue(ConfiguracionInboundTenant.AltaSubcontratacionPorOmision);
 
         // Una por Tenant TCE: dos primeros cambios que se cruzan dejan pasar uno solo.
         builder.HasIndex(c => c.TenantId).IsUnique().HasDatabaseName("IX_ConfiguracionesInboundTenant_TenantId");

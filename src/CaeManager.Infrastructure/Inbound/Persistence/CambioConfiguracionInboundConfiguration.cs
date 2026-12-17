@@ -22,13 +22,16 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint(
                 "CK_CambiosConfiguracionInbound_Ajuste",
                 $"\"{ajuste}\" IN ({Lista(CambioConfiguracionInbound.CodigosDeAjuste)})");
-            // Cada ajuste admite solo los valores de su enum: el alta por CIF los de ModoAltaPorCif; las cadenas, los de ModoCadena.
+            // Cada ajuste admite solo los valores de su propio enum.
             var cif = Lista(Enum.GetNames<ModoAltaPorCif>());
+            var subcontratacion = Lista(Enum.GetNames<ModoAltaSubcontratacion>());
             var cadena = Lista(Enum.GetNames<ModoCadena>());
             t.HasCheckConstraint(
                 "CK_CambiosConfiguracionInbound_ValoresDelAjuste",
                 $"CASE WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoAltaPorCif}' " +
                 $"THEN \"{anterior}\" IN ({cif}) AND \"{nuevo}\" IN ({cif}) " +
+                $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoAltaSubcontratacion}' " +
+                $"THEN \"{anterior}\" IN ({subcontratacion}) AND \"{nuevo}\" IN ({subcontratacion}) " +
                 $"ELSE \"{anterior}\" IN ({cadena}) AND \"{nuevo}\" IN ({cadena}) END");
         });
         builder.HasKey(h => h.Id);

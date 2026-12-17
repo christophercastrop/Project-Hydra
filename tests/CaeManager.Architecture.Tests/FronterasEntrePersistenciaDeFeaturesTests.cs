@@ -1084,6 +1084,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Configuración de Inbound del Tenant TCE (IN-40b): la entidad vive en Domain.Inbound.Configuracion y las
         // peticiones en Application.Inbound.ConfiguracionTenant, fuera de la carpeta del área clasificada Configuracion del
         // núcleo porque llevan la marca ContratosAcceso (AreaDelEncargoPorTipoTests). Es la misma feature con dos nombres.
+        ("ConfiguracionTenant.CambiarAltaSubcontratacionCommandHandler", "IConfiguracionInboundTenantRepository"),
         ("ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler", "IConfiguracionInboundTenantRepository"),
         // Plantillas de requisitos del Tenant TCE (B-14): un requisito se acredita con un Tipo de documento del catálogo
         // propio y puede adoptar un requisito del catálogo base; el alta comprueba que la Actividad, el riesgo, el Centro o

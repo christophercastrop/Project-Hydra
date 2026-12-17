@@ -25,8 +25,30 @@ public class ConfiguracionInboundTenantTests
     {
         Enum.GetValues<CadenaInbound>().Select(c => (int)c).Should().Equal(Enumerable.Range(1, 10));
         CambioConfiguracionInbound.CodigosDeAjuste.Should().Equal(
-            "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif");
+            "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif", "AltaSubcontratacion");
         Enum.GetNames<ModoCadena>().Should().Equal("Apagada", "SoloProponer", "Activa");
+    }
+
+    [Fact]
+    public void La_subcontratacion_exige_confirmacion_por_omision_y_su_cambio_no_altera_el_alta_por_CIF()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        configuracion.AltaSubcontratacion.Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
+        configuracion.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.RequiereConfirmacion, Usuario, Ahora).Should().BeFalse();
+        FluentActions.Invoking(() => configuracion.CambiarAltaSubcontratacion((ModoAltaSubcontratacion)99, Usuario, Ahora))
+            .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => configuracion.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.Directa, Guid.Empty, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.Directa, Usuario, Ahora).Should().BeTrue();
+        configuracion.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.Directa, Usuario, Ahora).Should().BeFalse();
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        configuracion.NumeroVersion.Should().Be(1);
+        var cambio = configuracion.Historial.Single();
+        cambio.Ajuste.Should().Be("AltaSubcontratacion");
+        cambio.ValorAnterior.Should().Be("RequiereConfirmacion");
+        cambio.ValorNuevo.Should().Be("Directa");
+        cambio.CambiadoPorUsuarioId.Should().Be(Usuario);
     }
 
     [Theory]

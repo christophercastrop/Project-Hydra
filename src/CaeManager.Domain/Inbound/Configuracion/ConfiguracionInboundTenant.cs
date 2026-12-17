@@ -57,12 +57,19 @@ public enum ModoAltaPorCif
     Automatica,
 }
 
+/// <summary>Cómo tramita el Tenant TCE una petición de subcontratación de un Tenant TEC (Q-25).</summary>
+public enum ModoAltaSubcontratacion
+{
+    RequiereConfirmacion,
+    Directa,
+}
+
 /// <summary>
 /// Configuración de Inbound de un Tenant TCE (IN-40a): un solo agregado, versionado y con historial de cada cambio. Una por
 /// Tenant TCE (índice único en <c>TenantId</c>), que es su Tenant propietario.
 ///
 /// <para>
-/// <b>Solo lo decidido.</b> Lleva el interruptor de cada cadena C-1 a C-10 (§ 3.3) y el modo de alta por CIF (IN-01). El SLA
+/// Incluye los interruptores C-1 a C-10, el alta por CIF (IN-01) y el alta de Empresas subcontratadas (Q-25). El SLA
 /// de validación (IN-15), el modo de devolución automática por IA (CA-11) y las reglas de aviso (CA-19, B-31) no entran
 /// hasta que se fijen sus valores; el efecto por requisito (IN-06) vive en el requisito, no aquí.
 /// </para>
@@ -87,6 +94,7 @@ public class ConfiguracionInboundTenant : EntidadBase
 {
     public const ModoCadena ModoCadenaPorOmision = ModoCadena.Apagada;
     public const ModoAltaPorCif AltaPorCifPorOmision = ModoAltaPorCif.ConAceptacion;
+    public const ModoAltaSubcontratacion AltaSubcontratacionPorOmision = ModoAltaSubcontratacion.RequiereConfirmacion;
 
     private readonly List<CambioConfiguracionInbound> _historial = [];
 
@@ -105,6 +113,7 @@ public class ConfiguracionInboundTenant : EntidadBase
     public ModoCadena ModoCierreDelDia { get; private set; } = ModoCadenaPorOmision;
 
     public ModoAltaPorCif AltaPorCif { get; private set; } = AltaPorCifPorOmision;
+    public ModoAltaSubcontratacion AltaSubcontratacion { get; private set; } = AltaSubcontratacionPorOmision;
 
     /// <summary>
     /// Los cambios hechos en esta instancia, solo inserción. No lo carga el repositorio: el historial completo se lee de su
@@ -187,6 +196,21 @@ public class ConfiguracionInboundTenant : EntidadBase
 
         var cambio = PrepararCambio(CambioConfiguracionInbound.CodigoAltaPorCif, anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
         AltaPorCif = modo;
+        Registrar(cambio);
+        return true;
+    }
+
+    public bool CambiarAltaSubcontratacion(ModoAltaSubcontratacion modo, Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (!Enum.IsDefined(modo))
+            throw new ArgumentOutOfRangeException(nameof(modo), modo, "Modo de alta de Empresas subcontratadas desconocido.");
+        ExigirUsuario(usuarioId);
+        ExigirUtc(ahoraUtc);
+        if (AltaSubcontratacion == modo)
+            return false;
+        var cambio = PrepararCambio(CambioConfiguracionInbound.CodigoAltaSubcontratacion,
+            AltaSubcontratacion.ToString(), modo.ToString(), usuarioId, ahoraUtc);
+        AltaSubcontratacion = modo;
         Registrar(cambio);
         return true;
     }

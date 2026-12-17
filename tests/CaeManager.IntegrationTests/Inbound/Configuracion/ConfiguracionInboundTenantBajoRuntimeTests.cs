@@ -80,7 +80,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             "ModoDocumentoCaducado", "ModoContratoFinalizado", "ModoNuevaVersionInformacionCentro", "ModoAltaDeSujeto",
             "ModoAccidenteOParalizacion", "ModoPermisoDeTrabajoAbierto", "ModoCambioDeActividadOCentro",
             "ModoRequisitoQueBloqueaPagoIncumplido", "ModoSlaDeValidacionRoto", "ModoCierreDelDia", "AltaPorCif",
-            "NumeroVersion", "Version",
+            "AltaSubcontratacion", "NumeroVersion", "Version",
         };
         foreach (var columna in editables)
             (await ColumnaAsync(propietario, "cae_app_runtime", Configuraciones, columna)).Should().BeTrue(columna);
@@ -115,6 +115,25 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(sentencia)).Should().ThrowAsync<PostgresException>())
                 .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, sentencia);
         }
+    }
+
+    [Fact]
+    public async Task La_modalidad_de_subcontratacion_se_guarda_por_Tenant_TCE_con_historial_propio()
+    {
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.Directa, _usuarioX, DateTime.UtcNow));
+        await GuardarCambioAsync(_tceY.Id, _usuarioY,
+            c => c.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioY, DateTime.UtcNow));
+        await using var otro = Contexto(_tceY.Id, _usuarioY);
+        (await otro.ConfiguracionesInboundTenant.IgnoreQueryFilters().SingleAsync()).AltaSubcontratacion
+            .Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.RequiereConfirmacion, _usuarioX, DateTime.UtcNow));
+        await using var db = Contexto(_tceX.Id, _usuarioX);
+        (await db.CambiosConfiguracionInbound.IgnoreQueryFilters().OrderBy(c => c.VersionNueva)
+            .Select(c => c.ValorNuevo).ToListAsync()).Should().Equal("Directa", "RequiereConfirmacion");
+        (await db.ConfiguracionesInboundTenant.SingleAsync()).AltaSubcontratacion
+            .Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
     }
 
     [Fact]
@@ -205,6 +224,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
     [InlineData(1, 2, "C-1", "Activa", "Activa", "CK_CambiosConfiguracionInbound_CambiaElValor")]
     [InlineData(1, 2, "C-11", "Apagada", "Activa", "CK_CambiosConfiguracionInbound_Ajuste")]
     [InlineData(1, 2, "C-1", "Apagada", "Automatica", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
+    [InlineData(1, 2, "AltaSubcontratacion", "RequiereConfirmacion", "Automatica", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     [InlineData(1, 2, "AltaPorCif", "ConAceptacion", "Activa", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     public async Task Los_CHECK_rechazan_un_historial_incoherente_aunque_se_salte_el_dominio(
         int versionAnterior, int versionNueva, string ajuste, string valorAnterior, string valorNuevo, string restriccion)
