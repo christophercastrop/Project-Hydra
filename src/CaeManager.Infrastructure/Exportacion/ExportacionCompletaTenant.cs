@@ -133,6 +133,8 @@ public static class ExportacionCompletaTenant
     private static readonly IReadOnlyDictionary<string, string> NoIncluido = new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
         [NoIncluidoActividadSoporte] = MotivoActividadSoporte,
+        ["PropuestasSubcontratacionTec"] =
+            "La consulta de propuestas requiere una sesión del Administrador del Tenant TEC. La exportación se ejecuta sin esa sesión.",
         ["Observaciones en sombra pendientes de decisión humana"] =
             "Las propuestas ocultas se incluyen al materializarse el veredicto humano del mismo original. La espera preserva la revisión ciega.",
         ["TareaAsistente, TurnoTareaAsistente, PasoTareaAsistente"] =
@@ -203,7 +205,8 @@ public static class ExportacionCompletaTenant
             .Where(t => t.BaseType is null && !t.IsOwned() && t.FindPrimaryKey() is not null &&
                         t.GetTableName() is not null && !t.HasSharedClrType &&
                         typeof(EntidadConTenant).IsAssignableFrom(t.ClrType) && !AcotadasALaPersona.Contains(t.ClrType.Name) &&
-                        !RegistroDeSeguridadDeTalveg.Contains(t.ClrType.Name))
+                        !RegistroDeSeguridadDeTalveg.Contains(t.ClrType.Name) &&
+                        t.ClrType.Name != "PropuestaSubcontratacionTec")
             .OrderBy(t => t.ClrType.Name, StringComparer.Ordinal)
             .ToList();
 

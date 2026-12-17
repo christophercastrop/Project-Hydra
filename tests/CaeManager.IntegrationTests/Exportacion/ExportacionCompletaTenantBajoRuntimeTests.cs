@@ -295,6 +295,9 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
                                             r.DatosDespues.Contains("\"usuarioSimuladoId\":null") &&
                                             !r.DatosDespues.Contains(ContrasenaZip));
         manifiesto.RootElement.GetProperty("noIncluido").EnumerateObject().Should().NotBeEmpty();
+        zip.GetEntry("datos/PropuestaSubcontratacionTec.json").Should().BeNull();
+        manifiesto.RootElement.GetProperty("noIncluido").GetProperty("PropuestasSubcontratacionTec")
+            .GetString().Should().NotBeNullOrWhiteSpace();
 
         // Decisión de Legal y cumplimiento (2026-11-17): la actividad de Soporte TALVEG no es dato del Tenant
         // propietario; se declara en el manifiesto y no sale como fichero vacío.
