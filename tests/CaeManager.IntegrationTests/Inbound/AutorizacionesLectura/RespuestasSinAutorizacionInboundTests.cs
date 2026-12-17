@@ -358,6 +358,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         // Los listados no reciben un identificador. Se comprueba su resultado por la clave que exponen.
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_contratos_vinculados() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_participacion_vigente() WHERE "ContratoAccesoId" = @id""");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tec_idiomas_formulario(@id)");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_requerimientos() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_veredictos() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_credencial.Id, """SELECT 1 FROM public.app_inbound_tec_credenciales() WHERE "CredencialId" = @id""");

@@ -69,7 +69,7 @@ public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
             _tipo.Id, centroId: centro.Id, clienteId: propia.Id);
         contexto.AddRange(_requisitos, _plantilla);
         await contexto.SaveChangesAsync();
-        _version = new(_plantilla.Id, 1, "original.pdf", new string('a', 64));
+        _version = new(_plantilla.Id, 1, $"{_tce.Id:N}/original.pdf", new string('a', 64));
         var nombre = new PlantillaElemento(_version.Id, TipoElementoPlantilla.Texto, 1, 15, 15, 100, 15, "Nombre",
             FuenteDatoPlantilla.TrabajadorNombreCompleto);
         _columna = nombre.Id;
@@ -148,6 +148,13 @@ public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
         visibles.Should().BeEmpty();
         foreach (var version in new[] { Guid.Empty, Guid.NewGuid() })
             (await Publicar().Handle(comando with { VersionRequisitos = version }, default)).EsFallido.Should().BeTrue();
+        await using (var origen = Contexto(_tce.Id))
+        {
+            var versiones = origen.PlantillasDocumentoVersion.Where(v => v.Id == _version.Id);
+            await versiones.ExecuteUpdateAsync(s => s.SetProperty(v => v.ArchivoOriginalUrl, $"{_otro.Id:N}/original.pdf"));
+            (await Publicar().Handle(comando, default)).Error.Should().Be(FormularioCentroErrores.NoDisponible);
+            await versiones.ExecuteUpdateAsync(s => s.SetProperty(v => v.ArchivoOriginalUrl, _version.ArchivoOriginalUrl));
+        }
         (await contexto.PublicacionesFormularioCentro.CountAsync()).Should().Be(0);
         var primera = await Publicar().Handle(comando, default);
         primera.EsExitoso.Should().BeTrue();

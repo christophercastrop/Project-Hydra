@@ -854,6 +854,7 @@ public static class InfrastructureServiceCollectionExtensions
         // Bloqueo del atajo (DECISION_LOG 2026-12-06): FOR SHARE de la Empresa contratista frente al FOR UPDATE del cambio de CIF.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IBloqueoEmpresaContratistaDelAtajo, CaeManager.Infrastructure.Inbound.Persistence.BloqueoEmpresaContratistaDelAtajoEnBase>();
         // Lectura inversa X-2 (demo Inbound, P1): los requisitos que los Tenants TCE piden al Tenant TEC del contexto firmado.
+        services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorFormulariosCentroTec, LectorFormulariosCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IEvidenciaInboundRepository, EvidenciaInboundRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IVeredictoInboundRepository, VeredictoInboundRepository>();

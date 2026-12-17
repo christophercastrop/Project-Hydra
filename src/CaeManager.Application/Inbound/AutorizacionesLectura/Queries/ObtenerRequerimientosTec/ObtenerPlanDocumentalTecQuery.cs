@@ -28,10 +28,14 @@ public sealed record PlanSujetoTecDto(SujetoRequerimientoTec Sujeto, Guid Sujeto
     bool FaltaConfirmarAsignacion, IReadOnlyList<TareaRequerimientoTecDto> Requerimientos);
 
 public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDocumentoId, string TipoDocumento, TareaDocumentalTec Tarea,
-    bool BloqueaAcceso, bool AdmiteSubida, OriginalParaCorreccionTec? OriginalParaCorreccion);
+    bool BloqueaAcceso, bool AdmiteSubida, OriginalParaCorreccionTec? OriginalParaCorreccion)
+{
+    public IReadOnlyList<OpcionFormularioCentroTec> Formularios { get; init; } = [];
+}
 
 public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound autorizacion, ICurrentUserService usuario,
-    ITenantActual tenant, ISender mediador) : IRequestHandler<ObtenerPlanDocumentalTecQuery, PlanDocumentalTecDto?>
+    ITenantActual tenant, ISender mediador, ILectorFormulariosCentroTec formularios)
+    : IRequestHandler<ObtenerPlanDocumentalTecQuery, PlanDocumentalTecDto?>
 {
     public async Task<PlanDocumentalTecDto?> Handle(ObtenerPlanDocumentalTecQuery request, CancellationToken ct)
     {
@@ -41,27 +45,44 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             || await usuario.ObtenerUsuarioActualIdAsync() is not { } id || id == Guid.Empty)
             return null;
 
-        var filas = await mediador.Send(new ObtenerRequerimientosTecQuery { ContratoDelPlanId = request.ContratoAccesoId }, ct);
-        if (filas.Count == 0 || tenant.TenantId != propietario)
-            return null;
-        var panorama = await mediador.Send(new ObtenerQuienLeeQuery(SoloEntrega: true), ct);
+        var (filas, opciones, panorama) = await formularios.EnInstantaneaAsync(async token =>
+        {
+            var efectivos = await mediador.Send(new ObtenerRequerimientosTecQuery { ContratoDelPlanId = request.ContratoAccesoId }, token);
+            IReadOnlyList<FormularioDisponibleTec> disponibles = efectivos.Any(f => f.Niveles.Any(EsDeCentro))
+                ? await formularios.DisponiblesAsync(request.ContratoAccesoId, token) : [];
+            var entrega = efectivos.Count == 0 || tenant.TenantId != propietario
+                ? null : await mediador.Send(new ObtenerQuienLeeQuery(SoloEntrega: true), token);
+            return (efectivos, disponibles, entrega);
+        }, ct);
         if (panorama is null || tenant.TenantId != propietario || await usuario.ObtenerUsuarioActualIdAsync() != id
             || !await autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, ct)
             || !await AutorizacionLecturaAutoridad.EsAdministradorAsync(usuario))
             return null;
-        return Componer(request.ContratoAccesoId, filas, panorama);
+        return Componer(request.ContratoAccesoId, filas, panorama, opciones);
     }
 
-    internal static PlanDocumentalTecDto? Componer(Guid contrato, IReadOnlyList<RequerimientoTecDto> filas, QuienLeeDto panorama)
+    private static bool EsDeCentro(NivelRequerimientoTecDto nivel) =>
+        nivel.CapaPlantilla == "DeCentro" && nivel.AmbitoDocumento == "EspecificoCentro";
+
+    internal static PlanDocumentalTecDto? Componer(Guid contrato, IReadOnlyList<RequerimientoTecDto> filas, QuienLeeDto panorama,
+        IReadOnlyList<FormularioDisponibleTec>? opciones = null)
     {
         if (filas.Count == 0 || filas.Any(f => f.ContratoAccesoId != contrato)
             || filas.DistinctBy(f => (f.Sujeto, f.SujetoId, f.TipoDocumentoId)).Count() != filas.Count)
             return null;
         var lectura = Lectura(contrato, panorama);
+        var porNivel = (opciones ?? []).Where(o => o.ContratoAccesoId == contrato)
+            .ToLookup(o => (o.TipoDocumentoId, o.Entidad, o.Opcion.RequisitoId), o => o.Opcion);
         var sujetos = filas.GroupBy(f => (f.Sujeto, f.SujetoId)).Select(grupo =>
         {
             var pendiente = grupo.Key.Sujeto == SujetoRequerimientoTec.Trabajador && grupo.Any(f => !f.AsignacionConfirmada);
-            var tareas = grupo.Select(f => Tarea(f, !pendiente && lectura == SituacionLecturaTec.Vigente))
+            var tareas = grupo.Select(f => Tarea(f, !pendiente && lectura == SituacionLecturaTec.Vigente) with
+            {
+                Formularios = f.EsAptitudMedica ? [] : f.Niveles.Where(EsDeCentro)
+                    .SelectMany(n => porNivel[(f.TipoDocumentoId, f.Sujeto.ToString(), n.RequisitoId)])
+                    .Where(o => !o.Colectivo || f.Sujeto == SujetoRequerimientoTec.Trabajador)
+                    .Distinct().OrderBy(o => o.Idioma, StringComparer.Ordinal).ThenBy(o => o.PublicacionId).ToArray()
+            })
                 .OrderBy(t => t.Tarea is TareaDocumentalTec.PendienteDeValidar or TareaDocumentalTec.Validado)
                 .ThenByDescending(t => t.BloqueaAcceso)
                 .ThenBy(t => t.TipoDocumento, StringComparer.InvariantCultureIgnoreCase)

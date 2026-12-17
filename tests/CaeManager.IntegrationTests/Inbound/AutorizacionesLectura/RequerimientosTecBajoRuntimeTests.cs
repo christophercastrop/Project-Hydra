@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -7,7 +8,9 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.FormulariosCentro;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -17,6 +20,7 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Xunit;
 
@@ -181,6 +185,86 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Idiomas_de_formulario_solo_para_el_nivel_vigente_del_contrato_y_sin_mezclar_instantaneas()
+    {
+        await using var origen = Contexto(_tce.Id);
+        var tipo = new TipoDocumento("Declaración para Teruel", null, false, 10, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        origen.Add(tipo);
+        await origen.SaveChangesAsync();
+        var requisitos = await origen.PlantillasRequisitos.Include(p => p.Requisitos)
+            .SingleAsync(p => p.CentroId == _centro && p.Activa);
+        var nivel = requisitos.AnadirRequisito(tipo, null,
+            Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro });
+        var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Declaración", AmbitoAplicacion.Trabajador,
+            FormatoOrigenPlantilla.PdfVisual, tipo.Id, centroId: _centro, clienteId: _cliente);
+        origen.Add(plantilla);
+        await origen.SaveChangesAsync();
+        var version = new PlantillaDocumentoVersion(plantilla.Id, 1, $"{_tce.Id:N}/original.pdf", new string('a', 64));
+        var nombre = new PlantillaElemento(version.Id, TipoElementoPlantilla.Texto, 1, 15, 15, 100, 15, "Nombre",
+            FuenteDatoPlantilla.TrabajadorNombreCompleto);
+        version.EstablecerElementos([nombre]);
+        var ahora = DateTime.UtcNow;
+        version.Confirmar(_usuarioTce, ahora);
+        origen.Add(version);
+        await origen.SaveChangesAsync();
+        plantilla.EstablecerVersionActual(version.Id);
+        await origen.SaveChangesAsync();
+        var es = PublicacionFormularioCentro.Publicar(requisitos, nivel.Id, tipo, plantilla, version,
+            "es", [], [nombre.Id], 10, 25, _usuarioTce, ahora);
+        var ca = PublicacionFormularioCentro.Publicar(requisitos, nivel.Id, tipo, plantilla, version,
+            "ca", [], [], null, null, _usuarioTce, ahora);
+        origen.AddRange(es, ca);
+        await origen.SaveChangesAsync();
+
+        async Task<IReadOnlyList<FormularioDisponibleTec>> Leer(Guid tenantId, Guid usuario, Guid contrato,
+            bool retirar = false)
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion,
+                n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL")).Options;
+            await using var destino = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(),
+                new TenantActualAmbiental { TenantId = tenantId });
+            var lector = new LectorFormulariosCentroTecEnBase(destino);
+            return await lector.EnInstantaneaAsync(async ct =>
+            {
+                var tx = (NpgsqlTransaction)destino.Database.CurrentTransaction!.GetDbTransaction();
+                await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantId, tenantOrigenId: tenantId,
+                    usuarioId: usuario, local: true, transaccion: tx);
+                var antes = await lector.DisponiblesAsync(contrato, ct);
+                if (retirar)
+                {
+                    es.Retirar(_usuarioTce, DateTime.UtcNow);
+                    await origen.SaveChangesAsync();
+                    (await lector.DisponiblesAsync(contrato, ct)).Should().BeEquivalentTo(antes);
+                }
+                return antes;
+            }, default);
+        }
+
+        (await Leer(_otroTec.Id, _usuarioOtroTec, _activo)).Should().BeEmpty();
+        foreach (var id in _excluidos.Values.Append(Guid.NewGuid()))
+            (await Leer(_tec.Id, _usuarioTec, id)).Should().BeEmpty();
+        var opciones = await Leer(_tec.Id, _usuarioTec, _activo, retirar: true);
+        opciones.Select(o => o.Opcion).Should().BeEquivalentTo(new[]
+        {
+            new OpcionFormularioCentroTec(es.Id, nivel.Id, "es", true),
+            new OpcionFormularioCentroTec(ca.Id, nivel.Id, "ca", false)
+        });
+        (await Leer(_tec.Id, _usuarioTec, _activo)).Single().Opcion.PublicacionId.Should().Be(ca.Id);
+        var versiones = origen.PlantillasDocumentoVersion.Where(v => v.Id == version.Id);
+        await versiones.ExecuteUpdateAsync(s => s.SetProperty(v => v.ArchivoOriginalUrl, $"{_otroTec.Id:N}/original.pdf"));
+        (await Leer(_tec.Id, _usuarioTec, _activo)).Should().BeEmpty();
+        await versiones.ExecuteUpdateAsync(s => s.SetProperty(v => v.ArchivoOriginalUrl, version.ArchivoOriginalUrl));
+        (await Leer(_tec.Id, _usuarioTec, _activo)).Should().HaveCount(1);
+        requisitos.RetirarRequisito(nivel.Id);
+        await origen.SaveChangesAsync();
+        (await Leer(_tec.Id, _usuarioTec, _activo)).Should().BeEmpty();
+    }
 
     [Theory]
     [InlineData(TratamientoRequisitosReingreso.Conservar, 1)]

@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
@@ -97,7 +98,9 @@ public sealed class PublicarFormularioCentroCommandHandler(IAutorizacionInbound 
             {
                 var origen = await publicaciones.OrigenAsync(request.CentroId, request.RequisitoId,
                     request.PlantillaDocumentoVersionId, ct);
-                if (origen is null)
+                if (origen is null || origen.Version.ArchivoOriginalUrl is not { } referencia
+                    || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(referencia, origen.Version.TenantId)
+                    || referencia.Contains('\\'))
                     return Result.Fallo<Guid>(FormularioCentroErrores.NoDisponible);
                 if (request.VersionRequisitos == Guid.Empty)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("la plantilla de requisitos"));

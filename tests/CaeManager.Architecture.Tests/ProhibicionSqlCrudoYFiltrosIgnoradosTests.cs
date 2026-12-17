@@ -274,6 +274,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/TenantTecDeReferenciaElegibleEnBase.cs",
             """.SqlQuery<bool>($"SELECT app_inbound_tenant_tec_elegible_para_contrato({contratoReferenciaId}) AS \"Value\"")""")] = 1,
 
+        // X-7. Solo idiomas e identificadores de publicaciones vigentes para niveles visibles en X-2.
+        // El contrato se parametriza y el Tenant TEC se obtiene de la sesión firmada.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorFormulariosCentroTecEnBase.cs",
+            """.SqlQuery<Fila>($"SELECT * FROM public.app_inbound_tec_idiomas_formulario({contratoId})")""")] = 1,
+
         // Lectura inversa X-2 de Inbound (demo P1): app_inbound_tec_requerimientos() de la migración
         // AnadeLecturaRequerimientosTec. Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de

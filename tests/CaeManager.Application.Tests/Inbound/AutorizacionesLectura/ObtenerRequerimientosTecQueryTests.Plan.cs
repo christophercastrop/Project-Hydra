@@ -26,6 +26,34 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task El_plan_ofrece_solo_idiomas_del_nivel_efectivo_para_esa_persona_y_contrato()
+    {
+        var fila = await PrepararFila(true);
+        var nivel = new NivelRequerimientoTecDto(Guid.NewGuid(), "DeCentro", "EspecificoCentro");
+        var es = new OpcionFormularioCentroTec(Guid.NewGuid(), nivel.RequisitoId, "es", true);
+        var ca = es with { PublicacionId = Guid.NewGuid(), Idioma = "ca", Colectivo = false };
+        var disponible = new FormularioDisponibleTec(_contrato, fila.TipoDocumentoId, "Trabajador", es);
+        FormularioDisponibleTec[] opciones =
+        [
+            disponible, disponible, disponible with { Opcion = ca },
+            disponible with { ContratoAccesoId = Guid.NewGuid(), Opcion = es with { Idioma = "fr" } },
+            disponible with { TipoDocumentoId = Guid.NewGuid(), Opcion = es with { Idioma = "de" } },
+            disponible with { Entidad = "Empresa", Opcion = ca with { Idioma = "it" } },
+            disponible with { Opcion = ca with { RequisitoId = Guid.NewGuid() } }
+        ];
+        IReadOnlyList<OpcionFormularioCentroTec> Para(RequerimientoTecDto sujeto) =>
+            ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [sujeto], Panorama(), opciones)!
+                .Sujetos.Single().Requerimientos.Single().Formularios;
+
+        var aplicable = fila with { Niveles = [nivel] };
+        Para(aplicable).Should().Equal(ca, es);
+        Para(fila).Should().BeEmpty();
+        Para(aplicable with { EsAptitudMedica = true }).Should().BeEmpty();
+        Para(aplicable with { Niveles = [nivel with { AmbitoDocumento = "GeneralTec" }] }).Should().BeEmpty();
+        Para(aplicable with { Niveles = [nivel with { CapaPlantilla = "ExigenciaContrato" }] }).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Plan_acota_el_contrato_agrupa_las_capas_y_separa_la_asignacion_de_la_entrega()
     {
         var otro = Guid.NewGuid();
