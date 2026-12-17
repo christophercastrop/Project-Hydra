@@ -57,6 +57,43 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task RendimientoTce_conserva_el_total_pero_solo_promedia_originales_con_fecha_de_subida()
+    {
+        await using var contexto = AbrirContexto();
+        var pendientes = new List<(VeredictoInbound Veredicto, int? Segundos)>();
+        var huella = new string('a', 64);
+        foreach (var segundos in new int?[] { null, 60, 180 })
+        {
+            var documento = Guid.NewGuid();
+            var objeto = new VeredictoInbound.Objeto(_contrato.Id, _contratista.Id, documento, huella,
+                _tipoFormacionX, _hoy, null);
+            var veredicto = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _usuarioLector, DateTime.UtcNow);
+            contexto.VeredictosInbound.Add(veredicto);
+            pendientes.Add((veredicto, segundos));
+        }
+        await contexto.SaveChangesAsync();
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        foreach (var (veredicto, segundos) in pendientes)
+        {
+            var documento = veredicto.DocumentoOrigenId;
+            var ahora = DateTime.UtcNow;
+            var registrado = veredicto.RegistradoEnUtc;
+            var evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, documento, _autorizacion),
+                _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), _hoy, null, false, null,
+                new($"{_lector.Id:N}/{documento:N}.pdf", huella), _usuarioLector, ahora,
+                segundos is int s ? registrado.AddSeconds(-s) : null);
+            contexto.EvidenciasInbound.Add(evidencia);
+            veredicto.Materializar(evidencia.Id, ahora);
+            await contexto.SaveChangesAsync();
+        }
+
+        var informe = await ActividadAsync();
+        informe.Manuales.Validadas.Should().Be(3);
+        informe.OriginalesConTiempoMedible.Should().Be(2);
+        informe.MediaSegundosDesdeSubidaHastaVeredicto.Should().Be(120);
+    }
+
+    [Fact]
     public async Task RendimientoTce_cuenta_los_dos_destinos_del_lote_solo_al_materializar()
     {
         var comando = await PrepararLoteAsync();
