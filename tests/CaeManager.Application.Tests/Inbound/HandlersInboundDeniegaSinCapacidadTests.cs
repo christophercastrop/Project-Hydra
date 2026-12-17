@@ -249,7 +249,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
     {
         var puerta = new PuertaQueNiega();
         IPermisoDeclararPerfilTrabajador permiso = new DeclararPerfilTrabajadorCommandHandler(
-            puerta, null!, null!, null!, null!, null!, null!, null!);
+            puerta, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
         var resultado = await permiso.ComprobarAsync(CancellationToken.None);
 

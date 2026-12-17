@@ -25,7 +25,9 @@ public class PerfilTrabajadorVisibilidadTests
         DeclararPerfilTrabajadorCommandHandler Handler(params Guid[] visibles) =>
             new(new AutorizacionInbound(usuario), usuario,
                 new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: visibles),
-                repositorio, guardado, new TransaccionDeComandoFalsa(), senales, NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
+                repositorio, guardado, new TransaccionDeComandoFalsa(), senales,
+                new Configuracion.TenantActualFijo(Guid.NewGuid()), new InvalidadorAlcanceInerte(),
+                NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
 
         var ausente = Guid.NewGuid();
         var inexistente = await Handler(ausente).Handle(solicitud with { TrabajadorId = ausente }, CancellationToken.None);

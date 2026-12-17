@@ -99,6 +99,8 @@ public class DeclararPerfilTrabajadorCommandHandler(
     IUnitOfWork unitOfWork,
     ITransaccionDeComando transaccion,
     ISenalizadorInbound senalizador,
+    ITenantActual tenantActual,
+    IInvalidadorAlcance invalidador,
     ILogger<DeclararPerfilTrabajadorCommandHandler> logger)
     : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>, IPermisoDeclararPerfilTrabajador
 {
@@ -119,6 +121,10 @@ public class DeclararPerfilTrabajadorCommandHandler(
         if (permiso.EsFallido)
             return Result.Fallo<Guid>(permiso.Error);
 
+        if (tenantActual.TenantId is not { } tenant || tenant == Guid.Empty
+            || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty)
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+
         // El rol efectivo Administrador tiene acceso total. Se conserva la consulta de cartera como defensa en profundidad.
         if (!await repositorio.ExisteTrabajadorDelTenantAsync(request.TrabajadorId, cancellationToken)
             || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
@@ -126,19 +132,36 @@ public class DeclararPerfilTrabajadorCommandHandler(
 
         PerfilTrabajador? perfilGuardado = null;
         var altaYaConfirmada = false;
+        var recuperada = false;
         UltimaObservada? observada = null;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
+            if (tenantActual.TenantId != tenant)
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
             if (await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, ct) is not { } hoy)
                 return Result.Fallo(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+
+            invalidador.Invalidar();
+            if (tenantActual.TenantId != tenant)
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
             // Si se perdió la respuesta del COMMIT, la escritura propia ya merece su señal, incluso si el alta
             // de pantalla debe informar del conflicto. No se repite la escritura.
             if (perfilGuardado is not null && await repositorio.CoincideVersionGuardadaAsync(perfilGuardado, ct))
             {
                 altaYaConfirmada = request.ExigirSinPerfil;
+                recuperada = true;
                 return Result.Exito();
             }
+
+            if (await currentUserService.ObtenerUsuarioActualIdAsync() != actor)
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+            var vigente = await ComprobarAsync(ct);
+            if (vigente.EsFallido)
+                return vigente;
+            if (!await repositorio.ExisteTrabajadorDelTenantAsync(request.TrabajadorId, ct)
+                || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, ct))
+                return Result.Fallo(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
             // El cerrojo se suelta entre intentos. Si la última versión ya no es la que vio el primero, otra declaración ha
             // confirmado entre medias (quizá encima de la nuestra) y volver a aplicar la solicitud la pisaría: con Version
@@ -162,7 +185,20 @@ public class DeclararPerfilTrabajadorCommandHandler(
         // relee la versión de hoy, y el día en que empieza la versión nueva no sale ninguna; mejorarlo en la PR 2b-2 de IN-43b,
         // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
         var perfilId = perfilGuardado!.Id;
+        if (tenantActual.TenantId != tenant)
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
         await SenalarAsync(request.TrabajadorId, perfilId);
+        if (tenantActual.TenantId != tenant || await currentUserService.ObtenerUsuarioActualIdAsync() != actor)
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+        if (recuperada)
+        {
+            var vigente = await ComprobarAsync(cancellationToken);
+            if (vigente.EsFallido)
+                return Result.Fallo<Guid>(vigente.Error);
+            if (!await repositorio.ExisteTrabajadorDelTenantAsync(request.TrabajadorId, cancellationToken)
+                || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
+                return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+        }
         return altaYaConfirmada ? Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto) : Result.Exito(perfilId);
     }
 

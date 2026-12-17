@@ -774,6 +774,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(),
             repositorio ?? new PerfilTrabajadorRepository(contexto), contexto, new TransaccionDeComando(contexto),
             new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto),
+            new TenantActualAmbiental { TenantId = _tec.Id }, new InvalidadorAlcanceInerte(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
     }
 
