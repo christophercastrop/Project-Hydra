@@ -16,7 +16,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerPreviaAportacionAsistidaQuery(
     Guid ContratoAccesoId, Guid EmpresaContratistaId, Guid TipoDocumentoId, Guid? TrabajadorOrigenId = null)
-    : IRequest<PreviaAportacionAsistidaDto?>;
+    : IRequest<PreviaAportacionAsistidaDto?>
+{
+    public ReferenciaAdjuntoRecibido? Adjunto { get; init; }
+}
 
 public enum SituacionAportacionAsistida
 {
@@ -28,7 +31,10 @@ public enum SituacionAportacionAsistida
 /// <summary>Localiza un requisito de acceso. Ningún estado habilita una subida ni acredita la procedencia del original.</summary>
 public sealed record PreviaAportacionAsistidaDto(
     Guid CentroId, Guid ContratoAccesoId, Guid VersionContrato, Guid ParticipacionId, Guid EmpresaContratistaId,
-    Guid? TrabajadorOrigenId, Guid TipoDocumentoId, string Requisito, SituacionAportacionAsistida Situacion);
+    Guid? TrabajadorOrigenId, Guid TipoDocumentoId, string Requisito, SituacionAportacionAsistida Situacion)
+{
+    public ProcedenciaAdjuntoDto? Procedencia { get; init; }
+}
 
 public sealed class ObtenerPreviaAportacionAsistidaQueryHandler(
     IContratosAccesoQueryContext contratos, IEvidenciasInboundQueryContext evidencias,
@@ -101,8 +107,17 @@ public sealed class ObtenerPreviaAportacionAsistidaQueryHandler(
                 : entradas.Any(fecha => (fecha.HasValue || contrato.Participaciones.Count == 1) && actual.AdmiteSubida(fecha))
                     ? SituacionAportacionAsistida.RevisarCola
                 : SituacionAportacionAsistida.ComprobarOriginal;
+            ProcedenciaAdjuntoDto? procedencia = null;
+            if (request.Adjunto is { } adjunto)
+            {
+                procedencia = await mediador.Send(new ObtenerProcedenciaAdjuntoQuery(
+                    contrato.TenantId, actual.EmpresaContratistaId, adjunto), token);
+                if (procedencia is null || procedencia.Referencia != adjunto || !actual.AdmiteSubida(procedencia.FechaIngestaUtc))
+                    return null;
+            }
             return new(id, contrato.Id, contrato.Version, actual.Id, actual.EmpresaContratistaId,
-                fila.TrabajadorOrigenId, fila.TipoDocumentoId, fila.Valorado.Nombre, situacion);
+                fila.TrabajadorOrigenId, fila.TipoDocumentoId, fila.Valorado.Nombre, situacion)
+            { Procedencia = procedencia };
         }
 
         var primera = await contratos.EnInstantaneaDeLecturaAsync<PreviaAportacionAsistidaDto?>(LeerAsync, ct);
@@ -114,6 +129,12 @@ public sealed class ObtenerPreviaAportacionAsistidaQueryHandler(
             return null;
         var actuales = await ContratoAccesoAutorizacion.VisiblesAsync(contratos.ContratosAcceso.AsNoTracking()
             .Where(c => c.Id == primera.ContratoAccesoId && c.Version == primera.VersionContrato), alcance, ct);
-        return await actuales.AnyAsync(ct) ? primera : null;
+        var vigente = await actuales.Select(c => new { c.TenantId }).SingleOrDefaultAsync(ct);
+        if (vigente is null)
+            return null;
+        if (request.Adjunto is { } referencia && await mediador.Send(new ObtenerProcedenciaAdjuntoQuery(
+                vigente.TenantId, primera.EmpresaContratistaId, referencia), ct) != primera.Procedencia)
+            return null;
+        return primera;
     }
 }

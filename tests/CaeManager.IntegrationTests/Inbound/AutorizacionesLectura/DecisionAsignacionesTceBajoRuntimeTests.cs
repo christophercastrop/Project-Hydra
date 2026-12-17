@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Queries;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
@@ -10,6 +11,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -330,6 +332,37 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         {
             empresa.Avisos.Should().BeEmpty();
             empresa.Pendientes.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(tipo.Id);
+            var hilo = new Conversacion("Seguro", empresaId: _contratistaEnTce);
+            var mensaje = new Mensaje(hilo.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente", "seguro", DateTime.UtcNow);
+            var adjunto = new AdjuntoMensaje(mensaje.Id, "seguro.pdf", "application/pdf", 200, "ficticio");
+            adjunto.RegistrarIngesta(DateTime.UtcNow.AddSeconds(-1));
+            contexto.AddRange(hilo, mensaje, adjunto);
+            await contexto.SaveChangesAsync();
+            var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+            var alcance = new AlcanceDatosServiceFalso();
+            var politica = new LecturaDeAdjuntoRevocable(new PoliticaNotaInterna(usuario, new SinSesionPrivilegiada(), tenant));
+            using var serviciosAdjunto = new ServiceCollection()
+                .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                    contexto, tenant, TimeProvider.System))
+                .AddSingleton<IRequestHandler<ObtenerProcedenciaAdjuntoQuery, ProcedenciaAdjuntoDto?>>(
+                    new ObtenerProcedenciaAdjuntoQueryHandler(contexto, alcance, usuario, politica, tenant, TimeProvider.System))
+                .BuildServiceProvider();
+            var asistencia = new ObtenerPreviaAportacionAsistidaQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, new PuertaQuePermite(),
+                new Mediator(serviciosAdjunto), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario,
+                new ActorFijo(ActorAuditoria.Normal(_gestorTce)), TimeProvider.System);
+            var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato, _contratistaEnTce, tipo.Id)
+            {
+                Adjunto = new ReferenciaAdjuntoRecibido(hilo.Id, adjunto.Id, adjunto.Version)
+            };
+            var resultado = await asistencia.Handle(consulta, default);
+            resultado!.Procedencia!.MensajeId.Should().Be(mensaje.Id);
+            politica.LecturasRestantes = 2;
+            (await asistencia.Handle(consulta, default)).Should().BeNull();
+            politica.LecturasRestantes = int.MaxValue;
+            adjunto.FijarDestino(null, _contratistaEnTce, null);
+            await contexto.SaveChangesAsync();
+            (await asistencia.Handle(consulta, default)).Should().BeNull();
         }
     }
 
@@ -1001,6 +1034,17 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     private sealed class PuertaQuePermite : IAutorizacionInbound
     {
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class LecturaDeAdjuntoRevocable(IPoliticaNotaInterna politica) : IPoliticaNotaInterna
+    {
+        public int LecturasRestantes { get; set; } = int.MaxValue;
+
+        public Task<bool> PuedeLeerAsync(CancellationToken cancellationToken = default) =>
+            LecturasRestantes-- > 0 ? politica.PuedeLeerAsync(cancellationToken) : Task.FromResult(false);
+
+        public Task<bool> TieneAccesoTotalAlTenantAsync(CancellationToken cancellationToken = default) =>
+            politica.TieneAccesoTotalAlTenantAsync(cancellationToken);
     }
 
     private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
