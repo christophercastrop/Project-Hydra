@@ -371,6 +371,27 @@ public class MedicionSombraInboundTests
     }
 
     [Fact]
+    public void Ochenta_discrepancias_entre_cien_propuestas_de_validar_dejan_un_veinte_por_ciento_de_precision()
+    {
+        var propuestas = Enumerable.Range(0, 100).Select(_ => Propuesta()).ToArray();
+        var decisiones = propuestas.Select((p, i) => Decision(p, i switch
+        {
+            < 20 => null,
+            < 60 => CausaRechazoEvidenciaInbound.FaltaFirmaOSello,
+            _ => CausaRechazoEvidenciaInbound.Incompleto
+        }));
+        var resultado = MedicionSombraInbound.Calcular(Tce, propuestas, decisiones).Single();
+
+        resultado.CoberturaRevisionAprobaciones.Should().Be(1m);
+        resultado.PrecisionAprobaciones.Should().Be(0.20m);
+        var manual = resultado.RevisionPorVia[ViaVeredictoInbound.Manual];
+        manual.Should().Be(new RevisionHumanaSombra(100, 0, 20, 20, 40, 40));
+        manual.PrecisionAprobaciones.Should().Be(0.20m);
+        manual.FraccionValidacionesAnticipadas.Should().Be(1m);
+        resultado.RevisionPorVia.Should().NotContainKey(ViaVeredictoInbound.Lote);
+    }
+
+    [Fact]
     public void Veinte_aciertos_y_ochenta_pendientes_no_representan_cien_revisiones()
     {
         var propuestas = Enumerable.Range(0, 100).Select(_ => Propuesta()).ToArray();
@@ -384,6 +405,28 @@ public class MedicionSombraInboundTests
         resultado.CoberturaRevisionAprobaciones.Should().Be(0.20m);
         resultado.PrecisionRechazos.Should().BeNull();
         resultado.PrecisionIncompletos.Should().BeNull();
+    }
+
+    [Fact]
+    public void La_precision_del_lote_no_oculta_discrepancias_manuales_ni_abstenciones()
+    {
+        var aprobacion = Propuesta();
+        var incompleta = Propuesta();
+        var abstencion = Propuesta(PropuestaValidacionInbound.Abstenerse);
+        var lote = Propuesta();
+        var pendiente = Propuesta();
+        var resultado = MedicionSombraInbound.Calcular(Tce,
+            [aprobacion, incompleta, abstencion, lote, pendiente],
+            [Decision(aprobacion), Decision(incompleta, CausaRechazoEvidenciaInbound.Incompleto),
+             Decision(abstencion), Decision(lote, via: ViaVeredictoInbound.Lote)]).Single();
+
+        var manual = resultado.RevisionPorVia[ViaVeredictoInbound.Manual];
+        manual.Should().Be(new RevisionHumanaSombra(3, 1, 2, 1, 0, 1));
+        manual.PrecisionAprobaciones.Should().Be(0.5m);
+        manual.FraccionValidacionesAnticipadas.Should().Be(0.5m);
+        resultado.RevisionPorVia[ViaVeredictoInbound.Lote].PrecisionAprobaciones.Should().Be(1m);
+        resultado.RevisionPorVia.Values.Sum(v => v.Decisiones).Should().Be(resultado.Comparables + resultado.Abstenciones);
+        resultado.SinVeredictoDefinitivo.Should().Be(1);
     }
 
     [Fact]

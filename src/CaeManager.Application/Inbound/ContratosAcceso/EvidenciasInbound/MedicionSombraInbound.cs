@@ -71,6 +71,15 @@ public sealed record ObservacionValidacionInbound(
         { Motivo = fila.Motivo };
 }
 
+/// <summary>Una decisión por destino comparable, incluidas las abstenciones. No equivale al número de clics ni al tiempo ahorrado.</summary>
+public sealed record RevisionHumanaSombra(int Decisiones, int Abstenciones, int ValidadosPorPersona,
+    int AprobacionesConfirmadas, int AprobacionesRechazadas, int AprobacionesIncompletas)
+{
+    public int AprobacionesEvaluadas => AprobacionesConfirmadas + AprobacionesRechazadas + AprobacionesIncompletas;
+    public decimal? PrecisionAprobaciones => AprobacionesEvaluadas == 0 ? null : (decimal)AprobacionesConfirmadas / AprobacionesEvaluadas;
+    public decimal? FraccionValidacionesAnticipadas => ValidadosPorPersona == 0 ? null : (decimal)AprobacionesConfirmadas / ValidadosPorPersona;
+}
+
 public sealed record ResultadoSombraInbound(
     Guid TipoDocumentoId, MetodoValidacionInbound Metodo, bool OcultaAlGestorCae,
     int Observaciones, int SinVeredictoDefinitivo, int NoComparables, int Abstenciones,
@@ -78,6 +87,8 @@ public sealed record ResultadoSombraInbound(
     int RechazosDeValidados, int IncompletosValidados)
 {
     public int Comparables => Observaciones - SinVeredictoDefinitivo - NoComparables - Abstenciones;
+    public IReadOnlyDictionary<ViaVeredictoInbound, RevisionHumanaSombra> RevisionPorVia { get; init; }
+        = new Dictionary<ViaVeredictoInbound, RevisionHumanaSombra>();
     /// <summary>Tiempo desde la primera propuesta hasta el límite inclusivo para materializar el veredicto.</summary>
     public TimeSpan? Seguimiento { get; init; }
     /// <summary>Casos aún sin el tiempo completo, fuera de Observaciones incluso si ya tienen veredicto.</summary>
@@ -268,13 +279,14 @@ public static class MedicionSombraInbound
             .GroupBy(c => (c.Primera.Original.TipoDocumentoId, c.Primera.Metodo, c.Primera.OcultaAlGestorCae))
             .Select(grupo =>
             {
-                int total = 0, sinFinal = 0, noComparables = 0, abstenciones = 0, aciertos = 0;
-                int confirmadas = 0, rechazadas = 0, incompletas = 0, falsosRechazos = 0, falsosIncompletos = 0;
+                int total = 0, sinFinal = 0, noComparables = 0, aciertos = 0;
+                int falsosRechazos = 0, falsosIncompletos = 0;
                 int pendientesDeValidar = 0, aprobacionesNoComparables = 0;
                 int rechazosConfirmados = 0, rechazosIncompletos = 0, incompletosConfirmados = 0, incompletosRechazados = 0;
                 var originales = new Dictionary<string, (bool Confirmada, bool Discrepancia)>(StringComparer.OrdinalIgnoreCase);
                 var causas = new Dictionary<CausaRechazoEvidenciaInbound, int>();
                 var demoras = new List<long>();
+                var porVia = new Dictionary<ViaVeredictoInbound, RevisionHumanaSombra>();
                 var motivos = new Dictionary<MotivoCotejoSombra, int>();
                 var sinMotivoUnico = 0;
 
@@ -333,13 +345,6 @@ public static class MedicionSombraInbound
                             aprobacionesNoComparables++;
                         continue;
                     }
-                    if (observacion.Propuesta == PropuestaValidacionInbound.Abstenerse)
-                    {
-                        abstenciones++;
-                        continue;
-                    }
-
-                    demoras.Add((decision.RegistradoEnUtc - observacion.PropuestaEnUtc).Ticks);
                     var real = decision.Tipo switch
                     {
                         TipoVeredictoInbound.Validado => PropuestaValidacionInbound.Validar,
@@ -348,6 +353,18 @@ public static class MedicionSombraInbound
                         TipoVeredictoInbound.Rechazado => PropuestaValidacionInbound.Rechazar,
                         _ => throw new InvalidOperationException("Veredicto sin equivalencia en la medición."),
                     };
+                    var via = porVia.GetValueOrDefault(decision.Via) ?? new RevisionHumanaSombra(0, 0, 0, 0, 0, 0);
+                    var proponeValidar = observacion.Propuesta == PropuestaValidacionInbound.Validar;
+                    var seAbstiene = observacion.Propuesta == PropuestaValidacionInbound.Abstenerse;
+                    porVia[decision.Via] = new(via.Decisiones + 1, via.Abstenciones + (seAbstiene ? 1 : 0),
+                        via.ValidadosPorPersona + (real == PropuestaValidacionInbound.Validar ? 1 : 0),
+                        via.AprobacionesConfirmadas + (proponeValidar && real == PropuestaValidacionInbound.Validar ? 1 : 0),
+                        via.AprobacionesRechazadas + (proponeValidar && real == PropuestaValidacionInbound.Rechazar ? 1 : 0),
+                        via.AprobacionesIncompletas + (proponeValidar && real == PropuestaValidacionInbound.Incompleto ? 1 : 0));
+                    if (seAbstiene)
+                        continue;
+
+                    demoras.Add((decision.RegistradoEnUtc - observacion.PropuestaEnUtc).Ticks);
                     if (real == observacion.Propuesta)
                         aciertos++;
                     if (observacion.Propuesta == PropuestaValidacionInbound.Validar)
@@ -361,9 +378,6 @@ public static class MedicionSombraInbound
                     }
                     switch (observacion.Propuesta, real)
                     {
-                        case (PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Validar): confirmadas++; break;
-                        case (PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Rechazar): rechazadas++; break;
-                        case (PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Incompleto): incompletas++; break;
                         case (PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Validar): falsosRechazos++; break;
                         case (PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Rechazar): rechazosConfirmados++; break;
                         case (PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Incompleto): rechazosIncompletos++; break;
@@ -376,11 +390,14 @@ public static class MedicionSombraInbound
                 demoras.Sort();
                 var n = demoras.Count;
                 var resultado = new ResultadoSombraInbound(grupo.Key.TipoDocumentoId, grupo.Key.Metodo, grupo.Key.OcultaAlGestorCae,
-                    total, sinFinal, noComparables, abstenciones, aciertos, confirmadas, rechazadas, incompletas,
+                    total, sinFinal, noComparables, porVia.Values.Sum(v => v.Abstenciones), aciertos,
+                    porVia.Values.Sum(v => v.AprobacionesConfirmadas), porVia.Values.Sum(v => v.AprobacionesRechazadas),
+                    porVia.Values.Sum(v => v.AprobacionesIncompletas),
                     falsosRechazos, falsosIncompletos)
                 {
                     Seguimiento = seguimiento,
                     SinSeguimientoCompleto = sinSeguimiento,
+                    RevisionPorVia = porVia.AsReadOnly(),
                     CasosConAprobacionContradictoria = contradiccionesConAprobacion,
                     AprobacionesSinVeredictoDefinitivo = pendientesDeValidar,
                     AbstencionesPorMotivo = motivos.AsReadOnly(),
