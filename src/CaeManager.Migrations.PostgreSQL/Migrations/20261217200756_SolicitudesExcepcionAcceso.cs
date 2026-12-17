@@ -11,6 +11,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(PropietarioFuncionesInbound.Comprobar);
             migrationBuilder.CreateTable(
                 name: "SolicitudesExcepcionAcceso",
                 columns: table => new

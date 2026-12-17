@@ -10,6 +10,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(PropietarioFuncionesInbound.Comprobar);
             migrationBuilder.Sql("""
                 CREATE FUNCTION public.app_inbound_tec_idiomas_formulario(p_contrato uuid)
                 RETURNS TABLE("ContratoAccesoId" uuid, "RequisitoId" uuid, "TipoDocumentoId" uuid, "Entidad" text,
