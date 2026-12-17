@@ -161,6 +161,13 @@ internal sealed class ExigenciasDelCentro(
     /// <summary>El tipo de documento de un requisito ya leído, o nulo si no se encuentra.</summary>
     public TipoDocumento? Tipo(Guid tipoDocumentoId) => tipos.GetValueOrDefault(tipoDocumentoId);
 
+    internal CoberturasRevalidacionInbound? RevalidacionesDelPermiso => revalidaciones;
+
+    internal bool EsDeActividad(Guid contratoId, Guid requisitoId, Guid actividadId) =>
+        capasPorContrato.TryGetValue(contratoId, out var capas)
+        && capas.Any(c => c.Capa == TipoPlantillaRequisitos.PorActividad && c.ActividadId == actividadId
+            && c.Requisito.Id == requisitoId);
+
     internal IReadOnlyList<RequisitoEfectivo> Resolver(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
     {
@@ -538,7 +545,8 @@ internal static class ValoradorRequisitoInbound
                 propuestaGeneral is not null && propuestaGeneral.Id == r.Id && propuestaGeneral.PlantillaId == r.PlantillaId
                     && propuestaGeneral.TenantId == r.TenantId ? propuestaGeneral
                     : c.OrdenAltaRequisitos is { } alta ? r.HistorialEdiciones.ParaContrato(r, alta) : r,
-                plantillaPorId[r.PlantillaId].Tipo))
+                plantillaPorId[r.PlantillaId].Tipo)
+            { ActividadId = plantillaPorId[r.PlantillaId].ActividadId })
             .ToList();
     }
     /// <summary>De una plantilla, lo que decide a qué contratos alcanza.</summary>

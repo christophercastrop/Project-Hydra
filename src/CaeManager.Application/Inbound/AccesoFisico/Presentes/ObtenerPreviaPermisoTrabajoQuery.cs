@@ -21,6 +21,7 @@ public sealed record ObtenerPreviaPermisoTrabajoQuery(Guid CentroId, Guid Trabaj
     DateTime DesdeUtc, DateTime HastaUtc) : IRequest<PreviaPermisoTrabajoDto?>
 {
     public Guid? TrabajadorId { get; init; }
+    public SimulacionDocumentalPermiso? Simulacion { get; init; }
 }
 
 /// <summary>Foto de hoy en Madrid. No anticipa la aptitud de otro día ni certifica formación o EPI.</summary>
@@ -31,6 +32,7 @@ public sealed record PreviaPermisoTrabajoDto(TrabajoPrevistoDto Trabajo, DateTim
     Guid? RevisionMatrizId, bool ZonaParalizada, bool HayTrabajosPorRevisar, IReadOnlyList<Guid> TrabajosIncompatibles)
 {
     public AptitudPreviaPermisoDto? Aptitud { get; init; }
+    public ResultadoSimulacionPermiso? ResultadoDocumental { get; init; }
 }
 
 public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacionCentro plan,
@@ -44,6 +46,8 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
     {
         if (!await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
             || !await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
+            || request.Simulacion is { } seleccion && (!seleccion.Valida || request.TrabajadorId is null
+                || !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct))
             || request.CentroId == Guid.Empty || contratos.HayTransaccionAbierta
             || tenant.TenantId is not { } propietario || propietario == Guid.Empty
             || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty
@@ -76,22 +80,25 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
             var (_, trabajos, franjas) = await ObtenerPlanificacionCentroQueryHandler.CargarAsync(
                 plan, contratos, alcance, centro, empresa, request.DesdeUtc, request.HastaUtc, dentro);
             var objetivo = trabajos.SingleOrDefault(t => t.Id == request.TrabajoId && t.Version == request.VersionTrabajo);
-            if (objetivo is null)
+            if (objetivo is null || request.Simulacion is { } propuesta && propuesta.ActividadId != objetivo.ActividadId)
                 return null;
             var paralizada = await sucesos.ParalizadaAsync(centro, objetivo.ZonaId, dentro);
             var revisar = trabajos.Any(t => t.RequiereRevision && t.ZonaId == objetivo.ZonaId);
             var cruces = Incompatibles(objetivo, request.DesdeUtc, request.HastaUtc, franjas, guardada?.Pares().ToHashSet(), dentro);
             AptitudPreviaPermisoDto? aptitud = null;
+            ResultadoSimulacionPermiso? documentos = null;
             if (request.TrabajadorId is { } trabajador)
             {
                 var evaluacion = await new EvaluadorAptitudInbound(contratos, evidencias, plantillas, tipos, alcance)
-                    .EvaluarAsync(centro, trabajador, dentro, dia: dia);
+                    .EvaluarAsync(centro, trabajador, dentro, dia: dia, permiso: request.Simulacion is { } simulacion
+                        ? new(objetivo.ContratoAccesoId, objetivo.ParticipacionId, trabajador, simulacion) : null);
+                documentos = evaluacion.SimulacionPermiso;
                 aptitud = new(dia, evaluacion.AcreditaParaPermiso(centro, trabajador, objetivo.ContratoAccesoId,
                     objetivo.ParticipacionId, objetivo.EmpresaContratistaId, dia));
             }
             return new PreviaPermisoTrabajoDto(objetivo, request.DesdeUtc, request.HastaUtc,
                 guardada?.Id, paralizada, revisar, cruces)
-            { Aptitud = aptitud };
+            { Aptitud = aptitud, ResultadoDocumental = documentos };
         }, ct);
 
         invalidador.Invalidar();
@@ -101,6 +108,7 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
             || !ObtenerInicioInboundQueryHandler.MismaCartera(cartera, await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcance, ct))
             || !await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
             || !await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
+            || request.Simulacion is not null && !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
             || !await mediador.Send(new LineaInboundVigenteQuery(), ct) || DiaDeNegocio.De(reloj.GetUtcNow()) != dia
             || request.HastaUtc <= reloj.GetUtcNow().UtcDateTime)
             return null;

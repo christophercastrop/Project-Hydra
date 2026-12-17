@@ -1,6 +1,11 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.CoordinacionPreventiva;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
 using FluentAssertions;
 using Xunit;
 
@@ -8,6 +13,47 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 public partial class EvaluadorAptitudInboundTests
 {
+    [Fact]
+    public async Task La_previa_documental_exige_cada_nivel_de_la_actividad_y_no_extiende_la_tolerancia_del_Centro()
+    {
+        var dia = new DateOnly(2026, 11, 17);
+        var actividad = new ActividadCatalogo("montaje", "Montaje");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        var curso = Tipo("Curso", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.FormacionPrl,
+            SensibilidadDocumental.DatosPersonales);
+        var entrega = Tipo("Entrega", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.InformacionYEpi,
+            SensibilidadDocumental.DatosPersonales);
+        var formacion = Requisito(plantilla, curso, ModoVigenciaRequisito.Fija, 12);
+        var epi = Requisito(plantilla, entrega, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, actividad, _usuario));
+        var pilar = PilarAcreditada();
+        var participacion = _contrato.Participaciones.Single().Id;
+        var mapa = new SimulacionDocumentalPermiso(actividad.Id, TipoPermisoTrabajo.EnAltura, [formacion.Id], [epi.Id]);
+        var evaluador = new EvaluadorAptitudInbound(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso());
+        async Task<ResultadoSimulacionPermiso?> Simular(SimulacionDocumentalPermiso propuesta, Guid? vinculo = null) =>
+            (await evaluador.EvaluarAsync(_centro, pilar, default, dia: dia,
+                permiso: new(_contrato.Id, vinculo ?? participacion, pilar, propuesta))).SimulacionPermiso;
+
+        Dar(pilar, "Pilar", curso, dia.AddMonths(-1));
+        Dar(pilar, "Pilar", entrega, dia.AddYears(-1).AddDays(-2));
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.EnTolerancia);
+        (await Simular(mapa)).Should().Be(new ResultadoSimulacionPermiso(mapa.Tipo,
+            EstadoDocumentalPermiso.VigenteHoy, EstadoDocumentalPermiso.Pendiente));
+        Dar(pilar, "Pilar", entrega, dia.AddMonths(-1));
+        (await Simular(mapa))!.EntregaEpi.Should().Be(EstadoDocumentalPermiso.VigenteHoy);
+        (await Simular(mapa with { ActividadId = Guid.NewGuid() }))!.EntregaEpi.Should().Be(EstadoDocumentalPermiso.RevisarSeleccion);
+        (await Simular(mapa with { EntregaEpi = [] }))!.EntregaEpi.Should().Be(EstadoDocumentalPermiso.SinConfigurar);
+        (await Simular(mapa with { Formacion = [epi.Id], EntregaEpi = [formacion.Id] }))!.Formacion.Should().Be(EstadoDocumentalPermiso.RevisarSeleccion);
+        (await Simular(mapa with { Formacion = [formacion.Id, Guid.NewGuid()] }))!.Formacion.Should().Be(EstadoDocumentalPermiso.RevisarSeleccion);
+        (await Simular(mapa with { Formacion = [epi.Id] })).Should().BeNull();
+        (await Simular(mapa, Guid.NewGuid())).Should().BeNull();
+        _evidencias.RemoveAll(e => e.TipoDocumentoId == entrega.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(curso, epi));
+        (await Simular(mapa))!.EntregaEpi.Should().Be(EstadoDocumentalPermiso.RevisarSeleccion);
+    }
+
     [Fact]
     public async Task El_permiso_exige_vinculo_propio_y_pierde_la_acreditacion_al_retirar_la_asignacion()
     {

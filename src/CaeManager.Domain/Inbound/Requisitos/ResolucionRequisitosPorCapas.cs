@@ -12,7 +12,10 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// alcanzan a ese contrato de acceso: la del Centro, las exigencias de su Cliente empresarial, las de sus Actividades y las de sus
 /// riesgos Validados.
 /// </summary>
-public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa);
+public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa)
+{
+    public Guid? ActividadId { get; init; }
+}
 
 /// <summary>Proyección de la lectura vigente para una simulación. No contiene el convenio ni otorga acceso al perfil.</summary>
 public sealed record PerfilLeidoParaSimulacion(

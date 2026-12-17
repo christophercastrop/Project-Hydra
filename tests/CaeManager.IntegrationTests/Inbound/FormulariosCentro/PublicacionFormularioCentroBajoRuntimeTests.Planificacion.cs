@@ -159,6 +159,17 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         sinCruces.RevisionMatrizId.Should().Be(revision);
         sinCruces.ZonaParalizada.Should().BeFalse();
         sinCruces.Aptitud.Should().BeNull();
+        var conSeleccion = solicitud with
+        {
+            Simulacion = new(primero.ActividadId, TipoPermisoTrabajo.EnAltura, [Guid.NewGuid()], [])
+        };
+        (await previa.Handle(conSeleccion, default)).Should().BeNull();
+        var sinVinculo = conSeleccion with { TrabajadorId = Guid.NewGuid() };
+        (await previa.Handle(sinVinculo, default))!.ResultadoDocumental.Should().BeNull();
+        (await previa.Handle(sinVinculo with
+        {
+            Simulacion = sinVinculo.Simulacion! with { ActividadId = segundo.ActividadId }
+        }, default)).Should().BeNull();
         (await previa.Handle(solicitud with { TrabajadorId = Guid.Empty }, default)).Should().BeNull();
         var individual = await previa.Handle(solicitud with { TrabajadorId = Guid.NewGuid() }, default);
         individual!.Aptitud.Should().Be(new AptitudPreviaPermisoDto(DiaDeNegocio.Hoy(), false));
