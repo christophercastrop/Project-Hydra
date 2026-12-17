@@ -359,7 +359,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             quitar.Handle(new(vista.Id, hoy.AddDays(1), "Segundo cierre", version), CancellationToken.None);
     }
 
-    private Task<Result> CambiarFinAsync(CaeManagerDbContext db, bool renovar, DateOnly fin, Guid version)
+    private Task<Result> CambiarFinAsync(CaeManagerDbContext db, bool renovar, DateOnly fin, Guid version, CancellationToken ct = default)
     {
         var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
@@ -367,8 +367,9 @@ public partial class ContratosAccesoBajoRuntimeTests
         var autorizacion = new AutorizacionInbound(usuario);
         var repositorio = new ContratoAccesoRepository(db);
         return renovar
-            ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion)
-                .Handle(new(_contratoVigente, fin, version), CancellationToken.None)
+            ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
+                db, tenant, new TransaccionDeComando(db), alcance)
+                .Handle(new(_contratoVigente, fin, version), ct)
             : new ActualizarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
                 new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new TransaccionDeComando(db))
                 .Handle(new(_contratoVigente, fin, CambioNotasContrato.Fijar("Edición"), version), CancellationToken.None);

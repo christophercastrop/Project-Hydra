@@ -5,6 +5,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 
@@ -26,7 +27,8 @@ public class RenovarContratoAccesoCommandValidator : AbstractValidator<RenovarCo
 
 public class RenovarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    ICurrentUserService currentUserService, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
+    IContratosAccesoQueryContext consultas, ITenantActual tenantActual, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador)
     : IRequestHandler<RenovarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(RenovarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -34,9 +36,24 @@ public class RenovarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ReleerPorIdAsync(request.Id, cancellationToken);
-        if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+        if (tenantActual.TenantId is not { } tenant || tenant == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
+        return await transaccion.EjecutarAsync(ct => RenovarAsync(request, tenant, usuarioId, ct), cancellationToken);
+    }
+
+    private async Task<Result> RenovarAsync(RenovarContratoAccesoCommand request, Guid tenant, Guid usuarioId,
+        CancellationToken cancellationToken)
+    {
+        var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.Id, repositorio,
+            alcanceDatos, invalidador, cancellationToken);
+        if (contrato is null || contrato.TenantId != tenant || tenantActual.TenantId != tenant
+            || !await consultas.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, cancellationToken))
+            return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() != usuarioId
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         // Única fuente del código contractual: el validador no rechaza la versión vacía, porque su ValidationException se saltaría este código.
         if (request.Version == Guid.Empty)
@@ -44,9 +61,6 @@ public class RenovarContratoAccesoCommandHandler(
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
-
-        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
 
         try
         {

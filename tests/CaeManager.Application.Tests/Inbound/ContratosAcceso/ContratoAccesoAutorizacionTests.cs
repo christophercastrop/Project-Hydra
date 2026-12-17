@@ -85,8 +85,18 @@ public class ContratoAccesoAutorizacionTests
         new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), AntesDelInicio, new AutorizacionInboundQuePermite(),
             new PoliticaNotaInternaFalsa(notasVisibles), new TransaccionDeComandoFalsa());
 
-    private RenovarContratoAccesoCommandHandler Renovar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null) =>
-        new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), reloj ?? AntesDelInicio, new AutorizacionInboundQuePermite());
+    private RenovarContratoAccesoCommandHandler Renovar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null,
+        IInvalidadorAlcance? invalidador = null)
+    {
+        var consultas = new ContratosAccesoQueryContextFalso();
+        consultas.ListaContratos.AddRange(_repositorio.Contratos);
+        return new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), reloj ?? AntesDelInicio,
+            new AutorizacionInboundQuePermite(), consultas, new Configuracion.TenantActualFijo(_tenant),
+            new TransaccionDeComandoFalsa(), invalidador ?? new InvalidadorAlcanceInerte());
+    }
+
+    private AlcanceDatosServiceFalso CarteraDeRenovacion() =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: [_centro.Id]);
 
     private CancelarContratoAccesoCommandHandler Cancelar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null) =>
         new(_repositorio, new EvidenciasFalsas(_evidencias), alcance, _unitOfWork, reloj ?? AntesDelInicio, new AutorizacionInboundQuePermite());
@@ -696,7 +706,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoConFin();
 
-        var propio = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var propio = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), Guid.Empty), CancellationToken.None);
         var ajeno = await Renovar(AlcanceSinAcceso())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), Guid.Empty), CancellationToken.None);
@@ -1049,11 +1059,36 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task Renovar_no_guarda_si_se_pierde_el_Centro_al_obtener_el_bloqueo()
+    {
+        var contrato = ContratoConFin();
+        var centros = new List<Guid> { _centro.Id };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: centros);
+        var resultado = await Renovar(cartera, invalidador: new RetirarCentroAlReleer(centros))
+            .Handle(new(contrato.Id, Inicio.AddDays(60), contrato.Version), default);
+
+        centros.Should().BeEmpty();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.HistorialVigencia.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    private sealed class RetirarCentroAlReleer(List<Guid> centros) : IInvalidadorAlcance
+    {
+        private int _lecturas;
+        public void Invalidar()
+        {
+            if (++_lecturas == 2)
+                centros.Clear();
+        }
+    }
+
+    [Fact]
     public async Task Renovar_dentro_del_alcance_amplia_el_fin_lo_deja_en_el_historial_y_guarda()
     {
         var contrato = ContratoConFin();
 
-        var resultado = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -1071,7 +1106,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoConFin();
 
-        var resultado = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(30), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
@@ -1085,7 +1120,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoConFin();
         contrato.Finalizar(Inicio.AddDays(5));
 
-        var resultado = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -1099,7 +1134,9 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoConFin();
 
         var resultado = await new RenovarContratoAccesoCommandHandler(
-                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite())
+                _repositorio, CarteraDeRenovacion(), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio,
+                new AutorizacionInboundQuePermite(), new ContratosAccesoQueryContextFalso(), new Configuracion.TenantActualFijo(_tenant), new TransaccionDeComandoFalsa(),
+                new InvalidadorAlcanceInerte())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
@@ -1254,7 +1291,7 @@ public class ContratoAccesoAutorizacionTests
         contrato.FechaCierreReal.Should().Be(Inicio.AddDays(5));
         ContratoAccesoDto.Desde(contrato, Inicio, conNotaInterna: false).Estado.Should().Be(EstadoContratoAcceso.Finalizado);
 
-        (await Renovar(AlcanceSinAcceso(_cliente.Id))
+        (await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None))
             .Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida", "un Finalizado no se renueva");
         contrato.FechaFin.Should().Be(Inicio.AddDays(30));
@@ -1558,6 +1595,7 @@ public class ContratoAccesoAutorizacionTests
     private ContratoAcceso ContratoConFin()
     {
         var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, Inicio.AddDays(30), "Nota");
+        TenantDeEntidad.Fijar(contrato, _tenant);
         _repositorio.Agregar(contrato);
         return contrato;
     }

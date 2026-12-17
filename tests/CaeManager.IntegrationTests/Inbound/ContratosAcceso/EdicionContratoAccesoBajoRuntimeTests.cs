@@ -100,6 +100,50 @@ public partial class ContratosAccesoBajoRuntimeTests
             .Estado.Should().Be(EstadoContratoAcceso.Suspendido);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renovar_un_contrato_suspendido_espera_al_Centro_y_respeta_la_baja(bool baja)
+    {
+        await using var gestion = Contexto(_propietario.Id, _administrador);
+        await using var otra = Contexto(_propietario.Id, _administrador);
+        var contrato = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        contrato.Suspender();
+        await gestion.SaveChangesAsync();
+        var fin = DiaDeNegocio.Hoy().AddDays(40);
+        await using var tx = await gestion.Database.BeginTransactionAsync();
+        if (baja)
+        {
+            var centro = await gestion.Centros.SingleAsync(c => c.Id == contrato.CentroId);
+            centro.MarcarComoEliminado(_administrador);
+            await new CentroRepository(gestion).GuardarBajasAsync([centro.Id], ct => gestion.SaveChangesAsync(ct), default);
+        }
+        else
+            await new RegistroAccesoRepository(gestion).BloquearVigenciaDelCentroAsync(contrato.CentroId);
+
+        var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var cambio = CambiarFinAsync(otra, true, fin, contrato.Version, plazo.Token);
+        Result resultado;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, cambio, "la renovación espera al Centro");
+        }
+        finally
+        {
+            await tx.CommitAsync();
+            resultado = await cambio;
+        }
+
+        if (baja)
+            resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        else
+            resultado.EsExitoso.Should().BeTrue();
+        var actual = await gestion.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == contrato.Id);
+        actual.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
+        actual.FechaFin.Should().Be(baja ? contrato.FechaFin : fin);
+    }
+
     private Task<Result> Cambiar(CaeManagerDbContext db, AccionSuspensionContrato accion, Guid vista, CancellationToken ct = default)
     {
         var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
@@ -163,7 +207,8 @@ public partial class ContratosAccesoBajoRuntimeTests
             var autorizacion = new AutorizacionInbound(usuario);
             var repositorio = new ContratoAccesoRepository(db);
             return renovar
-                ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion)
+                ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
+                    db, tenant, new TransaccionDeComando(db), alcance)
                     .Handle(new(_contratoVigente, nuevoFin, version), CancellationToken.None)
                 : new FijarCondicionesContratoAccesoCommandHandler(repositorio, alcance, db, autorizacion)
                     .Handle(new(_contratoVigente, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None);
