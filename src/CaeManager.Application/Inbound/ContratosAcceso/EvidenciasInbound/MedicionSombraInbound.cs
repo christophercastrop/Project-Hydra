@@ -92,7 +92,8 @@ public enum MotivoExclusionSombra
     VariosVeredictos,
     PropuestaTardia,
     ViaDesconocida,
-    ExposicionPrevia
+    ExposicionPrevia,
+    CriterioOficialAmbiguo
 }
 
 public sealed record ResultadoSombraInbound(
@@ -282,6 +283,10 @@ public static class MedicionSombraInbound
             .ToLookup(v => v.Original);
 
         var propias = observaciones.Where(o => o.TenantTceId == tenantTceId).ToArray();
+        // El veredicto no conserva el mes ni la huella de los criterios. Dos criterios oficiales
+        // observados antes de decidir impiden atribuir el resultado a cualquiera de los dos.
+        var criterios = propias.Select(o => (o.Original, o.PropuestaEnUtc, Clave: CriterioOficial(o.Metodo)))
+            .Where(o => o.Clave is not null).ToLookup(o => o.Original);
         // Si se mostró una propuesta antes de decidir sobre el mismo PDF, incluso en otro Centro
         // o con otro método, no podemos acreditar una revisión independiente.
         var visibles = propias.Where(o => !o.OcultaAlGestorCae && o.Propuesta != PropuestaValidacionInbound.Abstenerse)
@@ -361,6 +366,9 @@ public static class MedicionSombraInbound
                         : decision.RegistradoEnUtc <= observacion.PropuestaEnUtc ? MotivoExclusionSombra.PropuestaTardia
                         : decision.Via is not (ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote) ? MotivoExclusionSombra.ViaDesconocida
                         : expuesta ? MotivoExclusionSombra.ExposicionPrevia
+                        : CriterioOficial(observacion.Metodo) is not null && criterios[original]
+                            .Where(o => o.PropuestaEnUtc < decision.RegistradoEnUtc)
+                            .Select(o => o.Clave).Distinct().Skip(1).Any() ? MotivoExclusionSombra.CriterioOficialAmbiguo
                         : null;
                     if (exclusion is { } causaExclusion)
                     {
@@ -443,6 +451,10 @@ public static class MedicionSombraInbound
                 return resultado;
             }).ToArray();
     }
+
+    private static string? CriterioOficial(MetodoValidacionInbound metodo) =>
+        metodo.VersionReglas?.Split('/') is ["experimental-sello-2" or "emisor-confirmado-2", var perfil, var mes, var huella]
+            ? $"{perfil}/{mes}/{huella}" : null;
 
     private static bool EsValida(ObservacionValidacionInbound o) =>
         o.PropuestaEnUtc.Kind == DateTimeKind.Utc && o.PropuestaEnUtc != default
