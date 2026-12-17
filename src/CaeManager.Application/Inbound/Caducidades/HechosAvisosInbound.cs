@@ -126,9 +126,9 @@ public static class HechosAvisosInbound
             .Where(v => v.EvidenciaId != null && rechazadas.Contains(v.EvidenciaId.Value)
                 && v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc <= ahoraUtc)
             .ToListAsync(cancellationToken);
-        var pendientes = await datos.PendientesValidacionInbound.AsNoTracking()
-            .Where(p => ids.Contains(p.ContratoAccesoId) && p.TrabajadorOrigenId == null
-                && p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.IndexadoEnUtc <= ahoraUtc)
+        var pendientes = await PendientesSinVeredicto.AlCorte(datos.PendientesValidacionInbound.AsNoTracking(),
+                datos.ContratosAcceso, datos.EvidenciasInbound, datos.VeredictosInbound, ahoraUtc)
+            .Where(p => ids.Contains(p.ContratoAccesoId) && p.TrabajadorOrigenId == null)
             .ToListAsync(cancellationToken);
 
         var sinTipo = pendientes.RemoveAll(p => p.TipoDocumentoId is null);

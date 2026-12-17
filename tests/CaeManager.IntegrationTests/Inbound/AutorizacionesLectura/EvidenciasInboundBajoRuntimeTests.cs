@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Application.Inbound.CredencialesAcceso;
@@ -24,6 +25,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
@@ -572,8 +574,17 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.");
         var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), rechazo);
         await using var contexto = AbrirContexto();
+        await using var origen = Contexto(_contratista.Id, _usuarioContratista);
+        var subida = await origen.Documentos.Where(d => d.Id == _formacion).Select(d => d.CreadoEnUtc).SingleAsync();
+        contexto.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, _formacion),
+            _ana, _tipoFormacionX, DateTime.UtcNow, subida));
+        await contexto.SaveChangesAsync();
+        static Task<int> ContarAsync(CaeManagerDbContext db, DateTime corte) =>
+            PendientesSinVeredicto.AlCorte(db.PendientesValidacionInbound, db.ContratosAcceso,
+                db.EvidenciasInbound, db.VeredictosInbound, corte).CountAsync();
         var alta = await RegistroPrevio(contexto, Alcance()).Handle(comando, CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
+        (await ContarAsync(contexto, DateTime.UtcNow)).Should().Be(1);
         (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
 
         // El disparador contrasta también el alta real de la evidencia con el fin de la ventana.
@@ -586,6 +597,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using var lectura = AbrirContexto();
         var veredicto = await lectura.VeredictosInbound.SingleAsync(v => v.Id == alta.Valor);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        var instante = veredicto.MaterializadoEnUtc!.Value;
+        (await ContarAsync(lectura, instante.AddMilliseconds(-1))).Should().Be(1);
+        (await ContarAsync(lectura, instante)).Should().Be(0);
+        (await lectura.PendientesValidacionInbound.SingleAsync()).EstaPendiente.Should().BeTrue();
         (veredicto.CausaRechazo, veredicto.MotivoRechazo).Should().Be((rechazo.Causa, rechazo.Motivo));
         var evidencia = await lectura.EvidenciasInbound.SingleAsync(e => e.Id == veredicto.EvidenciaId);
         (evidencia.Estado, evidencia.CausaRechazo, evidencia.MotivoRechazo).Should().Be(

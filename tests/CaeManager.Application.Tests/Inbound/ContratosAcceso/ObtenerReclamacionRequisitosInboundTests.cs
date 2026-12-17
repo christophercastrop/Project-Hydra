@@ -48,6 +48,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly List<PendienteValidacionInbound> _subidos = [];
+    private readonly List<VeredictoInbound> _veredictos = [];
     private readonly RegistroQueCapturaTodo<ObtenerReclamacionRequisitosInboundQueryHandler> _registro = new();
     private readonly Centro _centro;
     private readonly Empresa _montajes = new("Montajes Moncayo S.L.");
@@ -711,6 +712,65 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task El_rechazo_solo_se_reclama_al_materializar_la_misma_subida_aunque_el_indice_siga_pendiente()
+    {
+        var ahora = Ahora.UtcDateTime;
+        var subida = ahora.AddMinutes(-3);
+        var original = Guid.NewGuid();
+        var pendiente = PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, subida, subida);
+        _subidos.Add(pendiente);
+        var emision = Dia.AddDays(-2);
+        var huella = new string('b', 64);
+        var decision = VeredictoInbound.Rechazar(new(_contrato.Id, _tenantContratista, original, huella, _seguro.Id,
+            emision, null), ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Incompleto, "Falta una hoja",
+            _usuario, ahora.AddMinutes(-1));
+        _veredictos.Add(decision);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+
+        var evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _tenantContratista, original, Guid.NewGuid()),
+            _seguro.Id, new(null, "Montajes", null), emision, null, false, null, new("archivo.pdf", huella),
+            _usuario, ahora.AddSeconds(-5), subida, veredictoPrevio: decision);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+        _evidencias.Add(evidencia);
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle();
+        pendiente.EstaPendiente.Should().BeTrue();
+
+        _subidos.Clear();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, ahora.AddSeconds(-55), subida));
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle();
+        evidencia.Validar(Guid.NewGuid(), ahora.AddSeconds(-3));
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", _usuario, ahora);
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle();
+
+        _subidos.Clear();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, subida, subida.AddSeconds(-1)));
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+
+        _subidos.Clear();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, ahora, subida));
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deshacer_o_descartar_una_validacion_no_reclama_de_nuevo_el_seguro(bool deshacer)
+    {
+        var registro = Ahora.UtcDateTime.AddMinutes(-1);
+        var subida = registro.AddSeconds(-1);
+        var original = Guid.NewGuid();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, subida, subida));
+        var decision = VeredictoInbound.Validar(new(_contrato.Id, _tenantContratista, original, new string('b', 64),
+            _seguro.Id, Dia.AddDays(-2), null), ViaVeredictoInbound.Manual, _usuario, registro);
+        if (deshacer)
+            decision.Deshacer(_usuario, registro.AddSeconds(1));
+        else
+            decision.Descartar(Ahora.UtcDateTime);
+        _veredictos.Add(decision);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Una_indexacion_posterior_al_corte_no_oculta_el_seguro_ni_al_consultar_manana()
     {
         _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
@@ -1172,7 +1232,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
         new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
-            _plantillasConsulta, _tipos,
+            new VeredictosFalsos(_veredictos), _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(),
             puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, _registro, new RelojFijo(Ahora));
 
@@ -1238,6 +1298,11 @@ public class ObtenerReclamacionRequisitosInboundTests
             Ahora.UtcDateTime, subidoEnUtc: Ahora.UtcDateTime);
         _subidos.Add(subido);
         return subido;
+    }
+
+    private sealed class VeredictosFalsos(List<VeredictoInbound> decisiones) : IVeredictosInboundQueryContext
+    {
+        public IQueryable<VeredictoInbound> VeredictosInbound => new TestAsyncQueryable<VeredictoInbound>(decisiones.AsQueryable());
     }
 
     private sealed class PendientesValidacionQueryContextFalso(List<PendienteValidacionInbound> subidos)

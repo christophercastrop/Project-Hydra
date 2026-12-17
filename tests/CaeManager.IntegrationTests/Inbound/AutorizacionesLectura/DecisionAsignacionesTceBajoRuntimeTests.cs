@@ -313,7 +313,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             .BuildServiceProvider();
         var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
         var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
             usuario, new Mediator(servicios))
             .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
             ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
@@ -402,7 +402,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, contratosDeLuis.Length));
 
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
                 .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             var pendientes = reclamacion.EmpresasContratistas.Single().Pendientes;

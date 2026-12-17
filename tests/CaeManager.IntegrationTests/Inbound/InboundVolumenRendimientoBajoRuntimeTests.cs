@@ -359,7 +359,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                 new ContarAutorizacionesHoyQueryHandler(contexto, contexto, contexto, contexto, cartera, puerta, new Mediator(sp),
                     tenant, usuario, new InvalidadorAlcanceInerte()))
             .AddSingleton<IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>>(sp =>
-                new ObtenerReclamacionRequisitosInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto,
+                new ObtenerReclamacionRequisitosInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
                     cartera, puerta, usuario, new Mediator(sp)))
             .AddSingleton<IRequestHandler<ContarAsignacionesPendientesQuery, int?>>(new ContarAsignacionesPendientesQueryHandler(
                 contexto, cartera, puerta, tenant, new SesionPrivilegiadaAusente(),
@@ -533,7 +533,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             var lecturasInforme = Lecturas("informe");
             consultas.Clear();
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
                 .Handle(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             return (informe, reclamacion, lecturasInforme, Lecturas("reclamación"));

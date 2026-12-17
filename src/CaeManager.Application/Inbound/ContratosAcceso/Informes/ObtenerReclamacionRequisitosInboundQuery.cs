@@ -9,7 +9,6 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.PendientesValidacion;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -187,6 +186,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IEvidenciasInboundQueryContext evidenciasContext,
     IPendientesValidacionInboundQueryContext pendientesValidacionContext,
+    IVeredictosInboundQueryContext veredictosContext,
     IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
     IEmpresasQueryContext empresasContext,
@@ -310,9 +310,9 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         if (contratoIds.Count == 0)
             return [];
 
-        var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
-            .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
-            .Where(p => contratoIds.Contains(p.ContratoAccesoId) && p.IndexadoEnUtc <= corte)
+        var filas = await PendientesSinVeredicto.AlCorte(pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking(),
+                contratosContext.ContratosAcceso, evidenciasContext.EvidenciasInbound, veredictosContext.VeredictosInbound, corte)
+            .Where(p => p.TipoDocumentoId != null && contratoIds.Contains(p.ContratoAccesoId))
             .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value, p.SubidoEnUtc })
             .ToListAsync(cancellationToken);
         return filas.Where(f => f.SubidoEnUtc.HasValue || !participantes[f.ContratoAccesoId].ExigeFecha)
