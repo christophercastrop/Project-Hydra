@@ -42,10 +42,10 @@ public record RecuentoCumplimientoInbound(
         RequisitosTrabajadorAlDia + otro.RequisitosTrabajadorAlDia, RequisitosTrabajadorNoAlDia + otro.RequisitosTrabajadorNoAlDia);
 }
 
-/// <summary>El cumplimiento de una Empresa contratista en un Centro (sus contratos de acceso que cuentan en él y que el actor ve).</summary>
+/// <summary>El cumplimiento de una Empresa contratista en un Centro o en el conjunto de Centros visibles.</summary>
 public record CumplimientoEmpresaContratistaDto(Guid EmpresaContratistaId, string? EmpresaContratista, RecuentoCumplimientoInbound Recuento)
 {
-    /// <summary>Una vez por Trabajador del Tenant TEC en la Empresa contratista y Centro, aunque tenga varios contratos.</summary>
+    /// <summary>Una vez por Trabajador del Tenant TEC en la Empresa contratista dentro de los Centros de esta fila.</summary>
     public int TrabajadoresConfirmados { get; init; }
 }
 
@@ -56,6 +56,9 @@ public record CumplimientoCentroDto(
 /// <summary>El informe de cumplimiento documental, por Centro y por Empresa contratista, con el total general.</summary>
 public record InformeCumplimientoInboundDto(IReadOnlyList<CumplimientoCentroDto> Centros, RecuentoCumplimientoInbound Total)
 {
+    /// <summary>Trabajadores únicos por Empresa contratista entre Centros visibles. Los requisitos cuentan por Participación.</summary>
+    public IReadOnlyList<CumplimientoEmpresaContratistaDto> TotalesPorEmpresaContratista { get; init; } = [];
+
     public static InformeCumplimientoInboundDto Vacio { get; } = new([], RecuentoCumplimientoInbound.Cero);
 }
 
@@ -134,11 +137,12 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
             cancellationToken, incluirAsignadosSinEvidencia: true);
 
+        var personasPorEmpresa = new Dictionary<Guid, HashSet<(Guid TenantTec, Guid Trabajador)>>();
         var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa, Dictionary<Guid, int> Personas)>();
         foreach (var centro in datos)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var porEmpresa = RecontarCentro(centro, hoy, out var personas);
+            var porEmpresa = RecontarCentro(centro, hoy, personasPorEmpresa, out var personas);
             // Un Centro sin ningún contrato visible para el actor no aparece (ni su nombre).
             if (porEmpresa.Count > 0)
                 porCentro.Add((centro.CentroId, porEmpresa, personas));
@@ -175,6 +179,15 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             })
             .OrderBy(c => c.Centro, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.CentroId)
             .ToList();
+        var totalesPorEmpresa = centros.SelectMany(c => c.EmpresasContratistas)
+            .GroupBy(f => f.EmpresaContratistaId)
+            .Select(g => new CumplimientoEmpresaContratistaDto(g.Key, empresas.GetValueOrDefault(g.Key),
+                g.Aggregate(RecuentoCumplimientoInbound.Cero, (suma, f) => suma.Sumar(f.Recuento)))
+            {
+                TrabajadoresConfirmados = personasPorEmpresa[g.Key].Count
+            })
+            .OrderBy(f => f.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.EmpresaContratistaId)
+            .ToList();
         // Durante la valoración pueden cambiar la cartera o el Producto Contratado.
         invalidador.Invalidar();
         if (DiaDeNegocio.Hoy() != hoy || await usuario.ObtenerUsuarioActualIdAsync() != usuarioInicial
@@ -197,7 +210,10 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         if (nombres.Length > 0 && await aunPresentables.CountAsync(e => nombres.Contains(e.Id), cancellationToken) != nombres.Length)
             return InformeCumplimientoInboundDto.Vacio;
         return new InformeCumplimientoInboundDto(
-            centros, centros.Aggregate(RecuentoCumplimientoInbound.Cero, (suma, c) => suma.Sumar(c.Total)));
+            centros, centros.Aggregate(RecuentoCumplimientoInbound.Cero, (suma, c) => suma.Sumar(c.Total)))
+        {
+            TotalesPorEmpresaContratista = totalesPorEmpresa
+        };
     }
 
     /// <summary>
@@ -205,7 +221,8 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     /// valorador (<see cref="ValoracionCumplimientoInbound.AlDia"/>); aquí solo se cuenta.
     /// </summary>
     private static Dictionary<Guid, RecuentoCumplimientoInbound> RecontarCentro(
-        ValoracionCumplimientoInbound.DatosCentro centro, DateOnly hoy, out Dictionary<Guid, int> personas)
+        ValoracionCumplimientoInbound.DatosCentro centro, DateOnly hoy,
+        Dictionary<Guid, HashSet<(Guid TenantTec, Guid Trabajador)>> personasPorEmpresa, out Dictionary<Guid, int> personas)
     {
         var participaciones = ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
@@ -223,6 +240,13 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
                 porEmpresa.TryGetValue(empresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }
 
+        foreach (var (empresa, trabajadores) in porPersona)
+        {
+            if (personasPorEmpresa.TryGetValue(empresa, out var acumulados))
+                acumulados.UnionWith(trabajadores);
+            else
+                personasPorEmpresa.Add(empresa, trabajadores);
+        }
         personas = porPersona.ToDictionary(p => p.Key, p => p.Value.Count);
         return porEmpresa;
     }

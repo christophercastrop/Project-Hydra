@@ -79,6 +79,37 @@ public partial class ObtenerInformeCumplimientoInboundTests
     }
 
     [Fact]
+    public async Task Cuenta_una_sola_vez_por_Empresa_a_quien_trabaja_en_dos_Centros_sin_unificar_sus_requisitos()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        var segundo = Contrato(sur.Id, _montajes.Id);
+        var ana = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, Guid.NewGuid());
+
+        var informe = await Consultar();
+
+        var empresa = informe.TotalesPorEmpresaContratista.Should().ContainSingle().Which;
+        empresa.EmpresaContratistaId.Should().Be(_montajes.Id);
+        empresa.TrabajadoresConfirmados.Should().Be(2);
+        empresa.Recuento.Should().Be(informe.Total);
+        empresa.Recuento.RequisitosTrabajadorNoAlDia.Should().Be(3);
+        informe.Centros.Single(c => c.CentroId == _centro.Id).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        informe.Centros.Single(c => c.CentroId == sur.Id).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(2);
+
+        var acotado = await Consultar(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+        var visible = acotado.TotalesPorEmpresaContratista.Should().ContainSingle().Which;
+        visible.TrabajadoresConfirmados.Should().Be(1);
+        visible.Recuento.RequisitosTrabajadorNoAlDia.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Cuenta_a_quien_no_ha_subido_nada_una_vez_por_Empresa_y_sus_requisitos_en_cada_contrato()
     {
         var segundo = Contrato(_centro.Id, _montajes.Id);
