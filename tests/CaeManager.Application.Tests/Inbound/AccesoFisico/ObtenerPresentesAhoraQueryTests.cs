@@ -23,7 +23,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// definición en sus casos límite, que cuadra con la bitácora, y la autorización de las dos puertas: el Gestor CAE
 /// (<c>LeerInbound</c> y Centro en su Asignación de Cartera) y la portería (<c>ControlarAcceso</c> y Centro asignado).
 /// </summary>
-public class ObtenerPresentesAhoraQueryTests
+public partial class ObtenerPresentesAhoraQueryTests
 {
     private static readonly DateOnly Lunes = new(2026, 11, 9);
 

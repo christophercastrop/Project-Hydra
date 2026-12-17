@@ -72,6 +72,7 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
 
 public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 {
+    public bool HayTransaccionAbierta { get; set; }
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
     public Action<Guid>? AlLeerAsignaciones { get; set; }

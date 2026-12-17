@@ -139,6 +139,9 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> AjustesRequisitoContrato => Set<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ActividadesContrato => ActividadesContrato.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.RiesgosContrato => RiesgosContrato.AsNoTracking();
+    bool CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.HayTransaccionAbierta =>
+        Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null;
+
     Task<T> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken) =>
         InstantaneaDeLectura.EjecutarEstrictaAsync(this, lectura, cancellationToken);
     IQueryable<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.AjustesRequisitoContrato => AjustesRequisitoContrato.AsNoTracking();

@@ -1,0 +1,129 @@
+using System.Text;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Comunicaciones;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
+
+public partial class ObtenerPresentesAhoraQueryTests
+{
+    private sealed record TenantFijo(Guid? TenantId) : ITenantActual;
+    private sealed class RelojLista : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(A(13));
+    }
+
+    private readonly RegistroExportacionFalso _salidas = new();
+    private readonly TenantFijo _tenant = new(Guid.NewGuid());
+
+    private async Task<ListaEvacuacionDto?> CopiaPorteria(Guid centro, ActorAuditoria? actor = null,
+        RegistroExportacionFalso? registro = null)
+    {
+        var mediador = new MediatorFalso { Respuesta = await Porteria(_portero).Handle(new(centro), default) };
+        var handler = new ObtenerListaEvacuacionEnPorteriaQueryHandler(new Puerta(CapacidadInbound.ControlarAcceso),
+            mediador, _contratos, new InvalidadorAlcanceInerte(), new UsuarioActual(_portero),
+            new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(_portero)), _tenant, registro ?? _salidas, new RelojLista());
+        var copia = await handler.Handle(new(centro), default);
+        if (copia is not null)
+            mediador.Enviados.Should().HaveCount(2).And.OnlyContain(q => q.Equals(new ObtenerPresentesAhoraEnPorteriaQuery(centro)));
+        return copia;
+    }
+
+    [Fact]
+    public async Task Evacuacion_solo_incluye_entradas_abiertas_y_registra_la_exportacion_sin_nombres()
+    {
+        var salida = Entrada(_contratoA, _luis, A(7), "Luis Gil");
+        Salida(salida, A(8));
+        Entrada(_contratoA, _ana, A(9));
+        Entrada(_contratoA, _ana, A(11));
+        Entrada(_contratoAOtra, Guid.NewGuid(), A(12), "João Díaz");
+        Entrada(_contratoB, _luis, A(10), "Fuera del Centro");
+
+        var copia = (await CopiaPorteria(_centroA.Id))!;
+        var texto = Encoding.UTF8.GetString(copia.Contenido);
+
+        copia.Total.Should().Be(2);
+        copia.ConsultaUtc.Should().Be(A(13));
+        copia.NombreArchivo.Should().Be("evacuacion-20261109-120000Z.txt");
+        texto.Should().Contain("Nave logística norte").And.Contain("09/11/2026 13:00:00 +01:00")
+            .And.Contain("11:00:00 +01:00").And.Contain("Montajes Moncayo S.L.").And.Contain("João Díaz")
+            .And.Contain("Fin de lista · 2 personas").And.NotContain("Luis Gil").And.NotContain("Fuera del Centro")
+            .And.NotContain(_ana.ToString()).And.NotContain(_portero.ToString()).And.NotContain(_montajes.Id.ToString());
+        texto.Split("Ana Pérez").Should().HaveCount(2);
+        var traza = _salidas.Filas.Should().ContainSingle().Which;
+        traza.EntidadTipo.Should().Be(nameof(RegistroAcceso));
+        traza.Filas.Should().Be(2);
+        traza.Criterios.Keys.Should().BeEquivalentTo("centroId", "finalidad", "origen", "consultaUtc", "formato");
+        traza.Criterios["centroId"].Should().Be(_centroA.Id.ToString());
+        traza.Criterios["origen"].Should().Be("porteria");
+    }
+
+    [Fact]
+    public async Task Evacuacion_distingue_un_Centro_vacio_del_no_asignado()
+    {
+        (await CopiaPorteria(_centroB.Id)).Should().BeNull();
+        _salidas.Filas.Should().BeEmpty();
+        var copia = (await CopiaPorteria(_centroA.Id))!;
+        copia.Total.Should().Be(0);
+        Encoding.UTF8.GetString(copia.Contenido).Should().Contain("Total de personas · 0");
+        _salidas.Filas.Should().ContainSingle().Which.Filas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Evacuacion_no_permite_simular_otras_filas_y_respeta_las_Empresas_ocultas()
+    {
+        Entrada(_contratoA, _ana, A(8), "Ana\r\n[ ] Otra\u2028fila\u202e");
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id], empresaIdsVisibles: []);
+        var mediador = new MediatorFalso { Respuesta = await Gestor(alcance: cartera).Handle(new(_centroA.Id), default) };
+        var handler = new ObtenerListaEvacuacionDelCentroQueryHandler(new Puerta(CapacidadInbound.LeerInbound), mediador,
+            _contratos, new InvalidadorAlcanceInerte(), new UsuarioActual(_portero),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_portero)), _tenant, _salidas, new RelojLista());
+
+        var copia = await handler.Handle(new(_centroA.Id), default);
+        var texto = Encoding.UTF8.GetString(copia!.Contenido);
+        texto.Should().NotContain(_montajes.RazonSocial).And.Contain("Empresa no disponible")
+            .And.NotContain("\u2028").And.NotContain("\u202e");
+        texto.Split('\n').Count(l => l.StartsWith("[ ]", StringComparison.Ordinal)).Should().Be(1);
+        mediador.Enviados.Should().HaveCount(2).And.OnlyContain(q => q.Equals(new ObtenerPresentesAhoraDelCentroQuery(_centroA.Id)));
+        _salidas.Filas.Single().Criterios["origen"].Should().Be("centro");
+    }
+
+    [Fact]
+    public async Task Evacuacion_no_entrega_copia_si_cambia_la_autorizacion_mientras_se_registra()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        var mediador = new MediatorFalso { Respuesta = await Porteria(_portero).Handle(new(_centroA.Id), default) };
+        var traza = new RegistroExportacionFalso
+        {
+            AlRegistrar = () => mediador.Respuesta = PresentesAhoraDto.Vacio(_centroA.Id)
+        };
+        var handler = new ObtenerListaEvacuacionEnPorteriaQueryHandler(new Puerta(CapacidadInbound.ControlarAcceso),
+            mediador, _contratos, new InvalidadorAlcanceInerte(), new UsuarioActual(_portero),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_portero)), _tenant, traza, new RelojLista());
+        (await handler.Handle(new(_centroA.Id), default)).Should().BeNull();
+        traza.Filas.Should().ContainSingle();
+        _contratos.InstantaneasAbiertas.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Evacuacion_exige_persona_identificada_y_falla_cerrada_sin_traza()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        foreach (var actor in new[]
+        {
+            ActorAuditoria.SinResolver, ActorAuditoria.Normal(Guid.NewGuid()),
+            new ActorAuditoria(_portero, Guid.NewGuid(), TipoViaAcceso.Normal, null),
+            new ActorAuditoria(_portero, null, TipoViaAcceso.SesionPrivilegiada, Guid.NewGuid())
+        })
+            (await CopiaPorteria(_centroA.Id, actor)).Should().BeNull();
+
+        _salidas.Filas.Should().BeEmpty();
+        await FluentActions.Awaiting(() => CopiaPorteria(_centroA.Id, registro: new RegistroExportacionFalso { Falla = true }))
+            .Should().ThrowAsync<InvalidOperationException>();
+    }
+}

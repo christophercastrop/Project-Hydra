@@ -4,6 +4,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 
 public interface IContratosAccesoQueryContext
 {
+    /// <summary>Una exportación auditada no admite una transacción externa que pueda revertir la traza.</summary>
+    bool HayTransaccionAbierta { get; }
+
     IQueryable<ContratoAcceso> ContratosAcceso { get; }
 
     /// <summary>
