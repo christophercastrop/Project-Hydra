@@ -195,6 +195,52 @@ public class MedicionSombraInboundTests
     }
 
     [Fact]
+    public void Veinte_aciertos_y_ochenta_pendientes_no_representan_cien_revisiones()
+    {
+        var propuestas = Enumerable.Range(0, 100).Select(_ => Propuesta()).ToArray();
+        var resultado = MedicionSombraInbound.Calcular(Tce, propuestas.Concat(propuestas),
+            propuestas.Take(20).Select(p => Decision(p))).Single();
+
+        resultado.AprobacionesPropuestas.Should().Be(100);
+        resultado.AprobacionesSinVeredictoDefinitivo.Should().Be(80);
+        resultado.AprobacionesEvaluadas.Should().Be(20);
+        resultado.PrecisionAprobaciones.Should().Be(1m);
+        resultado.CoberturaRevisionAprobaciones.Should().Be(0.20m);
+        resultado.PrecisionRechazos.Should().BeNull();
+        resultado.PrecisionIncompletos.Should().BeNull();
+    }
+
+    [Fact]
+    public void Mide_las_nueve_combinaciones_sin_mezclar_rechazo_e_incompleto()
+    {
+        var casos = new[] { PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Incompleto }
+            .SelectMany(p => Enumerable.Range(0, 3).Select(_ => Propuesta(p))).ToArray();
+        var decisiones = casos.Select((o, i) => Decision(o, (i % 3) switch
+        {
+            0 => null,
+            1 => CausaRechazoEvidenciaInbound.FaltaFirmaOSello,
+            _ => CausaRechazoEvidenciaInbound.Incompleto
+        }));
+        var tardia = Propuesta() with { PropuestaEnUtc = Ahora };
+        var ambigua = Propuesta();
+        var r = MedicionSombraInbound.Calcular(Tce, [.. casos, tardia, ambigua,
+            ambigua with { Propuesta = PropuestaValidacionInbound.Rechazar }], decisiones.Append(Decision(tardia))).Single();
+
+        r.Comparables.Should().Be(9);
+        r.NoComparables.Should().Be(2);
+        r.Coincidencias.Should().Be(3);
+        r.AprobacionesNoComparables.Should().Be(1);
+        r.CoberturaRevisionAprobaciones.Should().Be(0.75m);
+        r.RechazosMarcadosIncompletos.Should().Be(1);
+        r.IncompletosRechazados.Should().Be(1);
+        r.RechazosDeValidados.Should().Be(1);
+        r.IncompletosValidados.Should().Be(1);
+        r.PrecisionRechazos.Should().Be(1m / 3);
+        r.PrecisionIncompletos.Should().Be(1m / 3);
+        (r.RechazosEvaluados + r.IncompletosEvaluados + r.AprobacionesEvaluadas).Should().Be(r.Comparables);
+    }
+
+    [Fact]
     public void Ni_los_rechazos_acertados_ni_las_abstenciones_inflan_la_precision()
     {
         var a = Propuesta(PropuestaValidacionInbound.Rechazar);

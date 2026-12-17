@@ -32,6 +32,20 @@ public sealed record ResultadoSombraInbound(
 {
     public int Comparables => Observaciones - SinVeredictoDefinitivo - NoComparables - Abstenciones;
     public int AprobacionesEvaluadas => AprobacionesConfirmadas + AprobacionesRechazadas + AprobacionesIncompletas;
+    /// <summary>Propuestas de validar coherentes y aún sin veredicto materializado al corte.</summary>
+    public int AprobacionesSinVeredictoDefinitivo { get; init; }
+    /// <summary>Las propuestas contradictorias o inválidas no tienen un sentido único y quedan en NoComparables.</summary>
+    public int AprobacionesNoComparables { get; init; }
+    public int AprobacionesPropuestas => AprobacionesEvaluadas + AprobacionesSinVeredictoDefinitivo + AprobacionesNoComparables;
+    public decimal? CoberturaRevisionAprobaciones => Proporcion(AprobacionesEvaluadas, AprobacionesPropuestas);
+    public int RechazosConfirmados { get; init; }
+    public int RechazosMarcadosIncompletos { get; init; }
+    public int IncompletosConfirmados { get; init; }
+    public int IncompletosRechazados { get; init; }
+    public int RechazosEvaluados => RechazosConfirmados + RechazosMarcadosIncompletos + RechazosDeValidados;
+    public int IncompletosEvaluados => IncompletosConfirmados + IncompletosRechazados + IncompletosValidados;
+    public decimal? PrecisionRechazos => Proporcion(RechazosConfirmados, RechazosEvaluados);
+    public decimal? PrecisionIncompletos => Proporcion(IncompletosConfirmados, IncompletosEvaluados);
     /// <summary>Un PDF presentado en varios contratos puede generar varias decisiones sobre el mismo contenido.</summary>
     public int OriginalesDistintosConAprobacionEvaluada { get; init; }
     /// <summary>PDF con decisiones comparables de aprobación y sin ningún rechazo o incompleto entre ellas.</summary>
@@ -125,6 +139,8 @@ public static class MedicionSombraInbound
             {
                 int total = 0, sinFinal = 0, noComparables = 0, abstenciones = 0, aciertos = 0;
                 int confirmadas = 0, rechazadas = 0, incompletas = 0, falsosRechazos = 0, falsosIncompletos = 0;
+                int pendientesDeValidar = 0, aprobacionesNoComparables = 0;
+                int rechazosConfirmados = 0, rechazosIncompletos = 0, incompletosConfirmados = 0, incompletosRechazados = 0;
                 var originales = new Dictionary<string, (bool Confirmada, bool Discrepancia)>(StringComparer.OrdinalIgnoreCase);
                 var causas = new Dictionary<CausaRechazoEvidenciaInbound, int>();
 
@@ -144,6 +160,8 @@ public static class MedicionSombraInbound
                     if (decisiones.Length == 0)
                     {
                         sinFinal++;
+                        if (observacion.Propuesta == PropuestaValidacionInbound.Validar)
+                            pendientesDeValidar++;
                         continue;
                     }
                     var decision = decisiones[0];
@@ -154,6 +172,8 @@ public static class MedicionSombraInbound
                         || decision.Via is not (ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote))
                     {
                         noComparables++;
+                        if (observacion.Propuesta == PropuestaValidacionInbound.Validar)
+                            aprobacionesNoComparables++;
                         continue;
                     }
                     if (observacion.Propuesta == PropuestaValidacionInbound.Abstenerse)
@@ -187,7 +207,11 @@ public static class MedicionSombraInbound
                         case (PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Rechazar): rechazadas++; break;
                         case (PropuestaValidacionInbound.Validar, PropuestaValidacionInbound.Incompleto): incompletas++; break;
                         case (PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Validar): falsosRechazos++; break;
+                        case (PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Rechazar): rechazosConfirmados++; break;
+                        case (PropuestaValidacionInbound.Rechazar, PropuestaValidacionInbound.Incompleto): rechazosIncompletos++; break;
                         case (PropuestaValidacionInbound.Incompleto, PropuestaValidacionInbound.Validar): falsosIncompletos++; break;
+                        case (PropuestaValidacionInbound.Incompleto, PropuestaValidacionInbound.Incompleto): incompletosConfirmados++; break;
+                        case (PropuestaValidacionInbound.Incompleto, PropuestaValidacionInbound.Rechazar): incompletosRechazados++; break;
                     }
                 }
 
@@ -195,6 +219,12 @@ public static class MedicionSombraInbound
                     total, sinFinal, noComparables, abstenciones, aciertos, confirmadas, rechazadas, incompletas,
                     falsosRechazos, falsosIncompletos)
                 {
+                    AprobacionesSinVeredictoDefinitivo = pendientesDeValidar,
+                    AprobacionesNoComparables = aprobacionesNoComparables,
+                    RechazosConfirmados = rechazosConfirmados,
+                    RechazosMarcadosIncompletos = rechazosIncompletos,
+                    IncompletosConfirmados = incompletosConfirmados,
+                    IncompletosRechazados = incompletosRechazados,
                     OriginalesDistintosConAprobacionEvaluada = originales.Count,
                     OriginalesConAprobacionesConfirmadasSinDiscrepancias = originales.Values.Count(o => !o.Discrepancia),
                     OriginalesConDecisionesMixtas = originales.Values.Count(o => o.Confirmada && o.Discrepancia),
