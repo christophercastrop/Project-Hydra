@@ -59,6 +59,7 @@ public class MotivosRevisionIaTests
         "La fecha de emisión que dice haber leído la IA no aparece escrita en el documento",
         "La firma digital no cuadra con el contenido: el documento fue alterado después de firmarse.",
         "El certificado está emitido EN NEGATIVO — declara que la empresa no está al corriente.",
+        "hay varios identificadores fiscales y se debe comprobar a qué Empresa corresponde el documento",
         "El CIF del documento (B99999999) no coincide con el del propietario (B12345674).",
         "Lectura parcial: 26 página(s) sin leer; un «no apto», una restricción o un dato que figure solo en ellas no se habrá detectado",
         "El nombre leído en el documento no es el del Trabajador",
