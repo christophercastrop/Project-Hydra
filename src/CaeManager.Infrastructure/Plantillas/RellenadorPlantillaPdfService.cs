@@ -372,12 +372,14 @@ public class RellenadorPlantillaPdfService : IRellenadorPlantillaPdfService
         return indice;
     }
 
+    internal static XFont FuenteVisual() => new(NombreFuente, 10, XFontStyleEx.Regular);
+
     private static ResultadoRellenoPlantilla RellenarPorPosicion(byte[] pdfOriginal, IReadOnlyList<ElementoRellenoPlantilla> elementos)
     {
         using var flujo = new MemoryStream(pdfOriginal);
         using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Modify);
 
-        var fuente = new XFont(NombreFuente, 10, XFontStyleEx.Regular);
+        var fuente = FuenteVisual();
         var avisos = new List<AvisoValorNoReconocido>();
 
         foreach (var grupo in elementos.Where(e => e.Tipo != TipoElementoPlantilla.Firma).GroupBy(e => e.Pagina))
