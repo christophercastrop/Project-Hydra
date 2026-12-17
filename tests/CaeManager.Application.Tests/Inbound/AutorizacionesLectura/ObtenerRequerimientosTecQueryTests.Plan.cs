@@ -84,6 +84,10 @@ public partial class ObtenerRequerimientosTecQueryTests
         var tarea = plan.Sujetos.Single().Requerimientos.Single();
         tarea.Tarea.Should().Be(TareaDocumentalTec.PendienteDeValidar);
         tarea.TipoDocumentoId.Should().Be(requisito.TipoDocumentoId);
+        tarea.BloqueaAcceso.Should().Be(filas.Single().BloqueaAcceso);
+        var informativo = filas.Single() with { BloqueaAcceso = false };
+        ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [informativo], Panorama())!
+            .Sujetos.Single().Requerimientos.Single().BloqueaAcceso.Should().BeFalse();
         tarea.OriginalParaCorreccion.Should().Be(new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version));
         (await Leer()).Single().PendienteDeValidacion.Should().Be(tarea.OriginalParaCorreccion);
     }

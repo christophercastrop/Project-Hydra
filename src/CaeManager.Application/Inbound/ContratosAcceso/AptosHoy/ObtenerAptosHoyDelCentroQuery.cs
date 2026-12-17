@@ -114,6 +114,7 @@ public static class DniParcialAptosHoy
 public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<AptoHoyDto>>
 {
     internal DateOnly? DiaImpresion { get; init; }
+    internal bool SoloResumen { get; init; }
 }
 
 /// <summary>
@@ -213,7 +214,7 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return [];
         // Duda 6 (DECISION_LOG del 2026-11-14): fuera del Gestor CAE, nunca el motivo. La proyección completa pide Validar.
-        var completa = request.DiaImpresion is null
+        var completa = !request.SoloResumen && request.DiaImpresion is null
             && await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
 
         // La evaluación (alcance del actor, contratos, requisitos y evidencias) vive en EvaluadorAptitudInbound, que también usa la

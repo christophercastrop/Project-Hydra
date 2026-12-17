@@ -28,7 +28,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// contratista, como cualquier lectura Inbound.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerColaValidacionInboundQuery : IRequest<IReadOnlyList<DocumentoPendienteInboundDto>>;
+public record ObtenerColaValidacionInboundQuery : IRequest<IReadOnlyList<DocumentoPendienteInboundDto>>
+{
+    internal bool SinAntecedentesNiLotes { get; init; }
+}
 
 /// <summary>Un Documento original pendiente de veredicto en un contrato de acceso, sin referencia de archivo.</summary>
 /// <param name="TipoDocumentoId">
@@ -164,7 +167,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .ToListAsync(cancellationToken);
         var conVeredictoPorContrato = registros.ToLookup(e => e.ContratoAccesoId);
         // La ventana de veredicto y las evidencias sin fecha de subida no acreditan una versión anterior.
-        var anteriores = registros.Where(e => e.SubidoEnUtc.HasValue && !e.SoloConclusionAptitud)
+        var anteriores = request.SinAntecedentesNiLotes ? null : registros.Where(e => e.SubidoEnUtc.HasValue && !e.SoloConclusionAptitud)
             .ToLookup(e => (e.ContratoAccesoId, e.TenantOrigenId, e.TipoDocumentoId, e.TrabajadorOrigenId));
         var conCorte = contratos.Where(c => c.Participaciones.Any(p => p.VigenteEn(hoy) && p.CorteRequisitosEnUtc != null))
             .Select(c => c.Id).ToHashSet();
@@ -198,7 +201,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
             .ToDictionary(c => c.Id, c => c.Nombre);
 
         var cola = new List<DocumentoPendienteInboundDto>();
-        var lecturaLote = actorAuditoria is not null && acreditacion is not null && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
+        var lecturaLote = !request.SinAntecedentesNiLotes && actorAuditoria is not null && acreditacion is not null
+            && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
             ? acreditacion : null;
         var candidatos = new List<(int Fila, ElementoLoteValidacionInbound Elemento, AcreditacionLoteInbound Datos)>();
         var porContrato = await lector.DocumentosAutorizadosAsync(contratoIds, cancellationToken);
@@ -245,7 +249,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.SubidoPorQuienLee,
                     documento.SubidoUtc)
                 {
-                    Anteriores = tipo is { RevelaSalud: false, SoloConclusionAptitud: false }
+                    Anteriores = anteriores is not null && tipo is { RevelaSalud: false, SoloConclusionAptitud: false }
                         && !documento.SoloConclusionAptitud && vigentes is [var participacion]
                         && contrato.TenantContratistaId is { } origen
                         ? anteriores[(contrato.Id, origen, tipo.Id, documento.TrabajadorId)]

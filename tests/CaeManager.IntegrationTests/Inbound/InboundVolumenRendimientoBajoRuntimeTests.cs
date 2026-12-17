@@ -6,7 +6,9 @@ using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
@@ -336,6 +338,47 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             Publicar($"AVISO (no bloquea, H-5): NO cumple el umbral de la § 2. {aviso.Message}");
         }
+    }
+
+    [Fact]
+    public async Task Inicio_Inbound_coincide_con_los_listados_del_perfil_y_sus_autorizaciones_por_Centro()
+    {
+        await using var contexto = ContextoTce();
+        var cartera = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
+        var usuario = UsuarioGestora();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(
+                new LineaInboundVigenteQueryHandler(contexto, tenant, TimeProvider.System))
+            .AddSingleton<IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>>(
+                new ObtenerColaValidacionInboundQueryHandler(contexto, cartera, usuario, new LectorDocumentosInboundEnBase(contexto),
+                    contexto, contexto, contexto, contexto, contexto, puerta, contexto))
+            .AddSingleton<IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>>(sp =>
+                new ObtenerReclamacionRequisitosInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto,
+                    cartera, puerta, usuario, new Mediator(sp)))
+            .AddSingleton<IRequestHandler<ContarAsignacionesPendientesQuery, int?>>(new ContarAsignacionesPendientesQueryHandler(
+                contexto, cartera, puerta, tenant, new SesionPrivilegiadaAusente(),
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(fixture.Siembra.GestoraCaeId)), new ContadorAsignacionesPendientesTceEnBase()))
+            .AddSingleton<IRequestHandler<ObtenerAptosHoyDelCentroQuery, IReadOnlyList<AptoHoyDto>>>(
+                new ObtenerAptosHoyDelCentroQueryHandler(contexto, contexto, contexto, contexto, cartera, puerta))
+            .BuildServiceProvider();
+        var mediador = new Mediator(servicios);
+        var handler = new ObtenerInicioInboundQueryHandler(puerta, cartera, contexto, mediador, tenant, usuario,
+            new InvalidadorAlcanceInerte(), new DisponibilidadColaInicioInbound(() => "true"));
+        var resumen = await handler.Handle(new(), default);
+
+        resumen!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
+        resumen.AsignacionesPorConfirmar.Should().Be(await mediador.Send(new ContarAsignacionesPendientesQuery()));
+        var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
+        resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
+        var autorizaciones = 0;
+        foreach (var centro in await contexto.Centros.Where(c => !c.EstaEliminado).Select(c => c.Id).ToListAsync())
+        {
+            var personas = await mediador.Send(new ObtenerAptosHoyDelCentroQuery(centro));
+            autorizaciones += personas.Count(p => p.Estado != EstadoAptitudInbound.NoApto);
+        }
+        resumen.AutorizacionesHoy.Should().Be(autorizaciones);
     }
 
     [Fact]

@@ -820,7 +820,10 @@ public static class InfrastructureServiceCollectionExtensions
         var tenantsSombra = configuration.GetSection("Inbound:Validacion:TenantsSombra").GetChildren()
             .Select(c => Guid.TryParse(c.Value, out var id) ? id : Guid.Empty)
             .Where(id => id != Guid.Empty).ToHashSet();
-        if (tenantsSombra.Count > 0 && bool.TryParse(configuration["Inbound:Validacion:Habilitado"], out var habilitado) && habilitado)
+        var colaInicio = new CaeManager.Application.Inbound.ContratosAcceso.Informes.DisponibilidadColaInicioInbound(
+            () => configuration[CaeManager.Application.Inbound.ContratosAcceso.Informes.DisponibilidadColaInicioInbound.Clave]);
+        services.AddSingleton(colaInicio);
+        if (tenantsSombra.Count > 0 && colaInicio.Habilitada)
         {
             services.AddSingleton(new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TenantsSombraInbound(tenantsSombra));
             services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IRegistroSombraInbound, RegistroSombraInbound>();
