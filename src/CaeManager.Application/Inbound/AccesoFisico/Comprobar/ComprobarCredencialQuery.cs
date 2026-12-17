@@ -192,11 +192,34 @@ public class ComprobarCredencialQueryHandler(
 {
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
-        var resultado = await ComprobarAsync(request, cancellationToken);
+        var fuente = reloj ?? TimeProvider.System;
+        var corte = fuente.GetUtcNow().UtcDateTime;
+        var resultado = await ComprobarAsync(request, corte, cancellationToken);
+        // El QR, la participación y la aptitud dependen del día de Madrid. Si la lectura cruza
+        // medianoche, volver a resolver también la salida y auditar únicamente la respuesta final.
+        if (resultado.EsExitoso)
+        {
+            var fin = fuente.GetUtcNow().UtcDateTime;
+            if (DiaDeNegocio.De(fin) != DiaDeNegocio.De(corte))
+            {
+                corte = fin;
+                resultado = await ComprobarAsync(request, corte, cancellationToken);
+                if (resultado.EsExitoso && DiaDeNegocio.De(fuente.GetUtcNow().UtcDateTime) != DiaDeNegocio.De(fin))
+                    return RepetirEscaneo();
+            }
+        }
         // Sin capacidad, con un Centro fuera de alcance o no asignado, no hay traza: la denegación no escribe nada.
         if (resultado.EsExitoso)
+        {
             await DejarTrazaAsync(request.CentroId, resultado.Valor, cancellationToken);
+            // Una comprobación ya auditada no se repite a espaldas de la portería.
+            if (DiaDeNegocio.De(fuente.GetUtcNow().UtcDateTime) != DiaDeNegocio.De(corte))
+                return RepetirEscaneo();
+        }
         return resultado;
+
+        static Result<ComprobacionCredencialDto> RepetirEscaneo() => Result.Fallo<ComprobacionCredencialDto>(Error.Crear(
+            "Credencial.FechaInestable", "Ha cambiado la fecha durante la comprobación. Vuelve a escanear el pase."));
     }
 
     /// <summary>
@@ -231,7 +254,8 @@ public class ComprobarCredencialQueryHandler(
         await trazas.GuardarAsync(traza, cancellationToken);
     }
 
-    private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(ComprobarCredencialQuery request, CancellationToken cancellationToken)
+    private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(
+        ComprobarCredencialQuery request, DateTime corte, CancellationToken cancellationToken)
     {
         // Como en RegistrarSalidaCommand, la credencial vigente puede cerrar la entrada del Trabajador aunque se haya
         // reemitido. Si ya no vale, solo puede cerrar su propia entrada. Tras la baja del Centro solo se ofrece la salida.
@@ -246,7 +270,6 @@ public class ComprobarCredencialQueryHandler(
                 .ContainsKey(request.CentroId))
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        var corte = (reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, DiaDeNegocio.De(corte), cancellationToken, deBaja)
             is not { } comprobada)
             return Denegar();

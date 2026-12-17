@@ -142,6 +142,48 @@ public partial class ComprobarCredencialTests
         bloqueada.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
     }
 
+    private sealed class RelojDePorteria : TimeProvider
+    {
+        public DateTimeOffset Instante { get; set; } = new(2026, 11, 17, 22, 59, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Instante;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_pase_vence_durante_el_escaneo_solo_puede_cerrar_una_entrada_abierta(bool dentro)
+    {
+        EnRegla();
+        var token = Token(fechaMaxima: new DateOnly(2026, 11, 17));
+        if (dentro)
+            (await Entrar(token)).EsExitoso.Should().BeTrue();
+        var reloj = new RelojDePorteria();
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            _contratos.AlLeerAsignaciones = null;
+            reloj.Instante = reloj.Instante.AddMinutes(2);
+        };
+        var respuesta = await Comprobar(token, relojEscaneo: reloj);
+        respuesta.EsExitoso.Should().BeTrue();
+        respuesta.Valor.Should().BeEquivalentTo(dentro
+            ? ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z")
+            : ComprobacionCredencialDto.NoValida);
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be(dentro
+            ? "{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}"
+            : "{\"Resultado\":\"CredencialNoValida\"}");
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_dia_al_auditar_no_entrega_la_autorizacion_del_dia_anterior_ni_duplica_la_traza()
+    {
+        EnRegla();
+        var reloj = new RelojDePorteria();
+        _trazas.AlGuardar = () => reloj.Instante = reloj.Instante.AddMinutes(2);
+        var resultado = await Comprobar(Token(fechaMaxima: new DateOnly(2026, 11, 17)), relojEscaneo: reloj);
+        resultado.Error.Codigo.Should().Be("Credencial.FechaInestable");
+        _trazas.Filas.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Una_regeneracion_durante_el_cotejo_no_autoriza_el_token_de_la_serie_anterior()
     {
@@ -1014,11 +1056,13 @@ public partial class ComprobarCredencialTests
     /// <summary>Las filas que el handler guarda por el repositorio de las lecturas auditadas.</summary>
     private sealed class TrazasFalsas : IRegistroAccesoDatoSensibleRepository
     {
+        public Action? AlGuardar { get; set; }
         public List<RegistroAuditoria> Filas { get; } = [];
 
         public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
         {
             Filas.Add(registro);
+            AlGuardar?.Invoke();
             return Task.CompletedTask;
         }
     }
