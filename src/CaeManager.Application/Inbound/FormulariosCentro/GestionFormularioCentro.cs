@@ -62,20 +62,28 @@ internal static class GestionFormularioCentro
 
             if (!await publicaciones.BloquearAsync(centroId, requisitoId, ct))
                 return Result.Fallo(FormularioCentroErrores.NoDisponible);
-            invalidador.Invalidar();
-            if (!await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
-                || await usuario.ObtenerUsuarioActualIdAsync() != actor
-                || await publicaciones.ClienteEmpresarialAsync(centroId, ct) != clienteEmpresarial
-                || !await PermitidoAsync(clienteEmpresarial, ct)
-                || !await sender.Send(new LineaInboundVigenteQuery(), ct))
+            if (!await ConservaAutoridadAsync(clienteEmpresarial, ct))
                 return Result.Fallo(FormularioCentroErrores.NoDisponible);
 
             var efectuado = await cambio(actor, ct);
-            if (efectuado.EsExitoso)
-                id = efectuado.Valor;
+            if (efectuado.EsFallido)
+                return efectuado;
+            if (!await ConservaAutoridadAsync(clienteEmpresarial, ct))
+                return Result.Fallo(FormularioCentroErrores.NoDisponible);
+            id = efectuado.Valor;
             return efectuado;
         }, cancellationToken);
         return resultado.EsExitoso ? Result.Exito(id) : Result.Fallo<Guid>(resultado.Error);
+
+        async Task<bool> ConservaAutoridadAsync(Guid clienteEmpresarial, CancellationToken ct)
+        {
+            invalidador.Invalidar();
+            return await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
+                && await usuario.ObtenerUsuarioActualIdAsync() == actor
+                && await publicaciones.ClienteEmpresarialAsync(centroId, ct) == clienteEmpresarial
+                && await PermitidoAsync(clienteEmpresarial, ct)
+                && await sender.Send(new LineaInboundVigenteQuery(), ct);
+        }
 
         async Task<bool> PermitidoAsync(Guid clienteEmpresarial, CancellationToken ct) =>
             await ContratoAccesoAutorizacion.GestionableAsync(clienteEmpresarial, alcance, ct)

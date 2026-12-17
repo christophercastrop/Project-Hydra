@@ -233,6 +233,44 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetim
         (await contexto.RegistrosAuditoria.CountAsync(r => r.EntidadId == segunda.Valor)).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Formulario_revocado_despues_del_guardado_revierte_la_transaccion(bool retiro)
+    {
+        await using var db = Contexto(_tce.Id, _usuario);
+        var centro = _requisitos.CentroId!.Value;
+        var centros = new List<Guid> { centro };
+        var alcance = new AlcanceDatosServiceFalso(centroIds: centros);
+        var usuario = new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: _tce.Id);
+        var repo = new PublicacionesFormularioCentro(db);
+        var puerta = new AutorizacionInboundQuePermite();
+        var invalidar = new InvalidadorAlcanceInerte();
+        var tx = new TransaccionDeComando(db);
+        var publicar = new PublicarFormularioCentroCommandHandler(puerta, repo, alcance, invalidar, usuario,
+            new Linea(true), tx, TimeProvider.System);
+        var comando = new PublicarFormularioCentroCommand(centro, _requisitos.Requisitos.Single().Id, _version.Id,
+            _requisitos.Version, "es", [], [_columna], 5, 25);
+        var id = retiro ? (await publicar.Handle(comando, default)).Valor : Guid.Empty;
+        var retirar = new RetirarFormularioCentroCommandHandler(puerta, repo, alcance, invalidar, usuario,
+            new Linea(true), tx, TimeProvider.System);
+        var guardado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var continuar = new ManualResetEventSlim();
+        db.SavedChanges += (_, _) =>
+        {
+            guardado.TrySetResult();
+            continuar.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+        };
+        var pendiente = Task.Run(() => retiro ? retirar.Handle(new(centro, id), default) : publicar.Handle(comando, default));
+        await Task.WhenAny(pendiente, guardado.Task).WaitAsync(TimeSpan.FromSeconds(30));
+        centros.Clear();
+        continuar.Set();
+        (await pendiente).Error.Should().Be(FormularioCentroErrores.NoDisponible);
+        guardado.Task.IsCompleted.Should().BeTrue();
+        await using var control = Contexto(_tce.Id, _usuario);
+        (await control.PublicacionesFormularioCentro.CountAsync(p => p.RetiradaEnUtc == null)).Should().Be(retiro ? 1 : 0);
+    }
+
     private sealed class RevocarAlReleer(List<Guid> centros, int lectura = 2) : IInvalidadorAlcance
     {
         private int _lecturas;
