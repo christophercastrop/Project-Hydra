@@ -107,7 +107,23 @@ public class ObtenerArchivoInboundQueryHandler(
         // La referencia sale de la función de la base, que ya comprobó la autorización y dejó la traza de la apertura; aun
         // así tiene que ser de la carpeta del Tenant del contrato, y no sale de aquí: solo el contenido y su tipo MIME.
         var usuario = sombra is null ? null : await sombra.UsuarioAutorizadoAsync(contratoAccesoId, cancellationToken);
-        var apertura = usuario is null ? null : await lector.AperturaSombraAsync(contratoAccesoId, documentoId, cancellationToken);
+        (ArchivoInboundDto Archivo, LecturaOficialSombra? Lectura)? apertura = null;
+        if (usuario is { } actor)
+        {
+            try
+            {
+                apertura = await lector.AperturaSombraAsync(contratoAccesoId, documentoId, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is
+                TimeoutException or System.Data.Common.DbException { SqlState: "42883" or "42703" or "42P01" or "0A000" }
+                or System.Data.Common.DbException { IsTransient: true, SqlState: not ("57014" or "42501") })
+            {
+                if (!await sombra!.PuedeReabrirAsync(contratoAccesoId, actor, cancellationToken))
+                    return null;
+                return await AbrirTrasLaCapacidadAsync(contratoAccesoId, documentoId, contratosContext, alcanceDatos,
+                    currentUser, lector, almacenOriginales, cancellationToken);
+            }
+        }
         var archivo = usuario is null
             ? await lector.ArchivoAutorizadoAsync(contratoAccesoId, documentoId, cancellationToken)
             : apertura?.Archivo;

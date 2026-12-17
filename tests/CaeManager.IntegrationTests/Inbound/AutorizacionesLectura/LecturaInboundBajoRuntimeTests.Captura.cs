@@ -52,6 +52,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [InlineData("otro actor")]
     [InlineData("lote")]
     [InlineData("avería")]
+    [InlineData("sin proyección")]
     public async Task Captura_ciega_solo_en_primera_revision_individual_del_Tenant_habilitado(string caso)
     {
         byte[] bytes = [1, 2, 3];
@@ -81,6 +82,9 @@ public partial class LecturaInboundBajoRuntimeTests
         }
 
         await using var propietario = Contexto(_lector.Id);
+        if (caso == "sin proyección")
+            await propietario.Database.ExecuteSqlRawAsync(
+                "ALTER FUNCTION public.app_inbound_apertura_sombra(uuid,uuid) RENAME TO proyeccion_fuera_de_servicio");
         var tipo = new TipoDocumento("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
             sensibilidad: SensibilidadDocumental.SinDatosPersonales);
         tipo.EstablecerPerfilDocumentoOficial(perfil);
