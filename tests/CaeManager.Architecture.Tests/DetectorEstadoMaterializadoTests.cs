@@ -96,6 +96,8 @@ public class DetectorEstadoMaterializadoTests
         // B-26 compara la propuesta con el veredicto humano. Ninguna observación resuelve un requisito ni da aptitud.
         "CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound",
         // B-30 solo ofrece la plantilla para preparar el original. Publicar o retirar un PDF no acredita el requisito.
+        // IN-26. Matriz informativa de coordinación preventiva sin efecto sobre la aptitud.
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro",
         "CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro",
         // Copia sin firma del Tenant TEC. Nunca acredita el cumplimiento de un requisito.
         "CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec",

@@ -261,6 +261,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // del actor que sostenga la credencial; revocar, si ya no la sostiene ninguno, uno de la cartera con evidencia Aceptada
         // (SujetoAcreditable.AccionesAsync, R4-01; ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del
         // contrato, en la consulta).
+        "AccesoFisico.ConfigurarMatrizConcurrenciaCentroCommandHandler",
         "AccesoFisico.EmitirCredencialCommandHandler",
         "AccesoFisico.RegenerarCredencialCommandHandler",
         "AccesoFisico.RevocarCredencialCommandHandler",

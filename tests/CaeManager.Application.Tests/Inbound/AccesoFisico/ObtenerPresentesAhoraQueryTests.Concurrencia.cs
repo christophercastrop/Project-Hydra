@@ -17,7 +17,15 @@ public partial class ObtenerPresentesAhoraQueryTests
         bool linea = true) => new ObtenerConcurrenciaCentroQueryHandler(Bitacora(), _contratos,
             cartera ?? new AlcanceDatosServiceFalso(), new Puerta(CapacidadInbound.GestionarInbound, CapacidadInbound.LeerInbound),
             new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte(), _tenant, new UsuarioActual(_portero),
-            new RelojLista()).Handle(new(_centroA.Id, reglas), default);
+            new RelojLista(), new SinMatriz(_clienteA.Id)).Handle(new(_centroA.Id, reglas), default);
+
+    private sealed class SinMatriz(Guid empresa) : ILectorMatrizConcurrencia
+    {
+        public Task<bool> TodasActivasAsync(Guid[] actividades, CancellationToken ct) => Task.FromResult(true);
+        public Task<Guid?> ClienteEmpresarialAsync(Guid centroId, CancellationToken ct) => Task.FromResult<Guid?>(empresa);
+        public Task<MatrizConcurrenciaCentro?> ActualAsync(Guid centroId, CancellationToken ct) =>
+            Task.FromResult<MatrizConcurrenciaCentro?>(null);
+    }
 
     [Fact]
     public async Task Solo_enfrenta_actividades_del_contrato_de_las_empresas_presentes_en_el_mismo_Centro()
@@ -64,7 +72,7 @@ public partial class ObtenerPresentesAhoraQueryTests
         (await Concurrencia([], linea: false)).Should().BeNull();
         (await Concurrencia([], new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []))).Should().BeNull();
         (await Concurrencia([], new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id],
-            clienteIdsVisibles: [_clienteB.Id])))!.Presencias.Should().BeEmpty();
+            clienteIdsVisibles: [_clienteB.Id]))).Should().BeNull();
         _contratos.CentrosDeBaja.Add(_centroA.Id);
         (await Concurrencia([])).Should().BeNull();
     }

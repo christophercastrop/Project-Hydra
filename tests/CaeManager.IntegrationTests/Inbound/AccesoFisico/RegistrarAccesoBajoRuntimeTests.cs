@@ -325,7 +325,8 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         var consulta = new ObtenerConciliacionAccesoQuery(_asignado.CentroId);
         var concurrencia = new ObtenerConcurrenciaCentroQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
             new AutorizacionInbound(usuario), new Mediator(servicios), new InvalidadorAlcanceInerte(),
-            new TenantActualAmbiental { TenantId = _tceX.Id }, usuario, TimeProvider.System);
+            new TenantActualAmbiental { TenantId = _tceX.Id }, usuario, TimeProvider.System,
+            new CaeManager.Infrastructure.Inbound.Persistence.MatricesConcurrenciaCentro(contexto));
         var simular = new ObtenerConcurrenciaCentroQuery(_asignado.CentroId, []);
         (await concurrencia.Handle(simular, default))!.Presencias.Single().Presentes.Should().Be(1);
         var primera = (await handler.Handle(consulta, default))!;

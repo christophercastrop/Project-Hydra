@@ -30,7 +30,7 @@ using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.FormulariosCentro;
 
-public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
+public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Tenant del Cliente empresarial");

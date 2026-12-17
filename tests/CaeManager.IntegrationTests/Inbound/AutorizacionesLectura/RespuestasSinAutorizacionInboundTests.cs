@@ -680,6 +680,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new GuardarReglaAvisoInboundCommand(AccionReglaAviso.Pausar, new(id, null, _reglaAjena.Revision)));
         yield return new(_informacion.VersionVigente.Id, InformacionCentroErrores.VersionNoEncontrada,
             id => new AcusarInformacionCentroCommand(id, null, null));
+        yield return new(c.CentroId, CaeManager.Application.Inbound.AccesoFisico.Presentes.ConfigurarMatrizConcurrenciaCentroCommandHandler.NoDisponible,
+            id => new CaeManager.Application.Inbound.AccesoFisico.Presentes.ConfigurarMatrizConcurrenciaCentroCommand(id, null, []));
         yield return new(c.CentroId, FormularioCentroErrores.NoDisponible,
             id => new PublicarFormularioCentroCommand(id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "es", [], [], null, null));
         yield return new(c.CentroId, FormularioCentroErrores.NoDisponible,

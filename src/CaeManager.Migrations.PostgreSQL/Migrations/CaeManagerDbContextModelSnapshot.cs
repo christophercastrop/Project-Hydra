@@ -9946,6 +9946,46 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("UsuariosControlAccesoCentro", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("ActividadesPorPares")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ConfiguradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfiguradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_MatrizConcurrenciaCentro_Revision");
+
+                    b.ToTable("MatricesConcurrenciaCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MatrizConcurrenciaCentro_Pares", "((\"Revision\" = 1 AND \"AnteriorId\" IS NULL AND cardinality(\"ActividadesPorPares\") > 0)\n    OR (\"Revision\" > 1 AND \"AnteriorId\" IS NOT NULL AND \"AnteriorId\" <> \"Id\"))\nAND cardinality(\"ActividadesPorPares\") <= 1000 AND cardinality(\"ActividadesPorPares\") % 2 = 0\nAND coalesce(array_ndims(\"ActividadesPorPares\"), 1) = 1 AND coalesce(array_lower(\"ActividadesPorPares\", 1), 1) = 1\nAND array_position(\"ActividadesPorPares\", NULL) IS NULL");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16899,6 +16939,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro", b =>
                 {
                     b.HasOne("CaeManager.Domain.Centros.Centro", null)
                         .WithMany()
