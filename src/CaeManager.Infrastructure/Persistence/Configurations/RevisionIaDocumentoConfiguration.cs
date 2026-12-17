@@ -12,7 +12,10 @@ public class RevisionIaDocumentoConfiguration : IEntityTypeConfiguration<Revisio
         builder.HasKey(r => r.Id);
 
         builder.Property(r => r.TipoDetectado).HasMaxLength(RevisionIaDocumento.LongitudMaximaTipoDetectado);
-        builder.Property(r => r.Motivo).IsRequired().HasMaxLength(RevisionIaDocumento.LongitudMaximaMotivo);
+        // Una alerta sobrevenida invalida la aceptación leída y resolver impide un reproceso obsoleto.
+        builder.Property(r => r.Motivo).IsRequired().HasMaxLength(RevisionIaDocumento.LongitudMaximaMotivo)
+            .IsConcurrencyToken();
+        builder.Property(r => r.Resuelta).IsConcurrencyToken();
 
         builder.HasIndex(r => new { r.DocumentoId, r.Resuelta });
         builder.HasIndex(r => r.AuditoriaExtraccionIaId).IsUnique();
