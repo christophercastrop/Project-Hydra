@@ -67,6 +67,10 @@ public sealed class InformeSombraInbound(
         // El denominador nace de B-22 incluso en periodos sin una sola observación. Tanto la emisión
         // como el vencimiento forman parte del original que vio el Gestor CAE.
         var observaciones = db.ObservacionesSombraInbound.AsNoTracking().Where(o => o.TenantId == tenant);
+        var visibles = observaciones.Where(p => !p.OcultaAlGestorCae && p.Propuesta != PropuestaValidacionInbound.Abstenerse
+                && p.PropuestaEnUtc < fin)
+            .GroupBy(p => new { p.TenantOrigenId, p.HuellaOriginalSha256 })
+            .Select(g => new { g.Key.TenantOrigenId, g.Key.HuellaOriginalSha256, Primera = (DateTime?)g.Min(p => p.PropuestaEnUtc) });
         var cobertura =
             from v in db.VeredictosInbound.AsNoTracking()
             where v.TenantId == tenant && v.Estado == EstadoVeredictoInbound.Materializado
@@ -77,12 +81,24 @@ public sealed class InformeSombraInbound(
                 && o.DocumentoOrigenId == v.DocumentoOrigenId && o.TipoDocumentoId == v.TipoDocumentoId
                 && o.HuellaOriginalSha256 == v.HuellaOriginalSha256 && o.FechaEmision == v.FechaEmisionVista
                 && o.FechaVencimiento == v.FechaVencimientoVista && o.PropuestaEnUtc < v.RegistradoEnUtc).DefaultIfEmpty()
-            group o by new { v.Id, v.TipoDocumentoId, v.Via, SinHuella = v.HuellaOriginalSha256 == null } into g
+            join visible in visibles on new { v.TenantOrigenId, v.HuellaOriginalSha256 }
+                equals new { visible.TenantOrigenId, HuellaOriginalSha256 = (string?)visible.HuellaOriginalSha256 } into previas
+            from visible in previas.DefaultIfEmpty()
+            group o by new
+            {
+                v.Id,
+                v.TipoDocumentoId,
+                v.Via,
+                SinHuella = v.HuellaOriginalSha256 == null,
+                // Una exposición previa cuenta aunque corresponda a otro contrato, método o periodo.
+                Expuesta = visible.Primera != null && visible.Primera <= v.RegistradoEnUtc
+            } into g
             select new
             {
                 g.Key.TipoDocumentoId,
                 g.Key.Via,
                 g.Key.SinHuella,
+                g.Key.Expuesta,
                 Observada = g.Count(o => o != null) > 0,
                 Propuesta = g.Count(o => o != null && o.Propuesta != PropuestaValidacionInbound.Abstenerse) > 0,
                 Oculta = g.Count(o => o != null && o.OcultaAlGestorCae && o.Propuesta != PropuestaValidacionInbound.Abstenerse) > 0
@@ -90,7 +106,10 @@ public sealed class InformeSombraInbound(
         return await cobertura.GroupBy(v => new { v.TipoDocumentoId, v.Via })
             .OrderBy(g => g.Key.TipoDocumentoId).ThenBy(g => g.Key.Via)
             .Select(g => new CoberturaCapturaSombraInbound(g.Key.TipoDocumentoId, g.Key.Via, g.Count(),
-                g.Count(v => v.SinHuella), g.Count(v => v.Observada), g.Count(v => v.Propuesta), g.Count(v => v.Oculta)))
+                g.Count(v => v.SinHuella), g.Count(v => v.Observada), g.Count(v => v.Propuesta), g.Count(v => v.Oculta))
+            {
+                ConPropuestaOcultaYExposicion = g.Count(v => v.Oculta && v.Expuesta)
+            })
             .ToListAsync(ct);
     }
 

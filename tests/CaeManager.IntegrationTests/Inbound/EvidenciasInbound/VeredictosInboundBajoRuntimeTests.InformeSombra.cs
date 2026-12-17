@@ -11,8 +11,10 @@ namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
 
 public partial class VeredictosInboundBajoRuntimeTests
 {
-    [Fact]
-    public async Task Informe_sombra_mide_desde_el_veredicto_incluso_sin_observaciones_en_el_periodo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Informe_sombra_mide_desde_el_veredicto_incluso_sin_observaciones_en_el_periodo(bool antes)
     {
         var conPropuesta = Objeto();
         var abstencion = Objeto();
@@ -23,6 +25,8 @@ public partial class VeredictosInboundBajoRuntimeTests
                 ObservacionSombraInbound.Crear(conPropuesta, new MetodoValidacionInbound("reglas-2"),
                     PropuestaValidacionInbound.Validar, MotivoCotejoSombra.Coincidencia, true),
                 Observacion(abstencion, abstenerse: true));
+            if (antes)
+                propietario.ObservacionesSombraInbound.Add(Observacion(Objeto(), oculta: false));
             await propietario.SaveChangesAsync();
         }
 
@@ -31,6 +35,12 @@ public partial class VeredictosInboundBajoRuntimeTests
         foreach (var original in new[] { conPropuesta, abstencion, omitida })
             casos.Add(original.DocumentoOrigenId, await RegistrarAsync(_gestora, original.DocumentoOrigenId, validar: true));
         var fin = DateTime.UtcNow;
+        if (!antes)
+        {
+            await using var posterior = Contexto(_tce.Id);
+            posterior.ObservacionesSombraInbound.Add(Observacion(Objeto(), oculta: false));
+            await posterior.SaveChangesAsync();
+        }
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
         await using (var tce = Contexto(_tce.Id, _gestora))
         {
@@ -53,7 +63,10 @@ public partial class VeredictosInboundBajoRuntimeTests
         (await informe.MedirCapturaAsync(inicio, fin, fin, default)).Should().BeEmpty();
         (await informe.MedirCapturaAsync(fin, corte, corte, default)).Should().BeEmpty();
         var fila = (await informe.MedirCapturaAsync(inicio, fin, corte, default)).Single();
-        fila.Should().Be(new CoberturaCapturaSombraInbound(_tipo, ViaVeredictoInbound.Manual, 3, 0, 2, 1, 1));
+        fila.Should().Be(new CoberturaCapturaSombraInbound(_tipo, ViaVeredictoInbound.Manual, 3, 0, 2, 1, 1)
+        { ConPropuestaOcultaYExposicion = antes ? 1 : 0 });
+        fila.ConPropuestaOcultaSinExposicion.Should().Be(antes ? 0 : 1);
+        fila.CoberturaSinExposicion.Should().Be(antes ? 0m : 1m / 3);
         fila.SinObservacionPrevia.Should().Be(1);
         fila.SoloAbstenciones.Should().Be(1);
         fila.CoberturaPropuestasOcultas.Should().Be(1m / 3);

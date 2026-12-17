@@ -36,6 +36,10 @@ public sealed record CoberturaCapturaSombraInbound(
     public int ConHuella => Veredictos - SinHuella;
     public int SinObservacionPrevia => ConHuella - ConObservacionPrevia;
     public int SoloAbstenciones => ConObservacionPrevia - ConPropuestaPrevia;
+    /// <summary>Decisiones con propuesta oculta y alguna propuesta visible sobre el mismo PDF antes de decidir o al decidir.</summary>
+    public int ConPropuestaOcultaYExposicion { get; init; }
+    public int ConPropuestaOcultaSinExposicion => ConPropuestaOcultaPrevia - ConPropuestaOcultaYExposicion;
+    public decimal? CoberturaSinExposicion => Veredictos == 0 ? null : (decimal)ConPropuestaOcultaSinExposicion / Veredictos;
     public decimal? CoberturaObservaciones => Veredictos == 0 ? null : (decimal)ConObservacionPrevia / Veredictos;
     public decimal? CoberturaPropuestasOcultas => Veredictos == 0 ? null : (decimal)ConPropuestaOcultaPrevia / Veredictos;
     public decimal? CoberturaObservacionesConHuella => ConHuella == 0 ? null : (decimal)ConObservacionPrevia / ConHuella;
