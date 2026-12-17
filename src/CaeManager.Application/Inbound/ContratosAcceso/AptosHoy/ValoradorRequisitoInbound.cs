@@ -420,7 +420,7 @@ internal static class ValoradorRequisitoInbound
         ContratoParaCapas ParaCapas(ContratoAcceso contrato, DateOnly? dia) =>
             new(contrato.Id, contrato.ClienteEmpresarialId, actividades[contrato.Id]
                 .Where(a => dia is null || ActividadCuentaEn(a, contrato, dia.Value, ignorarInicioDelContrato))
-                .Select(a => a.ActividadId).ToList(), riesgos[contrato.Id].ToList());
+                .Select(a => a.ActividadId).ToList(), riesgos[contrato.Id].ToList(), contrato.OrdenAltaRequisitos);
 
         var candidatos = contratos.Select(c => ParaCapas(c, fecha)).ToList();
         var centros = contratos.ToDictionary(c => c.Id, c => centroId ?? c.CentroId);
@@ -458,7 +458,8 @@ internal static class ValoradorRequisitoInbound
     /// (de uno guardado, las que cuentan en la fecha de valoración) y sus riesgos Validados.
     /// </summary>
     public sealed record ContratoParaCapas(
-        Guid Id, Guid ClienteEmpresarialId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIdsValidados);
+        Guid Id, Guid ClienteEmpresarialId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIdsValidados,
+        long? OrdenAltaRequisitos = null);
 
     /// <summary>
     /// Los requisitos de las plantillas que alcanzan a cada contrato del lote, con el único criterio
@@ -499,7 +500,9 @@ internal static class ValoradorRequisitoInbound
             p.Tipo, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId, c.ClienteEmpresarialId, c.ActividadIds, c.RiesgoIdsValidados);
         return c => porCentro[centroDe(c)].Concat(porCentro[null])
             .Where(r => Alcanza(plantillaPorId[r.PlantillaId], c))
-            .Select(r => new RequisitoEnCapa(r, plantillaPorId[r.PlantillaId].Tipo))
+            .Select(r => new RequisitoEnCapa(
+                c.OrdenAltaRequisitos is { } alta ? r.HistorialEdiciones.ParaContrato(r, alta) : r,
+                plantillaPorId[r.PlantillaId].Tipo))
             .ToList();
     }
     /// <summary>De una plantilla, lo que decide a qué contratos alcanza.</summary>

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -302,6 +303,68 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
+    public async Task Una_edicion_para_altas_posteriores_no_puede_propagar_otro_nivel_a_los_ajustes_anteriores()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var requisitoId = _requisitos["n1 relaja"];
+        var intento = await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE public."RequisitosPlantilla"
+               SET "Origen" = 'Actividad', "NivelOrigen" = 'N2', "VersionSoloAltasPosteriores" = gen_random_uuid()
+             WHERE "Id" = {requisitoId}
+            """)).Should().ThrowAsync<PostgresException>();
+        intento.Which.ConstraintName.Should().Be("CK_RequisitosPlantilla_NivelVersionado");
+    }
+
+    [Fact]
+    public async Task Tce_y_Tec_resuelven_la_misma_revision_para_tres_altas_con_fecha_de_inicio_invertida()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var original = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _espana);
+        var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos)
+            .SingleAsync(p => p.Requisitos.Any(r => r.Id == _requisitos["centro"]));
+        var requisito = plantilla.Requisitos.Single(r => r.Id == _requisitos["centro"]);
+        var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == requisito.TipoDocumentoId);
+
+        async Task<ContratoAcceso> EditarYDarAltaAsync(int meses)
+        {
+            plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with
+            {
+                ModoVigencia = ModoVigenciaRequisito.Fija,
+                VigenciaMeses = meses,
+                BloqueaAcceso = meses != 6
+            });
+            contexto.Entry(requisito).Property(r => r.VersionSoloAltasPosteriores).CurrentValue = plantilla.Version;
+            await contexto.SaveChangesAsync();
+            var nuevo = ContratoAcceso.Crear(original.ClienteEmpresarialId, _centro, original.EmpresaContratistaId,
+                _hoy.AddMonths(-meses), null, null);
+            nuevo.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(nuevo);
+            await contexto.SaveChangesAsync();
+            return nuevo;
+        }
+
+        var segundo = await EditarYDarAltaAsync(6);
+        var tercero = await EditarYDarAltaAsync(12);
+        await using var lectura = Contexto(_tce.Id);
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(lectura, lectura, lectura, _centro,
+            [original, segundo, tercero], _hoy, false, CancellationToken.None);
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        foreach (var (contrato, meses) in new (ContratoAcceso, int?)[] { (original, null), (segundo, 6), (tercero, 12) })
+        {
+            var nivel = exigencias.Pedidos(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, null)
+                .SelectMany(r => r.Niveles).Single(n => n.Requisito?.Id == requisito.Id);
+            var leida = Fila(filas, contrato.Id, "centro");
+            leida.VigenciaMeses.Should().Be(meses);
+            nivel.Vigencias.Single().Meses.Should().Be(meses);
+            leida.BloqueaAcceso.Should().Be(meses != 6);
+            nivel.BloqueaAcceso.Should().Be(leida.BloqueaAcceso);
+        }
+        filas.Should().NotContain(f => f.ContratoAccesoId == original.Id && f.RequisitoId == _requisitos["no aplica todos"]);
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().NotContain(f => f.RequisitoId == requisito.Id);
+    }
+
+    [Fact]
     public async Task Las_capas_por_Actividad_y_por_riesgo_Validado_suman_solo_en_su_contrato()
     {
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
@@ -522,7 +585,20 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         }
 
         // El clon es exclusivo. Cada cambio debe ser visible desde la conexión de cae_app_runtime.
+        var porAlta = new RevisionRequisitoPorAltaTec();
+        var conRevisiones = await CatalogoAsync();
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
+        await using (var transaccion = await conexion.BeginTransactionAsync())
+        {
+            foreach (var operacion in porAlta.DownOperations.Cast<SqlOperation>())
+                await AplicarAsync(operacion.Sql);
+            await transaccion.CommitAsync();
+        }
         var migrada = await CatalogoAsync();
+        migrada.Propietario.Should().Be(conRevisiones.Propietario);
+        migrada.Permisos.Should().Be(conRevisiones.Permisos);
+        migrada.Definicion.Should().NotContain("HistorialEdiciones");
+        conRevisiones.Definicion.Should().Contain("HistorialEdiciones");
         (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
         var anterior = new AnadeTratamientoRequisitosReingresoInbound().UpOperations.OfType<SqlOperation>()
             .Single(o => o.Sql.Contains("CREATE FUNCTION public.app_inbound_tec_requerimientos()", StringComparison.Ordinal));
@@ -541,6 +617,10 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.SinFiltro);
         await AplicarAsync(up);
         (await CatalogoAsync()).Should().Be(migrada);
+        (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
+        foreach (var operacion in porAlta.UpOperations.Cast<SqlOperation>())
+            await AplicarAsync(operacion.Sql);
+        (await CatalogoAsync()).Should().Be(conRevisiones);
         (await SujetosExentosAsync()).Should().BeEquivalentTo(exentos.ConFiltro);
     }
 

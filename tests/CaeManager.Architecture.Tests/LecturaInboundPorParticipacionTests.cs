@@ -200,8 +200,28 @@ public class LecturaInboundPorParticipacionTests
             // veredictos y sus dos columnas a los requerimientos; lo fija la prueba de abajo.
             nameof(AnadeTratamientoRequisitosReingresoInbound),
             nameof(RestringeNoAplicaALasAsignacionesDelContratoTec),
+            nameof(RevisionRequisitoPorAltaTec),
             // Parte de ExcluyeCentrosDeBajaDelCarneTec, por Participación. Solo coteja la identidad y exige evidencia Aceptada.
             nameof(ContrastaIdentidadCredencialAcceso));
+    }
+
+    [Fact]
+    public void La_revision_por_alta_solo_sustituye_la_fuente_del_requisito_sin_ampliar_la_lectura_del_Tenant_Tec()
+    {
+        var migracion = new RevisionRequisitoPorAltaTec();
+        const string inicio = "CREATE OR REPLACE FUNCTION public.app_inbound_tec_requerimientos()";
+        var anterior = SqlDe(new RestringeNoAplicaALasAsignacionesDelContratoTec().UpOperations).Single();
+        var arriba = SqlDe(migracion.UpOperations).Single(s => s.StartsWith(inicio, StringComparison.Ordinal));
+        var abajo = SqlDe(migracion.DownOperations).Single(s => s.StartsWith(inicio, StringComparison.Ordinal));
+        abajo.Should().Be(anterior);
+        const string entrada = "JOIN public.\"RequisitosPlantilla\"";
+        const string salida = "JOIN public.\"TiposDocumento\" td ON td.\"TenantId\" = r.\"TenantId\"";
+        var desde = anterior.IndexOf(entrada, StringComparison.Ordinal);
+        var hasta = anterior.IndexOf(salida, desde, StringComparison.Ordinal);
+        arriba.Should().StartWith(anterior[..desde]).And.EndWith(anterior[hasta..]);
+        var fuente = arriba[desde..arriba.IndexOf(salida, desde, StringComparison.Ordinal)];
+        fuente.Should().Contain("vigente.\"TenantId\" = p.\"TenantId\" AND vigente.\"PlantillaId\" = p.\"Id\" AND vigente.\"Activo\"")
+            .And.Contain(">= c.\"OrdenAltaRequisitos\"").And.Contain("ORDER BY ed.posicion LIMIT 1");
     }
 
     [Fact]
