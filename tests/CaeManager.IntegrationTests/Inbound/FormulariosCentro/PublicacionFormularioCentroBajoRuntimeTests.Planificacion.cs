@@ -5,6 +5,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -147,6 +148,21 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         siguienteDia.DesdeUtc.Should().Be(medianoche);
         siguienteDia.InicioCompletoUtc.Should().Be(desde.AddHours(1));
         siguienteDia.MedidaAcordada.Should().Be(acordada);
+        var sucesos = new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, TimeProvider.System));
+        var previa = new ObtenerPreviaPermisoTrabajoQueryHandler(plan, db, alcance, puerta, new Linea(true),
+            invalidar, tenant, usuario, TimeProvider.System, matrices, sucesos);
+        var primero = trabajos.Single(t => t.ActividadId == actividad.ActividadId);
+        var segundo = trabajos.Single(t => t.ActividadId == pintura.Id);
+        var solicitud = new ObtenerPreviaPermisoTrabajoQuery(centro, primero.Id, primero.Version, desde, desde.AddHours(1));
+        var sinCruces = (await previa.Handle(solicitud, default))!;
+        sinCruces.TrabajosIncompatibles.Should().BeEmpty();
+        sinCruces.RevisionMatrizId.Should().Be(revision);
+        sinCruces.ZonaParalizada.Should().BeFalse();
+        (await previa.Handle(solicitud with { DesdeUtc = desde.AddTicks(-10) }, default)).Should().BeNull();
+        (await previa.Handle(solicitud with { HastaUtc = desde.AddTicks(1) }, default)).Should().BeNull();
+        (await previa.Handle(solicitud with { CentroId = Guid.NewGuid() }, default)).Should().BeNull();
+        var noche = solicitud with { DesdeUtc = medianoche.AddMinutes(-1), HastaUtc = medianoche.AddMinutes(1) };
+        (await previa.Handle(noche, default))!.TrabajosIncompatibles.Should().Equal(segundo.Id);
         (await db.RegistrosAuditoria.SingleAsync(r => r.EntidadId == medida)).DatosDespues.Should().NotContain(texto);
         await using (var ajeno = Contexto(_otro.Id, _ajeno))
             (await ajeno.Set<MedidaConcurrenciaCentro>().IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
@@ -163,6 +179,11 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         (await lector.Handle(hoy, default))!.Coincidencias.Single().MedidaAcordada.Should().BeNull();
         (await db.Set<MedidaConcurrenciaCentro>().CountAsync()).Should().Be(1);
         var fisica = (await plan.ZonaAsync(centro, zona, default))!;
+        (await previa.Handle(solicitud, default)).Should().BeNull();
+        var horaParalizacion = DateTime.UtcNow.AddMinutes(-1);
+        horaParalizacion = horaParalizacion.AddTicks(-(horaParalizacion.Ticks % 10));
+        db.Add(new SucesoPreventivoCentro(fisica, TipoSucesoPreventivo.Paralizacion, horaParalizacion,
+            "Derrame", [], _usuario, DateTime.UtcNow));
         for (var i = 1; i <= 200; i++)
             db.Add(new TrabajoProgramadoCentro(contrato, contrato.Participaciones.Single(), actividad, fisica,
                 desde.AddHours(1).AddSeconds(i), desde.AddHours(2), _usuario, DateTime.UtcNow));
@@ -174,6 +195,11 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         ultima.Coincidencias.Should().ContainSingle();
         pagina.Coincidencias.Should().NotContain(ultima.Coincidencias.Single());
         ultima.Siguiente.Should().BeNull();
+        var solicitudPintura = new ObtenerPreviaPermisoTrabajoQuery(centro, segundo.Id, segundo.Version,
+            desde.AddHours(1), desde.AddHours(2));
+        var completa = (await previa.Handle(solicitudPintura, default))!;
+        completa.TrabajosIncompatibles.Should().HaveCount(201).And.OnlyHaveUniqueItems();
+        completa.ZonaParalizada.Should().BeTrue();
         (await lector.Handle(hoy with { DespuesDe = pagina.Siguiente! with { PrimeraVersion = Guid.NewGuid() } }, default))
             .Should().BeNull();
         await using (var cambio = Contexto(_tce.Id))
@@ -182,6 +208,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
             await cambio.SaveChangesAsync();
         }
         var suspendida = (await lector.Handle(hoy, default))!;
+        (await previa.Handle(solicitudPintura, default))!.Trabajo.RequiereRevision.Should().BeTrue();
         suspendida.Coincidencias.Should().BeEmpty();
         suspendida.Trabajos.Should().HaveCount(202).And.OnlyContain(t => t.RequiereRevision);
     }

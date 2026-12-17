@@ -25,6 +25,7 @@ public sealed record SucesosCentroDto(IReadOnlyList<SucesoPreventivoDto> Abierto
 
 public interface ILectorSucesosCentro
 {
+    Task<bool> ParalizadaAsync(Guid centro, Guid zona, CancellationToken ct);
     Task<List<PropuestaAvisoSucesoDto>> PropuestasVigentesAsync(Guid[] abiertos, CancellationToken ct);
     Task<List<SucesoPreventivoCentro>> AbiertosODelDiaAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct);
 }

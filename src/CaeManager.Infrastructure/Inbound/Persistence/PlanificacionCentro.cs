@@ -14,6 +14,10 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
             .Where(z => z.CentroId == centro && (z.RetiradaEnUtc == null || utilizadas.Contains(z.Id)))
             .OrderBy(z => z.Nombre).ThenBy(z => z.Id).ToListAsync(ct);
 
+    public Task<bool> CubreFranjaAsync(Guid centro, Guid trabajo, Guid version, DateTime desde, DateTime hasta, CancellationToken ct) =>
+        db.Set<TrabajoProgramadoCentro>().AnyAsync(t => t.CentroId == centro && t.Id == trabajo && t.Version == version
+            && t.CanceladoEnUtc == null && t.DesdeUtc <= desde && t.HastaUtc >= hasta, ct);
+
     public Task<List<TrabajoProgramadoCentro>> TrabajosAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct) =>
         db.Set<TrabajoProgramadoCentro>().AsNoTracking().Where(t => t.CentroId == centro && t.CanceladoEnUtc == null
             && t.HastaUtc > desde && t.DesdeUtc < hasta).OrderBy(t => t.DesdeUtc).ThenBy(t => t.Id).ToListAsync(ct);

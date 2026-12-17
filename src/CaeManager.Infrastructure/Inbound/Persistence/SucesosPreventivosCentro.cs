@@ -54,6 +54,10 @@ public sealed class SucesosPreventivosCentro(CaeManagerDbContext db, IBandejaSal
             .ToListAsync(ct);
     }
 
+    public Task<bool> ParalizadaAsync(Guid centro, Guid zona, CancellationToken ct) =>
+        db.Set<SucesoPreventivoCentro>().AnyAsync(s => s.CentroId == centro && s.ZonaId == zona
+            && s.ParalizadaEnUtc != null && s.CerradoEnUtc == null, ct);
+
     public Task<List<SucesoPreventivoCentro>> AbiertosODelDiaAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct) =>
         db.Set<SucesoPreventivoCentro>().AsNoTracking().Include(s => s.Medidas)
             .Where(s => s.CentroId == centro && (s.CerradoEnUtc == null || s.OcurridoEnUtc >= desde && s.OcurridoEnUtc < hasta))
