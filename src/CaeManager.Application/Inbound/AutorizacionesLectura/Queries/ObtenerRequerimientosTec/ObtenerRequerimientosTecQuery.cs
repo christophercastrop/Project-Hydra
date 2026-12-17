@@ -464,7 +464,19 @@ public class ObtenerRequerimientosTecQueryHandler(
                                 impedimento.Original.Documento.Id, revision.Estado == EstadoRevisionNivelTec.Incompleta)
                     };
                 }
-                var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with { Revisiones = revisiones };
+                // La valoración de acceso se conserva. Una capa de pago puede requerir subsanación
+                // aunque el mismo original ya esté aceptado para entrar.
+                var subsanacion = porNivel.Where(n => !n.Nivel.BloqueaAcceso
+                        && n.Revision?.Estado is EstadoRevisionNivelTec.Rechazada or EstadoRevisionNivelTec.Incompleta)
+                    .OrderByDescending(n => n.Revision!.FechaUtc).ThenBy(n => n.Nivel.RequisitoId)
+                    .Select(n => ParaSubsanar(n.Original.Documento.Id, n.Revision!.FechaUtc,
+                        n.Revision.Estado == EstadoRevisionNivelTec.Incompleta, n.Revision))
+                    .FirstOrDefault(r => r is not null);
+                var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with
+                {
+                    Revisiones = revisiones,
+                    Rechazado = subsanacion
+                };
                 return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
             }
 

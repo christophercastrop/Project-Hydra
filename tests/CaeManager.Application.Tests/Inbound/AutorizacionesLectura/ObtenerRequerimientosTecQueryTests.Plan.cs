@@ -157,6 +157,27 @@ public partial class ObtenerRequerimientosTecQueryTests
         (await Leer()).Single().PendienteDeValidacion.Should().Be(tarea.OriginalParaCorreccion);
     }
 
+    [Fact]
+    public async Task Plan_mantiene_la_subsanacion_de_pago_con_el_nivel_de_acceso_aceptado()
+    {
+        var acceso = Requisito(_formacion.Nombre);
+        var pago = acceso with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "DeContrato", BloqueaAcceso = false };
+        _requisitos.Add(acceso);
+        _requisitos.Add(pago);
+        Asignar(trabajadores: [_asignado]);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var original = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(acceso, original, EstadoVeredictoTec.Aceptada, Validada);
+        var revision = new RevisionNivelTecDto(pago.RequisitoId, EstadoRevisionNivelTec.Incompleta, Rechazada, false);
+        _veredictos.Filas[0] = _veredictos.Filas[0] with { Revisiones = [revision] };
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(TareaDocumentalTec.Completar);
+        tarea.OriginalParaCorreccion!.Rechazo!.Revision.Should().Be(revision);
+        filas.Single().Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+    }
+
     [Theory]
     [InlineData(EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
     [InlineData(EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]

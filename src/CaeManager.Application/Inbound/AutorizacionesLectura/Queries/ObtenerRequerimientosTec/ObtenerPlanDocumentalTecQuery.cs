@@ -200,6 +200,8 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
                 Veredicto.Estado: EstadoVeredictoTec.Aceptada,
                 EstadoDocumento: EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar or EstadoDocumento.Faltante or EstadoDocumento.EnTolerancia
             } => TareaDocumentalTec.Renovar,
+            { OriginalRechazado.Rechazo.Revision.Estado: EstadoRevisionNivelTec.Incompleta } => TareaDocumentalTec.Completar,
+            { OriginalRechazado.Rechazo.Revision.Estado: EstadoRevisionNivelTec.Rechazada } => TareaDocumentalTec.Corregir,
             { Veredicto.Estado: EstadoVeredictoTec.Aceptada, EstadoDocumento: not null } => TareaDocumentalTec.Validado,
             { Estado: EstadoRequerimientoTecSinVeredicto.PendienteDeSubir } => TareaDocumentalTec.Subir,
             { Veredicto: { Estado: EstadoVeredictoTec.Rechazada, EsIncompleto: true } } => TareaDocumentalTec.Completar,
