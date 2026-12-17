@@ -343,7 +343,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     [Fact]
     public async Task Inicio_Inbound_coincide_con_los_listados_del_perfil_y_sus_autorizaciones_por_Centro()
     {
-        await using var contexto = ContextoTce();
+        var consultas = new List<string>();
+        await using var contexto = ContextoTce(consultas);
         var cartera = new AlcanceDatosServiceFalso();
         var puerta = new AutorizacionInboundQuePermite();
         var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
@@ -354,6 +355,9 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             .AddSingleton<IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>>(
                 new ObtenerColaValidacionInboundQueryHandler(contexto, cartera, usuario, new LectorDocumentosInboundEnBase(contexto),
                     contexto, contexto, contexto, contexto, contexto, puerta, contexto))
+            .AddSingleton<IRequestHandler<ContarAutorizacionesHoyQuery, int?>>(sp =>
+                new ContarAutorizacionesHoyQueryHandler(contexto, contexto, contexto, contexto, cartera, puerta, new Mediator(sp),
+                    tenant, usuario, new InvalidadorAlcanceInerte()))
             .AddSingleton<IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>>(sp =>
                 new ObtenerReclamacionRequisitosInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto,
                     cartera, puerta, usuario, new Mediator(sp)))
@@ -373,12 +377,18 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
         resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
         var autorizaciones = 0;
+        consultas.Clear();
+        (await mediador.Send(new ContarAutorizacionesHoyQuery())).Should().Be(resumen.AutorizacionesHoy);
+        var lecturasLote = consultas.Count;
+        consultas.Clear();
         foreach (var centro in await contexto.Centros.Where(c => !c.EstaEliminado).Select(c => c.Id).ToListAsync())
         {
             var personas = await mediador.Send(new ObtenerAptosHoyDelCentroQuery(centro));
             autorizaciones += personas.Count(p => p.Estado != EstadoAptitudInbound.NoApto);
         }
         resumen.AutorizacionesHoy.Should().Be(autorizaciones);
+        lecturasLote.Should().BePositive().And.BeLessThan(consultas.Count);
+        Publicar($"Autorizaciones de hoy en {PerfilVolumenInbound.Centros} Centros, {lecturasLote} consultas en lote y {consultas.Count} individuales.");
     }
 
     [Fact]

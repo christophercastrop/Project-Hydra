@@ -181,20 +181,22 @@ internal static class ValoradorRequisitoInbound
         ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
     {
         var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
-        foreach (var lote in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TenantOrigenId))
+        foreach (var lote in evidencias.Where(e => e.TrabajadorOrigenId is not null)
+            .GroupBy(e => (e.TenantOrigenId, Centro: reemisiones is null ? (Guid?)null : centroDelContrato(e.ContratoAccesoId))))
         {
             // Conservamos el filtro de Centro siempre que sea único para este Tenant TEC.
             var contratos = lote.Select(e => e.ContratoAccesoId).ToHashSet();
             var centros = contratos.Select(centroDelContrato).Distinct().Take(2).ToList();
             var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
-                lote.Key, centros.Count == 1 ? centros[0] : null, trabajadorId, cancellationToken, cotejarIdentidad: reemisiones is not null);
+                lote.Key.TenantOrigenId, lote.Key.Centro ?? (centros.Count == 1 ? centros[0] : null),
+                trabajadorId, cancellationToken, cotejarIdentidad: reemisiones is not null);
             foreach (var asignacion in asignaciones)
             {
                 if (contratos.Contains(asignacion.ContratoAccesoId))
                 {
-                    asignacionesConfirmadas.Add((lote.Key, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
+                    asignacionesConfirmadas.Add((lote.Key.TenantOrigenId, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
                     if (asignacion.RequiereReemision)
-                        reemisiones?.Add((lote.Key, asignacion.TrabajadorId, asignacion.ContratoAccesoId));
+                        reemisiones?.Add((lote.Key.TenantOrigenId, asignacion.TrabajadorId, asignacion.ContratoAccesoId));
                 }
             }
         }

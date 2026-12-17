@@ -140,7 +140,7 @@ internal static class ValoracionCumplimientoInbound
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
         ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null,
-        Guid? soloContrato = null)
+        Guid? soloContrato = null, HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
     {
         if (centroIds.Count == 0)
             return [];
@@ -190,7 +190,7 @@ internal static class ValoracionCumplimientoInbound
         if (confirmadasDeProceso is null)
         {
             evidencias = await ValoradorRequisitoInbound.FiltrarConfirmadosDelLoteAsync(
-                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken);
+                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken, reemisiones);
         }
         else
         {

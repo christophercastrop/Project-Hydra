@@ -1004,6 +1004,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Cliente empresarial; no lee nada de otro Tenant.
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "IEmpresasQueryContext"),
         // Informe de cumplimiento (IN-53a): el mismo valorador de requisitos que «Aptos hoy» (plantillas y tipos), más el nombre

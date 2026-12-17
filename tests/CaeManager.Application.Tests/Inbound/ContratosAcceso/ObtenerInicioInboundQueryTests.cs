@@ -7,7 +7,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesP
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using MediatR;
 using Xunit;
@@ -37,31 +36,18 @@ public class ObtenerInicioInboundQueryTests
             _contexto, _consultas, _tenant, new CurrentUserServiceFalso(Guid.NewGuid()), new InvalidadorAlcanceInerte(),
             new DisponibilidadColaInicioInbound(() => validacion)).Handle(new(), default);
 
-    private void Vincular(Guid centro)
-    {
-        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), centro, Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(-1), null, null);
-        contrato.VincularTenantContratista(Guid.NewGuid());
-        _contexto.ListaContratos.Add(contrato);
-    }
-
     [Fact]
-    public async Task Reutiliza_los_cuatro_listados_y_cuenta_una_vez_cada_Centro_y_Empresa()
+    public async Task Reutiliza_los_cuatro_listados_y_cuenta_una_vez_cada_Empresa()
     {
-        Vincular(_centro);
-        Vincular(_centro);
-        var baja = Guid.NewGuid();
-        Vincular(baja);
-        _contexto.CentrosDeBaja.Add(baja);
         var resumen = await Leer();
 
         resumen!.AutorizacionesHoy.Should().Be(2);
         resumen.AsignacionesPorConfirmar.Should().Be(7);
         resumen.DocumentosPorValidar.Should().Be(0);
         resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(1, 2, 2, 1));
-        _consultas.Enviadas.OfType<ObtenerAptosHoyDelCentroQuery>().Single().CentroId.Should().Be(_centro);
+        _consultas.Enviadas.OfType<ContarAutorizacionesHoyQuery>().Should().ContainSingle();
         _consultas.Enviadas.OfType<ObtenerReclamacionRequisitosInboundQuery>().Single().Modo.Should().Be(ModoAvisosVencimientoInbound.Proximos30Dias);
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
-        _consultas.Enviadas.OfType<ObtenerAptosHoyDelCentroQuery>().Single().SoloResumen.Should().BeTrue();
     }
 
     [Theory]
@@ -69,7 +55,6 @@ public class ObtenerInicioInboundQueryTests
     [InlineData(false)]
     public async Task Descarta_los_contadores_si_se_retira_la_cartera_durante_la_lectura(bool retirarCentro)
     {
-        Vincular(_centro);
         var centros = new List<Guid> { _centro };
         var empresas = new List<Guid> { Guid.NewGuid() };
         _consultas.AlContar = () => (retirarCentro ? centros : empresas).Clear();
@@ -78,14 +63,11 @@ public class ObtenerInicioInboundQueryTests
     }
 
     [Fact]
-    public async Task Solo_lectura_omite_las_consultas_restringidas_y_los_Centros_fuera_de_cartera()
+    public async Task Solo_lectura_omite_las_consultas_restringidas()
     {
-        Vincular(_centro);
-        Vincular(Guid.NewGuid());
         var resumen = await Leer(false, cartera: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro]));
         resumen.Should().Be(new InicioInboundDto(DiaDeNegocio.Hoy(), null, null, 2, null));
-        _consultas.Enviadas.Should().OnlyContain(q => q is LineaInboundVigenteQuery || q is ObtenerAptosHoyDelCentroQuery);
-        _consultas.Enviadas.OfType<ObtenerAptosHoyDelCentroQuery>().Single().CentroId.Should().Be(_centro);
+        _consultas.Enviadas.Should().OnlyContain(q => q is LineaInboundVigenteQuery || q is ContarAutorizacionesHoyQuery);
     }
 
     [Theory]
@@ -131,15 +113,11 @@ public class ObtenerInicioInboundQueryTests
                 ObtenerColaValidacionInboundQuery => Array.Empty<DocumentoPendienteInboundDto>(),
                 ObtenerReclamacionRequisitosInboundQuery => Reclamaciones(),
                 ContarAsignacionesPendientesQuery => 7,
-                ObtenerAptosHoyDelCentroQuery => new[] { Persona(EstadoAptitudInbound.Apto),
-                    Persona(EstadoAptitudInbound.EnTolerancia), Persona(EstadoAptitudInbound.NoApto) },
+                ContarAutorizacionesHoyQuery => 2,
                 _ => throw new NotSupportedException()
             };
             return Task.FromResult((TResponse)respuesta);
         }
-
-        private static AptoHoyDto Persona(EstadoAptitudInbound estado) =>
-            new(Guid.NewGuid(), "Ana", null, Guid.NewGuid(), Guid.NewGuid(), null, estado, null, null, null, null);
 
         private static ReclamacionRequisitosInboundDto Reclamaciones()
         {

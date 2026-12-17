@@ -93,6 +93,7 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public IReadOnlyList<CredencialAcceso> Credenciales { get; set; } = [];
     public IReadOnlyList<EvidenciaInbound> Evidencias { get; set; } = [];
     public List<Guid> EvidenciasCotejadasAlGuardar { get; } = [];
+    public List<Guid?> CentrosDelCotejo { get; } = [];
 
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
@@ -103,6 +104,8 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         else
             AnotarLectura();
         AlLeerAsignaciones?.Invoke(tenantTecId);
+        if (cotejarIdentidad)
+            CentrosDelCotejo.Add(centroId);
         TenantsTecConsultados.Add(tenantTecId);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada

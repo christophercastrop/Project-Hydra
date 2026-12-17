@@ -7,7 +7,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidaci
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
@@ -69,17 +68,8 @@ public sealed class ObtenerInicioInboundQueryHandler(
         }
 
         var asignaciones = gestionar ? await mediador.Send(new ContarAsignacionesPendientesQuery(), ct) : null;
-        var centros = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratos, alcance, dia, ct);
-        var autorizaciones = 0;
-        if (centros.Count > 0)
-        {
-            var vigentes = await contratos.CentrosVigentes.Where(c => centros.Contains(c)).Distinct().ToListAsync(ct);
-            foreach (var centro in vigentes)
-            {
-                var filas = await mediador.Send(new ObtenerAptosHoyDelCentroQuery(centro) { SoloResumen = true }, ct);
-                autorizaciones += filas.Count(f => f.Estado is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia);
-            }
-        }
+        if (await mediador.Send(new ContarAutorizacionesHoyQuery(), ct) is not { } autorizaciones)
+            return null;
 
         // La cola usa una lectura entre Tenants con traza propia. No envolver las consultas en
         // una transacción común ni publicar un resumen que mezcle sesiones o días de negocio.
@@ -97,6 +87,6 @@ public sealed class ObtenerInicioInboundQueryHandler(
         return new(dia, disponibilidad.Habilitada ? documentos : null, reclamaciones, autorizaciones, asignaciones);
     }
 
-    private static bool MismaCartera(HashSet<Guid>? inicial, IReadOnlyList<Guid>? actual) =>
+    internal static bool MismaCartera(HashSet<Guid>? inicial, IReadOnlyList<Guid>? actual) =>
         inicial is null ? actual is null : actual is not null && inicial.SetEquals(actual);
 }

@@ -191,7 +191,7 @@ internal sealed class EvaluadorAptitudInbound(
             prevision && dia != hoy ? hoy : null, cancellationToken);
     }
 
-    private static EvaluacionAptitudCentro EvaluarDia(
+    internal static EvaluacionAptitudCentro EvaluarDia(
         IReadOnlyList<ContratoAcceso> actuales, DateOnly hoy, ExigenciasDelCentro exigencias,
         ILookup<Guid, EvidenciaInbound> evidencias, ILookup<Guid, EvidenciaInbound> noAptosDelCentro,
         HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, DateOnly? inicioPrevision, CancellationToken ct)
