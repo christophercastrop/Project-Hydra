@@ -6,6 +6,9 @@ using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using Microsoft.Extensions.DependencyInjection;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -566,6 +569,42 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using var verificacion = Contexto(_lector.Id, _usuarioLector);
         (await verificacion.EvidenciasInbound.AnyAsync()).Should().BeFalse();
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_previa_de_impacto_excluye_un_rechazo_posterior_sin_modificar_la_evidencia()
+    {
+        var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
+        var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            var formacion = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+            plantilla.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            contexto.PlantillasRequisitos.Add(plantilla);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_lector.Id, _usuarioLector);
+        var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        using var servicios = new ServiceCollection()
+            .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
+                new LineaInboundVigenteQueryHandler(lectura, tenant, TimeProvider.System))
+            .BuildServiceProvider();
+        var previa = new ObtenerImpactoRequisitoInboundQueryHandler(
+            lectura, lectura, lectura, lectura, Alcance(), new AutorizacionInboundQuePermite(),
+            new MediatR.Mediator(servicios), TimeProvider.System, new InvalidadorAlcanceInerte(), Usuario(),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), tenant);
+        var consulta = new ObtenerImpactoRequisitoInboundQuery(plantilla.Id, plantilla.Requisitos.Single().Id, plantilla.Version);
+        (await previa.Handle(consulta, CancellationToken.None))!.TotalOriginalesEnContratos.Should().Be(1);
+        lectura.ChangeTracker.Entries().Should().BeEmpty();
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        var vista = await LeerEvidenciaAsync(evidencia);
+        (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoEvidenciaInbound.DatosErroneos,
+            "El nombre no coincide", vista.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await previa.Handle(consulta, CancellationToken.None))!.TotalOriginalesEnContratos.Should().Be(0);
     }
 
     [Fact]

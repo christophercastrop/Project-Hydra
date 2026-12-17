@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -1213,6 +1214,72 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
     }
+
+    [Fact]
+    public async Task La_previa_cuenta_solo_originales_aceptados_del_nivel_incluso_por_equivalencia()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        Dar(null, "Montajes", poliza, Dia);
+        Dar(null, "Montajes", _seguro, Dia);
+        Dar(null, "Montajes", _seguro, Dia)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", _usuario, Ahora.UtcDateTime);
+        Dar(null, "Otra", _seguro, Dia, tenantTecId: Guid.NewGuid());
+        Dar(Guid.NewGuid(), "Pilar", _formacion, Dia);
+
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 2));
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, _seguroDelCentro, null, "Exento", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, Dia, null, Dia));
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+    }
+
+    [Fact]
+    public async Task La_previa_respeta_el_corte_de_reingreso_y_exige_version_y_permisos_de_edicion_y_validacion()
+    {
+        Dar(null, "Montajes", _seguro, Dia);
+        (await Impacto(version: Guid.NewGuid())).Should().BeNull();
+        (await Impacto(puerta: new AutorizacionInboundSoloCon(CapacidadInbound.ValidarInbound))).Should().BeNull();
+        (await Impacto(alcance: new AlcanceDatosServiceFalso(ladoDeGestion: false))).Should().BeNull();
+        (await Impacto(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []))).Should().BeNull();
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 1));
+        AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(-2));
+        var corte = Ahora.UtcDateTime.AddHours(-1);
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+    }
+
+    [Fact]
+    public async Task La_previa_reserva_el_nivel_con_equivalencia_de_salud_y_recomprueba_la_cartera()
+    {
+        var requisito = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        Dar(Guid.NewGuid(), "Pilar", _formacion, Dia);
+        (await Impacto(requisito: requisito.Id)).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 1));
+        EquivalenteMedico();
+        (await Impacto(requisito: requisito.Id)).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+        var visibles = new List<Guid> { _centro.Id };
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: visibles,
+            centroIdsParaGestion: visibles);
+        (await Impacto(alcance: alcance)).Should().NotBeNull();
+        (await Impacto(alcance: alcance, invalidador: new RetirarCartera(visibles))).Should().BeNull();
+    }
+
+    private sealed class RetirarCartera(List<Guid> visibles) : IInvalidadorAlcance
+    {
+        public void Invalidar() => visibles.Clear();
+    }
+
+    private Task<ImpactoRequisitoInboundDto?> Impacto(
+        Guid? version = null, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
+        Guid? requisito = null, IInvalidadorAlcance? invalidador = null) =>
+        new ObtenerImpactoRequisitoInboundQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
+            alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite(),
+            new MediatorFalso { Respuesta = true }, new RelojFijo(Ahora),
+            invalidador ?? new InvalidadorAlcanceInerte(), new CurrentUserServiceFalso(_usuario),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuario)), new Configuracion.TenantActualFijo(Guid.NewGuid()))
+            .Handle(new(_plantilla.Id, requisito ?? _seguroDelCentro.Id, version ?? _plantilla.Version), CancellationToken.None);
 
     private Task<ReclamacionRequisitosInboundDto> Consultar(IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
         Pedir(Dia, puerta, alcance);

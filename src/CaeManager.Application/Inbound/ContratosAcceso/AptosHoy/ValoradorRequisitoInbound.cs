@@ -82,6 +82,14 @@ internal sealed class ExigenciasDelCentro(
     // También se protege un tipo ausente del catálogo, tanto si acredita como si solo bloquea.
     private bool RevelaSalud(Guid id) => Tipo(id)?.RevelaSalud != false;
 
+    internal bool ReservadoEnPrevia(NivelExigido nivel, IEnumerable<EvidenciaInbound> evidencias)
+    {
+        var bloqueo = nivel.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(nivel.Requisito.Id);
+        return nivel.TiposQueLoCubren.Any(RevelaSalud) || bloqueo?.Any(RevelaSalud) == true
+            || evidencias.Any(e => e.SoloConclusionAptitud
+                && (nivel.TiposQueLoCubren.Contains(e.TipoDocumentoId) || bloqueo?.Contains(e.TipoDocumentoId) == true));
+    }
+
     /// <summary>
     /// Lo que se exige a un sujeto de un contrato: un requisito por tipo de documento, con un nivel por capa que lo pide (con el
     /// país de la Empresa contratista y los ajustes de ese contrato, B-15b), y también los que un «No aplica» vigente deja sin

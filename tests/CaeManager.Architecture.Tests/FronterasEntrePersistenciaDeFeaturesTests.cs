@@ -1045,6 +1045,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerPrevisionRenovacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         // Selector de reclamación (IN-52a): la misma valoración de requisitos que el informe, y la razón social de cada Empresa
         // contratista local, solo para agrupar.
+        // La previa resuelve las capas vigentes y descarta tipos reservados antes de contar originales.
+        ("ContratosAcceso.ObtenerImpactoRequisitoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerImpactoRequisitoInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IEmpresasQueryContext"),
