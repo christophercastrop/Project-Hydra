@@ -38,7 +38,7 @@ public sealed class GestionarRiesgoContratoCommandHandler(IContratoAccesoReposit
     ITransaccionDeComando transaccion, IUnitOfWork unidad, IBandejaSalidaEventos bandeja, TimeProvider reloj)
     : IRequestHandler<GestionarRiesgoContratoCommand, Result<Guid>>
 {
-    private static Error Invalido => Error.Crear("RiesgoContrato.Invalido", "Revisa la selección de riesgos y la versión del contrato.");
+    internal static Error Invalido => Error.Crear("RiesgoContrato.Invalido", "Revisa la selección de riesgos y la versión del contrato.");
     private static Error Duplicado => Error.Crear("RiesgoContrato.Duplicado", "Ese riesgo ya figura en el contrato.");
 
     public async Task<Result<Guid>> Handle(GestionarRiesgoContratoCommand request, CancellationToken cancellationToken)
@@ -96,31 +96,22 @@ public sealed class GestionarRiesgoContratoCommandHandler(IContratoAccesoReposit
             }
             else
             {
-                Guid catalogoId;
+                CaeManager.Domain.Inbound.CatalogoBase.RiesgoCatalogo? tipo;
                 string? descripcion = null;
                 if (request.Cambio is CambioRiesgoContrato.Proponer alta)
                 {
-                    catalogoId = alta.RiesgoCatalogoId;
+                    tipo = await catalogo.CatalogoRiesgos.AsNoTracking().SingleOrDefaultAsync(r => r.Id == alta.RiesgoCatalogoId && r.Activo, ct);
                     descripcion = alta.DescripcionOtro;
                 }
                 else if (request.Cambio is CambioRiesgoContrato.Reutilizar copia)
                 {
-                    // Nunca copiar el texto libre, la decisión ni el autor desde la ficha anterior.
-                    var origen = await consultas.ContratosAcceso.AsNoTracking().Where(c => c.Id == copia.ContratoOrigenId
-                        && c.TenantId == propietario && !c.EstaEliminado && c.Id != contrato.Id
-                        && c.CentroId == contrato.CentroId && c.ClienteEmpresarialId == contrato.ClienteEmpresarialId
-                        && c.Version == copia.VersionContratoOrigen).SingleOrDefaultAsync(ct);
-                    if (origen?.EstadoEfectivo != EstadoContratoAcceso.Finalizado)
-                        return Result.Fallo(Invalido);
-                    catalogoId = await consultas.RiesgosContrato.AsNoTracking().Where(r => r.TenantId == propietario
-                        && r.ContratoAccesoId == origen.Id && r.Validado && !r.Descartado && r.DescripcionOtro == null
-                        && r.Id == copia.RiesgoContratoId && r.Version == copia.VersionRiesgo)
-                        .Select(r => r.RiesgoId).SingleOrDefaultAsync(ct);
+                    var seleccion = new SeleccionRiesgosContrato(copia.ContratoOrigenId, copia.VersionContratoOrigen,
+                        [new(copia.RiesgoContratoId, copia.VersionRiesgo)]);
+                    tipo = (await seleccion.ResolverAsync(contrato, propietario, consultas, catalogo, ct))?.Single();
                 }
                 else
                     return Result.Fallo(Invalido);
-                var tipo = await catalogo.CatalogoRiesgos.AsNoTracking().SingleOrDefaultAsync(r => r.Id == catalogoId && r.Activo, ct);
-                if (tipo is null || request.Cambio is CambioRiesgoContrato.Reutilizar && tipo.EsOtro)
+                if (tipo is null)
                     return Result.Fallo(Invalido);
                 try
                 {
@@ -154,8 +145,7 @@ public sealed class GestionarRiesgoContratoCommandHandler(IContratoAccesoReposit
             {
                 await unidad.SaveChangesAsync(ct);
             }
-            catch (DbUpdateException ex) when (ex.InnerException is System.Data.Common.DbException { SqlState: "23514" } error
-                && error.Data["ConstraintName"] is "CK_RiesgosContrato_CatalogoVigente")
+            catch (DbUpdateException ex) when (SeleccionRiesgosContrato.CatalogoRetirado(ex))
             {
                 return Result.Fallo(Invalido);
             }

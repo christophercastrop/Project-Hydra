@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -15,6 +16,8 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.IntegrationTests.Operaciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -262,6 +265,94 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             auditoria.Should().ContainSingle(r => r.EntidadId == contrato.Id && r.Accion == "Creado");
             auditoria.Should().ContainSingle(r => r.EntidadId == participacion.Id && r.Accion == "Creado");
         }
+    }
+
+    [Theory]
+    [InlineData("RiesgoContrato.Invalido")]
+    [InlineData("ActividadContrato.ActividadNoEncontrada")]
+    [InlineData("ContratoAcceso.CentroNoEncontrado")]
+    [InlineData(null)]
+    public async Task El_alta_desde_un_contrato_finalizado_copia_todos_los_riesgos_como_propuestas_o_ninguno(string? error)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var empresa = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
+        var anterior = Empresa.CrearComoContraparte("Empresa anterior", "B10380194");
+        var nueva = Empresa.CrearComoContraparte("Empresa nueva", "B10380202");
+        var centro = new Centro(empresa.Id, empresa.Id, "Nave norte");
+        var actividad = new ActividadCatalogo("montaje-prueba", "Montaje");
+        var origen = ContratoAcceso.Crear(empresa.Id, centro.Id, anterior.Id, hoy.AddDays(-10), hoy, null);
+        var tipos = new[] { RiesgoCatalogo.Nuevo("rx1", "Uno"), RiesgoCatalogo.Nuevo("rx2", "Dos") };
+        var riesgos = tipos.Select(t => RiesgoContrato.Proponer(origen.Id, t, _administrador, null)).ToArray();
+        await using (var db = ContextoDeSiembra(_tce.Id))
+        {
+            db.Empresas.AddRange(empresa, anterior, nueva);
+            db.Centros.Add(centro);
+            db.CatalogoActividades.Add(actividad);
+            db.CatalogoRiesgos.AddRange(tipos);
+            db.ContratosAcceso.Add(origen);
+            await db.SaveChangesAsync();
+            db.RiesgosContrato.AddRange(riesgos);
+            await db.SaveChangesAsync();
+            foreach (var riesgo in riesgos)
+                riesgo.Validar(_administrador, DateTime.UtcNow);
+            origen.Finalizar(hoy, hoy);
+            await db.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
+        var alta = new CrearContratoAccesoCommand(empresa.Id, centro.Id, nueva.Id, hoy.AddDays(1), null, null,
+            ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com")
+        {
+            ActividadIds = [actividad.Id],
+            RiesgosDeOrigen = new(origen.Id, origen.Version,
+                [new(riesgos[0].Id, riesgos[0].Version), new(riesgos[1].Id, error == "RiesgoContrato.Invalido" ? riesgos[0].Version : riesgos[1].Version)])
+        };
+        await using var corte = error is not null ? null : new CorteDeRespuestaDelCommit(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        Result<Guid> resultado;
+        if (error is "ActividadContrato.ActividadNoEncontrada" or "ContratoAcceso.CentroNoEncontrado")
+        {
+            await using var db = ContextoDeSiembra(_tce.Id);
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await new ContratoAccesoRepository(db).BloquearVigenciaDelCentroAsync(centro.Id, default);
+            var pid = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+            var creando = EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], alta);
+            try
+            {
+                await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, creando, "el alta debe esperar al Centro");
+                if (error == "ActividadContrato.ActividadNoEncontrada")
+                    (await db.CatalogoActividades.SingleAsync(a => a.Id == actividad.Id)).Retirar();
+                else
+                    (await db.Empresas.SingleAsync(e => e.Id == nueva.Id)).MarcarComoEliminado(_administrador);
+                await db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            finally
+            {
+                if (db.Database.CurrentTransaction is not null)
+                    await tx.RollbackAsync();
+                resultado = await creando;
+            }
+        }
+        else
+            resultado = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], alta, corte: corte);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        if (error is not null)
+        {
+            resultado.Error.Codigo.Should().Be(error);
+            (await lectura.ContratosAcceso.CountAsync()).Should().Be(1);
+            (await lectura.ParticipacionesContratoAcceso.CountAsync()).Should().Be(1);
+            (await lectura.RiesgosContrato.CountAsync()).Should().Be(2);
+            (await lectura.ActividadesContrato.AnyAsync()).Should().BeFalse();
+            return;
+        }
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        corte!.RespuestaDescartada.Should().BeTrue();
+        (await lectura.ContratosAcceso.CountAsync()).Should().Be(2);
+        (await lectura.ParticipacionesContratoAcceso.SingleAsync(p => p.ContratoAccesoId == resultado.Valor))
+            .EmpresaContratistaId.Should().Be(nueva.Id);
+        (await lectura.ActividadesContrato.SingleAsync()).ContratoAccesoId.Should().Be(resultado.Valor);
+        var copiados = await lectura.RiesgosContrato.Where(r => r.ContratoAccesoId == resultado.Valor).ToListAsync();
+        copiados.Select(r => r.RiesgoId).Should().BeEquivalentTo(tipos.Select(t => t.Id));
+        copiados.Should().OnlyContain(r => !r.Validado && !r.Descartado && r.DescripcionOtro == null);
     }
 
     private Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles) =>

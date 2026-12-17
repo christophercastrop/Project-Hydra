@@ -31,6 +31,12 @@ using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
+internal sealed class SinRiesgosDeOrigen : Application.Inbound.ContratosAcceso.Riesgos.IRiesgosContrato
+{
+    public void Agregar(RiesgoContrato riesgo) => throw new NotSupportedException();
+    public Task<RiesgoContrato?> ReleerAsync(Guid contratoId, Guid id, CancellationToken ct) => throw new NotSupportedException();
+}
+
 /// <summary>
 /// Autoridad del contrato de acceso: la del Cliente empresarial titular del Centro, como en Proyecto
 /// (ver ProyectoAutorizacionEscrituraTests). Cada escritura fuera de alcance falla con «no encontrado» y no guarda
@@ -116,7 +122,8 @@ public class ContratoAccesoAutorizacionTests
     private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance, TransaccionDeComandoFalsa? transaccion = null) =>
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
             new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
-            transaccion ?? new TransaccionDeComandoFalsa(), _catalogoAlta, _actividadesAlta, AntesDelInicio);
+            transaccion ?? new TransaccionDeComandoFalsa(), _catalogoAlta, _actividadesAlta, AntesDelInicio,
+            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance));
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {

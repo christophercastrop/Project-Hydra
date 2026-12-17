@@ -6,6 +6,8 @@ using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -31,6 +33,7 @@ public record CrearContratoAccesoCommand(
     : ICommand<Guid>, IComandoInbound
 {
     public IReadOnlyList<Guid> ActividadIds { get; init; } = [];
+    public SeleccionRiesgosContrato? RiesgosDeOrigen { get; init; }
 
     internal static bool SeleccionValida(IReadOnlyList<Guid>? ids) =>
         ids is { Count: <= ObtenerQueSeLePediraInboundQuery.MaximoDeActividadesORiesgos }
@@ -135,7 +138,8 @@ public class CrearContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
     ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion,
-    ICatalogoBaseQueryContext catalogo, IActividadContratoRepository actividades, TimeProvider reloj)
+    ICatalogoBaseQueryContext catalogo, IActividadContratoRepository actividades, TimeProvider reloj,
+    IRiesgosContrato riesgos, IActorAuditoria auditoria, IInvalidadorAlcance invalidador)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
     public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
@@ -207,6 +211,20 @@ public class CrearContratoAccesoCommandHandler(
         if (tenantActual.TenantId is not { } tenantId || request.EmpresaContratistaId == request.ClienteEmpresarialId)
             return Result.Fallo<Guid>(noEncontrado);
 
+        // Esperar antes de resolver B-06 y las Actividades. La Participación nueva no puede
+        // servir de prueba de que la Empresa contratista ya era elegible.
+        var actorDeCopia = Guid.Empty;
+        if (request.RiesgosDeOrigen is not null)
+        {
+            if (indiceEnGrupo is not null || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } actor
+                || actor == Guid.Empty || !await PermitidoAsync(actor))
+                return Result.Fallo<Guid>(noEncontrado);
+            actorDeCopia = actor;
+            await repositorio.BloquearVigenciaDelCentroAsync(request.CentroId, cancellationToken);
+            if (!await PermitidoAsync(actor))
+                return Result.Fallo<Guid>(noEncontrado);
+        }
+
         var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
             alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
         var contratistaElegible = await AlcanceEmpresasContratistas
@@ -265,9 +283,53 @@ public class CrearContratoAccesoCommandHandler(
             foreach (var alta in altas)
                 actividades.Agregar(alta);
         }
-        repositorio.Agregar(contrato);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (request.RiesgosDeOrigen is { } seleccionRiesgos)
+        {
+            var invalido = GestionarRiesgoContratoCommandHandler.Invalido;
+            var tipos = await seleccionRiesgos.ResolverAsync(contrato, tenantId, contratosContext, catalogo, cancellationToken);
+            if (tipos is null)
+                return Result.Fallo<Guid>(invalido);
+            var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
+            try
+            {
+                contrato.ExigirAjustable(hoy < contrato.FechaInicio ? contrato.FechaInicio : hoy, null);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Result.Fallo<Guid>(invalido);
+            }
+            foreach (var tipo in tipos)
+                riesgos.Agregar(RiesgoContrato.Proponer(contrato.Id, tipo, actorDeCopia, null));
+            repositorio.Agregar(contrato);
+            try
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (SeleccionRiesgosContrato.CatalogoRetirado(ex))
+            {
+                return Result.Fallo<Guid>(invalido);
+            }
+            if (DiaDeNegocio.De(reloj.GetUtcNow()) != hoy || !await PermitidoAsync(actorDeCopia))
+                return Result.Fallo<Guid>(invalido);
+        }
+        else
+        {
+            repositorio.Agregar(contrato);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return Result.Exito(contrato.Id);
+
+        async Task<bool> PermitidoAsync(Guid usuario)
+        {
+            invalidador.Invalidar();
+            return tenantActual.TenantId == tenantId && await currentUserService.ObtenerUsuarioActualIdAsync() == usuario
+                && !await GuardaD12.HayImpersonacionAsync(auditoria)
+                && await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken)
+                && await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+                && await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken)
+                && await ContratoAccesoAutorizacion.GestionableAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken)
+                && await contratosContext.CentrosVigentes.AnyAsync(c => c == request.CentroId, cancellationToken);
+        }
     }
 }
