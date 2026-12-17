@@ -16,7 +16,11 @@ public interface IRegistroSombraInbound
     Task GuardarAsync(ObservacionSombraInbound propuesta, string referenciaAutorizada, CancellationToken ct);
 }
 
-public sealed record TenantsSombraInbound(IReadOnlySet<Guid> Habilitados);
+public sealed class TenantsSombraInbound(Func<IReadOnlySet<Guid>> leer)
+{
+    public TenantsSombraInbound(IReadOnlySet<Guid> habilitados) : this(() => habilitados) { }
+    public IReadOnlySet<Guid> Habilitados => leer();
+}
 
 /// <summary>Solo para la apertura de validación individual y antes de devolver el PDF al Gestor CAE.</summary>
 public sealed class CapturaSombraInbound(
@@ -105,7 +109,7 @@ public sealed class CapturaSombraInbound(
                     contrato.CentroId, [contrato], hoy, false, dentro);
                 var propuesta = CotejoOficialSombraInbound.Preparar(contrato.TenantId, contratoId, archivo.TenantPropietarioId,
                     listado, archivo, bloqueo, contenido, catalogo, exigencias, contrato.PaisEmpresaContratista, lectura, ahora);
-                if (propuesta is not null)
+                if (propuesta is not null && tenants.Habilitados.Contains(contrato.TenantId))
                     await registro.GuardarAsync(propuesta, referencia, dentro);
                 return Result.Exito();
             }, ct);

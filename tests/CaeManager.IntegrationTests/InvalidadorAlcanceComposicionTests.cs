@@ -70,6 +70,19 @@ public class InvalidadorAlcanceComposicionTests
             servicios.GetRequiredService<TenantsSombraInbound>().Habilitados.Should().Equal(id);
     }
 
+    [Theory]
+    [InlineData("Inbound:Validacion:Habilitado", "false")]
+    [InlineData("Inbound:Validacion:TenantsSombra:0", "")]
+    public void La_retirada_interrumpe_la_captura_en_el_mismo_circuito(string clave, string valor)
+    {
+        var id = Guid.NewGuid();
+        using var proveedor = ProveedorConLaComposicionReal("true", id.ToString());
+        var tenants = proveedor.GetRequiredService<TenantsSombraInbound>();
+        tenants.Habilitados.Should().Contain(id);
+        proveedor.GetRequiredService<IConfiguration>()[clave] = valor;
+        tenants.Habilitados.Should().BeEmpty();
+    }
+
     private static ServiceProvider ProveedorConLaComposicionReal(string? validacion = null, string? tenant = null)
     {
         var builder = WebApplication.CreateBuilder();

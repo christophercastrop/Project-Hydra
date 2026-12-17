@@ -829,15 +829,16 @@ public static class InfrastructureServiceCollectionExtensions
         // Encargo pleno (2026-10-15): si el Tenant propietario tiene Administrador propio que pueda actuar.
         services.AddScoped<CaeManager.Application.Tenants.ITenantConAdministradorPropio, TenantConAdministradorPropioEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorDocumentosInbound, LectorDocumentosInboundEnBase>();
-        var tenantsSombra = configuration.GetSection("Inbound:Validacion:TenantsSombra").GetChildren()
+        HashSet<Guid> LeerTenantsSombra() => configuration.GetSection("Inbound:Validacion:TenantsSombra").GetChildren()
             .Select(c => Guid.TryParse(c.Value, out var id) ? id : Guid.Empty)
             .Where(id => id != Guid.Empty).ToHashSet();
         var colaInicio = new CaeManager.Application.Inbound.ContratosAcceso.Informes.DisponibilidadColaInicioInbound(
             () => configuration[CaeManager.Application.Inbound.ContratosAcceso.Informes.DisponibilidadColaInicioInbound.Clave]);
         services.AddSingleton(colaInicio);
-        if (tenantsSombra.Count > 0 && colaInicio.Habilitada)
+        if (colaInicio.Habilitada && LeerTenantsSombra().Count > 0)
         {
-            services.AddSingleton(new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TenantsSombraInbound(tenantsSombra));
+            services.AddSingleton(new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TenantsSombraInbound(
+                () => colaInicio.Habilitada ? LeerTenantsSombra() : new HashSet<Guid>()));
             services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IRegistroSombraInbound, RegistroSombraInbound>();
             services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IInformeSombraInbound, InformeSombraInbound>();
             services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.CapturaSombraInbound>();
