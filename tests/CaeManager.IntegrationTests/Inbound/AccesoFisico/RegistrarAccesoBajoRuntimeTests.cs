@@ -323,6 +323,11 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
             new AlcanceDatosServiceFalso(), new AutorizacionInbound(usuario), new Mediator(servicios),
             new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tceX.Id }, usuario);
         var consulta = new ObtenerConciliacionAccesoQuery(_asignado.CentroId);
+        var concurrencia = new ObtenerConcurrenciaCentroQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInbound(usuario), new Mediator(servicios), new InvalidadorAlcanceInerte(),
+            new TenantActualAmbiental { TenantId = _tceX.Id }, usuario, TimeProvider.System);
+        var simular = new ObtenerConcurrenciaCentroQuery(_asignado.CentroId, []);
+        (await concurrencia.Handle(simular, default))!.Presencias.Single().Presentes.Should().Be(1);
         var primera = (await handler.Handle(consulta, default))!;
         primera.Presentes.Should().Be(1);
         var fila = primera.Incidencias.Should().ContainSingle().Subject;
@@ -339,6 +344,7 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         await using (var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
             (await Salida(puesto, _asignado.CentroId, Guid.NewGuid())).EsExitoso.Should().BeTrue();
         (await handler.Handle(consulta, default))!.Presentes.Should().Be(0);
+        (await concurrencia.Handle(simular, default))!.Presencias.Should().BeEmpty();
         (await contexto.RegistrosAcceso.CountAsync()).Should().Be(2);
     }
 

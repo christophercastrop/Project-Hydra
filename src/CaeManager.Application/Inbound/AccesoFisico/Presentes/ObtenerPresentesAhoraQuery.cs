@@ -48,9 +48,12 @@ public sealed record PresentesAhoraDto(
 /// </summary>
 internal static class PresentesAhora
 {
-    internal static IQueryable<RegistroAcceso> EntradasAbiertas(IBitacoraAccesoQueryContext bitacora, Guid centroId)
+    internal static IQueryable<RegistroAcceso> EntradasAbiertas(IBitacoraAccesoQueryContext bitacora, Guid centroId,
+        DateTime? hastaUtc = null)
     {
         var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
+        if (hastaUtc is { } corte)
+            registros = registros.Where(r => r.OcurridoEnUtc <= corte);
         var ordenados = registros.MasRecientesPrimero();
         return registros.Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
             .Where(e => e.Id == ordenados

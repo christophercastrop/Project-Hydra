@@ -965,6 +965,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaInboundQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
+        ("AccesoFisico.ObtenerConcurrenciaCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
