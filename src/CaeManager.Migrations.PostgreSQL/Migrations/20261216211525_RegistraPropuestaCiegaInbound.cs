@@ -10,6 +10,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(PropietarioFuncionesInbound.Comprobar);
             migrationBuilder.Sql("""
                 CREATE FUNCTION public.app_inbound_registrar_sombra(
                     p_contrato uuid, p_documento uuid, p_archivo text, p_origen uuid, p_tipo uuid, p_huella text,
