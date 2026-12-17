@@ -90,6 +90,9 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Empresas.OficioEmpresa",
         "CaeManager.Domain.Empresas.PlataformaCaeClienteEmpresarial",
         "CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound",
+        // B-23 solo afecta a la cobertura de Inbound, calculada por el valorador de requisitos.
+        // No modifica el estado materializado de documentos del Núcleo.
+        "CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound",
         // B-22: veredicto previo a la copia. Apunta al tipo de documento elegido por el Gestor CAE; no tiene efectos en su
         // ventana de Deshacer, y al materializarse deja una EvidenciaInbound, que es lo que lee la aptitud. El cálculo no lo lee.
         "CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound",

@@ -1,5 +1,4 @@
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.Requisitos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -63,13 +62,8 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
 
             // Una edición con historial lleva la versión que acaba de renovar el agregado.
             // Sellar esa misma edición con el token definitivo sin alterar el original que protege el UPDATE.
-            if (entrada.Entity is PlantillaRequisitos plantilla && !Equals(antes, version.OriginalValue))
-            {
-                foreach (var requisito in plantilla.Requisitos.Where(r => r.VersionSoloAltasPosteriores == (Guid?)antes))
-                    context.Entry(requisito).Property(r => r.VersionSoloAltasPosteriores).CurrentValue = nueva;
-                foreach (var requisito in plantilla.Requisitos.Where(r => r.VersionTambienExistentes == (Guid?)antes))
-                    context.Entry(requisito).Property(r => r.VersionTambienExistentes).CurrentValue = nueva;
-            }
+            if (entrada.Entity is IPropagaVersionDeEdicion raiz && antes is Guid provisional && !Equals(antes, version.OriginalValue))
+                raiz.SincronizarVersionDeEdicion(provisional);
         }
     }
 }
