@@ -88,7 +88,9 @@ internal static class BloqueoContratosAcceso
 {
     /// <summary>
     /// El carné (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>): FOR SHARE del contrato de la instantánea y de
-    /// todos los del Tenant TCE en los que el Trabajador tiene una evidencia en cualquier estado (A-3): confirmar una
+    /// todos los vinculados al Tenant TEC, además de aquellos con evidencia del Trabajador (A-3). La lectura
+    /// de Asignaciones confirmadas filtra por vigencia y no permite descubrir antes del bloqueo cuáles
+    /// recuperarán la vigencia tras una renovación. Confirmar una
     /// asignación en cualquiera de ellos toma FOR NO KEY UPDATE del contrato y espera al COMMIT. Después, FOR SHARE de los
     /// Centros de esos contratos, que espera a la baja lógica (un UPDATE) y la hace esperar (A-4). Siempre en ese orden,
     /// contratos y luego Centros, y por Id. Residuo declarado: un contrato puede empezar a sostener la credencial durante la
@@ -103,6 +105,7 @@ internal static class BloqueoContratosAcceso
             $"""
             SELECT 1 FROM "ContratosAcceso" c
              WHERE c."Id" = {contratoId}
+                OR c."TenantContratistaId" = {tenantOrigenId}
                 OR c."Id" IN (SELECT e."ContratoAccesoId" FROM "EvidenciasInbound" e
                                WHERE e."TenantOrigenId" = {tenantOrigenId} AND e."TrabajadorOrigenId" = {trabajadorId})
              ORDER BY c."Id"
@@ -113,6 +116,7 @@ internal static class BloqueoContratosAcceso
             SELECT 1 FROM "Centros" ce
              WHERE ce."Id" IN (SELECT c."CentroId" FROM "ContratosAcceso" c
                                 WHERE c."Id" = {contratoId}
+                                   OR c."TenantContratistaId" = {tenantOrigenId}
                                    OR c."Id" IN (SELECT e."ContratoAccesoId" FROM "EvidenciasInbound" e
                                                   WHERE e."TenantOrigenId" = {tenantOrigenId} AND e."TrabajadorOrigenId" = {trabajadorId}))
              ORDER BY ce."Id"

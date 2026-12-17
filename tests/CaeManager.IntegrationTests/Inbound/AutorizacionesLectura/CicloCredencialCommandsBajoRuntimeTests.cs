@@ -5,6 +5,7 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Autorizacion;
@@ -23,14 +24,27 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public partial class LecturaInboundBajoRuntimeTests
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Revision_por_fin_relee_la_vigencia_tras_esperar_a_la_renovacion(bool confirmarRenovacion)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Revision_por_fin_relee_la_vigencia_tras_esperar_a_la_renovacion(bool confirmarRenovacion, bool otroSinEvidencia)
     {
         using var peticion = AmbitoPeticionInbound.Abrir();
         var inicial = await EmitirParaAnaAsync();
         await using var gestion = Contexto(_lector.Id);
         var contrato = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _vigente.Id);
+        var renovable = contrato;
+        if (otroSinEvidencia)
+        {
+            renovable = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _sinAutorizacion.Id);
+            await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _lector.Id, renovable.Id, renovable.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+            await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
+            renovable.Actualizar(_hoy.AddDays(-1), CambioNotasContrato.Conservar, _usuarioLector, DateTime.UtcNow);
+        }
         contrato.Actualizar(_hoy.AddDays(-1), CambioNotasContrato.Conservar, _usuarioLector, DateTime.UtcNow);
         await gestion.SaveChangesAsync();
 
@@ -41,7 +55,7 @@ public partial class LecturaInboundBajoRuntimeTests
         panel!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).RevisarRevocacionPorFin.Should().BeTrue();
 
         await using var tx = await gestion.Database.BeginTransactionAsync();
-        contrato.Renovar(_hoy.AddDays(20), _usuarioLector, DateTime.UtcNow);
+        renovable.Renovar(_hoy.AddDays(20), _usuarioLector, DateTime.UtcNow);
         await gestion.SaveChangesAsync();
         var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
         using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
