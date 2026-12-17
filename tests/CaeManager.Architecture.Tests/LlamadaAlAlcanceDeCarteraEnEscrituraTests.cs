@@ -244,6 +244,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // B-29: publicar la Información del Centro y una versión nueva comprueban el Centro con CentroParaGestionVisibleAsync.
         "FormulariosCentro.PublicarFormularioCentroCommandHandler",
         "FormulariosCentro.RetirarFormularioCentroCommandHandler",
+        "InformacionCentro.ConfigurarCuestionarioInduccionCommandHandler",
         "InformacionCentro.PublicarInformacionCentroCommandHandler",
         "InformacionCentro.PublicarVersionInformacionCentroCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",

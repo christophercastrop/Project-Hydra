@@ -905,6 +905,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.IngresosTec.ILectorIngresosTec, LectorIngresosTecEnBase>();
         // B-29: Información del Centro. El Tenant TCE la escribe y la lee en su propio Tenant; el Tenant TEC la lista, la
         // descarga y la acusa por las funciones definer app_inbound_tec_*informacion_centro.
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ICuestionariosInduccionCentro, CuestionariosInduccionCentro>();
         services.AddScoped<CaeManager.Domain.Inbound.InformacionCentro.IDocumentoInformacionCentroRepository, DocumentoInformacionCentroRepository>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IInspectorDevolucionCentro,
             CaeManager.Infrastructure.Inbound.FormulariosCentro.InspectorDevolucionCentro>();

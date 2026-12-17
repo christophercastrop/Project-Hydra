@@ -90,6 +90,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // descarga (ParticipanteTec, y además Administrador).
         ["FormulariosCentro.PublicarFormularioCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["FormulariosCentro.RetirarFormularioCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["InformacionCentro.ConfigurarCuestionarioInduccionCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["InformacionCentro.ObtenerCuestionarioInduccionQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.PublicarInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.PublicarVersionInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.ObtenerInformacionCentroQueryHandler"] = CapacidadInbound.LeerInbound,
@@ -224,6 +226,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         "AccesoFisico.Comprobar.ComprobadorCredencialEnCentro",
         // La apertura individual vuelve a comprobar ambas capacidades al bloquear el Documento original.
         "ContratosAcceso.EvidenciasInbound.CapturaSombraInbound",
+        // Los dos handlers de edición de la inducción revalidan la cartera y las capacidades del Tenant TCE.
+        "InformacionCentro.AccesoInduccion",
     ];
 
     private static IEnumerable<Type> ClasesConPuerta() =>

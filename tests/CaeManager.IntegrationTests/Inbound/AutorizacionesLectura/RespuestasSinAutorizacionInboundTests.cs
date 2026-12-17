@@ -713,6 +713,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new PublicarInformacionCentroCommand(id, "Normas", TipoInformacionCentro.InformacionRiesgos,
                 ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));
         yield return new(_informacion.Id, InformacionCentroErrores.DocumentoNoEncontrado,
+            id => new ConfigurarCuestionarioInduccionCommand(id, _informacion.VersionVigente.Id, null, 80,
+                [new PreguntaInduccion("Pregunta", ["Uno", "Dos"], 0)]));
+        yield return new(_informacion.Id, InformacionCentroErrores.DocumentoNoEncontrado,
             id => new PublicarVersionInformacionCentroCommand(id, Pdf, "normas.pdf", "Revisión",
                 _informacion.Version, _reservaGuardado));
         yield return new(_porteroTce, ControlAccesoErrores.UsuarioNoValido,

@@ -96,6 +96,7 @@ ConcederAdministradorPorPlataformaCommand	no-aplica
 ConcederCapacidadTenantCommand	no-aplica
 ConcederPrivilegioCommand	no-aplica
 ConectarBuzonMicrosoft365Command	no-aplica
+ConfigurarCuestionarioInduccionCommand	no-aplica
 ConfigurarMatrizConcurrenciaCentroCommand	no-aplica
 ConfirmarClasificacionRuidoMensajeCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ConfirmarDocumentoPropuestoPorIaCommand	no-aplica
