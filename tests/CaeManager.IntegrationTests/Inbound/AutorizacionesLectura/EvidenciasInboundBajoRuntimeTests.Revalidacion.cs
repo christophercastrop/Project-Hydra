@@ -27,6 +27,47 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class EvidenciasInboundBajoRuntimeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revalidacion_revocada_mientras_espera_el_bloqueo_no_persiste_el_cambio(bool deshacer)
+    {
+        var s = await AbrirRevalidacionAsync();
+        var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
+        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar);
+        await using var primero = Contexto(_lector.Id, _usuarioLector);
+        await using var tx = await primero.Database.BeginTransactionAsync();
+        if (deshacer)
+        {
+            var decision = (await Ejecutar(validar)).Valor;
+            validar = validar with { Accion = AccionRevalidacionInbound.Deshacer, DecisionId = decision };
+            await primero.Database.ExecuteSqlInterpolatedAsync(
+                $"""SELECT "Id" FROM public."DecisionesRevalidacionInbound" WHERE "Id" = {decision} FOR UPDATE""");
+        }
+        else
+            (await new RevalidacionInboundRepository(primero).BloquearAjustesAsync(s.ContratoAccesoId, default)).Should().BeTrue();
+        var cartera = new CarteraMemoizada(_cliente);
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var servicio = new DecidirRevalidacionInboundCommandHandler(new AutorizacionInboundQuePermite(), db, cartera,
+            Usuario(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)),
+            new RevalidacionInboundRepository(db), db, db, db, new LectorDocumentosInboundEnBase(db),
+            new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
+                new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
+            SerializarFechas(db), db, db, TimeProvider.System, new TransaccionDeComando(db));
+        var pendiente = servicio.Handle(validar, default);
+        var espera = await EsperaAlBloqueanteAsync(Pid(primero), pendiente);
+        cartera.Revocar();
+        await tx.CommitAsync();
+        var resultado = await pendiente;
+        espera.Should().BeTrue();
+        resultado.EsFallido.Should().BeTrue();
+        if (deshacer)
+            (await primero.Set<DecisionRevalidacionInbound>().AsNoTracking().SingleAsync(d => d.Id == validar.DecisionId))
+                .Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        else
+            (await EnColaAsync(s))!.Revalidaciones.Should().ContainSingle();
+    }
+
     private async Task<DocumentoPendienteInboundDto?> EnColaAsync(RevalidacionRequisitoInbound solicitud)
     {
         await using var db = Contexto(_lector.Id, _usuarioLector);
@@ -102,7 +143,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             new RevalidacionInboundRepository(db), db, db, db, new LectorDocumentosInboundEnBase(db),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
-            SerializarFechas(db), db, db, TimeProvider.System);
+            SerializarFechas(db), db, db, TimeProvider.System, new TransaccionDeComando(db));
         return await servicio.Handle(orden, default);
     }
 

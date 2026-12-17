@@ -29,7 +29,8 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
     ITiposDocumentoQueryContext tipos, IEvidenciasInboundQueryContext evidencias,
     ILectorDocumentosInbound lector, IAlmacenOriginalesInbound almacen,
     ISerializacionFechasDocumentoOriginal serializacion, IUnitOfWork unidad,
-    IDescarteCambiosPendientes descarte, TimeProvider reloj)
+    IDescarteCambiosPendientes descarte, TimeProvider reloj, ITransaccionDeComando transaccion,
+    IInvalidadorAlcance? invalidador = null)
     : IRequestHandler<DecidirRevalidacionInboundCommand, Result<Guid>>
 {
     private static Result<Guid> Oculto() => Result.Fallo<Guid>(VeredictoInboundErrores.NoEncontrado);
@@ -73,9 +74,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                 var ahora = reloj.GetUtcNow().UtcDateTime;
                 if (anterior!.Estado != EstadoVeredictoInbound.EnVentana || ahora < anterior.RegistradoEnUtc || ahora > anterior.EfectivoDesdeUtc)
                     return Result.Fallo<Guid>(VeredictoInboundErrores.PlazoPasado);
-                anterior.Deshacer(usuarioId, ahora);
-                await unidad.SaveChangesAsync(cancellationToken);
-                return Result.Exito(anterior.Id);
+                return await CerrarSinOriginalAsync(solicitud, anterior.Id, usuarioId, true, cancellationToken);
             }
 
             if (anterior is not null && anterior.Estado != EstadoVeredictoInbound.EnVentana)
@@ -95,9 +94,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                     return Obsoleto();
                 if (!sustituida)
                     return visto is null ? Obsoleto() : await ConOriginalAsync(request, solicitud, usuarioId, anterior, cancellationToken);
-                anterior!.Descartar(usuarioId, reloj.GetUtcNow().UtcDateTime);
-                await unidad.SaveChangesAsync(cancellationToken);
-                return Result.Exito(anterior.Id);
+                return await CerrarSinOriginalAsync(solicitud, anterior!.Id, usuarioId, false, cancellationToken);
             }
             if (anterior is null && solicitud.Decisiones.Any(d => d.Estado == EstadoVeredictoInbound.Materializado
                 || d.Estado == EstadoVeredictoInbound.EnVentana && request.Accion != AccionRevalidacionInbound.RecuperarPendiente))
@@ -119,12 +116,42 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
         }
     }
 
-    private async Task<bool> AutorizadoAsync(Guid contratoId, Guid usuarioId, CancellationToken ct) =>
-        await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, ct)
-        && await currentUser.ObtenerUsuarioActualIdAsync() == usuarioId
-        && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
-        && (await actorAuditoria.ObtenerAsync()).ActorRealUsuarioId == usuarioId
-        && await LecturaInboundAutoridad.PuedeLeerAsync(contratoId, contratos, alcanceDatos, currentUser, ct);
+    private async Task<Result<Guid>> CerrarSinOriginalAsync(RevalidacionRequisitoInbound solicitud, Guid decisionId,
+        Guid usuarioId, bool deshacer, CancellationToken ct)
+    {
+        var contrato = solicitud.ContratoAccesoId;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async token =>
+        {
+            if (!await AutorizadoAsync(contrato, usuarioId, token))
+                return Oculto();
+            var actual = await repositorio.ParaDecisionAsync(contrato, solicitud.Id, token);
+            var decision = actual?.Decisiones.SingleOrDefault(d => d.Id == decisionId);
+            if (decision is not { Estado: EstadoVeredictoInbound.EnVentana })
+                return Obsoleto();
+            var ahora = reloj.GetUtcNow().UtcDateTime;
+            if (deshacer)
+            {
+                if (decision.RegistradoPorUsuarioId != usuarioId || ahora < decision.RegistradoEnUtc || ahora > decision.EfectivoDesdeUtc)
+                    return Result.Fallo<Guid>(VeredictoInboundErrores.PlazoPasado);
+                decision.Deshacer(usuarioId, ahora);
+            }
+            else
+                decision.Descartar(usuarioId, ahora);
+            await unidad.SaveChangesAsync(token);
+            return await AutorizadoAsync(contrato, usuarioId, token) ? Result.Exito(decisionId) : Oculto();
+        }, ct);
+        return resultado.EsExitoso ? Result.Exito(decisionId) : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<bool> AutorizadoAsync(Guid contratoId, Guid usuarioId, CancellationToken ct)
+    {
+        (invalidador ?? alcanceDatos as IInvalidadorAlcance)?.Invalidar();
+        return await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, ct)
+            && await currentUser.ObtenerUsuarioActualIdAsync() == usuarioId
+            && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
+            && (await actorAuditoria.ObtenerAsync()).ActorRealUsuarioId == usuarioId
+            && await LecturaInboundAutoridad.PuedeLeerAsync(contratoId, contratos, alcanceDatos, currentUser, ct);
+    }
 
     private async Task<Result<Guid>> ConOriginalAsync(DecidirRevalidacionInboundCommand request,
         RevalidacionRequisitoInbound s, Guid usuarioId, DecisionRevalidacionInbound? anterior, CancellationToken ct)
@@ -160,6 +187,13 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
         if (huella != s.HuellaSha256)
             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
 
+        async Task<Result<Guid>> GuardarAsync(Guid id, CancellationToken token)
+        {
+            await unidad.SaveChangesAsync(token);
+            // La transacción del original revierte también el guardado si se perdió la cartera.
+            return await AutorizadoAsync(contrato, usuarioId, token) ? Result.Exito(id) : Oculto();
+        }
+
         return await serializacion.EjecutarAsync<Result<Guid>>(contrato, documento, archivo.ArchivoUrl,
             async token => await AutorizadoAsync(contrato, usuarioId, token) ? null : Oculto(),
             async (original, bloqueo, token) =>
@@ -193,8 +227,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                     var recuperada = RevalidacionRequisitoInbound.Solicitar(s.RequisitoId, s.RevisionId, participacion,
                         evidencia, tipoActual, usuarioId, instante);
                     repositorio.Agregar(recuperada);
-                    await unidad.SaveChangesAsync(token);
-                    return Result.Exito(recuperada.Id);
+                    return await GuardarAsync(recuperada.Id, token);
                 }
                 var nivel = request.NivelVisto.HuellaNivel();
                 if (request.Accion == AccionRevalidacionInbound.DescartarObsoleta)
@@ -202,8 +235,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                     if (anterior is null || anterior.HuellaNivelSha256 == nivel)
                         return Obsoleto();
                     anterior.Descartar(usuarioId, reloj.GetUtcNow().UtcDateTime);
-                    await unidad.SaveChangesAsync(token);
-                    return Result.Exito(anterior.Id);
+                    return await GuardarAsync(anterior.Id, token);
                 }
                 if (anterior is not null && anterior.HuellaNivelSha256 != nivel)
                     return Obsoleto();
@@ -217,12 +249,10 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                 {
                     var tipo = request.Rechazo is null ? TipoVeredictoInbound.Validado : TipoVeredictoInbound.Rechazado;
                     var nueva = s.Decidir(lectura, usuarioId, ahora, tipo, request.Rechazo?.Causa, request.Rechazo?.Motivo);
-                    await unidad.SaveChangesAsync(token);
-                    return Result.Exito(nueva.Id);
+                    return await GuardarAsync(nueva.Id, token);
                 }
                 s.Materializar(anterior.Id, lectura, usuarioId, ahora);
-                await unidad.SaveChangesAsync(token);
-                return Result.Exito(anterior.Id);
+                return await GuardarAsync(anterior.Id, token);
             }, ct);
     }
 
