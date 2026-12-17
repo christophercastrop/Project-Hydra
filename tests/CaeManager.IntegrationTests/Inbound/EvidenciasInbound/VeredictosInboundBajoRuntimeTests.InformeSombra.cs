@@ -48,6 +48,7 @@ public partial class VeredictosInboundBajoRuntimeTests
         var provisional = (await informe.MedirAsync(inicio, fin, fin, default)).Single();
         provisional.SinVeredictoDefinitivo.Should().Be(3);
         provisional.PrecisionAprobaciones.Should().BeNull();
+        provisional.ProporcionOriginalesSinDiscrepancias.Should().BeNull();
         var final = (await informe.MedirAsync(inicio, fin, corte, default)).Single();
         final.TipoDocumentoId.Should().Be(_tipo);
         final.Observaciones.Should().Be(3);
@@ -58,6 +59,8 @@ public partial class VeredictosInboundBajoRuntimeTests
             .Which.Should().Be(new KeyValuePair<CausaRechazoEvidenciaInbound, int>(CausaRechazoEvidenciaInbound.Ilegible, 1));
         final.PrecisionAprobaciones.Should().Be(0.5m);
         final.OriginalesDistintosConAprobacionEvaluada.Should().Be(1);
+        final.OriginalesConDecisionesMixtas.Should().Be(1);
+        final.ProporcionOriginalesSinDiscrepancias.Should().Be(0m);
         (await informe.MedirAsync(fin, corte, corte, default)).Should().BeEmpty();
         db.ChangeTracker.Entries().Should().BeEmpty();
     }

@@ -136,6 +136,7 @@ public class MedicionSombraInboundTests
             Ahora.AddDays(-1), Ahora, Ahora.AddHours(1)).Single();
         r.NoComparables.Should().Be(1);
         r.OriginalesDistintosConAprobacionEvaluada.Should().Be(0);
+        r.ProporcionOriginalesSinDiscrepancias.Should().BeNull();
     }
 
     [Fact]
@@ -146,6 +147,30 @@ public class MedicionSombraInboundTests
         var r = MedicionSombraInbound.Calcular(Tce, [a, b], [Decision(a), Decision(b)]).Single();
         r.AprobacionesEvaluadas.Should().Be(2);
         r.OriginalesDistintosConAprobacionEvaluada.Should().Be(1);
+        r.ProporcionOriginalesSinDiscrepancias.Should().Be(1m);
+        r.OriginalesConDecisionesMixtas.Should().Be(0);
+    }
+
+    [Fact]
+    public void Las_repeticiones_de_un_PDF_no_ocultan_discrepancias_en_otros_originales()
+    {
+        var a = Propuesta();
+        var repetidas = Enumerable.Range(0, 8)
+            .Select(_ => a with { Original = a.Original with { ContratoAccesoId = Guid.NewGuid() } }).ToArray();
+        var b = a with { Original = a.Original with { DocumentoOrigenId = Guid.NewGuid(), HuellaOriginalSha256 = new string('b', 64) } };
+        var c = a with { Original = a.Original with { DocumentoOrigenId = Guid.NewGuid(), HuellaOriginalSha256 = new string('c', 64) } };
+        var d = a with { Original = a.Original with { DocumentoOrigenId = Guid.NewGuid(), HuellaOriginalSha256 = new string('d', 64) } };
+        var decisiones = repetidas.Select(o => Decision(o)).Append(Decision(a, CausaRechazoEvidenciaInbound.Incompleto))
+            .Append(Decision(b)).Append(Decision(c, CausaRechazoEvidenciaInbound.FaltaFirmaOSello));
+        var r = MedicionSombraInbound.Calcular(Tce, [a, .. repetidas, b, c, d], decisiones).Single();
+
+        r.SinVeredictoDefinitivo.Should().Be(1);
+        r.AprobacionesConfirmadas.Should().Be(9);
+        r.AprobacionesEvaluadas.Should().Be(11);
+        r.OriginalesDistintosConAprobacionEvaluada.Should().Be(3);
+        r.OriginalesConAprobacionesConfirmadasSinDiscrepancias.Should().Be(1);
+        r.OriginalesConDecisionesMixtas.Should().Be(1);
+        r.ProporcionOriginalesSinDiscrepancias.Should().Be(1m / 3m);
     }
 
     [Theory]

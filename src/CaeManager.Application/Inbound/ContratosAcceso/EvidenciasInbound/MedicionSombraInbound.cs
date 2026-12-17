@@ -34,6 +34,13 @@ public sealed record ResultadoSombraInbound(
     public int AprobacionesEvaluadas => AprobacionesConfirmadas + AprobacionesRechazadas + AprobacionesIncompletas;
     /// <summary>Un PDF presentado en varios contratos puede generar varias decisiones sobre el mismo contenido.</summary>
     public int OriginalesDistintosConAprobacionEvaluada { get; init; }
+    /// <summary>PDF con decisiones comparables de aprobación y sin ningún rechazo o incompleto entre ellas.</summary>
+    public int OriginalesConAprobacionesConfirmadasSinDiscrepancias { get; init; }
+    /// <summary>El mismo PDF recibió tanto confirmaciones como rechazos o incompletos ante propuestas de aprobación.</summary>
+    public int OriginalesConDecisionesMixtas { get; init; }
+    /// <summary>Solo sobre propuestas de aprobación evaluadas. Cada PDF pesa una vez, aunque figure en varios contratos.</summary>
+    public decimal? ProporcionOriginalesSinDiscrepancias =>
+        Proporcion(OriginalesConAprobacionesConfirmadasSinDiscrepancias, OriginalesDistintosConAprobacionEvaluada);
     public IReadOnlyDictionary<CausaRechazoEvidenciaInbound, int> CausasDeAprobacionesNoConfirmadas { get; init; }
         = new Dictionary<CausaRechazoEvidenciaInbound, int>();
     public decimal? PrecisionAprobaciones => Proporcion(AprobacionesConfirmadas, AprobacionesEvaluadas);
@@ -118,7 +125,7 @@ public static class MedicionSombraInbound
             {
                 int total = 0, sinFinal = 0, noComparables = 0, abstenciones = 0, aciertos = 0;
                 int confirmadas = 0, rechazadas = 0, incompletas = 0, falsosRechazos = 0, falsosIncompletos = 0;
-                var originales = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var originales = new Dictionary<string, (bool Confirmada, bool Discrepancia)>(StringComparer.OrdinalIgnoreCase);
                 var causas = new Dictionary<CausaRechazoEvidenciaInbound, int>();
 
                 // Un reintento idéntico no multiplica la muestra. Si hay predicciones contradictorias
@@ -167,7 +174,10 @@ public static class MedicionSombraInbound
                         aciertos++;
                     if (observacion.Propuesta == PropuestaValidacionInbound.Validar)
                     {
-                        originales.Add(original.HuellaOriginalSha256!);
+                        var huella = original.HuellaOriginalSha256!;
+                        var previo = originales.GetValueOrDefault(huella);
+                        originales[huella] = (previo.Confirmada || real == PropuestaValidacionInbound.Validar,
+                            previo.Discrepancia || real != PropuestaValidacionInbound.Validar);
                         if (decision.Tipo == TipoVeredictoInbound.Rechazado && decision.CausaRechazo is { } causa)
                             causas[causa] = causas.GetValueOrDefault(causa) + 1;
                     }
@@ -186,6 +196,8 @@ public static class MedicionSombraInbound
                     falsosRechazos, falsosIncompletos)
                 {
                     OriginalesDistintosConAprobacionEvaluada = originales.Count,
+                    OriginalesConAprobacionesConfirmadasSinDiscrepancias = originales.Values.Count(o => !o.Discrepancia),
+                    OriginalesConDecisionesMixtas = originales.Values.Count(o => o.Confirmada && o.Discrepancia),
                     CausasDeAprobacionesNoConfirmadas = causas.AsReadOnly()
                 };
             }).ToArray();
