@@ -72,7 +72,7 @@ public record RequisitoPendienteDto(
 /// <see cref="NoValida"/> (ningún campo distingue un caso de otro), salvo la de <see cref="SoloSalidaDe"/>.
 /// </summary>
 /// <param name="DocumentoIdentidad">En la proyección de portería, el DNI parcial (<see cref="DniParcialAptosHoy"/>).</param>
-/// <param name="FechaMaxima">La fecha máxima que el token firmado da a este Centro.</param>
+/// <param name="FechaMaxima">Último día del pase autorizado en el Centro, limitado por contrato y QR.</param>
 /// <param name="TrabajadorId">Solo en la proyección completa.</param>
 /// <param name="ContratoAccesoId">Solo en la proyección completa: el contrato de donde sale el estado.</param>
 /// <param name="SoloSalida">Solo se puede registrar la salida del Trabajador con entrada abierta en este Centro de baja
@@ -101,6 +101,9 @@ public record ComprobacionCredencialDto(
     /// ni expone vencimientos médicos. Se vuelve a comprobar cada entrada.
     /// </summary>
     public DateOnly? LimiteContractualDelPase { get; init; }
+
+    /// <summary>Caducidad firmada para el Centro, independiente del límite del pase.</summary>
+    public DateOnly? CaducidadQr { get; init; }
 
     public static ComprobacionCredencialDto NoValida { get; } =
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
@@ -294,8 +297,9 @@ public class ComprobarCredencialQueryHandler(
         if (aptitud is null)
         {
             return Result.Exito(new ComprobacionCredencialDto(
-                ResultadoComprobacionCredencial.NoAutorizado, completa, credencial.SujetoNombre, documento, null, null, fechaMaxima, [],
-                completa ? credencial.TrabajadorOrigenId : null, RequiereReemision: comprobada.RequiereReemision));
+                ResultadoComprobacionCredencial.NoAutorizado, completa, credencial.SujetoNombre, documento, null, null, null, [],
+                completa ? credencial.TrabajadorOrigenId : null, RequiereReemision: comprobada.RequiereReemision)
+            { CaducidadQr = fechaMaxima });
         }
 
         // La Empresa contratista es la de la participación vigente que da el estado y los pendientes, en las dos proyecciones.
@@ -307,12 +311,13 @@ public class ComprobarCredencialQueryHandler(
 
         var pendientes = await DistinguirSubidasAsync(comprobada, aptitud.Pendientes, corte, cancellationToken);
         return Result.Exito(new ComprobacionCredencialDto(
-            comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, fechaMaxima,
+            comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, comprobada.LimiteContractualDelPase,
             completa ? Completos(pendientes) : DePorteria(pendientes),
             completa ? credencial.TrabajadorOrigenId : null,
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
-            LimiteContractualDelPase = comprobada.LimiteContractualDelPase
+            LimiteContractualDelPase = comprobada.LimiteContractualDelPase,
+            CaducidadQr = fechaMaxima
         });
     }
 

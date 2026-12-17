@@ -281,7 +281,8 @@ public partial class ComprobarCredencialTests
         var dto = await ComprobarOk(token);
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
-        dto.FechaMaxima.Should().Be(FechaMaxima);
+        dto.FechaMaxima.Should().Be(fin);
+        dto.CaducidadQr.Should().Be(FechaMaxima);
         dto.LimiteContractualDelPase.Should().Be(fin);
         dto.ContratoAccesoId.Should().BeNull();
     }
