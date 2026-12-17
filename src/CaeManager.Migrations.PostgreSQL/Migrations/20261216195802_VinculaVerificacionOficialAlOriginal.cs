@@ -21,6 +21,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddCheckConstraint(
+                name: "CK_VerificacionOficial_ReversionSinHuella",
+                table: "VerificacionesDocumentoOficial",
+                sql: "\"HuellaOriginalSha256\" IS NULL");
+            migrationBuilder.DropCheckConstraint(
+                name: "CK_VerificacionOficial_ReversionSinHuella",
+                table: "VerificacionesDocumentoOficial");
             migrationBuilder.DropColumn(
                 name: "HuellaOriginalSha256",
                 table: "VerificacionesDocumentoOficial");
