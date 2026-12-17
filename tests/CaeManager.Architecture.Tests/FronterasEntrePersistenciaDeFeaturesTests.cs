@@ -894,6 +894,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerPlanDocumentalTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerPlanDocumentalTecQueryHandler", "IConsentimientoLecturaQueryContext"),
+        ("AutorizacionesLectura.ObtenerHistorialDocumentalTecQueryHandler", "ITiposDocumentoQueryContext"),
+        ("AutorizacionesLectura.ObtenerHistorialDocumentalTecQueryHandler", "IDocumentosQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IEmpresasQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),

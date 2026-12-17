@@ -557,6 +557,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "mismo motivo que CrearTarifaClienteCommandHandler", Guardas: TarifasPorRol),
 
         // ── Configuración del Tenant, no filas de una cartera ───────────────────────────────────
+        ["AutorizacionesLectura.SubirDocumentoRequerimientoTecCommandHandler"] = new(
+            "La subida requiere Administrador del Tenant TEC y delega la cartera en CrearDocumentoCommand o RenovarDocumentoCommand.",
+            Guardas: [new(typeof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad),
+                nameof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad.EsAdministradorAsync))]),
         ["FormulariosCentro.SubirFormularioCentroTecCommandHandler"] = new(
             "La devolución permanece en la Empresa propia del Tenant TEC. Exige Administrador de Tenant y ParticipanteTec.",
             Guardas: [new(typeof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad),
@@ -698,14 +702,6 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         ["ContactosSeguridad"] =
             "contacto de seguridad del Tenant beneficiario: lo propone su Administrador para toda la organización y lo " +
             "valida un Actor de Plataforma TALVEG; no escribe filas de una cartera",
-        ["AutorizacionesLectura"] =
-            "autorización de lectura documental que el Tenant de la Empresa contratista concede al Tenant del Cliente " +
-            "empresarial (Inbound M1): plano de Propiedad, solo rol Administrador (AutorizacionLecturaAutoridad), cuyo " +
-            "alcance es null (sin restricción de cartera); ninguna fila con cartera. La subida a un requerimiento (demo " +
-            "P2, SubirDocumentoRequerimientoTecCommand) sí escribe un Documento, pero lo delega por el mediador en " +
-            "CrearDocumentoCommand o RenovarDocumentoCommand, cuyos handlers comprueban la cartera. Vale SOLO mientras la autoridad sea " +
-            "únicamente Administrador: si DN-2 la amplía a un rol con cartera, la característica sale de esta lista. Lo " +
-            "ata EscriturasSobreEntidadesConCarteraTests.La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
         ["ConsentimientoLectura"] =
             "Las propuestas de subcontratación son del Tenant TEC y requieren su Administrador con cuenta propia " +
             "por AutoridadDecisionTenantTec. No conceden acceso a datos de otro Tenant. También incluye el " +

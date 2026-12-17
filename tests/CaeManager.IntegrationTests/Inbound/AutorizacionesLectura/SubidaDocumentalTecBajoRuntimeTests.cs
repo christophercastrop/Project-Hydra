@@ -136,6 +136,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         await using var ambito = proveedor.CreateAsyncScope();
         var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
         (await emisor.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false))).Should().BeEmpty();
+        (await emisor.Send(new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id))).Should().BeEmpty();
         var llamadas = _almacen.Llamadas;
         var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
             fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
@@ -281,6 +282,14 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var documentos = await lectura.Documentos.AsNoTracking().ToListAsync();
         documentos.Should().HaveCount(2);
         documentos.Single(d => d.SustituidoEnUtc == null).Id.Should().NotBe(visto!.DocumentoId);
+        var historial = new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id);
+        var versiones = await emisor.Send(historial);
+        versiones.Select(v => v.DocumentoId).Should().Equal(documentos.Single(d => d.SustituidoEnUtc == null).Id, visto.DocumentoId);
+        versiones[0].SustituidoEnUtc.Should().BeNull();
+        versiones[1].SustituidoEnUtc.Should().NotBeNull();
+        versiones.Should().OnlyContain(v => v.ConArchivo);
+        (await emisor.Send(historial with { ContratoAccesoId = fila.SujetoId })).Should().BeEmpty();
+        (await emisor.Send(historial with { RequerimientoId = visto.DocumentoId })).Should().BeEmpty();
     }
 
     [Theory]
@@ -747,7 +756,33 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         return await tce.SenalesInbound.CountAsync();
     }
 
-    private async Task<RequerimientoTecDto> PrepararAsync(Sesion tce, Sesion tec, string zona, string nombre)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Historial_documental_Tec_excluye_salud_y_otro_trabajador_del_mismo_tipo(bool salud)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", salud);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var db = Runtime(Tec);
+        var sujeto = await db.Trabajadores.SingleAsync(t => t.Id == fila.SujetoId);
+        var otro = Trabajador.DeEmpresa(sujeto.EmpresaId!.Value, "Luis", "Sierra", "32165498K");
+        db.Trabajadores.Add(otro);
+        await db.SaveChangesAsync();
+        var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == fila.TipoDocumentoNombre);
+        var propio = Documento.DeTrabajador(sujeto.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/uno.pdf");
+        db.Documentos.AddRange(propio, Documento.DeTrabajador(otro.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/dos.pdf"));
+        await db.SaveChangesAsync();
+        await using var proveedor = Aplicacion(Tec);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var consulta = new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id);
+        var filas = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(consulta);
+        if (salud)
+            filas.Should().BeEmpty();
+        else
+            filas.Select(v => v.DocumentoId).Should().Equal(propio.Id);
+    }
+
+    private async Task<RequerimientoTecDto> PrepararAsync(Sesion tce, Sesion tec, string zona, string nombre, bool salud = false)
     {
         var acceso = await SembrarAccesoAsync(tce, tec, zona, nombre);
         await using (var destino = Runtime(tce))
@@ -762,8 +797,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         }
         await using (var origen = Runtime(tec))
         {
-            origen.TiposDocumento.Add(new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
-                sensibilidad: SensibilidadDocumental.DatosPersonales));
+            var tipoTec = new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
+                sensibilidad: salud ? SensibilidadDocumental.CategoriaEspecialSalud : SensibilidadDocumental.DatosPersonales);
+            if (salud)
+                tipoTec.EstablecerSoloConclusionAptitud(true);
+            origen.TiposDocumento.Add(tipoTec);
             origen.ParametrosSistema.Add(new ParametroSistema(30, 7));
             origen.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(tec.Usuario, "v1", DateTime.UtcNow));
             origen.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tce.Id, tec.Usuario, DateTime.UtcNow));

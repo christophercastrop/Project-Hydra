@@ -188,6 +188,7 @@ namespace CaeManager.Architecture.Tests
             "ObtenerRegistroAuditoriaPorIdQuery",
             // Demo Inbound P1: los Requerimientos del Tenant TEC son AutorizacionesLectura, como el resto de la carpeta.
             "ObtenerRequerimientosTecQuery",
+            "ObtenerHistorialDocumentalTecQuery",
             // IN-12 combina las dos consultas excluidas del Tenant TEC y conserva la misma reserva.
             "ObtenerPlanDocumentalTecQuery",
             "ObtenerResumenFacturacionQuery",
