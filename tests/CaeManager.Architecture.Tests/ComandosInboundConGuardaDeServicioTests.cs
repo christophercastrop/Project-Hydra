@@ -65,6 +65,8 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2); la función de la base repite la cuenta propia",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommand"] =
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
+        ["CaeManager.Application.Inbound.Trabajadores.ImportarTrabajadoresTecCommand"] =
+            "IN-34. Alta local del Tenant TEC. AutoridadDecisionTenantTec exige ParticipanteTec y la cuenta propia de Administrador del Tenant TEC. Se revalida la carga masiva total y la Empresa propia antes de cada alta.",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.GestionarPropuestaSubcontratacionTecCommand"] =
             "Propuesta local del Tenant TEC. AutoridadDecisionTenantTec exige ParticipanteTec y cuenta propia de Administrador del Tenant TEC, sin Sesión Privilegiada ni impersonación.",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommand"] =

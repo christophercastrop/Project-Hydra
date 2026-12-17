@@ -22,7 +22,7 @@ public sealed class ObtenerProcedenciaAdjuntoQueryHandler(
         var fila = await (
             from a in contexto.AdjuntosMensaje
             join m in contexto.Mensajes on a.MensajeId equals m.Id
-            join c in contexto.Conversaciones on m.ConversacionId equals c.Id
+            join c in RepartoAdjuntos.Anclas(contexto) on m.ConversacionId equals c.Id
             where a.TenantId == propietario && m.TenantId == propietario && c.TenantId == propietario
                 && c.Id == origen.ConversacionId && c.EmpresaId == request.EmpresaId
                 && m.Direccion == DireccionMensaje.Entrante && m.Canal == CanalConversacion.Correo
@@ -32,7 +32,7 @@ public sealed class ObtenerProcedenciaAdjuntoQueryHandler(
                 && a.TamanoBytes > 0 && a.FechaIngestaUtc != null
             select new
             {
-                c.ClienteId,
+                c.ClienteEmpresarialId,
                 c.EmpresaId,
                 c.ConexionIntegracionId,
                 a.MensajeId,
@@ -42,7 +42,7 @@ public sealed class ObtenerProcedenciaAdjuntoQueryHandler(
             }).SingleOrDefaultAsync(ct);
 
         if (fila is null || !await AccesoATriage.AdjuntoAlcanzableAsync(
-                alcance, usuario, fila.ClienteId, fila.EmpresaId, fila.ConexionIntegracionId, ct)
+                alcance, usuario, fila.ClienteEmpresarialId, fila.EmpresaId, fila.ConexionIntegracionId, ct)
             || fila.FechaIngestaUtc is not { Kind: DateTimeKind.Utc } fecha || fecha > reloj.GetUtcNow().UtcDateTime
             || !fila.TipoContenido.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
             || !fila.NombreArchivo.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)

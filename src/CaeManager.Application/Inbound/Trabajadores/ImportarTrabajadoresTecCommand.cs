@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -128,7 +129,24 @@ public sealed class ImportarTrabajadoresTecCommandHandler(
             }
 
             // Cada alta conserva su autorización y guardado. Un corte posterior no deshace altas anteriores.
-            var resultado = await emisor.Send(alta, ct);
+            Result<Guid> resultado;
+            try
+            {
+                resultado = await emisor.Send(alta, ct);
+            }
+            catch (DbUpdateException error) when (error.InnerException is DbException { SqlState: "23505" } causa
+                && causa.Data["TableName"] is "Trabajadores" && causa.Data["ConstraintName"] is "IX_Trabajadores_TenantId_Dni")
+            {
+                // El pipeline del alta ya restauró sus cambios y auditoría. Verificar de nuevo el ámbito
+                // y la identidad concreta antes de atribuir el conflicto a esta fila.
+                if (!await PuedeImportarAsync())
+                    return Result.Fallo<InformeImportacionTrabajadoresTec>(EmpresaNoDisponible);
+                if (!await trabajadores.ExisteConDniAsync(clave, cancellationToken: ct)
+                    && !(await trabajadores.ObtenerDnisEnPapeleraAsync([clave], ct)).Contains(clave))
+                    throw;
+                informe.Add(Existente(fila));
+                continue;
+            }
             if (resultado.EsExitoso)
                 informe.Add(new(fila.Fila, ResultadoAltaTrabajadorTec.Creada, null, identidad.SeGuardaComoPasaporte, resultado.Valor));
             else if (resultado.Error.Codigo == "Trabajador.DniDuplicado")

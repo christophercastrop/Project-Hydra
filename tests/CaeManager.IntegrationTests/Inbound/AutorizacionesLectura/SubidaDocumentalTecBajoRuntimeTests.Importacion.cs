@@ -2,9 +2,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Trabajadores;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -12,6 +14,54 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class SubidaDocumentalTecBajoRuntimeTests
 {
+    private sealed class AntesDelPrimerTrabajador(Func<Task> intercalar) : SaveChangesInterceptor
+    {
+        public bool Intercalado { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Intercalado && eventData.Context!.ChangeTracker.Entries<Trabajador>().Any(e => e.State == EntityState.Added))
+            {
+                Intercalado = true;
+                await intercalar();
+            }
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task Importar_trabajadores_Tec_si_otra_sesion_se_adelanta_no_reintenta_la_fila_en_el_siguiente_guardado()
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var propia = new Empresa("Montajes Norte", "B10380194");
+        await using (var origen = Runtime(Tec))
+        {
+            origen.Empresas.Add(propia);
+            await origen.SaveChangesAsync();
+        }
+        var carrera = new AntesDelPrimerTrabajador(async () =>
+        {
+            await using var rival = Runtime(Tec);
+            rival.Trabajadores.Add(Trabajador.DeEmpresa(propia.Id, "Primera", "Vidal", "12345678Z"));
+            await rival.SaveChangesAsync();
+        });
+        await using var proveedor = Aplicacion(Tec, servicios =>
+            servicios.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(carrera)));
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+        var resultado = await emisor.Send(new ImportarTrabajadoresTecCommand(propia.Id, [
+            new(2, "Segunda", "Vidal", "12.345.678-Z", "Cuenta ajena"),
+            new(3, "Eva", "Sanz", "00000001R", "Autónomo")
+        ], Ejecutar: true));
+
+        carrera.Intercalado.Should().BeTrue();
+        resultado.Valor.Filas.Select(f => f.Resultado).Should().Equal(ResultadoAltaTrabajadorTec.YaExiste, ResultadoAltaTrabajadorTec.Creada);
+        resultado.Valor.Filas[0].TrabajadorCreadoId.Should().BeNull();
+        await using var lectura = Runtime(Tec);
+        (await lectura.Trabajadores.Select(t => t.Nombre).ToListAsync()).Should().BeEquivalentTo(["Primera", "Eva"]);
+    }
+
     [Fact]
     public async Task Importar_trabajadores_Tec_revalida_filas_sin_asignar_ni_actualizar_fichas()
     {

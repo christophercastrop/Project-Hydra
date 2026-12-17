@@ -18,6 +18,25 @@ internal sealed record AdjuntoParaReparto(
 
 internal static class RepartoAdjuntos
 {
+    internal sealed record AnclaDeConversacion
+    {
+        public Guid Id { get; init; }
+        public Guid TenantId { get; init; }
+        public Guid? ClienteEmpresarialId { get; init; }
+        public Guid? EmpresaId { get; init; }
+        public Guid? ConexionIntegracionId { get; init; }
+    }
+
+    internal static IQueryable<AnclaDeConversacion> Anclas(IComunicacionesQueryContext contexto) =>
+        contexto.Conversaciones.Select(c => new AnclaDeConversacion
+        {
+            Id = c.Id,
+            TenantId = c.TenantId,
+            ClienteEmpresarialId = c.ClienteId,
+            EmpresaId = c.EmpresaId,
+            ConexionIntegracionId = c.ConexionIntegracionId
+        });
+
     public static Error ArchivoNoValido() => Error.Crear("Adjunto.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido);
 
     public static Task<AdjuntoParaReparto?> ObtenerAsync(
@@ -34,13 +53,10 @@ internal static class RepartoAdjuntos
     public static async Task<bool> ConversacionVisibleAsync(
         IComunicacionesQueryContext contexto, IAlcanceDatosService alcanceDatos, Guid conversacionId, CancellationToken cancellationToken)
     {
-        var conversacion = await contexto.Conversaciones
-            .Where(c => c.Id == conversacionId)
-            .Select(c => new { c.ClienteId, c.EmpresaId, c.ConexionIntegracionId })
-            .FirstOrDefaultAsync(cancellationToken);
+        var conversacion = await Anclas(contexto).FirstOrDefaultAsync(c => c.Id == conversacionId, cancellationToken);
 
         return conversacion is not null && await alcanceDatos.ConversacionVisibleAsync(
-            conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken);
+            conversacion.ClienteEmpresarialId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken);
     }
 }
 
