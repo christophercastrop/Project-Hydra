@@ -82,11 +82,11 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
     {
         RuleFor(c => c.ActividadIds).Must(CrearContratoAccesoCommand.SeleccionValida)
             .WithMessage("Revisa la selección de Actividades del contrato de acceso.");
-        RuleFor(c => c.ClienteEmpresarialId).NotEmpty().WithMessage("Selecciona un Cliente empresarial.");
+        RuleFor(c => c.ClienteEmpresarialId).NotEmpty().WithMessage("Selecciona la Empresa que recibe el servicio.");
         RuleFor(c => c.CentroId).NotEmpty().WithMessage("Selecciona un Centro de trabajo.");
         RuleFor(c => c.EmpresaContratistaId).NotEmpty().WithMessage("Selecciona una Empresa contratista.");
         RuleFor(c => c.EmpresaContratistaId).NotEqual(c => c.ClienteEmpresarialId)
-            .WithMessage("La Empresa contratista no puede ser el propio Cliente empresarial.");
+            .WithMessage("La Empresa contratista debe ser distinta de la que recibe el servicio.");
         RuleFor(c => c.FechaFin).GreaterThanOrEqualTo(c => c.FechaInicio).When(c => c.FechaFin is not null)
             .WithMessage("La fecha de fin no puede ser anterior a la de inicio.");
         RuleFor(c => c.Notas).MaximumLength(ContratoAcceso.LongitudMaximaNotas);
