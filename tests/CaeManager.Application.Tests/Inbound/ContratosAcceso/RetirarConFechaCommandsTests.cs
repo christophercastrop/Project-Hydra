@@ -1,6 +1,7 @@
 using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
 using CaeManager.Application.Tests.Clientes;
@@ -52,6 +53,7 @@ public class RetirarConFechaCommandsTests
     private readonly Guid _centroAjeno = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly ContratoAccesoRepositorioFalso _contratos = new();
+    private readonly Guid _tenant = Guid.NewGuid();
     private readonly ContratosAccesoQueryContextFalso _contratosContext = new();
     private readonly AjustesFalsos _ajustes = new();
     private readonly ActividadesFalsas _actividades = new();
@@ -74,7 +76,9 @@ public class RetirarConFechaCommandsTests
     private ContratoAcceso Contrato(DateOnly inicio, Guid? cliente = null, DateOnly? fin = null, bool pendienteDeConfirmar = false)
     {
         var contrato = ContratoAcceso.Crear(cliente ?? _cliente, _centro, Guid.NewGuid(), inicio, fin, null, pendienteDeConfirmar: pendienteDeConfirmar);
+        TenantDeEntidad.Fijar(contrato, _tenant);
         _contratos.Agregar(contrato);
+        _contratosContext.ListaContratos.Add(contrato);
         return contrato;
     }
 
@@ -133,11 +137,13 @@ public class RetirarConFechaCommandsTests
 
     private AnadirActividadContratoCommandHandler Anadir(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null, TimeProvider? reloj = null) =>
         new(_contratos, _actividades, _catalogo, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj,
-            puerta ?? new AutorizacionInboundQuePermite());
+            puerta ?? new AutorizacionInboundQuePermite(), new Configuracion.TenantActualFijo(_tenant),
+            new InvalidadorAlcanceInerte(), _contratosContext);
 
     private QuitarActividadContratoCommandHandler Quitar(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null) =>
         new(_contratos, _actividades, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj,
-            puerta ?? new AutorizacionInboundQuePermite());
+            puerta ?? new AutorizacionInboundQuePermite(), new Configuracion.TenantActualFijo(_tenant),
+            new InvalidadorAlcanceInerte(), _contratosContext, _transaccion);
 
     private CrearAjusteRequisitoContratoCommand Modificacion(ContratoAcceso contrato, Guid requisitoId, DateOnly desde) =>
         new(contrato.Id, requisitoId, NoBloquea, null, null, "Exigencia del contrato", desde, null);
@@ -1234,6 +1240,34 @@ public class RetirarConFechaCommandsTests
 
     // ── Quitar Actividad ─────────────────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Editar_actividades_exige_un_Centro_visible_y_vigente_tras_esperar(bool alta, bool baja)
+    {
+        var contrato = Empezado();
+        var actividad = EnContrato(contrato);
+        var cartera = baja ? Acotado() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centroAjeno]);
+        _contratos.CierreMientrasEspera = _ => _contratosContext.CentrosDeBaja.Add(_centro);
+
+        if (alta)
+        {
+            var resultado = await Anadir(cartera).Handle(new(contrato.Id, _actividad.Id), CancellationToken.None);
+            resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        }
+        else
+        {
+            var resultado = await Quitar(cartera).Handle(new(actividad.Id, Hoy, "Fin", actividad.Version), CancellationToken.None);
+            resultado.Error.Should().Be(ActividadContratoErrores.NoEncontrada);
+            actividad.VigenteHasta.Should().BeNull();
+        }
+        _contratos.Bloqueados.Should().HaveCount(baja ? 1 : 0);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     private ActividadContrato EnContrato(ContratoAcceso contrato)
     {
         var enContrato = ActividadContrato.Anadir(contrato.Id, _actividad, _usuario);
@@ -1481,6 +1515,8 @@ public class RetirarConFechaCommandsTests
         public List<ActividadContrato> Lista { get; } = [];
         public Task<ActividadContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Lista.FirstOrDefault(a => a.Id == id));
+        public Task<ActividadContrato?> ReleerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            ObtenerPorIdAsync(id, cancellationToken);
         public void Agregar(ActividadContrato actividad) => Lista.Add(actividad);
     }
 

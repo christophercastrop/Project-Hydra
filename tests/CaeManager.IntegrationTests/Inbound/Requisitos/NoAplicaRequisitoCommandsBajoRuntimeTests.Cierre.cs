@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
@@ -9,6 +10,7 @@ using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
@@ -154,14 +156,16 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         unica.Id.Should().Be(alta.Valor);
         var resultado = await new QuitarActividadContratoCommandHandler(new ContratoAccesoRepository(retirada),
             new ActividadContratoRepository(retirada), new AlcanceDatosServiceFalso(), Usuario(), retirada,
-            Reloj, new AutorizacionQuePermite())
+            Reloj, new AutorizacionQuePermite(), new TenantActualAmbiental { TenantId = _tceX.Id },
+            new InvalidadorAlcanceInerte(), retirada, new TransaccionDeComando(retirada))
             .Handle(new QuitarActividadContratoCommand(unica.Id, Hoy, "Fin de los trabajos", unica.Version), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
         (await retirada.ActividadesContrato.AsNoTracking().SingleAsync()).VigenteHasta.Should().Be(Hoy);
 
         Task<Result<Guid>> AnadirAsync(CaeManagerDbContext c, Guid actividadId) =>
             new AnadirActividadContratoCommandHandler(new ContratoAccesoRepository(c), new ActividadContratoRepository(c),
-                c, new AlcanceDatosServiceFalso(), Usuario(), new TransaccionDeComando(c), c, Reloj, new AutorizacionQuePermite())
+                c, new AlcanceDatosServiceFalso(), Usuario(), new TransaccionDeComando(c), c, Reloj, new AutorizacionQuePermite(),
+                new TenantActualAmbiental { TenantId = _tceX.Id }, new InvalidadorAlcanceInerte(), c)
                 .Handle(new AnadirActividadContratoCommand(_contrato, actividadId), CancellationToken.None);
     }
 

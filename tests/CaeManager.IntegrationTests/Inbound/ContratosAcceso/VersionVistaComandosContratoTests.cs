@@ -333,7 +333,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         pantalla.ActividadesContrato.Add(inicial);
         await pantalla.SaveChangesAsync();
         pantalla.ChangeTracker.Clear();
-        var vista = await pantalla.ActividadesContrato.AsNoTracking().SingleAsync(a => a.Id == inicial.Id);
+        // Se conserva la versión seguida en pantalla mientras otra sesión cierra la actividad.
+        var vista = await pantalla.ActividadesContrato.AsTracking().SingleAsync(a => a.Id == inicial.Id);
         vista.Version.Should().NotBeEmpty();
 
         await using var otro = Contexto(_propietario.Id, _administrador);
@@ -347,7 +348,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
         var cartera = new AlcanceDatosService(pantalla, usuario, tenant, new SesionPrivilegiadaAusente());
         var quitar = new QuitarActividadContratoCommandHandler(new ContratoAccesoRepository(pantalla), new ActividadContratoRepository(pantalla),
-            cartera, usuario, pantalla, TimeProvider.System, new AutorizacionInbound(usuario));
+            cartera, usuario, pantalla, TimeProvider.System, new AutorizacionInbound(usuario), tenant,
+            new InvalidadorAlcanceInerte(), pantalla, new TransaccionDeComando(pantalla));
         (await QuitarAsync(vista.Version)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         (await QuitarAsync(Guid.Empty)).Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
         pantalla.ChangeTracker.HasChanges().Should().BeFalse();

@@ -28,7 +28,8 @@ public static class ContratoAccesoAutorizacion
     /// modo compartido antes de evaluar la aptitud. Durante la espera pueden cambiar la cartera y el contrato.
     /// </summary>
     internal static async Task<ContratoAcceso?> ReleerParaTransicionAsync(Guid id, IContratoAccesoRepository repositorio,
-        IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, CancellationToken ct, bool conParticipaciones = false)
+        IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, CancellationToken ct, bool conParticipaciones = false,
+        bool bloquearCierre = false)
     {
         invalidador.Invalidar();
         var previo = await repositorio.ReleerPorIdAsync(id, ct);
@@ -36,10 +37,14 @@ public static class ContratoAccesoAutorizacion
             return null;
 
         await repositorio.BloquearVigenciaDelCentroAsync(previo.CentroId, ct);
+        var actual = (conParticipaciones, bloquearCierre) switch
+        {
+            (true, false) => await repositorio.ReleerConParticipacionesPorIdAsync(id, ct),
+            (false, true) => await repositorio.ObtenerBloqueandoCierreAsync(id, ct),
+            (false, false) => await repositorio.ReleerPorIdAsync(id, ct),
+            _ => throw new ArgumentException("La lectura con bloqueo de cierre no incluye participaciones.")
+        };
         invalidador.Invalidar();
-        var actual = conParticipaciones
-            ? await repositorio.ReleerConParticipacionesPorIdAsync(id, ct)
-            : await repositorio.ReleerPorIdAsync(id, ct);
         return actual is not null && actual.CentroId == previo.CentroId && await PermitidoAsync(actual) ? actual : null;
 
         async Task<bool> PermitidoAsync(ContratoAcceso contrato) =>
