@@ -437,7 +437,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     }
 
     [Fact]
-    public async Task La_cola_hace_siete_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
+    public async Task La_cola_hace_ocho_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
     {
         var ids = new[] { _vigente.Id, _sinAutorizacion.Id, _caducada.Id, _sinEmpresa.Id, _revocada.Id };
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
@@ -483,7 +483,8 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
                     [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador)]);
                 referencia ??= cola;
                 cola.Should().BeEquivalentTo(referencia);
-                consultas.Should().HaveCount(7);
+                consultas.Should().HaveCount(8);
+                consultas[7].Should().Contain("\"ContratosAcceso\"").And.Contain("\"Version\"");
                 ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
                 ComprobarFuncionCorrelacionada(consultas[6], "app_inbound_documentos_autorizados");
 

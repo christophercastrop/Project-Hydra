@@ -1947,6 +1947,47 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => throw fallo;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cola_revocada_antes_o_durante_la_lectura_no_entrega_datos(bool antes)
+    {
+        var cartera = new CarteraMemoizada(_cliente);
+        await ((IAlcanceDatosService)cartera).ObtenerClienteIdsVisiblesAsync(default);
+        if (antes)
+            cartera.Revocar();
+        var pausa = new PausaContratosCola();
+        await using var db = Contexto(_lector.Id, _usuarioLector, extra: antes ? null : pausa);
+        var consulta = new ObtenerColaValidacionInboundQueryHandler(db, cartera, Usuario(), new LectorDocumentosInboundEnBase(db),
+            db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
+        var pendiente = consulta.Handle(new(), default);
+        if (!antes)
+        {
+            await Task.WhenAny(pendiente, pausa.Leidos.Task).WaitAsync(TimeSpan.FromSeconds(30));
+            cartera.Revocar();
+            pausa.Continuar.TrySetResult();
+        }
+        (await pendiente).Should().BeEmpty();
+        if (!antes)
+            pausa.Leidos.Task.IsCompleted.Should().BeTrue();
+        else
+            (await AccesosEnElTenantPropietarioAsync()).Should().NotContain(a => a.Tipo == TipoAccesoLecturaInbound.Listado);
+    }
+
+    private sealed class PausaContratosCola : DbCommandInterceptor
+    {
+        public TaskCompletionSource Leidos { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Continuar { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("\"ContratosAcceso\"", StringComparison.Ordinal) && Leidos.TrySetResult())
+                await Continuar.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            return result;
+        }
+    }
+
     private sealed class CarteraMemoizada(Guid clienteEmpresarialId, params Guid[] permanentes) : AlcanceDatosServiceFalso(clienteIds: []),
         IAlcanceDatosService, IInvalidadorAlcance
     {

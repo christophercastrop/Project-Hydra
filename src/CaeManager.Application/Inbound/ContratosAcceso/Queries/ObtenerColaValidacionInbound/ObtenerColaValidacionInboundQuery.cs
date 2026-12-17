@@ -95,7 +95,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
     IAcreditacionLoteInbound? acreditacion = null,
     IActorAuditoria? actorAuditoria = null,
     IPendientesValidacionInboundQueryContext? indice = null,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    IInvalidadorAlcance? invalidador = null)
     : IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>
 {
     public async Task<IReadOnlyList<DocumentoPendienteInboundDto>> Handle(
@@ -103,8 +104,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
     {
         // La cola es de quien valida: sin ValidarInbound (B-03) no se lista nada ni se toca el lector, como en el Command
         // que registra el veredicto. El rol Consulta lee Inbound, pero no tiene cola de validación.
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
+        var cartera = invalidador ?? alcanceDatos as IInvalidadorAlcance;
+        cartera?.Invalidar();
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken)
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuario || usuario == Guid.Empty)
             return [];
+        ActorAuditoria? actor = actorAuditoria is null ? null : await actorAuditoria.ObtenerAsync();
 
         // La autoridad, antes de tocar el lector: lo que no pasa no se lista ni deja traza. Es la regla de
         // LecturaInboundAutoridad.PuedeLeerAsync resuelta en la consulta para todos los contratos a la vez (H-5).
@@ -345,6 +350,22 @@ public class ObtenerColaValidacionInboundQueryHandler(
             }
         }
 
+        if (cola.Count == 0)
+            return [];
+        // Los lotes pueden vincular varias filas. Si cambia un contrato se descarta la instantánea entera.
+        cartera?.Invalidar();
+        if (await currentUser.ObtenerUsuarioActualIdAsync() != usuario
+            || actorAuditoria is not null && await actorAuditoria.ObtenerAsync() != actor
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
+            return [];
+        var esperados = contratos.ToDictionary(c => c.Id, c => (c.TenantId, c.CentroId, c.TenantContratistaId, c.Version));
+        var actuales = await LecturaInboundAutoridad.LegiblesAsync(
+            contratosContext.ContratosAcceso.Where(c => contratoIds.Contains(c.Id)), alcanceDatos, currentUser, cancellationToken);
+        var comprobados = await actuales.AsNoTracking().Select(c => new { c.Id, c.TenantId, c.CentroId, c.TenantContratistaId, c.Version })
+            .ToListAsync(cancellationToken);
+        if (comprobados.Count != esperados.Count || comprobados.Any(c =>
+            esperados[c.Id] != (c.TenantId, c.CentroId, c.TenantContratistaId, c.Version)))
+            return [];
         return planificador?.Ordenar(cola) ?? cola;
     }
 }

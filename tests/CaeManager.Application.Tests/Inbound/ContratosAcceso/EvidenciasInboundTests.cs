@@ -1506,7 +1506,7 @@ public partial class EvidenciasInboundTests
 
     private ObtenerColaValidacionInboundQueryHandler ColaCon(
         AlcanceDatosServiceFalso alcance, string? rol = "GestorCae", PapelActivo papel = PapelActivo.TenantDeOrigen) =>
-        new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol), _lector,
+        new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol, _gestor), _lector,
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
             new VeredictosQueryContextFalso(_veredictos.Lista));
 
