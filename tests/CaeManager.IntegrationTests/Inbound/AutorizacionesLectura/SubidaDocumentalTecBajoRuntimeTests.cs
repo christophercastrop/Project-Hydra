@@ -244,7 +244,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var clave = await _almacen.GuardarAsync(pdf, "correccion.pdf");
         var intento = emisor.Send(new SubirDocumentoRequerimientoTecCommand(
             fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
-            Hoy, Hoy.AddYears(1), clave, null) { Corregir = visto });
+            Hoy, Hoy.AddYears(1), clave, null)
+        { Corregir = visto });
         await EsperarUnaSesionBloqueadaAsync("la sustitución espera al bloqueo del original");
         lector.Fila = new(fila.ContratoAccesoId, visto.DocumentoId, fila.TipoDocumentoId, EstadoVeredictoTec.Rechazada,
             null, null, DateTime.UtcNow, Hoy, Hoy.AddYears(1), false);

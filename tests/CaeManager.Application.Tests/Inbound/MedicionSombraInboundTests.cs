@@ -586,8 +586,11 @@ public class MedicionSombraInboundTests
     public void Una_decision_no_acredita_dos_criterios_oficiales_distintos(string mes, char criterio)
     {
         var a = Propuesta() with { Metodo = new($"experimental-sello-2/Rnt/2026-11/{new string('A', 64)}") };
-        var b = a with { Metodo = new($"experimental-sello-2/Rnt/{mes}/{new string(criterio, 64)}"),
-            PropuestaEnUtc = a.PropuestaEnUtc.AddSeconds(1) };
+        var b = a with
+        {
+            Metodo = new($"experimental-sello-2/Rnt/{mes}/{new string(criterio, 64)}"),
+            PropuestaEnUtc = a.PropuestaEnUtc.AddSeconds(1)
+        };
         var grupos = MedicionSombraInbound.Calcular(Tce, [a, b], [Decision(a)]);
         grupos.Should().HaveCount(2);
         grupos.Should().OnlyContain(g => g.AprobacionesConfirmadas == 0 && g.NoComparablesPorMotivo.Count == 1);

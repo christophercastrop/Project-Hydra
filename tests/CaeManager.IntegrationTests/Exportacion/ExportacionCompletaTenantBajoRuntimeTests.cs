@@ -210,8 +210,11 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
                 new string('b', 64), tipo.Id, new DateOnly(2026, 1, 2), null);
             var fila = ObservacionSombraInbound.Crear(original, new("reglas-1"), PropuestaValidacionInbound.Abstenerse,
                 MotivoCotejoSombra.SinLectura, true);
-            var visible = ObservacionSombraInbound.Crear(original with { DocumentoOrigenId = Guid.NewGuid(),
-                HuellaOriginalSha256 = new string('c', 64) }, new("reglas-2"), PropuestaValidacionInbound.Abstenerse,
+            var visible = ObservacionSombraInbound.Crear(original with
+            {
+                DocumentoOrigenId = Guid.NewGuid(),
+                HuellaOriginalSha256 = new string('c', 64)
+            }, new("reglas-2"), PropuestaValidacionInbound.Abstenerse,
                 MotivoCotejoSombra.SinLectura, false);
             _propietario.ObservacionesSombraInbound.AddRange(fila, visible);
             await _propietario.SaveChangesAsync();
