@@ -423,8 +423,11 @@ internal static class ValoradorRequisitoInbound
     internal static async Task<Func<DateOnly, ExigenciasDelCentro>> PrepararExigenciasAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid? centroId, IReadOnlyList<ContratoAcceso> contratos,
-        DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken, bool soloDefinicion = false)
+        DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken, bool soloDefinicion = false,
+        RequisitoPlantilla? propuestaGeneral = null)
     {
+        if (propuestaGeneral is not null && !soloDefinicion)
+            throw new ArgumentException("La propuesta solo sirve para la previa de edición.", nameof(propuestaGeneral));
         var contratoIds = contratos.Select(c => c.Id).ToList();
         var actividades = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => contratoIds.Contains(a.ContratoAccesoId))
@@ -443,7 +446,7 @@ internal static class ValoradorRequisitoInbound
 
         var candidatos = contratos.Select(c => ParaCapas(c, fecha)).ToList();
         var centros = contratos.ToDictionary(c => c.Id, c => centroId ?? c.CentroId);
-        var requisitosDe = await CapasDeAsync(plantillasContext, c => centros[c.Id], candidatos, cancellationToken);
+        var requisitosDe = await CapasDeAsync(plantillasContext, c => centros[c.Id], candidatos, cancellationToken, propuestaGeneral);
         var capas = candidatos.ToDictionary(c => c.Id, requisitosDe);
         IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> CapasEn(DateOnly dia) =>
             contratos.ToDictionary(c => c.Id, c => requisitosDe(ParaCapas(c, dia)));
@@ -487,7 +490,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     private static async Task<Func<ContratoParaCapas, IReadOnlyList<RequisitoEnCapa>>> CapasDeAsync(
         IPlantillasRequisitosQueryContext plantillasContext, Func<ContratoParaCapas, Guid> centroDe, IReadOnlyList<ContratoParaCapas> contratos,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, RequisitoPlantilla? propuestaGeneral = null)
     {
         var centroIds = contratos.Select(centroDe).Distinct().ToList();
         var clientesEmpresariales = contratos.Select(c => c.ClienteEmpresarialId).Distinct().ToList();
@@ -520,7 +523,9 @@ internal static class ValoradorRequisitoInbound
         return c => porCentro[centroDe(c)].Concat(porCentro[null])
             .Where(r => Alcanza(plantillaPorId[r.PlantillaId], c))
             .Select(r => new RequisitoEnCapa(
-                c.OrdenAltaRequisitos is { } alta ? r.HistorialEdiciones.ParaContrato(r, alta) : r,
+                propuestaGeneral is not null && propuestaGeneral.Id == r.Id && propuestaGeneral.PlantillaId == r.PlantillaId
+                    && propuestaGeneral.TenantId == r.TenantId ? propuestaGeneral
+                    : c.OrdenAltaRequisitos is { } alta ? r.HistorialEdiciones.ParaContrato(r, alta) : r,
                 plantillaPorId[r.PlantillaId].Tipo))
             .ToList();
     }

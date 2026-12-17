@@ -1,8 +1,14 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -207,7 +213,105 @@ public partial class EvidenciasInboundBajoRuntimeTests
         original.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
     }
 
-    private async Task<RevalidacionRequisitoInbound> AbrirRevalidacionAsync()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RevalidacionB23_edicion_general_confirma_los_originales_o_revierte_los_dos_guardados(bool equivalente, bool exencion)
+    {
+        var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
+        var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
+        var atributos = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12,
+            null, false, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        await using (var alta = Contexto(_lector.Id, _usuarioLector))
+        {
+            var tipo = await alta.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+            var pedido = equivalente
+                ? new TipoDocumento("Formación de acceso", null, false, 4, AmbitoAplicacion.Trabajador,
+                    sensibilidad: SensibilidadDocumental.DatosPersonales)
+                : tipo;
+            if (equivalente)
+                alta.TiposDocumento.Add(pedido);
+            var requisito = plantilla.AnadirRequisito(pedido, null, atributos);
+            alta.PlantillasRequisitos.Add(plantilla);
+            if (equivalente)
+                alta.EquivalenciasDocumentales.Add(EquivalenciaDocumental.Crear(tipo, requisito));
+            await alta.SaveChangesAsync();
+        }
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        using var servicios = new ServiceCollection()
+            .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
+                new LineaInboundVigenteQueryHandler(db, tenant, TimeProvider.System)).BuildServiceProvider();
+        var mediador = new MediatR.Mediator(servicios);
+        var permisos = new AutorizacionInboundQuePermite();
+        var invalidador = new InvalidadorAlcanceInerte();
+        var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector));
+        var lector = new LectorDocumentosInboundEnBase(db);
+        var previa = new ObtenerPreviaEdicionGeneralQueryHandler(db, db, db, db, Alcance(), permisos, mediador,
+            TimeProvider.System, invalidador, Usuario(), actor, tenant, db, db, lector);
+        var consulta = new ObtenerPreviaEdicionGeneralQuery(plantilla.Id, plantilla.Requisitos.Single().Id,
+            plantilla.Version, atributos with { VigenciaMeses = 8, Criterio = "Revisar el programa" });
+        var sinCartera = new ObtenerPreviaEdicionGeneralQueryHandler(db, db, db, db,
+            new AlcanceDatosServiceFalso(clienteIds: []), permisos, mediador, TimeProvider.System,
+            invalidador, Usuario(), actor, tenant, db, db, lector);
+        (await sinCartera.Handle(consulta, default)).Should().BeNull();
+        var impacto = await previa.Handle(consulta, default);
+        impacto.Should().NotBeNull();
+        impacto!.OriginalesEnContratos.Should().Be(1);
+        impacto.Contratos.Should().BePositive();
+        db.ChangeTracker.Entries().Should().BeEmpty();
+        var orden = new AplicarEdicionGeneralCommand(consulta, impacto);
+        AplicarEdicionGeneralCommandHandler Crear(IUnitOfWork unidad) =>
+            new(db, db, db, db, Alcance(), permisos, mediador, TimeProvider.System, invalidador, Usuario(), actor,
+                tenant, db, db, lector, new PlantillaRequisitosRepository(db), new RevalidacionInboundRepository(db),
+                SerializarFechas(db), new TransaccionDeComando(db, invalidador), unidad);
+        (await Crear(db).Handle(orden, default)).EsFallido.Should().BeTrue("todavía no se ha concedido escritura");
+        await HabilitarRevalidacionAisladaAsync();
+        if (exencion)
+        {
+            await using var cambio = Contexto(_lector.Id, _usuarioLector);
+            var tipo = new TipoDocumento("Respaldo de excepción", null, false, 5, AmbitoAplicacion.Empresa);
+            cambio.TiposDocumento.Add(tipo);
+            var respaldo = Documento.DeEmpresa(_cliente, tipo.Id, _hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
+            cambio.Documentos.Add(respaldo);
+            await cambio.SaveChangesAsync();
+            cambio.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(_contrato.Id, plantilla.Requisitos.Single(),
+                _ana, "Visita temporal", "Ana Ruiz", "Dirección de PRL", respaldo.Id, _usuarioLector,
+                _hoy, _hoy.AddDays(1), _hoy));
+            await cambio.SaveChangesAsync();
+            (await previa.Handle(consulta, default)).Should().BeNull();
+            (await Crear(db).Handle(orden, default)).EsFallido.Should().BeTrue();
+            (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(0);
+            return;
+        }
+        var distinta = consulta with { Atributos = consulta.Atributos with { VigenciaMeses = 7 } };
+        (await Crear(db).Handle(orden with { Edicion = distinta }, default)).EsFallido.Should().BeTrue();
+        var intentos = 0;
+        var fallo = Crear(new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            var filas = await db.SaveChangesAsync(ct);
+            if (++intentos == 2)
+                throw new InvalidOperationException("Fallo tras abrir la revalidación");
+            return filas;
+        }));
+        await FluentActions.Awaiting(() => fallo.Handle(orden, default)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Fallo tras abrir la revalidación");
+        (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(0);
+        (await previa.Handle(consulta, default)).Should().Be(impacto);
+        (await Crear(db).Handle(orden, default)).EsExitoso.Should().BeTrue();
+        (await Crear(db).Handle(orden, default)).EsFallido.Should().BeTrue();
+        var solicitud = await db.Set<RevalidacionRequisitoInbound>().AsNoTracking().SingleAsync();
+        solicitud.EvidenciaId.Should().Be(evidencia);
+        solicitud.TipoDocumentoId.Should().Be(_tipoFormacionX);
+        var nivel = (await EnColaAsync(solicitud))!.Revalidaciones.Should().ContainSingle().Which;
+        nivel.Vigencias.Single().Meses.Should().Be(8);
+        nivel.Criterio.Should().Be("Revisar el programa");
+        nivel.RevisionId.Should().Be(solicitud.RevisionId);
+    }
+
+    private async Task HabilitarRevalidacionAisladaAsync()
     {
         // El permiso de escritura solo se ensaya en la base aislada hasta conectar la revisión efectiva y D-12.
         await using var propietaria = new NpgsqlConnection(_cadena);
@@ -228,6 +332,11 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 ON TABLE public."DecisionesRevalidacionInbound" TO cae_app_runtime;
             """, propietaria);
         await habilitar.ExecuteNonQueryAsync();
+    }
+
+    private async Task<RevalidacionRequisitoInbound> AbrirRevalidacionAsync()
+    {
+        await HabilitarRevalidacionAisladaAsync();
         var evidenciaId = await RegistrarAsync(_formacion, _tipoFormacionX);
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);

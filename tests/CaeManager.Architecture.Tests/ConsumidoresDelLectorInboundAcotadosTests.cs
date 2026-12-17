@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
@@ -46,6 +47,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // que ObtenerDocumentosInboundQueryHandler.
         typeof(ObtenerColaValidacionInboundQueryHandler),
         typeof(ObtenerDecisionesRevalidacionQueryHandler),
+        typeof(ObtenerPreviaEdicionGeneralQueryHandler),
+        typeof(AplicarEdicionGeneralCommandHandler),
         // Demo Inbound P6: el archivo pedido desde la cola de validación. Pide ValidarInbound y LeerInbound y luego abre con
         // la misma apertura que ObtenerArchivoInboundQueryHandler, que decide la cartera con LecturaInboundAutoridad.
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
@@ -153,7 +156,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     public void Solo_los_handlers_de_veredicto_y_la_captura_ciega_piden_el_bloqueo_del_Documento_original()
     {
         Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler),
-            typeof(RegistrarVeredictoInboundCommandHandler), typeof(DecidirRevalidacionInboundCommandHandler), typeof(CapturaSombraInbound)];
+            typeof(RegistrarVeredictoInboundCommandHandler), typeof(DecidirRevalidacionInboundCommandHandler),
+            typeof(AplicarEdicionGeneralCommandHandler), typeof(CapturaSombraInbound)];
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [

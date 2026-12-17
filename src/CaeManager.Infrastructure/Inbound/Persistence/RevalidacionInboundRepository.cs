@@ -6,6 +6,30 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public sealed class RevalidacionInboundRepository(CaeManagerDbContext db) : IRevalidacionInboundRepository
 {
+    public void Agregar(RevalidacionRequisitoInbound solicitud) => db.Add(solicitud);
+
+    public async Task<bool> BloquearEdicionAsync(Guid tenantId, Guid[] contratos, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("La edición general exige su propia transacción.");
+
+        // Misma llave que asigna el orden de alta. Las altas que esperen ya verán el criterio nuevo.
+        var permiso = await db.Database.SqlQuery<bool>($"""
+            SELECT has_table_privilege(current_user, 'public."RevalidacionesRequisitoInbound"', 'INSERT') AS "Value"
+            FROM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('inbound.orden_requisitos:' || {tenantId}::text, 0))
+            """).ToListAsync(ct);
+        if (permiso is not [true])
+            return false;
+
+        // FOR UPDATE también espera las inserciones de evidencias que referencian el contrato por clave externa.
+        var filas = await db.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM public."ContratosAcceso"
+            WHERE "TenantId" = {tenantId} AND "Id" = ANY({contratos})
+            ORDER BY "Id" FOR UPDATE
+            """).ToListAsync(ct);
+        return filas.Count == contratos.Length;
+    }
+
     public async Task<bool> BloquearAjustesAsync(Guid contratoId, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)

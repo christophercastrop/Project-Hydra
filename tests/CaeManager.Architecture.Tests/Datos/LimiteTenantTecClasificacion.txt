@@ -49,6 +49,7 @@ AnadirTrabajadorAVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (Registr
 AnularAjusteRequisitoContratoCommand	no-aplica
 AnularParticipacionContratoAccesoCommand	no-aplica
 AplicarDeteccionIaDocumentoCommand	no-aplica
+AplicarEdicionGeneralCommand	no-aplica
 AplicarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AprobarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AsignarAdjuntosLoteCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)

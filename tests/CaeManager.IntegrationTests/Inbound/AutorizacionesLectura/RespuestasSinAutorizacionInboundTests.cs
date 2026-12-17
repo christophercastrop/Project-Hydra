@@ -55,6 +55,7 @@ using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocume
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
@@ -639,6 +640,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new CrearRequisitoPropioCommand(id, "Certificado", AmbitoAplicacion.Trabajador, null, null, Atributos, version));
         yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
             id => new EditarRequisitoPlantillaCommand(id, _requisito.Id, Atributos, version));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new AplicarEdicionGeneralCommand(new(id, _requisito.Id, version, Atributos), new(1, 0, default, "previa")));
         yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
             id => new RetirarRequisitoPlantillaCommand(id, _requisito.Id, version));
         yield return new(_requisito.Id, EquivalenciaDocumentalErrores.RequisitoNoEncontrado,
