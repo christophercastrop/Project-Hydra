@@ -13,6 +13,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -280,7 +281,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
         // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Solo una corrección necesita
-        // comprobar que el original visto sigue pendiente de veredicto.
+        // comprobar que se mantiene el estado visto, incluido el rechazo que se pretende subsanar.
         var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: request.Corregir is not null), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
@@ -303,9 +304,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!tipo.EsExitoso)
             return tipo;
 
-        var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
+        var vigente = await DocumentoVigenteAsync(tipo.Valor, request, requerimiento, cancellationToken);
         if (request.Corregir is { } visto &&
-            (requerimiento.PendienteDeValidacion != visto || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
+            ((visto.Rechazo is null ? requerimiento.PendienteDeValidacion : requerimiento.OriginalRechazado) != visto
+             || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 
@@ -377,7 +379,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     /// (<see cref="DocumentoEfectivo.ValidoHoy"/> y <see cref="DocumentoEfectivo.Ordenar{T}"/>), o null.
     /// </summary>
     private async Task<(Guid Id, Guid Version)?> DocumentoVigenteAsync(
-        Guid tipoId, SubirDocumentoRequerimientoTecCommand request, CancellationToken cancellationToken)
+        Guid tipoId, SubirDocumentoRequerimientoTecCommand request, RequerimientoTecDto requerimiento,
+        CancellationToken cancellationToken)
     {
         var esTrabajador = request.Sujeto == SujetoRequerimientoTec.Trabajador;
         var candidatos = await documentosContext.Documentos.Operativos()
@@ -387,7 +390,11 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             .ToListAsync(cancellationToken);
 
         var hoy = DiaDeNegocio.Hoy();
-        var vigentes = candidatos.Where(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia)).ToList();
+        // Al corregir, la unicidad se comprueba sobre los mismos originales que admite la Participación actual.
+        // El corte procede de la consulta del servidor, nunca del formulario.
+        var vigentes = candidatos.Where(d => request.Corregir is null || ParticipacionContratoAcceso.AdmiteSubida(
+                requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
+            .Where(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia)).ToList();
         if (vigentes.Count == 0 || (request.Corregir is not null && vigentes.Count != 1))
             return null;
 

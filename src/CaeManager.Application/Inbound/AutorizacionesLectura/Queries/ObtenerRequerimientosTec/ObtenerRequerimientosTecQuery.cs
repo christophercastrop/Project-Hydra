@@ -114,6 +114,7 @@ public sealed record RequerimientoTecDto(
 
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
+    public OriginalParaCorreccionTec? OriginalRechazado { get; init; }
     public bool RequiereRenovacion { get; init; }
 
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
@@ -121,13 +122,20 @@ public sealed record RequerimientoTecDto(
     internal bool AsignacionConfirmada { get; init; }
     internal Guid? AsignacionId { get; init; }
     internal Guid CentroDelContratoId { get; init; }
+    internal TratamientoRequisitosReingreso? TratamientoReingreso { get; init; }
+    internal DateTime? ReingresoEnUtc { get; init; }
 }
 
 public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
 {
+    public RechazoParaSubsanarTec? Rechazo { get; init; }
     /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
     public RevisionNivelTecDto? RevisionPendiente { get; init; }
 }
+
+/// <summary>Referencia al rechazo visible. No reproduce el motivo ni la identidad del Gestor CAE.</summary>
+public sealed record RechazoParaSubsanarTec(
+    Guid ContratoAccesoId, Guid TipoDocumentoId, DateTime FechaUtc, bool EsIncompleto, RevisionNivelTecDto? Revision);
 
 /// <summary>
 /// El veredicto del Tenant TCE que vale para un requerimiento (P-4: sin identidad de quién validó o rechazó).
@@ -419,6 +427,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                         return DocumentalDe(VigenciaDocumento.Rehidratar(posterior.Documento!.EstadoVigencia, posterior.Documento.FechaVencimiento),
                             vigentes.Count, posterior.Veredicto) with
                         {
+                            Rechazado = ParaSubsanar(posterior.Documento.Id, posterior.Veredicto.FechaVeredictoUtc,
+                                posterior.Veredicto.CausaRechazo == CausaRechazoEvidenciaInbound.Incompleto, null),
                             Revisiones = revisiones
                         };
                 }
@@ -433,6 +443,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                     {
                         Revisiones = revisiones,
                         RequiereRenovacion = renovar,
+                        Rechazado = !renovar && revision.Estado is EstadoRevisionNivelTec.Rechazada or EstadoRevisionNivelTec.Incompleta
+                            ? ParaSubsanar(impedimento.Original.Documento.Id, revision.FechaUtc,
+                                revision.Estado == EstadoRevisionNivelTec.Incompleta, revision)
+                            : null,
                         Pendiente = !renovar && revision.Estado == EstadoRevisionNivelTec.Pendiente
                             && vigentes.Count == 1 && vigentes[0].Documento.Id == impedimento.Original.Documento.Id
                             ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version)
@@ -455,10 +469,24 @@ public class ObtenerRequerimientosTecQueryHandler(
             return DocumentalDe(VigenciaDocumento.Rehidratar(documento.EstadoVigencia, documento.FechaVencimiento),
                 vigentes.Count, veredicto) with
             {
+                Rechazado = veredicto is { Estado: EstadoVeredictoTec.Rechazada }
+                    ? ParaSubsanar(documento.Id, veredicto.FechaVeredictoUtc,
+                        veredicto.CausaRechazo == CausaRechazoEvidenciaInbound.Incompleto, null)
+                    : null,
                 Pendiente = request.ConVeredictos && vigentes.Count == 1 && veredicto is null
                     ? new OriginalParaCorreccionTec(documento.Id, documento.Version)
                     : null
             };
+
+            OriginalParaCorreccionTec? ParaSubsanar(Guid id, DateTime fecha, bool incompleto, RevisionNivelTecDto? revision)
+            {
+                if (vigentes.Count != 1 || vigentes[0].Documento.Id != id)
+                    return null;
+                return new(id, vigentes[0].Documento.Version)
+                {
+                    Rechazo = new(contrato, tipoTce, fecha, incompleto, revision)
+                };
+            }
         }
 
         Documental DocumentalDe(VigenciaDocumento vigencia, int cuantos, VeredictoTecDto? veredicto) =>
@@ -574,7 +602,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             AdmiteSubida = admiteSubida,
             RequiereRenovacion = documento?.RequiereRenovacion == true,
             CentroDelContratoId = primero.CentroId,
+            TratamientoReingreso = primero.TratamientoReingreso,
+            ReingresoEnUtc = primero.ReingresoEnUtc,
             PendienteDeValidacion = admiteSubida ? documento?.Pendiente : null,
+            OriginalRechazado = admiteSubida ? documento?.Rechazado : null,
         };
     }
 
@@ -588,6 +619,7 @@ public class ObtenerRequerimientosTecQueryHandler(
     private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto)
     {
         public OriginalParaCorreccionTec? Pendiente { get; init; }
+        public OriginalParaCorreccionTec? Rechazado { get; init; }
         public bool RequiereRenovacion { get; init; }
         public IReadOnlyDictionary<Guid, RevisionNivelTecDto>? Revisiones { get; init; }
     }

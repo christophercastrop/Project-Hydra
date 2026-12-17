@@ -429,6 +429,55 @@ public class SubirDocumentoRequerimientoTecCommandTests
     private LectorVeredictosTecFalso? _veredictosCorreccion;
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Subsanar_exige_el_mismo_rechazo_aunque_la_version_siga_vigente(bool cambio, bool reingreso)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(original);
+        if (reingreso)
+        {
+            var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-3), VigenciaDocumento.NoCaduca);
+            var corte = original.CreadoEnUtc.AddMinutes(-1);
+            typeof(CaeManager.Domain.Common.EntidadBase).GetProperty(nameof(anterior.CreadoEnUtc))!.SetValue(anterior, corte);
+            _documentos.ListaDocumentos.Add(anterior);
+            _requisitos[0] = requisito with
+            {
+                TratamientoReingreso = CaeManager.Domain.Inbound.ContratosAcceso.TratamientoRequisitosReingreso.Rechazar,
+                ReingresoEnUtc = corte
+            };
+        }
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var fecha = DateTime.UtcNow;
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(requisito.ContratoAccesoId, original.Id,
+            requisito.TipoDocumentoId, EstadoVeredictoTec.Rechazada, null, null, fecha,
+            original.FechaEmision, original.FechaVencimiento, false));
+        var (handler, mediador, _) = Montar();
+        var peticion = Subida(requisito, _asignado.Id) with
+        {
+            Corregir = new(original.Id, original.Version)
+            {
+                Rechazo = new(requisito.ContratoAccesoId, requisito.TipoDocumentoId,
+                    cambio ? fecha.AddMinutes(-1) : fecha, false, null)
+            }
+        };
+        var resultado = await handler.Handle(peticion, default);
+        if (cambio)
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+        }
+        else
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>();
+        }
+    }
+
+    [Theory]
     [InlineData("vigente")]
     [InlineData("ya validado")]
     [InlineData("otra versión")]

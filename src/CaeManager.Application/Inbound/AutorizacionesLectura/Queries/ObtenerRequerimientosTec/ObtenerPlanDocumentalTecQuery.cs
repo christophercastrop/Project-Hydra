@@ -207,8 +207,11 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             _ => lectura ? TareaDocumentalTec.PendienteDeValidar : TareaDocumentalTec.GuardadoSinEntrega
         };
         var pendiente = tarea is TareaDocumentalTec.PendienteDeValidar or TareaDocumentalTec.GuardadoSinEntrega;
-        var original = pendiente && fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.PendienteDeValidacion : null;
+        var subsanar = tarea is TareaDocumentalTec.Corregir or TareaDocumentalTec.Completar;
+        var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1
+            ? pendiente ? fila.PendienteDeValidacion : subsanar ? fila.OriginalRechazado : null
+            : null;
         return new(fila.Id, fila.TipoDocumentoId, fila.TipoDocumentoNombre, tarea, fila.BloqueaAcceso,
-            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (!pendiente || original is not null), original);
+            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (!(pendiente || subsanar) || original is not null), original);
     }
 }

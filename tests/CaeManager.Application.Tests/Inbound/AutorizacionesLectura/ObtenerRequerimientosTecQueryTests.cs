@@ -213,7 +213,14 @@ public partial class ObtenerRequerimientosTecQueryTests
         {
             Revisiones = [revision with { Estado = EstadoRevisionNivelTec.Incompleta }]
         };
-        (await Leer()).Single().Veredicto.Should().Be(new VeredictoRequerimientoTecDto(
+        var incompleta = (await Leer()).Single();
+        incompleta.OriginalRechazado.Should().Be(new OriginalParaCorreccionTec(documento.Id, documento.Version)
+        {
+            Rechazo = new(requisito.ContratoAccesoId, requisito.TipoDocumentoId, Rechazada, true,
+                revision with { Estado = EstadoRevisionNivelTec.Incompleta })
+        });
+        incompleta.PendienteDeValidacion.Should().BeNull();
+        incompleta.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(
             EstadoVeredictoTec.Rechazada, null, Rechazada, documento.Id, true));
 
         _veredictos.Filas[0] = _veredictos.Filas[0] with
