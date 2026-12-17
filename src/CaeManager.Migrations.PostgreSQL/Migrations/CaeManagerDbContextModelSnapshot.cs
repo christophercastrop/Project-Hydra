@@ -10138,6 +10138,82 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("HastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ParticipacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetiradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SolicitadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SolicitadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("TrabajadorOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionTrabajo")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ZonaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "HastaUtc");
+
+                    b.HasIndex("TenantId", "TrabajoId", "CentroId");
+
+                    b.HasIndex("TenantId", "ZonaId", "CentroId");
+
+                    b.HasIndex("TenantId", "TrabajoId", "VersionTrabajo", "TenantOrigenId", "TrabajadorOrigenId", "Tipo", "DesdeUtc", "HastaUtc")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SolicitudPermisoTrabajo_Activa")
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
+
+                    b.ToTable("SolicitudesPermisoTrabajoCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SolicitudPermisoTrabajo_Datos", "\"Tipo\" IN ('EnCaliente', 'EnAltura', 'EspacioConfinado', 'Electrico')\nAND \"TenantOrigenId\" <> \"TenantId\" AND \"TrabajadorOrigenId\" <> '00000000-0000-0000-0000-000000000000'::uuid\nAND isfinite(\"SolicitadaEnUtc\") AND isfinite(\"HastaUtc\")\nAND \"SolicitadaEnUtc\" <= \"DesdeUtc\" AND \"DesdeUtc\" < \"HastaUtc\"\nAND (\"RetiradaEnUtc\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL)\nAND (\"RetiradaEnUtc\" IS NULL OR (\"RetiradaEnUtc\" >= \"SolicitadaEnUtc\" AND \"RetiradaEnUtc\" < \"HastaUtc\"))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17341,6 +17417,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "SucesoId")
                         .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TrabajoId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ZonaId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

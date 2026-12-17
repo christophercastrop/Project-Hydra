@@ -51,6 +51,11 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
     public Task<ActividadContrato?> ActividadAsync(Guid contrato, Guid id, CancellationToken ct) =>
         db.Set<ActividadContrato>().AsNoTracking().SingleOrDefaultAsync(a => a.ContratoAccesoId == contrato && a.Id == id, ct);
 
+    public Task<SolicitudPermisoTrabajoCentro?> SolicitudAsync(Guid centro, Guid id, CancellationToken ct) =>
+        ParaEditarAsync(db.Set<SolicitudPermisoTrabajoCentro>().Where(s => s.CentroId == centro && s.Id == id), ct);
+
+    public void Agregar(SolicitudPermisoTrabajoCentro solicitud) => db.Add(solicitud);
+
     public void Agregar(ZonaTrabajoCentro zona) => db.Add(zona);
     public void Agregar(TrabajoProgramadoCentro trabajo) => db.Add(trabajo);
     public void Agregar(MedidaConcurrenciaCentro medida) => db.Add(medida);
@@ -63,6 +68,17 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
             return true;
         }
         catch (DbUpdateConcurrencyException) { return false; }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException
+        { SqlState: "23505", ConstraintName: "UX_SolicitudPermisoTrabajo_Activa" }
+            or PostgresException
+        {
+            SqlState: "23514",
+            ConstraintName: "CK_SolicitudPermisoTrabajo_Vigencia" or "CK_SolicitudPermisoTrabajo_Retirada"
+                    or "CK_SolicitudPermisoTrabajo_Asignacion" or "CK_SolicitudPermisoTrabajo_Datos"
+        })
+        {
+            return false;
+        }
         catch (DbUpdateException e) when (e.InnerException is PostgresException
         { SqlState: "23505", ConstraintName: "UX_ZonasTrabajoCentro_Nombre" or "UX_TrabajoProgramadoCentro_Franja" or "UX_MedidaConcurrenciaCentro_Cruce" }
             or PostgresException { SqlState: "23514", ConstraintName: "CK_ZonaTrabajoCentro_Vigencia" or "CK_TrabajoProgramadoCentro_Vigencia" or "CK_MedidaConcurrenciaCentro_Vigencia" })

@@ -14,6 +14,9 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 public sealed record PlanificarCentroCommand(Guid CentroId, OperacionPlanificacion Operacion) : ICommand<Guid>, IComandoInbound;
 
 public abstract record OperacionPlanificacion;
+public sealed record SolicitarPermisoTrabajo(Guid TrabajoId, Guid VersionTrabajo, Guid TrabajadorOrigenId,
+    TipoPermisoTrabajo Tipo, DateTime DesdeUtc, DateTime HastaUtc) : OperacionPlanificacion;
+public sealed record RetirarSolicitudPermisoTrabajo(Guid SolicitudId) : OperacionPlanificacion;
 public sealed record CrearZona(string Nombre) : OperacionPlanificacion;
 public sealed record RenombrarZona(Guid ZonaId, Guid Version, string Nombre) : OperacionPlanificacion;
 public sealed record RetirarZona(Guid ZonaId, Guid Version) : OperacionPlanificacion;
@@ -29,6 +32,8 @@ public interface IPlanificacionCentro
 {
     Task<ZonaTrabajoCentro?> ZonaAsync(Guid centro, Guid id, CancellationToken ct);
     Task<TrabajoProgramadoCentro?> TrabajoAsync(Guid centro, Guid id, CancellationToken ct);
+    Task<SolicitudPermisoTrabajoCentro?> SolicitudAsync(Guid centro, Guid id, CancellationToken ct);
+    void Agregar(SolicitudPermisoTrabajoCentro solicitud);
     Task<ContratoAcceso?> ContratoAsync(Guid centro, Guid clienteEmpresarial, Guid id, CancellationToken ct);
     Task<ActividadContrato?> ActividadAsync(Guid contrato, Guid id, CancellationToken ct);
     void Agregar(ZonaTrabajoCentro zona);
@@ -92,6 +97,24 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
                             return Result.Fallo(Cambio);
                         antigua.Retirar(actor, ahora);
                         id = antigua.Id;
+                        break;
+                    case SolicitarPermisoTrabajo pedir:
+                        if (await plan.TrabajoAsync(centro, pedir.TrabajoId, ct) is not { } trabajo
+                            || trabajo.Version != pedir.VersionTrabajo
+                            || await plan.ContratoAsync(centro, clienteEmpresarial, trabajo.ContratoAccesoId, ct) is not { } contrato
+                            || await plan.ActividadAsync(contrato.Id, trabajo.ActividadContratoId, ct) is not { } actividad
+                            || await plan.ZonaAsync(centro, trabajo.ZonaId, ct) is not { } ubicacion)
+                            return Result.Fallo(Cambio);
+                        var solicitud = new SolicitudPermisoTrabajoCentro(trabajo, pedir.VersionTrabajo, contrato,
+                            actividad, ubicacion, pedir.TrabajadorOrigenId, pedir.Tipo, pedir.DesdeUtc, pedir.HastaUtc, actor, ahora);
+                        plan.Agregar(solicitud);
+                        id = solicitud.Id;
+                        break;
+                    case RetirarSolicitudPermisoTrabajo retirada:
+                        if (await plan.SolicitudAsync(centro, retirada.SolicitudId, ct) is not { } anterior)
+                            return Result.Fallo(Cambio);
+                        anterior.Retirar(actor, ahora);
+                        id = anterior.Id;
                         break;
                     case CancelarTrabajo cancelar:
                         var pendiente = await plan.TrabajoAsync(centro, cancelar.TrabajoId, ct);
@@ -170,6 +193,8 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
         async Task<bool> PermitidoAsync(Guid clienteEmpresarial, CancellationToken ct) =>
             tenant.TenantId == propietario && await usuario.ObtenerUsuarioActualIdAsync() == actor
             && await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
+            && (request.Operacion is not (SolicitarPermisoTrabajo or RetirarSolicitudPermisoTrabajo)
+                || await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct))
             && await ContratoAccesoAutorizacion.GestionableAsync(clienteEmpresarial, alcance, ct)
             && await alcance.CentroVisibleAsync(centro, ct)
             && await mediador.Send(new LineaInboundVigenteQuery(), ct);

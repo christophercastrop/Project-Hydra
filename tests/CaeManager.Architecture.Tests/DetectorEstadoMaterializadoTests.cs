@@ -102,6 +102,7 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaCorrectoraCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaConcurrenciaCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro",

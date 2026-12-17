@@ -1,0 +1,116 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using FluentAssertions;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+public partial class LecturaInboundBajoRuntimeTests
+{
+    private sealed class LineaPermisos : IRequestHandler<LineaInboundVigenteQuery, bool>
+    {
+        public Task<bool> Handle(LineaInboundVigenteQuery request, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task Solicitud_de_permiso_exige_asignacion_confirmada_y_solo_se_retira_una_vez_en_el_Tenant_TCE()
+    {
+        var inicio = DateTime.UtcNow.Date.AddDays(1);
+        var fin = inicio.AddHours(3);
+        var zona = new ZonaTrabajoCentro(_vigente.CentroId, "Taller", _usuarioLector, DateTime.UtcNow);
+        var catalogo = new ActividadCatalogo("soldadura-permiso", "Soldadura");
+        var actividad = ActividadContrato.Anadir(_vigente.Id, catalogo, _usuarioLector);
+        await using (var semilla = Contexto(_lector.Id))
+        {
+            semilla.AddRange(catalogo, actividad);
+            await semilla.SaveChangesAsync();
+        }
+        var trabajo = new TrabajoProgramadoCentro(_vigente, _vigente.Participaciones.Single(), actividad,
+            zona, inicio, fin, _usuarioLector, DateTime.UtcNow);
+        await using (var plan = Contexto(_lector.Id, _usuarioLector))
+        {
+            plan.AddRange(zona, trabajo);
+            await plan.SaveChangesAsync();
+        }
+
+        SolicitudPermisoTrabajoCentro Pedir(Guid trabajador, Guid actor) =>
+            new(trabajo, trabajo.Version, _vigente, actividad, zona, trabajador,
+                TipoPermisoTrabajo.EnCaliente, inicio, fin, actor, DateTime.UtcNow);
+        async Task Rechaza(SolicitudPermisoTrabajoCentro solicitud, string restriccion)
+        {
+            await using var contexto = Contexto(_lector.Id, _usuarioLector);
+            contexto.Add(solicitud);
+            var error = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+            error.Which.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should().Be(restriccion);
+        }
+
+        await Rechaza(Pedir(_ana, _usuarioOtroLector), "CK_SolicitudPermisoTrabajo_Autor");
+        await Rechaza(Pedir(Guid.NewGuid(), _usuarioLector), "CK_SolicitudPermisoTrabajo_Asignacion");
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaPermisos()).BuildServiceProvider();
+        var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
+        async Task<Result<Guid>> Ejecutar(OperacionPlanificacion operacion, bool visible = true)
+        {
+            await using var contexto = Contexto(_lector.Id, usuarioActual: usuario, actorAuditoria: new ActorSombra(_usuarioLector));
+            var cartera = new AlcanceDatosServiceFalso(clienteIds: [visible ? _vigente.ClienteEmpresarialId : Guid.NewGuid()]);
+            var comando = new PlanificarCentroCommandHandler(new AutorizacionInboundQuePermite(),
+                new MatricesConcurrenciaCentro(contexto), new PlanificacionCentro(contexto), cartera,
+                new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _lector.Id }, usuario,
+                new Mediator(servicios), new TransaccionDeComando(contexto), TimeProvider.System);
+            return await comando.Handle(new(_vigente.CentroId, operacion), default);
+        }
+        var pedir = new SolicitarPermisoTrabajo(trabajo.Id, trabajo.Version, _ana, TipoPermisoTrabajo.EnAltura, inicio, fin);
+        (await Ejecutar(pedir, visible: false)).EsExitoso.Should().BeFalse();
+        (await Ejecutar(pedir with { VersionTrabajo = Guid.NewGuid() })).EsExitoso.Should().BeFalse();
+        var alta = await Ejecutar(pedir);
+        alta.EsExitoso.Should().BeTrue();
+        (await Ejecutar(pedir)).EsExitoso.Should().BeFalse();
+        var retirar = new RetirarSolicitudPermisoTrabajo(alta.Valor);
+        (await Ejecutar(retirar, visible: false)).EsExitoso.Should().BeFalse();
+        (await Ejecutar(retirar)).EsExitoso.Should().BeTrue();
+        (await Ejecutar(retirar)).EsExitoso.Should().BeFalse();
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        var auditoria = await tce.RegistrosAuditoria.Where(r => r.EntidadId == alta.Valor).ToListAsync();
+        auditoria.Should().HaveCount(2);
+        foreach (var registro in auditoria)
+            (registro.DatosAntes + registro.DatosDespues).Should().NotContain(_ana.ToString()).And.NotContain(_contratista.Id.ToString());
+        var primera = Pedir(_ana, _usuarioLector);
+        tce.Add(primera);
+        await tce.SaveChangesAsync();
+        await Rechaza(Pedir(_ana, _usuarioLector), "UX_SolicitudPermisoTrabajo_Activa");
+        await using (var ajeno = Contexto(_otroLector.Id, _usuarioOtroLector))
+            (await ajeno.Set<SolicitudPermisoTrabajoCentro>().IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+        await using var concurrente = Contexto(_lector.Id, _usuarioLector);
+        var antigua = await concurrente.Set<SolicitudPermisoTrabajoCentro>().SingleAsync(s => s.Id == primera.Id);
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a =>
+                a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana);
+            asignacion.Retirar(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+            tec.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _lector.Id, _vigente.Id, _vigente.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
+        primera.Retirar(_usuarioLector, DateTime.UtcNow);
+        await tce.SaveChangesAsync();
+        antigua.Retirar(_usuarioLector, DateTime.UtcNow);
+        await FluentActions.Awaiting(() => concurrente.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+        await Rechaza(Pedir(_ana, _usuarioLector), "CK_SolicitudPermisoTrabajo_Asignacion");
+        (await Ejecutar(pedir)).EsExitoso.Should().BeFalse();
+    }
+}
