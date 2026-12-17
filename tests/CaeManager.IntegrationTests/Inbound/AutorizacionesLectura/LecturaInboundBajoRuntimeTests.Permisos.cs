@@ -6,6 +6,7 @@ using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -21,6 +22,11 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class LecturaInboundBajoRuntimeTests
 {
+    private sealed class RelojPermisos(DateTime instante) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(instante);
+    }
+
     private sealed class LineaPermisos : IRequestHandler<LineaInboundVigenteQuery, bool>
     {
         public Task<bool> Handle(LineaInboundVigenteQuery request, CancellationToken cancellationToken) => Task.FromResult(true);
@@ -73,11 +79,32 @@ public partial class LecturaInboundBajoRuntimeTests
                 new Mediator(servicios), new TransaccionDeComando(contexto), TimeProvider.System);
             return await comando.Handle(new(_vigente.CentroId, operacion), default);
         }
+        var dia = DiaDeNegocio.De(inicio);
+        async Task<SolicitudesPermisoTrabajoDto?> Consultar(DateOnly fecha, bool visible = true, TimeProvider? reloj = null)
+        {
+            await using var contexto = Contexto(_lector.Id, usuarioActual: usuario);
+            var cartera = new AlcanceDatosServiceFalso(clienteIds: [visible ? _vigente.ClienteEmpresarialId : Guid.NewGuid()]);
+            var sucesos = new SucesosPreventivosCentro(contexto, new BandejaSalidaEventos(contexto, TimeProvider.System));
+            var consulta = new ObtenerSolicitudesPermisoTrabajoQueryHandler(new PlanificacionCentro(contexto), contexto,
+                cartera, new AutorizacionInboundQuePermite(), new Mediator(servicios), new InvalidadorAlcanceInerte(),
+                new TenantActualAmbiental { TenantId = _lector.Id }, usuario, reloj ?? TimeProvider.System,
+                new MatricesConcurrenciaCentro(contexto), sucesos, contexto, contexto, contexto);
+            return await consulta.Handle(new(_vigente.CentroId, fecha), default);
+        }
         var pedir = new SolicitarPermisoTrabajo(trabajo.Id, trabajo.Version, _ana, TipoPermisoTrabajo.EnAltura, inicio, fin);
         (await Ejecutar(pedir, visible: false)).EsExitoso.Should().BeFalse();
         (await Ejecutar(pedir with { VersionTrabajo = Guid.NewGuid() })).EsExitoso.Should().BeFalse();
         var alta = await Ejecutar(pedir);
         alta.EsExitoso.Should().BeTrue();
+        (await Consultar(dia, visible: false)).Should().BeNull();
+        (await Consultar(dia.AddDays(-1)))!.Solicitudes.Should().BeEmpty();
+        var abierta = (await Consultar(dia))!.Solicitudes.Single();
+        abierta.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.PendienteDeRevision);
+        abierta.RevisionActual!.AsignacionConfirmadaHoy.Should().BeTrue();
+        abierta.RevisionActual.RevisionMatrizId.Should().BeNull();
+        var caducada = (await Consultar(dia, reloj: new RelojPermisos(fin)))!.Solicitudes.Single();
+        caducada.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.Caducada);
+        caducada.RevisionActual.Should().BeNull();
         (await Ejecutar(pedir)).EsExitoso.Should().BeFalse();
         var retirar = new RetirarSolicitudPermisoTrabajo(alta.Valor);
         (await Ejecutar(retirar, visible: false)).EsExitoso.Should().BeFalse();
@@ -96,6 +123,8 @@ public partial class LecturaInboundBajoRuntimeTests
             (await ajeno.Set<SolicitudPermisoTrabajoCentro>().IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
         await using var concurrente = Contexto(_lector.Id, _usuarioLector);
         var antigua = await concurrente.Set<SolicitudPermisoTrabajoCentro>().SingleAsync(s => s.Id == primera.Id);
+        var otra = await Ejecutar(pedir with { Tipo = TipoPermisoTrabajo.Electrico });
+        otra.EsExitoso.Should().BeTrue();
         await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
         {
             var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a =>
@@ -106,11 +135,28 @@ public partial class LecturaInboundBajoRuntimeTests
                 _lector.Id, _vigente.Id, _vigente.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
             await tec.SaveChangesAsync();
         }
+        var historial = (await Consultar(dia))!.Solicitudes;
+        var retirada = historial.Single(s => s.Id == alta.Valor);
+        retirada.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.Retirada);
+        retirada.RevisionActual.Should().BeNull();
+        var sinVinculo = historial.Single(s => s.Id == primera.Id).RevisionActual!;
+        sinVinculo.AsignacionConfirmadaHoy.Should().BeFalse();
+        sinVinculo.Aptitud.AcreditadaHoy.Should().BeFalse();
         primera.Retirar(_usuarioLector, DateTime.UtcNow);
         await tce.SaveChangesAsync();
         antigua.Retirar(_usuarioLector, DateTime.UtcNow);
         await FluentActions.Awaiting(() => concurrente.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
         await Rechaza(Pedir(_ana, _usuarioLector), "CK_SolicitudPermisoTrabajo_Asignacion");
         (await Ejecutar(pedir)).EsExitoso.Should().BeFalse();
+        var mover = new ReprogramarTrabajo(trabajo.Id, trabajo.Version, new(zona.Id, inicio.AddDays(1), fin.AddDays(1)));
+        (await Ejecutar(mover)).EsExitoso.Should().BeTrue();
+        var anterior = (await Consultar(dia))!.Solicitudes.Single(s => s.Id == otra.Valor);
+        anterior.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.TrabajoModificado);
+        anterior.DesdeUtc.Should().Be(inicio);
+        anterior.RevisionActual.Should().BeNull();
+        (await Consultar(dia.AddDays(1)))!.Solicitudes.Should().BeEmpty();
+        var nuevaVersion = (await tce.Set<TrabajoProgramadoCentro>().AsNoTracking().SingleAsync()).Version;
+        (await Ejecutar(new CancelarTrabajo(trabajo.Id, nuevaVersion))).EsExitoso.Should().BeTrue();
+        (await Consultar(dia))!.Solicitudes.Single(s => s.Id == otra.Valor).Should().Be(anterior);
     }
 }

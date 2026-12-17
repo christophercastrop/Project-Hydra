@@ -9,6 +9,14 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacionCentro, ILectorPlanificacionCentro
 {
+    public Task<List<SolicitudConTrabajo>> SolicitudesAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct) =>
+        (from s in db.Set<SolicitudPermisoTrabajoCentro>().AsNoTracking()
+         join t in db.Set<TrabajoProgramadoCentro>().AsNoTracking()
+             on new { s.TenantId, s.CentroId, s.TrabajoId } equals new { t.TenantId, t.CentroId, TrabajoId = t.Id }
+         where s.CentroId == centro && s.HastaUtc > desde && s.DesdeUtc < hasta
+         orderby s.DesdeUtc, s.Id
+         select new SolicitudConTrabajo(s, t)).ToListAsync(ct);
+
     public Task<List<ZonaTrabajoCentro>> ZonasAsync(Guid centro, Guid[] utilizadas, CancellationToken ct) =>
         db.Set<ZonaTrabajoCentro>().AsNoTracking()
             .Where(z => z.CentroId == centro && (z.RetiradaEnUtc == null || utilizadas.Contains(z.Id)))

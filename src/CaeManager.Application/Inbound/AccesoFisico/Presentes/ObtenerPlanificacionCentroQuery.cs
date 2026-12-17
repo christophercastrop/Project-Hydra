@@ -31,8 +31,11 @@ public sealed record AvisoPlanificadoDto(Guid PrimerTrabajoId, Guid SegundoTraba
 public sealed record PlanificacionCentroDto(IReadOnlyList<ZonaPlanificadaDto> Zonas, IReadOnlyList<TrabajoPrevistoDto> Trabajos,
     Guid? RevisionMatrizId, IReadOnlyList<AvisoPlanificadoDto> Coincidencias, CursorAvisosCentro? Siguiente);
 
+public sealed record SolicitudConTrabajo(SolicitudPermisoTrabajoCentro Solicitud, TrabajoProgramadoCentro Trabajo);
+
 public interface ILectorPlanificacionCentro
 {
+    Task<List<SolicitudConTrabajo>> SolicitudesAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct);
     Task<bool> CubreFranjaAsync(Guid centro, Guid trabajo, Guid version, DateTime desde, DateTime hasta, CancellationToken ct);
     Task<List<MedidaConcurrenciaCentro>> MedidasAsync(Guid centro, Guid matriz, Guid[] versiones, CancellationToken ct);
     Task<List<ZonaTrabajoCentro>> ZonasAsync(Guid centro, Guid[] utilizadas, CancellationToken ct);

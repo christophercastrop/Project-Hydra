@@ -80,22 +80,7 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
                 return null;
             var paralizada = await sucesos.ParalizadaAsync(centro, objetivo.ZonaId, dentro);
             var revisar = trabajos.Any(t => t.RequiereRevision && t.ZonaId == objetivo.ZonaId);
-            var cruces = new List<Guid>();
-            if (!objetivo.RequiereRevision && guardada is not null)
-            {
-                var propia = franjas.Single(f => f.TrabajoProgramadoId == objetivo.Id);
-                var pares = guardada.Pares().ToHashSet();
-                foreach (var otra in franjas)
-                {
-                    dentro.ThrowIfCancellationRequested();
-                    if (otra.TrabajoProgramadoId == objetivo.Id || otra.ZonaId != propia.ZonaId)
-                        continue;
-                    var par = new ParActividades(propia.ActividadId, otra.ActividadId);
-                    if ((pares.Contains(par) || pares.Contains(new(par.Segunda, par.Primera)))
-                        && ConcurrenciaActividades.Detectar([propia, otra], [par], dentro).Any())
-                        cruces.Add(otra.TrabajoProgramadoId!.Value);
-                }
-            }
+            var cruces = Incompatibles(objetivo, request.DesdeUtc, request.HastaUtc, franjas, guardada?.Pares().ToHashSet(), dentro);
             AptitudPreviaPermisoDto? aptitud = null;
             if (request.TrabajadorId is { } trabajador)
             {
@@ -120,6 +105,27 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
             || request.HastaUtc <= reloj.GetUtcNow().UtcDateTime)
             return null;
         return resultado;
+    }
+
+    internal static IReadOnlyList<Guid> Incompatibles(TrabajoPrevistoDto objetivo, DateTime desde, DateTime hasta,
+        IReadOnlyList<FranjaActividad> franjas, IReadOnlySet<ParActividades>? pares, CancellationToken ct)
+    {
+        if (objetivo.RequiereRevision || pares is null || pares.Count == 0)
+            return [];
+        var propia = franjas.Single(f => f.TrabajoProgramadoId == objetivo.Id) with { DesdeUtc = desde, HastaUtc = hasta };
+        var cruces = new List<Guid>();
+        foreach (var otra in franjas)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (otra.TrabajoProgramadoId == objetivo.Id || otra.ZonaId != propia.ZonaId
+                || otra.HastaUtc <= desde || otra.DesdeUtc >= hasta)
+                continue;
+            var par = new ParActividades(propia.ActividadId, otra.ActividadId);
+            if ((pares.Contains(par) || pares.Contains(new(par.Segunda, par.Primera)))
+                && ConcurrenciaActividades.Detectar([propia, otra], [par], ct).Any())
+                cruces.Add(otra.TrabajoProgramadoId!.Value);
+        }
+        return cruces;
     }
 
     private async Task<bool> Visible(Guid centro, CancellationToken ct) =>
