@@ -73,9 +73,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly byte[] ContenidoOriginal = "%PDF formación PRL de Ana"u8.ToArray();
 
-    public EvidenciasInboundBajoRuntimeTests() : this(BaseDatosPostgresDePruebas.CadenaConexionUnica()) { }
+    public EvidenciasInboundBajoRuntimeTests(Xunit.Abstractions.ITestOutputHelper salida)
+        : this(BaseDatosPostgresDePruebas.CadenaConexionUnica()) => _salida = salida;
 
     private EvidenciasInboundBajoRuntimeTests(string cadena) => _cadena = cadena;
+
+    private readonly Xunit.Abstractions.ITestOutputHelper? _salida;
 
     private readonly string _cadena;
     private readonly string _rutaArchivos = Path.Combine(Path.GetTempPath(), $"caemanager-evidencias-{Guid.NewGuid():N}");

@@ -30,6 +30,8 @@ public sealed class RevalidacionRequisitoInboundConfiguration : IEntityTypeConfi
         builder.HasOne<EvidenciaInbound>().WithMany()
             .HasForeignKey(s => new { s.TenantId, s.ContratoAccesoId, s.DocumentoOrigenId, s.EvidenciaId })
             .HasPrincipalKey(e => new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId, e.Id }).OnDelete(DeleteBehavior.Restrict);
+        // X-2 comprueba primero si hay revisiones de este Tenant TEC en algún Tenant TCE.
+        builder.HasIndex(s => s.TenantOrigenId).HasDatabaseName("IX_Revalidacion_TenantOrigen");
         builder.HasIndex(s => new { s.TenantId, s.RequisitoId, s.RevisionId, s.ParticipacionId, s.EvidenciaId })
             .IsUnique().HasDatabaseName("IX_Revalidacion_Cobertura");
         builder.HasMany(s => s.Decisiones).WithOne()

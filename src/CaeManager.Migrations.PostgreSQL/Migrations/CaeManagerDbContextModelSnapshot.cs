@@ -10963,6 +10963,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantOrigenId")
+                        .HasDatabaseName("IX_Revalidacion_TenantOrigen");
+
                     b.HasIndex("TenantId", "ContratoAccesoId", "ParticipacionId");
 
                     b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId");

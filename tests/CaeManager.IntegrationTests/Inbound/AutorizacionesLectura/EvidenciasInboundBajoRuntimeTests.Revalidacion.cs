@@ -214,12 +214,14 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task RevalidacionB23_edicion_general_confirma_los_originales_o_revierte_los_dos_guardados(bool equivalente, bool exencion)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task RevalidacionB23_edicion_general_confirma_los_originales_o_revierte_los_dos_guardados(
+        bool equivalente, bool exencion, bool enVentana)
     {
-        var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
+        var evidencia = enVentana ? Guid.Empty : await RegistrarAsync(_formacion, _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
         var atributos = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12,
             null, false, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
@@ -257,14 +259,29 @@ public partial class EvidenciasInboundBajoRuntimeTests
             new AlcanceDatosServiceFalso(clienteIds: []), permisos, mediador, TimeProvider.System,
             invalidador, Usuario(), actor, tenant, db, db, lector);
         (await sinCartera.Handle(consulta, default)).Should().BeNull();
+        if (enVentana)
+        {
+            var anterior = await previa.Handle(consulta, default);
+            anterior.Should().NotBeNull();
+            anterior!.OriginalesEnContratos.Should().Be(0);
+            await HabilitarRevalidacionAisladaAsync();
+            await using var paralelo = AbrirContexto();
+            var veredicto = await RegistroPrevio(paralelo, Alcance()).Handle(
+                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion)), default);
+            veredicto.EsExitoso.Should().BeTrue();
+            (await previa.Handle(consulta, default)).Should().BeNull();
+            (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, anterior), default)).EsFallido.Should().BeTrue();
+            (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(0);
+            return;
+        }
         var impacto = await previa.Handle(consulta, default);
         impacto.Should().NotBeNull();
         impacto!.OriginalesEnContratos.Should().Be(1);
         impacto.Contratos.Should().BePositive();
         db.ChangeTracker.Entries().Should().BeEmpty();
         var orden = new AplicarEdicionGeneralCommand(consulta, impacto);
-        AplicarEdicionGeneralCommandHandler Crear(IUnitOfWork unidad) =>
-            new(db, db, db, db, Alcance(), permisos, mediador, TimeProvider.System, invalidador, Usuario(), actor,
+        AplicarEdicionGeneralCommandHandler Crear(IUnitOfWork unidad, AlcanceDatosServiceFalso? cartera = null) =>
+            new(db, db, db, db, cartera ?? Alcance(), permisos, mediador, TimeProvider.System, invalidador, Usuario(), actor,
                 tenant, db, db, lector, new PlantillaRequisitosRepository(db), new RevalidacionInboundRepository(db),
                 SerializarFechas(db), new TransaccionDeComando(db, invalidador), unidad);
         (await Crear(db).Handle(orden, default)).EsFallido.Should().BeTrue("todavía no se ha concedido escritura");
@@ -298,6 +315,18 @@ public partial class EvidenciasInboundBajoRuntimeTests
         }));
         await FluentActions.Awaiting(() => fallo.Handle(orden, default)).Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("Fallo tras abrir la revalidación");
+        (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(0);
+        (await previa.Handle(consulta, default)).Should().Be(impacto);
+        var centros = new List<Guid> { _contrato.CentroId };
+        var retiro = Crear(new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            var filas = await db.SaveChangesAsync(ct);
+            if (await db.Set<RevalidacionRequisitoInbound>().AnyAsync(ct))
+                centros.Clear();
+            return filas;
+        }), new AlcanceDatosServiceFalso(clienteIds: [_cliente], centroIdsParaGestion: centros));
+        (await retiro.Handle(orden, default)).EsFallido.Should().BeTrue();
+        centros.Should().BeEmpty();
         (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(0);
         (await previa.Handle(consulta, default)).Should().Be(impacto);
         (await Crear(db).Handle(orden, default)).EsExitoso.Should().BeTrue();
