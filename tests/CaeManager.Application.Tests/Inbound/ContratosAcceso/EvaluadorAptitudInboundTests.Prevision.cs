@@ -18,6 +18,11 @@ public partial class EvaluadorAptitudInboundTests
 {
     private static readonly DateOnly Inicio = new(2026, 11, 17);
 
+    private sealed class TenantPrevision : ITenantActual
+    {
+        public Guid? TenantId { get; set; } = Guid.NewGuid();
+    }
+
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
     {
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
@@ -40,6 +45,8 @@ public partial class EvaluadorAptitudInboundTests
 
         resultado.ConAptitudHoy.Should().Be(1);
         resultado.PrimerasPerdidas.Should().Equal(new PerdidaAccesoInboundDto(Inicio.AddDays(1), 0, 1));
+        resultado.Prioridades.Should().Equal(new PrioridadPrevisionInboundDto(_contrato.EmpresaContratistaId,
+            Inicio.AddDays(1), AccionPrevisionInbound.RevisarRequisitos, 1, 1));
     }
 
     private async Task<PrevisionAccesoInboundDto?> Prever(int dias, bool linea = true,
@@ -49,7 +56,8 @@ public partial class EvaluadorAptitudInboundTests
         var handler = new ObtenerPrevisionAccesoInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             cartera ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite(),
-            new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte());
+            new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte(),
+            new TenantPrevision(), new CurrentUserServiceFalso(_usuario));
         return await handler.Handle(new(_centro, dias), default);
     }
 
@@ -87,6 +95,9 @@ public partial class EvaluadorAptitudInboundTests
         resultado.ConAptitudHoy.Should().Be(1);
         resultado.PrimerasPerdidas.Should().Equal(new PerdidaAccesoInboundDto(Inicio.AddDays(3), 1, 0));
         resultado.Empresas.Should().HaveCount(2);
+        resultado.Prioridades.Should().Equal(
+            new PrioridadPrevisionInboundDto(_contrato.EmpresaContratistaId, Inicio.AddDays(1), AccionPrevisionInbound.RevisarVinculo, 1, 0),
+            new PrioridadPrevisionInboundDto(otro.EmpresaContratistaId, Inicio.AddDays(3), AccionPrevisionInbound.RevisarVinculo, 1, 1));
         resultado.Empresas.Single(e => e.EmpresaContratistaId == _contrato.EmpresaContratistaId)
             .PrimerasPerdidas.Should().Equal(new PerdidaAccesoInboundDto(Inicio.AddDays(1), 1, 0));
         resultado.Empresas.Single(e => e.EmpresaContratistaId == otro.EmpresaContratistaId)
@@ -119,7 +130,53 @@ public partial class EvaluadorAptitudInboundTests
             resultado.ConAptitudHoy.Should().Be(1);
             resultado.PrimerasPerdidas.Should().BeEmpty();
             resultado.Empresas.Single().PrimerasPerdidas.Should().BeEmpty();
+            resultado.Prioridades.Should().BeEmpty();
         }
+    }
+
+    [Fact]
+    public async Task Prevision_asigna_la_revision_solo_a_la_Empresa_cuyo_requisito_bloquea_el_Centro()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar", _formacion, Inicio.AddYears(-1).AddDays(-15));
+        Dar(pilar, "Pilar", _aptitud, Inicio, ConclusionAptitud.Apto);
+        var otro = OtroContratoDelCentro();
+        Dar(pilar, "Pilar", _formacion, Inicio, contrato: otro);
+        Dar(pilar, "Pilar", _aptitud, Inicio, ConclusionAptitud.Apto, otro);
+
+        var resultado = (await Prever(2))!;
+        resultado.Empresas.Should().HaveCount(2);
+        resultado.Empresas.Should().OnlyContain(e => e.PrimerasPerdidas.Count == 1);
+        resultado.Prioridades.Should().Equal(new PrioridadPrevisionInboundDto(_contrato.EmpresaContratistaId,
+            Inicio.AddDays(1), AccionPrevisionInbound.RevisarRequisitos, 1, 1));
+    }
+
+    [Fact]
+    public async Task Prevision_prioriza_el_mayor_impacto_si_el_plazo_es_el_mismo()
+    {
+        PilarAcreditada();
+        var otro = OtroContratoDelCentro();
+        foreach (var persona in new[] { Guid.NewGuid(), Guid.NewGuid() })
+        {
+            Dar(persona, "Alex", _formacion, Inicio, contrato: otro);
+            Dar(persona, "Alex", _aptitud, Inicio, ConclusionAptitud.Apto, otro);
+        }
+        _contrato.Actualizar(Inicio, CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+        otro.Actualizar(Inicio, CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+
+        var resultado = (await Prever(2))!;
+        resultado.Prioridades.Select(p => p.AfectadosEnElCentro).Should().Equal(2, 1);
+    }
+
+    [Fact]
+    public async Task Prevision_descarta_el_resultado_si_cambia_la_cartera_durante_el_calculo()
+    {
+        PilarAcreditada();
+        var empresas = new List<Guid> { _cliente };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: empresas, centroIdsVisibles: [_centro]);
+        _contratos.AlLeerAsignaciones = _ => empresas.Clear();
+        (await Prever(7, cartera: cartera)).Should().BeNull();
+        empresas.Should().BeEmpty();
     }
 
     [Fact]

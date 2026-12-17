@@ -442,7 +442,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                 contexto, new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, TimeProvider.System))
             .BuildServiceProvider();
         var handler = new ObtenerPrevisionAccesoInboundQueryHandler(contexto, contexto, contexto, contexto,
-            alcance, puerta, new Mediator(servicios), new InvalidadorAlcanceInerte());
+            alcance, puerta, new Mediator(servicios), new InvalidadorAlcanceInerte(),
+            new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, UsuarioGestora());
 
         consultas.Clear();
         var manana = await handler.Handle(new(centro, 1), CancellationToken.None);
@@ -454,6 +455,9 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         consultas.Should().HaveCount(lecturas);
         mes!.ConAptitudHoy.Should().Be(actuales.Count(f => f.Estado != EstadoAptitudInbound.NoApto));
         mes.PrimerasPerdidas.Where(p => p.Dia == manana!.Hasta).Should().Equal(manana!.PrimerasPerdidas);
+        mes.Prioridades.Where(p => p.Dia == manana!.Hasta).Should().Equal(manana!.Prioridades);
+        mes.Prioridades.Sum(p => p.TrabajadoresDeLaEmpresa).Should().BeLessThanOrEqualTo(
+            mes.Empresas.SelectMany(e => e.PrimerasPerdidas).Sum(p => p.SinVinculoVigente + p.PorRequisitos));
         mes.PrimerasPerdidas.Sum(p => p.SinVinculoVigente + p.PorRequisitos).Should().BeLessThanOrEqualTo(mes.ConAptitudHoy);
     }
 

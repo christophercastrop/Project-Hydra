@@ -49,6 +49,8 @@ internal sealed record EvaluacionAptitudCentro(
     IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound> Identidades,
     IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), Guid> EmpresasContratistas)
 {
+    internal IReadOnlySet<(Guid Trabajador, Guid Empresa)>? BloqueosEnPrevision { get; init; }
+
     public static EvaluacionAptitudCentro Vacia { get; } = new(
         [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>(),
         new Dictionary<(Guid Trabajador, Guid Contrato), Guid>());
@@ -207,6 +209,7 @@ internal sealed class EvaluadorAptitudInbound(
         }
 
         var filas = new Dictionary<Guid, FilaInterna>();
+        HashSet<(Guid Trabajador, Guid Empresa)>? bloqueos = proyectando ? [] : null;
         var contratosPorId = contratos.ToDictionary(c => c.Id);
         var identidades = new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>();
         var empresasCitadas = new Dictionary<(Guid Trabajador, Guid Contrato), Guid>();
@@ -257,6 +260,8 @@ internal sealed class EvaluadorAptitudInbound(
                     identidades[(porTrabajador.Key, contrato.Id)] = identidad;
                     empresasCitadas[(porTrabajador.Key, contrato.Id)] = participacion.EmpresaContratistaId;
                     var fila = Resumir(porTrabajador.Key, identidad, contrato, participacion.EmpresaContratistaId, evaluadas, hoy);
+                    if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
+                        bloqueos?.Add((porTrabajador.Key, participacion.EmpresaContratistaId));
 
                     // Decisión del 2026-11-17 (P3, punto 4 y ronda 7): con varios contratos en el Centro, el Trabajador toma el estado
                     // menos favorable de todos. Con el mismo estado gana la fila cuyo estado procede de las evidencias propias de su
@@ -281,6 +286,8 @@ internal sealed class EvaluadorAptitudInbound(
                 continue;
 
             var fila = Resumir(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa, bloqueo.Requisitos, hoy);
+            if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
+                bloqueos?.Add((bloqueo.Trabajador, bloqueo.Empresa));
             if (fila.Dto.Estado > filas[bloqueo.Trabajador].Dto.Estado)
                 filas[bloqueo.Trabajador] = fila;
 
@@ -307,7 +314,10 @@ internal sealed class EvaluadorAptitudInbound(
             return new AptitudTrabajadorEvaluada(dto, par.Value.ContratoOrigenAjenoId, reciente.Contrato, reciente.Identidad,
                 par.Value.Pendientes, reemitir);
         }).ToList();
-        return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades, empresasCitadas);
+        return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades, empresasCitadas)
+        {
+            BloqueosEnPrevision = bloqueos,
+        };
     }
 
     private static FilaInterna Resumir(
