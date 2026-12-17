@@ -314,7 +314,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
         var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
             contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
-            usuario, new Mediator(servicios))
+            usuario, new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte())
             .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
             ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
 
@@ -357,11 +357,21 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
             new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
         var previa = await handler.Handle(new(), default);
+        var reclamacion = new ObtenerReclamacionRequisitosInboundQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+            new PuertaQuePermite(), new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
+            new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        var listado = new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+        (await reclamacion.Handle(listado, default))!.Comprobaciones.Should().BeEmpty();
         previa!.Total.Should().Be(RecuentoCumplimientoInbound.Cero);
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
         var informe = await handler.Handle(new(), default);
         informe!.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, 1));
         informe.Centros.Single(c => c.CentroId == centro).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        var lectura = (await reclamacion.Handle(listado, default))!;
+        lectura.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+            new ComprobacionDocumentalInboundDto(centro, _contrato, _contratistaEnTce, 1, 1, 0));
+        lectura.EmpresasContratistas.Should().BeEmpty();
         (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
     }
 
@@ -436,7 +446,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             informe.Centros.Single().EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
 
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             var pendientes = reclamacion.EmpresasContratistas.Single().Pendientes;

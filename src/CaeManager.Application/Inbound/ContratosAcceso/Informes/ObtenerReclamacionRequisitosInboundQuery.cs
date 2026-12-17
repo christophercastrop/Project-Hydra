@@ -89,6 +89,10 @@ public record ReclamacionEmpresaContratistaDto(
     Guid EmpresaContratistaId, string? EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
     IReadOnlyList<AvisoVencimientoDto> Avisos);
 
+/// <summary>Asignaciones confirmadas con requisitos sin evidencia propia. La ausencia de una entrada B-21 no demuestra que falte la subida.</summary>
+public sealed record ComprobacionDocumentalInboundDto(Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId,
+    int TrabajadoresSinEvidencia, int RequisitosPorComprobar, int RequisitosEnValidacion);
+
 /// <summary>Lo que el Gestor CAE tiene que reclamar en el día de negocio de la petición, agrupado por Empresa contratista.</summary>
 /// <param name="EmpresasContratistas">Empresas contratistas con pendientes o avisos.</param>
 /// <param name="ParticipacionesSinValorar">Participaciones vigentes de la cartera visible sin vínculo único con un Tenant TEC.</param>
@@ -96,6 +100,7 @@ public record ReclamacionRequisitosInboundDto(
     IReadOnlyList<ReclamacionEmpresaContratistaDto> EmpresasContratistas, int ParticipacionesSinValorar = 0)
 {
     public static ReclamacionRequisitosInboundDto Vacio { get; } = new([]);
+    public IReadOnlyList<ComprobacionDocumentalInboundDto> Comprobaciones { get; init; } = [];
 }
 
 /// <summary>
@@ -169,8 +174,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaContratistaId</c> para resolver el contacto.
 /// (2) Un «No aplica» vigente en todos los niveles deja el requisito cumplido y sin aviso.
 /// (3) La unidad es el requisito por sujeto y Participación vigente, como en el informe. Sin vínculo único con el Tenant TEC solo se cuenta la
-/// Participación como sin valorar, sin atribuir la fila a ninguna Empresa contratista. (4) Solo aparece el Trabajador con evidencia y
-/// asignación confirmada y vigente en el contrato de acceso.
+/// Participación como sin valorar, sin atribuir la fila a ninguna Empresa contratista. (4) Solo se reclama al Trabajador con evidencia y
+/// asignación confirmada y vigente. La consulta interactiva de hoy cuenta aparte las asignaciones sin evidencias con requisitos exigibles.
 /// Con un <c>Dia</c> futuro se omiten los Trabajadores de un contrato que hoy aún no ha empezado, aunque ya esté vigente
 /// el día pedido, porque las asignaciones se consultan con la vigencia de hoy.
 /// (5) Si el tipo revela salud, ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
@@ -194,6 +199,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IAutorizacionInbound autorizacionInbound,
     ICurrentUserService usuario,
     ISender mediador,
+    IInvalidadorAlcance invalidador,
     ILogger<ObtenerReclamacionRequisitosInboundQueryHandler>? registro = null,
     TimeProvider? reloj = null)
     : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>
@@ -218,6 +224,11 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var diaDeNegocio = DiaDeNegocio.De(corte);
         var hoy = request.Dia is { } pedido && pedido > diaDeNegocio ? pedido : diaDeNegocio;
         var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
+        var incluirComprobaciones = enRango && hoy == diaDeNegocio;
+        var usuarioInicial = await usuario.ObtenerUsuarioActualIdAsync();
+        var carteraInicial = (await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(
+            alcanceDatos, cancellationToken))?.ToHashSet();
+        var comprobaciones = new List<ComprobacionDocumentalInboundDto>();
         var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
         var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(
@@ -225,7 +236,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var sinValorar = 0;
         var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
-            cancellationToken, registroVinculos: registro, informarSinValorar: total => sinValorar = total);
+            cancellationToken, registroVinculos: registro, informarSinValorar: total => sinValorar = total,
+            incluirAsignadosSinEvidencia: incluirComprobaciones);
         // B-21 identifica al Tenant TEC por el vínculo del contrato. No atribuir una subida al resto
         // de Participaciones ni extrapolarla a un reingreso futuro.
         var participantes = new Dictionary<Guid, (Guid Id, bool ExigeFecha)>();
@@ -240,13 +252,32 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             foreach (var (contratoId, participacion, requisitos) in ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy))
             {
                 var empresaId = participacion.EmpresaContratistaId;
+                var conEvidencia = incluirComprobaciones ? centro.Evidencias[contratoId]
+                    .Where(e => e.TenantOrigenId == participacion.TenantContratistaId && e.TrabajadorOrigenId.HasValue
+                        && participacion.AdmiteSubida(e.SubidoEnUtc))
+                    .Select(e => e.TrabajadorOrigenId!.Value).ToHashSet() : null;
+                var sinEvidencia = new HashSet<Guid>();
+                int porComprobar = 0, enValidacion = 0;
                 foreach (var r in requisitos)
                 {
                     // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
                     // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
-                    if (r.LoCubreLoSubidoSinValidar(tipo =>
+                    var subido = r.LoCubreLoSubidoSinValidar(tipo =>
                             subidosSinValidar.TryGetValue((participacion.Id, r.TrabajadorOrigenId, tipo), out var entrada)
-                            && participacion.AdmiteSubida(entrada)))
+                            && participacion.AdmiteSubida(entrada));
+                    if (conEvidencia is not null && r.TrabajadorOrigenId is { } trabajador && !conEvidencia.Contains(trabajador))
+                    {
+                        if (!r.Valorado.NoAplica)
+                        {
+                            sinEvidencia.Add(trabajador);
+                            if (subido)
+                                enValidacion++;
+                            else
+                                porComprobar++;
+                        }
+                        continue;
+                    }
+                    if (subido)
                         continue;
 
                     var resultado = r.Valorado.Resultado;
@@ -273,13 +304,12 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                             r.Valorado.RevelaSalud ? null : r.Valorado.CausaParaMostrar, r.Valorado.RevelaSalud ? null : resultado.Vencimiento)));
                     }
                 }
+                if (sinEvidencia.Count > 0)
+                    comprobaciones.Add(new(centro.CentroId, contratoId, empresaId, sinEvidencia.Count, porComprobar, enValidacion));
             }
         }
 
         var empresaIds = pendientes.Select(p => p.EmpresaId).Concat(avisos.Select(a => a.EmpresaId)).Distinct().ToList();
-        if (empresaIds.Count == 0)
-            return new ReclamacionRequisitosInboundDto([], sinValorar);
-
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
         var nombres = await presentables
@@ -296,7 +326,34 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                     .ThenBy(f => f.ContratoAccesoId).ToList()))
             .OrderBy(e => e.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.EmpresaContratistaId)
             .ToList();
-        return new ReclamacionRequisitosInboundDto(empresas, sinValorar);
+        invalidador.Invalidar();
+        if (DiaDeNegocio.De((reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime) != diaDeNegocio
+            || await usuario.ObtenerUsuarioActualIdAsync() != usuarioInicial
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken)
+            || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
+            return ReclamacionRequisitosInboundDto.Vacio;
+        if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
+            return null;
+        var permitidos = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+        if (permitidos is not null && centroIds.Any(id => !permitidos.Contains(id))
+            || !ObtenerInicioInboundQueryHandler.MismaCartera(carteraInicial,
+                await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcanceDatos, cancellationToken)))
+            return ReclamacionRequisitosInboundDto.Vacio;
+        var ids = centros.SelectMany(c => c.Contratos).Select(c => c.Id).Distinct().ToArray();
+        var actuales = await ContratoAccesoAutorizacion.VisiblesAsync(
+            contratosContext.ContratosAcceso.Where(c => ids.Contains(c.Id)), alcanceDatos, cancellationToken);
+        if (await actuales.CountAsync(cancellationToken) != ids.Length)
+            return ReclamacionRequisitosInboundDto.Vacio;
+        var identificadas = nombres.Keys.ToArray();
+        var presentablesAhora = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
+        if (identificadas.Length > 0 && await presentablesAhora.CountAsync(e => identificadas.Contains(e.Id), cancellationToken) != identificadas.Length)
+            return ReclamacionRequisitosInboundDto.Vacio;
+        return new ReclamacionRequisitosInboundDto(empresas, sinValorar)
+        {
+            Comprobaciones = comprobaciones.OrderBy(c => c.CentroId).ThenBy(c => c.ContratoAccesoId)
+                .ThenBy(c => c.EmpresaContratistaId).ToArray()
+        };
     }
 
     /// <summary>

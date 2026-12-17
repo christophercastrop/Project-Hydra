@@ -93,6 +93,15 @@ public class ObtenerReclamacionRequisitosInboundTests
         _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
         _contrato.AnadirParticipacion(_montajes.Id, Dia, tratamiento, _usuario, corte);
 
+        var interactiva = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+        if (tratamiento == TratamientoRequisitosReingreso.Conservar)
+            interactiva.Comprobaciones.Should().BeEmpty();
+        else
+        {
+            interactiva.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+                new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+            interactiva.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotContain(p => p.TrabajadorOrigenId == pilar);
+        }
         var reclamacion = await Consultar();
         if (tratamiento == TratamientoRequisitosReingreso.Conservar)
             reclamacion.EmpresasContratistas.Should().BeEmpty();
@@ -108,6 +117,45 @@ public class ObtenerReclamacionRequisitosInboundTests
         Subido(null, _seguro);
         Subido(pilar, _formacion);
         (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_consulta_de_hoy_distingue_asignaciones_sin_evidencia_y_subidas_indexadas_sin_generar_reclamos()
+    {
+        var trabajador = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, trabajador);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        Dar(null, "Montajes", _seguro, Dia, venc: Dia.AddYears(1));
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+        var listado = await Pedir(Dia, modo: modo);
+        listado.EmpresasContratistas.Should().BeEmpty();
+        listado.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), trabajador, _formacion.Id,
+            Ahora.UtcDateTime.AddMinutes(-1)));
+        var revisando = await Pedir(Dia, modo: modo);
+        revisando.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 0, 1));
+        revisando.EmpresasContratistas.Should().BeEmpty();
+        (await Pedir(Dia.AddDays(1), modo: modo)).Comprobaciones.Should().BeEmpty();
+        (await Consultar()).Comprobaciones.Should().BeEmpty();
+        var visibles = new List<Guid> { _centro.Id };
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true },
+            alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
+                centroIdsVisibles: visibles, centroIdsParaGestion: visibles), invalidador: new RetirarCartera(visibles));
+        (await handler.Handle(new(Dia, modo), default)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task El_recuento_sin_vinculo_no_sobrevive_a_perder_el_Cliente_empresarial_aunque_el_Centro_siga_visible()
+    {
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+        var cartera = new List<Guid> { _cliente };
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: cartera,
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]);
+        (await Consultar(alcance: alcance)).ParticipacionesSinValorar.Should().Be(1);
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, alcance: alcance, invalidador: new RetirarCartera(cartera));
+        (await handler.Handle(new(Dia), default)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
     }
 
     [Fact]
@@ -1296,12 +1344,14 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     private ObtenerReclamacionRequisitosInboundQueryHandler CrearHandler(
-        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
+        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
+        IInvalidadorAlcance? invalidador = null) =>
         new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
             new VeredictosFalsos(_veredictos), _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, _registro, new RelojFijo(Ahora));
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador,
+            invalidador ?? new InvalidadorAlcanceInerte(), _registro, new RelojFijo(Ahora));
 
     private Empresa AnadirParticipacion(Guid tenantTecId, DateOnly? inicio = null)
     {

@@ -360,7 +360,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                     tenant, usuario, new InvalidadorAlcanceInerte()))
             .AddSingleton<IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>>(sp =>
                 new ObtenerReclamacionRequisitosInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-                    cartera, puerta, usuario, new Mediator(sp)))
+                    cartera, puerta, usuario, new Mediator(sp), new InvalidadorAlcanceInerte()))
             .AddSingleton<IRequestHandler<ContarAsignacionesPendientesQuery, int?>>(new ContarAsignacionesPendientesQueryHandler(
                 contexto, cartera, puerta, tenant, new SesionPrivilegiadaAusente(),
                 new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(fixture.Siembra.GestoraCaeId)), new ContadorAsignacionesPendientesTceEnBase()))
@@ -534,7 +534,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             var lecturasInforme = Lecturas("informe");
             consultas.Clear();
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador,
+                new InvalidadorAlcanceInerte())
                 .Handle(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             return (informe, reclamacion, lecturasInforme, Lecturas("reclamación"));
@@ -544,6 +545,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var todos = await Medir(null);
         todos.LecturasInforme.Should().Be(uno.LecturasInforme);
         todos.LecturasReclamacion.Should().Be(uno.LecturasReclamacion);
+        todos.Reclamacion.Comprobaciones.Where(c => c.CentroId == mayor).Should().Equal(uno.Reclamacion.Comprobaciones);
         todos.Informe.Centros.Should().HaveCount(PerfilVolumenInbound.Centros);
         todos.Informe.Centros.Single(c => c.CentroId == mayor).Should()
             .BeEquivalentTo(uno.Informe.Centros.Single(), opciones => opciones.WithStrictOrdering());
