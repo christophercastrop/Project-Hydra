@@ -967,6 +967,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
         ("AccesoFisico.ObtenerConcurrenciaCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerPlanificacionCentroQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerSucesosCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),

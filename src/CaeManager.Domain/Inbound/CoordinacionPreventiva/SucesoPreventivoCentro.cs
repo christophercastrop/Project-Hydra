@@ -38,11 +38,13 @@ public sealed class SucesoPreventivoCentro : EntidadConTenant, IVersionable, IPr
 
     private SucesoPreventivoCentro() { }
 
+    public static bool DiaConsultable(DateOnly dia) => dia != DateOnly.MinValue && dia != DateOnly.MaxValue;
+
     public SucesoPreventivoCentro(ZonaTrabajoCentro zona, TipoSucesoPreventivo tipo, DateTime ocurridoEnUtc,
         string descripcion, IEnumerable<Guid> empresasPresentesCentro, Guid actor, DateTime ahoraUtc)
     {
         if (zona.RetiradaEnUtc.HasValue || !Enum.IsDefined(tipo) || ocurridoEnUtc.Kind != DateTimeKind.Utc
-            || ocurridoEnUtc == DateTime.MinValue || ocurridoEnUtc > ahoraUtc || ocurridoEnUtc.Ticks % 10 != 0)
+            || !DiaConsultable(DiaDeNegocio.De(ocurridoEnUtc)) || ocurridoEnUtc > ahoraUtc || ocurridoEnUtc.Ticks % 10 != 0)
             throw new ArgumentException("Revisa la zona, el tipo de suceso y la hora.");
         CentroId = zona.CentroId;
         ZonaId = zona.Id;

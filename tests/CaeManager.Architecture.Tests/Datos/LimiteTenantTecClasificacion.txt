@@ -250,6 +250,7 @@ GenerarCodigosRecuperacionCommand	no-aplica
 GenerarDocumentoIndividualCommand	no-aplica
 GenerarFormularioCentroTecCommand	no-aplica
 GenerarRespuestaSugeridaCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+GestionarSucesoCentroCommand	no-aplica
 GuardarAccesoPlataformaCaeCommand	cerrado-behavior
 GuardarConexionPlataformaCaeCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 GuardarContactoAgendaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)

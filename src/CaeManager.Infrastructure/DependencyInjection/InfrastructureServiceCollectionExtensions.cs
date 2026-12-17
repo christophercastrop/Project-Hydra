@@ -902,6 +902,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IDevolucionesFormularioCentroTec, DevolucionesFormularioCentroTec>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IGeneracionesFormularioCentroTec, GeneracionesFormularioCentroTec>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorPlanificacionCentro, PlanificacionCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ISucesosPreventivosCentro, SucesosPreventivosCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorSucesosCentro, SucesosPreventivosCentro>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IPlanificacionCentro, PlanificacionCentro>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IMatricesConcurrenciaCentro, MatricesConcurrenciaCentro>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorMatrizConcurrencia>(

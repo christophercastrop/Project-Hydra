@@ -10,6 +10,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.CoordinacionPreventiva;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Auditing;
@@ -309,6 +310,43 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
     private sealed class LineaParaConciliacion : IRequestHandler<LineaInboundVigenteQuery, bool>
     {
         public Task<bool> Handle(LineaInboundVigenteQuery request, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task El_suceso_toma_las_empresas_presentes_al_ocurrir_aunque_la_salida_ya_se_haya_registrado()
+    {
+        await SembrarEntradaAsync();
+        await using var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae);
+        var zona = new ZonaTrabajoCentro(_asignado.CentroId, "Muelle", _gestor, DateTime.UtcNow);
+        contexto.Add(zona);
+        await contexto.SaveChangesAsync();
+        await using (var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            (await Salida(puesto, _asignado.CentroId, Guid.NewGuid())).EsExitoso.Should().BeTrue();
+
+        var entrada = await contexto.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Entrada);
+        var salida = await contexto.RegistrosAcceso.SingleAsync(r => r.Tipo == TipoRegistroAcceso.Salida);
+        var usuario = new CurrentUserServiceFalso(_gestor, Roles.GestorCae, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaParaConciliacion()).BuildServiceProvider();
+        var comando = new GestionarSucesoCentroCommandHandler(new AutorizacionInbound(usuario),
+            new MatricesConcurrenciaCentro(contexto), new PlanificacionCentro(contexto), new SucesosPreventivosCentro(contexto),
+            contexto, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tceX.Id },
+            usuario, new Mediator(servicios), new TransaccionDeComando(contexto), TimeProvider.System);
+
+        async Task<Guid[]> Empresas(DateTime instante)
+        {
+            var registrar = new RegistrarSuceso(zona.Id, TipoSucesoPreventivo.Incidente, instante, "Material en el paso");
+            var resultado = await comando.Handle(new(_asignado.CentroId, registrar), default);
+            resultado.EsExitoso.Should().BeTrue();
+            var id = resultado.Valor;
+            return (await contexto.Set<SucesoPreventivoCentro>().AsNoTracking().SingleAsync(s => s.Id == id)).EmpresasPresentesCentro;
+        }
+
+        (await Empresas(entrada.OcurridoEnUtc.AddMicroseconds(-1))).Should().BeEmpty();
+        (await Empresas(entrada.OcurridoEnUtc)).Should().Equal(_asignado.EmpresaContratistaId);
+        (await Empresas(salida.OcurridoEnUtc.AddMicroseconds(-1))).Should().Equal(_asignado.EmpresaContratistaId);
+        (await Empresas(salida.OcurridoEnUtc)).Should().BeEmpty();
+        (await contexto.RegistrosAcceso.CountAsync()).Should().Be(2);
     }
 
     [Fact]

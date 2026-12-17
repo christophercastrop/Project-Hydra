@@ -30,6 +30,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Presentes.ObtenerConciliacionAccesoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ConfigurarMatrizConcurrenciaCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["AccesoFisico.Presentes.GestionarSucesoCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["AccesoFisico.Presentes.ObtenerSucesosCentroQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.PlanificarCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerConcurrenciaCentroQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerPlanificacionCentroQueryHandler"] = CapacidadInbound.GestionarInbound,

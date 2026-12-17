@@ -46,6 +46,20 @@ public class SucesoPreventivoCentroTests
     }
 
     [Fact]
+    public void Solo_se_registran_sucesos_en_dias_que_pueden_consultarse_tras_el_cierre()
+    {
+        foreach (var dia in new[] { DateOnly.MinValue, DateOnly.MaxValue })
+        {
+            SucesoPreventivoCentro.DiaConsultable(dia).Should().BeFalse();
+            var hora = dia.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
+            FluentActions.Invoking(() => new SucesoPreventivoCentro(_zona, TipoSucesoPreventivo.Incidente,
+                hora, "Derrame", [], _actor, hora)).Should().Throw<ArgumentException>();
+        }
+        SucesoPreventivoCentro.DiaConsultable(DateOnly.MinValue.AddDays(1)).Should().BeTrue();
+        SucesoPreventivoCentro.DiaConsultable(DateOnly.MaxValue.AddDays(-1)).Should().BeTrue();
+    }
+
+    [Fact]
     public void Rechaza_un_hecho_futuro_o_una_zona_retirada()
     {
         SucesoPreventivoCentro Registrar(DateTime ocurrido) =>
