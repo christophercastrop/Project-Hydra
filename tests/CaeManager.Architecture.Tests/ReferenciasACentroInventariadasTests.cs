@@ -78,6 +78,8 @@ public class ReferenciasACentroInventariadasTests
         "PlantillaRequisitos",
         // B-29: la Información del Centro del Tenant TCE, con FK compuesta (TenantId, CentroId) en RESTRICT.
         "DocumentoInformacionCentro",
+        // B-30: cada publicación conserva la FK compuesta al Centro del Tenant TCE.
+        "PublicacionFormularioCentro",
         "ReglaAvisoCentroInbound",
         "TipoDocumentoCentro",
         "Gestion",

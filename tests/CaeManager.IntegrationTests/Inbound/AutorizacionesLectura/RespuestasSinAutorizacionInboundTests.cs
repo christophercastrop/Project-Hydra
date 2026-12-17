@@ -44,6 +44,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
+using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Application.Inbound.ReglasAviso;
@@ -674,6 +675,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new GuardarReglaAvisoInboundCommand(AccionReglaAviso.Pausar, new(id, null, _reglaAjena.Revision)));
         yield return new(_informacion.VersionVigente.Id, InformacionCentroErrores.VersionNoEncontrada,
             id => new AcusarInformacionCentroCommand(id, null, null));
+        yield return new(c.CentroId, FormularioCentroErrores.NoDisponible,
+            id => new PublicarFormularioCentroCommand(id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "es", [], [], null, null));
+        yield return new(c.CentroId, FormularioCentroErrores.NoDisponible,
+            id => new RetirarFormularioCentroCommand(id, Guid.NewGuid()));
         yield return new(c.CentroId, InformacionCentroErrores.CentroNoEncontrado,
             id => new PublicarInformacionCentroCommand(id, "Normas", TipoInformacionCentro.InformacionRiesgos,
                 ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));

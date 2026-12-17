@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Plantillas;
+using CaeManager.Infrastructure.Inbound.FormulariosCentro;
 using CaeManager.Infrastructure.Plantillas;
 using CaeManager.Web.Reportes;
 using FluentAssertions;

@@ -70,6 +70,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         // B-29: el Tenant TCE publica (Gestionar) y lee (Leer) su Información del Centro; el Tenant TEC la lista, la acusa y la
         // descarga (ParticipanteTec, y además Administrador).
+        ["FormulariosCentro.PublicarFormularioCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["FormulariosCentro.RetirarFormularioCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.PublicarInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.PublicarVersionInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.ObtenerInformacionCentroQueryHandler"] = CapacidadInbound.LeerInbound,

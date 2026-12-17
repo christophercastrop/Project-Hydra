@@ -1,4 +1,7 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.FormulariosCentro;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -8,12 +11,15 @@ using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -85,7 +91,7 @@ public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
             _version, idioma, [], [_columna], 5, 25, _usuario, _ahora);
 
     [Fact]
-    public async Task La_publicacion_es_del_Tenant_TCE_y_el_runtime_no_puede_publicar_ni_retirar_directamente()
+    public async Task La_publicacion_es_del_Tenant_TCE_y_el_runtime_no_puede_borrar_editar_o_suplantar_al_actor()
     {
         await using var propietario = Contexto(_tce.Id);
         propietario.Add(Nueva("es"));
@@ -99,12 +105,85 @@ public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
         {
             "DELETE FROM public.\"PublicacionesFormularioCentro\"",
             "UPDATE public.\"PublicacionesFormularioCentro\" SET \"Idioma\" = 'ca'",
-            "INSERT INTO public.\"PublicacionesFormularioCentro\" DEFAULT VALUES"
+            $"UPDATE public.\"PublicacionesFormularioCentro\" SET \"RetiradaEnUtc\" = now(), \"RetiradaPorUsuarioId\" = '{_ajeno}'"
         })
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => lector.Database.ExecuteSqlRawAsync(sql));
             error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         }
+        var falsa = Nueva("fr");
+        lector.Add(falsa);
+        lector.Entry(falsa).Property(p => p.PublicadaPorUsuarioId).CurrentValue = _ajeno;
+        var fallo = await Assert.ThrowsAsync<DbUpdateException>(() => lector.SaveChangesAsync());
+        fallo.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task Publicar_y_retirar_exige_cartera_linea_y_version_y_no_retira_la_reedicion()
+    {
+        await using var contexto = Contexto(_tce.Id, _usuario);
+        var repo = new PublicacionesFormularioCentro(contexto);
+        var puerta = new AutorizacionInboundQuePermite();
+        var usuario = new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: _tce.Id);
+        var alcance = new AlcanceDatosServiceFalso();
+        var invalidar = new InvalidadorAlcanceInerte();
+        var transaccion = new TransaccionDeComando(contexto);
+        var centro = _requisitos.CentroId!.Value;
+        var comando = new PublicarFormularioCentroCommand(centro, _requisitos.Requisitos.Single().Id, _version.Id,
+            _requisitos.Version, "es", [], [_columna], 5, 25);
+        PublicarFormularioCentroCommandHandler Publicar(bool vigente = true, IAlcanceDatosService? cartera = null) =>
+            new(puerta, repo, cartera ?? alcance, invalidar, usuario, new Linea(vigente), transaccion, TimeProvider.System);
+        var retirar = new RetirarFormularioCentroCommandHandler(puerta, repo, alcance, invalidar, usuario,
+            new Linea(true), transaccion, TimeProvider.System);
+        (await Publicar(false).Handle(comando, default)).Error.Should().Be(FormularioCentroErrores.NoDisponible);
+        (await Publicar(cartera: new AlcanceDatosServiceFalso(clienteIds: [])).Handle(comando, default))
+            .Error.Should().Be(FormularioCentroErrores.NoDisponible);
+        (await Publicar(cartera: new AlcanceDatosServiceFalso(centroIds: [])).Handle(comando, default))
+            .Error.Should().Be(FormularioCentroErrores.NoDisponible);
+        var visibles = new List<Guid> { centro };
+        var pierdeCentro = new PublicarFormularioCentroCommandHandler(puerta, repo,
+            new AlcanceDatosServiceFalso(centroIds: visibles), new RevocarAlReleer(visibles), usuario,
+            new Linea(true), transaccion, TimeProvider.System);
+        (await pierdeCentro.Handle(comando, default)).Error.Should().Be(FormularioCentroErrores.NoDisponible);
+        visibles.Should().BeEmpty();
+        foreach (var version in new[] { Guid.Empty, Guid.NewGuid() })
+            (await Publicar().Handle(comando with { VersionRequisitos = version }, default)).EsFallido.Should().BeTrue();
+        (await contexto.PublicacionesFormularioCentro.CountAsync()).Should().Be(0);
+        var primera = await Publicar().Handle(comando, default);
+        primera.EsExitoso.Should().BeTrue();
+        (await Publicar().Handle(comando, default)).EsFallido.Should().BeTrue();
+        var orden = new RetirarFormularioCentroCommand(centro, primera.Valor);
+        (await retirar.Handle(orden, default)).EsExitoso.Should().BeTrue();
+        var segunda = await Publicar().Handle(comando, default);
+        segunda.EsExitoso.Should().BeTrue();
+        (await retirar.Handle(orden, default)).Error.Should().Be(FormularioCentroErrores.NoDisponible);
+        var filas = await contexto.PublicacionesFormularioCentro.AsNoTracking().ToListAsync();
+        filas.Single(p => p.RetiradaPorUsuarioId == _usuario).Id.Should().Be(primera.Valor);
+        filas.Single(p => p.RetiradaEnUtc == null).Id.Should().Be(segunda.Valor);
+        filas.Should().OnlyContain(p => p.PublicadaPorUsuarioId == _usuario);
+        (await contexto.RegistrosAuditoria.CountAsync(r => r.EntidadId == primera.Valor)).Should().Be(2);
+        (await contexto.RegistrosAuditoria.CountAsync(r => r.EntidadId == segunda.Valor)).Should().Be(1);
+    }
+
+    private sealed class RevocarAlReleer(List<Guid> centros) : IInvalidadorAlcance
+    {
+        private int _lecturas;
+        public void Invalidar()
+        {
+            if (++_lecturas == 2)
+                centros.Clear();
+        }
+    }
+
+    private sealed class Linea(bool vigente) : ISender
+    {
+        public Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default) =>
+            request is LineaInboundVigenteQuery ? Task.FromResult((T)(object)vigente) : throw new NotSupportedException();
+
+        public Task Send<T>(T request, CancellationToken cancellationToken = default) where T : IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<T> CreateStream<T>(IStreamRequest<T> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -199,6 +278,8 @@ public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (usuario is { } actor)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor))));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

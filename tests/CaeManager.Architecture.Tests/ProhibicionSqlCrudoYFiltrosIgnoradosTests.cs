@@ -212,6 +212,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Exportacion/ExportacionCompletaTenant.cs",
             """var cuentas = await contexto.Database.SqlQuery<Guid>($"SELECT cuenta_id AS \"Value\" FROM app_actor_plataforma_que_exporta({normalizado}, {tenantId})").ToListAsync(cancellationToken);""")] = 1,
 
+        // B-30. FOR SHARE sobre el requisito y la plantilla activa del Centro impide cambiar la versión
+        // durante la publicación. RLS, Tenant firmado y bajas explícitas. Tras la espera se relee la cartera.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/PublicacionesFormularioCentro.cs",
+            "var bloqueadas = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+
         // Lectura entre Tenants de Inbound M1 (PR 3): las tres funciones SECURITY DEFINER app_inbound_* de la migración
         // AnadeLecturaInboundEntreTenants. Los Documentos son del Tenant de la Empresa contratista y RLS los oculta, como
         // debe, a la conexión del Tenant lector; la función comprueba el contrato y la autorización con el Tenant y el
