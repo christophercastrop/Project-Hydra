@@ -69,7 +69,8 @@ internal sealed class PlanificadorValidacionInbound
         var clave = new SubidaParaPriorizarInbound(fila.ContratoAccesoId, fila.DocumentoOrigenId, fila.SubidoUtc);
         var urgente = _urgencias.Contains(clave);
         DateTime? inicio = null;
-        if (fila.SubidoUtc.Kind == DateTimeKind.Utc && fila.SubidoUtc.Ticks > 0 && fila.SubidoUtc <= _corte)
+        // La subida original y la indexación preceden a la reapertura. Ninguna inicia el plazo de revalidación.
+        if (fila.Revalidaciones.Count == 0 && fila.SubidoUtc.Kind == DateTimeKind.Utc && fila.SubidoUtc.Ticks > 0 && fila.SubidoUtc <= _corte)
         {
             if (_regla.Desde == InicioPlazoValidacionInbound.SubidaOriginal)
                 inicio = fila.SubidoUtc;

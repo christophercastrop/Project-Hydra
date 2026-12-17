@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -16,6 +17,72 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class EvidenciasInboundBajoRuntimeTests
 {
+    private async Task<DocumentoPendienteInboundDto?> EnColaAsync(RevalidacionRequisitoInbound solicitud)
+    {
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var cola = new ObtenerColaValidacionInboundQueryHandler(db, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(db),
+            db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
+        return (await cola.Handle(new(), default)).SingleOrDefault(d =>
+            d.ContratoAccesoId == solicitud.ContratoAccesoId && d.DocumentoOrigenId == solicitud.DocumentoOrigenId);
+    }
+
+    [Fact]
+    public async Task RevalidacionB23_la_cola_muestra_el_nivel_del_contrato_y_recupera_el_original_al_deshacer()
+    {
+        var s = await AbrirRevalidacionAsync();
+        var fila = await EnColaAsync(s);
+        fila.Should().NotBeNull();
+        fila!.GrupoElegible.Should().BeNull();
+        fila.NuevaVersionEnRevision.Should().BeFalse();
+        var nivel = fila.Revalidaciones.Should().ContainSingle().Which;
+        nivel.RevalidacionId.Should().Be(s.Id);
+        nivel.RevisionId.Should().Be(s.RevisionId);
+        nivel.VersionEvidencia.Should().Be(s.VersionEvidencia);
+        nivel.Vigencias.Should().ContainSingle().Which.Meses.Should().Be(10);
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var solicitud = await db.Set<RevalidacionRequisitoInbound>().Include(x => x.Decisiones).SingleAsync();
+        var decision = solicitud.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Validado);
+        await db.SaveChangesAsync();
+        (await EnColaAsync(s)).Should().BeNull();
+        decision.Deshacer(_usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        (await EnColaAsync(s))!.Revalidaciones.Should().ContainSingle().Which.RevalidacionId.Should().Be(s.Id);
+    }
+
+    [Fact]
+    public async Task RevalidacionB23_un_original_con_dos_capas_solo_aparece_una_vez_y_cada_ventana_es_independiente()
+    {
+        var s = await AbrirRevalidacionAsync();
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var tipo = await db.TiposDocumento.SingleAsync(t => t.Id == s.TipoDocumentoId);
+        var plantilla = PlantillaRequisitos.ParaExigenciasDe(_contrato.ClienteEmpresarialId);
+        var atributos = new AtributosRequisito(
+            OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        var requisito = plantilla.AnadirRequisito(tipo, null, atributos);
+        db.PlantillasRequisitos.Add(plantilla);
+        await db.SaveChangesAsync();
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null, atributos with { VigenciaMeses = 6 });
+            await db.SaveChangesAsync();
+            var evidencia = await db.EvidenciasInbound.SingleAsync(e => e.Id == s.EvidenciaId);
+            var participacion = await db.Set<ParticipacionContratoAcceso>().SingleAsync(p => p.Id == s.ParticipacionId);
+            db.Add(RevalidacionRequisitoInbound.Solicitar(requisito.Id, plantilla.Version,
+                participacion, evidencia, tipo, _usuarioLector, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+
+        var fila = await EnColaAsync(s);
+        fila!.Revalidaciones.Select(n => n.RequisitoId).Should().BeEquivalentTo([s.RequisitoId, requisito.Id]);
+        var primera = await db.Set<RevalidacionRequisitoInbound>().Include(x => x.Decisiones).SingleAsync(x => x.Id == s.Id);
+        primera.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Validado);
+        await db.SaveChangesAsync();
+        (await EnColaAsync(s))!.Revalidaciones.Should().ContainSingle().Which.RequisitoId.Should().Be(requisito.Id);
+    }
+
     private async Task<RevalidacionRequisitoInbound> AbrirRevalidacionAsync()
     {
         // El permiso de escritura solo se ensaya en la base aislada hasta conectar la revisión efectiva y D-12.
@@ -116,6 +183,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await contexto.SaveChangesAsync();
         var requisito = plantilla.Requisitos.Single();
         requisito.VersionTambienExistentes.Should().NotBe(s.RevisionId);
+        (await EnColaAsync(s)).Should().BeNull();
         requisito.HistorialEdiciones.ParaContrato(requisito, _contrato.OrdenAltaRequisitos).VigenciaMeses.Should().Be(9);
         plantilla.EditarRequisitoTambienParaExistentes(s.RequisitoId, tipo, null, vigente).Should().BeFalse();
         solicitud.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Validado);

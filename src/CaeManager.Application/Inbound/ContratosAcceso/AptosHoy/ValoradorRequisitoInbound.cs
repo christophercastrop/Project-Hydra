@@ -92,12 +92,14 @@ internal sealed class ExigenciasDelCentro(
     // También se protege un tipo ausente del catálogo, tanto si acredita como si solo bloquea.
     private bool RevelaSalud(Guid id) => Tipo(id)?.RevelaSalud != false;
 
-    internal bool ReservadoEnPrevia(NivelExigido nivel, IEnumerable<EvidenciaInbound> evidencias)
+    internal bool ReservadoEnPrevia(NivelExigido nivel, IEnumerable<EvidenciaInbound> evidencias) =>
+        ReservadoPorTipo(nivel, evidencias.Where(e => e.SoloConclusionAptitud).Select(e => e.TipoDocumentoId));
+
+    internal bool ReservadoPorTipo(NivelExigido nivel, IEnumerable<Guid> tiposConConclusion)
     {
         var bloqueo = nivel.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(nivel.Requisito.Id);
         return nivel.TiposQueLoCubren.Any(RevelaSalud) || bloqueo?.Any(RevelaSalud) == true
-            || evidencias.Any(e => e.SoloConclusionAptitud
-                && (nivel.TiposQueLoCubren.Contains(e.TipoDocumentoId) || bloqueo?.Contains(e.TipoDocumentoId) == true));
+            || tiposConConclusion.Any(id => nivel.TiposQueLoCubren.Contains(id) || bloqueo?.Contains(id) == true);
     }
 
     /// <summary>
@@ -350,7 +352,8 @@ internal static class ValoradorRequisitoInbound
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext,
         IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato, List<Guid> contratoIds,
         CancellationToken cancellationToken,
-        Func<DateOnly, IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>>? capasEn = null)
+        Func<DateOnly, IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>>? capasEn = null,
+        bool soloDefinicion = false)
     {
         var requisitoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
         var excepciones = requisitoIds.Count == 0
@@ -394,7 +397,7 @@ internal static class ValoradorRequisitoInbound
         var excepcionesPorContrato = excepciones.ToLookup(e => e.ContratoAccesoId);
         var equivalenciasPorRequisito = equivalencias.ToLookup(e => e.RequisitoId);
         var ajustesPorContrato = ajustes.ToLookup(a => a.ContratoAccesoId);
-        var revisiones = await CoberturasRevalidacionInbound.LeerAsync(plantillasContext,
+        var revisiones = soloDefinicion ? null : await CoberturasRevalidacionInbound.LeerAsync(plantillasContext,
             capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito), contratoIds, cancellationToken);
         return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepcionesPorContrato,
             equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito, revisiones);
@@ -420,7 +423,7 @@ internal static class ValoradorRequisitoInbound
     internal static async Task<Func<DateOnly, ExigenciasDelCentro>> PrepararExigenciasAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid? centroId, IReadOnlyList<ContratoAcceso> contratos,
-        DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken)
+        DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken, bool soloDefinicion = false)
     {
         var contratoIds = contratos.Select(c => c.Id).ToList();
         var actividades = (await contratosContext.ActividadesContrato.AsNoTracking()
@@ -446,7 +449,7 @@ internal static class ValoradorRequisitoInbound
             contratos.ToDictionary(c => c.Id, c => requisitosDe(ParaCapas(c, dia)));
 
         return await LeerExigenciasAsync(plantillasContext, tiposContext, capas, contratoIds, cancellationToken,
-            fecha is null ? CapasEn : null);
+            fecha is null ? CapasEn : null, soloDefinicion);
     }
 
     /// <summary>

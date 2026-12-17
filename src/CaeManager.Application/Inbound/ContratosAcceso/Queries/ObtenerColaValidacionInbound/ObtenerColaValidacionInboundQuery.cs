@@ -23,7 +23,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// sin un segundo criterio: por cada contrato de acceso que el usuario puede validar (<see cref="LecturaInboundAutoridad"/>)
 /// y con autorización vigente hoy, los Documentos autorizados por el listado agrupado de <see cref="ILectorDocumentosInbound"/>
 /// sin veredicto en ventana (B-22) ni evidencia, salvo la evidencia sin fecha de subida cuyo original supera
-/// el corte vigente y sin un «No apto» aceptado sin vencer.
+/// el corte vigente y sin un «No apto» aceptado sin vencer. Una revalidación pendiente vuelve a mostrar
+/// el original una sola vez con los niveles que requieren una decisión individual.
 /// IN-48 excluye las subidas anteriores al reingreso que ya no sirven para ninguna Participación vigente
 /// del Tenant TEC. Cada listado deja su traza en el Tenant de la Empresa
 /// contratista, como cualquier lectura Inbound.
@@ -68,6 +69,7 @@ public record DocumentoPendienteInboundDto(
     DateTime SubidoUtc)
 {
     public GrupoValidacionInboundDto? GrupoElegible { get; init; }
+    public IReadOnlyList<RevalidacionPendienteInboundDto> Revalidaciones { get; init; } = [];
     public PreviaPlazoValidacionInbound? PreviaPlazo { get; init; }
     /// <summary>CA-18. Indica sustitución. La aptitud actual sigue dependiendo de la vigencia de las evidencias.</summary>
     public bool NuevaVersionEnRevision { get; init; }
@@ -111,6 +113,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // Acotar antes de obtener los originales. Filtrar al final dejaría trazas de otros Centros en el Tenant TEC.
         if (request.SoloCentroId is { } centroElegido)
             legibles = legibles.Where(c => c.CentroId == centroElegido);
+        var pendientes = RevalidacionesEnCola.Pendientes(plantillasContext);
         var contratos = await legibles.AsNoTracking()
             .Select(c => new
             {
@@ -118,6 +121,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 c.TenantId,
                 c.CentroId,
                 c.TenantContratistaId,
+                c.Version,
+                Revisar = pendientes.Any(s => s.ContratoAccesoId == c.Id && s.TenantOrigenId == c.TenantContratistaId),
                 Participaciones = c.Participaciones.Where(p => p.TenantContratistaId == c.TenantContratistaId).ToList()
             })
             .ToListAsync(cancellationToken);
@@ -224,6 +229,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     .Select(c => c.Id).ToArray(), cancellationToken)
             : null;
         var porContrato = await lector.DocumentosAutorizadosAsync(contratoIds, cancellationToken);
+        var revisiones = await RevalidacionesEnCola.LeerAsync(legibles,
+            contratos.Where(c => c.Revisar).ToDictionary(c => c.Id, c => c.Version), porContrato,
+            contratosContext, plantillasContext, tiposContext, evidenciasContext, tipos,
+            registros.Where(e => e.SoloConclusionAptitud)
+                .Select(e => (e.ContratoAccesoId, e.TenantOrigenId, e.TrabajadorOrigenId, e.TipoDocumentoId)),
+            hoy, cancellationToken);
         foreach (var contrato in contratos)
         {
             if (!porContrato.TryGetValue(contrato.Id, out var documentos) || documentos.Count == 0)
@@ -239,8 +250,12 @@ public class ObtenerColaValidacionInboundQueryHandler(
             var empresa = empresaPorContrato[contrato.Id] is { } id ? empresas.GetValueOrDefault(id) : null;
             var centro = centros.GetValueOrDefault(contrato.CentroId);
 
-            foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))
+            foreach (var documento in documentos)
             {
+                var niveles = revisiones.GetValueOrDefault((contrato.Id, documento.DocumentoId));
+                if (conVeredicto.Contains(documento.DocumentoId) != (niveles is not null))
+                    continue;
+
                 if (vigentes.Count > 0 && !vigentes.Any(p => p.AdmiteSubida(documento.SubidoUtc)))
                     continue;
 
@@ -267,7 +282,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.SubidoPorQuienLee,
                     documento.SubidoUtc)
                 {
-                    NuevaVersionEnRevision = documento.EvidenciaAnteriorId is { } previa && previa != Guid.Empty
+                    Revalidaciones = niveles ?? [],
+                    NuevaVersionEnRevision = niveles is null && documento.EvidenciaAnteriorId is { } previa && previa != Guid.Empty
                         && tipo is { RevelaSalud: false, SoloConclusionAptitud: false } && !documento.SoloConclusionAptitud
                         && vigentes is [var actual] && contrato.TenantContratistaId is { } tec
                         && conVeredictoPorContrato[contrato.Id].Any(e => e.EvidenciaId == previa && !e.Rechazada
@@ -289,7 +305,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                         : []
                 });
 
-                if (lecturaLote is null || tipo is null || !deTrabajador || cola[^1].SoloConclusionAptitud || documento.SubidoPorQuienLee)
+                if (niveles is not null || lecturaLote is null || tipo is null || !deTrabajador || cola[^1].SoloConclusionAptitud || documento.SubidoPorQuienLee)
                     continue;
 
                 var elemento = new ElementoLoteValidacionInbound(contrato.TenantId, contrato.CentroId, contrato.Id,
