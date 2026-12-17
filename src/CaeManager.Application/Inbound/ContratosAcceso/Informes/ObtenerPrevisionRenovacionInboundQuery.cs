@@ -35,7 +35,7 @@ public sealed record PrevisionRenovacionInboundDto(
 public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
     IContratosAccesoQueryContext contratos, IEvidenciasInboundQueryContext evidencias,
     IPlantillasRequisitosQueryContext plantillas, ITiposDocumentoQueryContext tipos, IAlcanceDatosService alcance,
-    IAutorizacionInbound autorizacion, ISender mediador, IInvalidadorAlcance invalidador)
+    IAutorizacionInbound autorizacion, ISender mediador, IInvalidadorAlcance invalidador, ICurrentUserService usuario)
     : IRequestHandler<ObtenerPrevisionRenovacionInboundQuery, PrevisionRenovacionInboundDto?>
 {
     public async Task<PrevisionRenovacionInboundDto?> Handle(ObtenerPrevisionRenovacionInboundQuery request, CancellationToken ct)
@@ -46,7 +46,8 @@ public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
             return null;
 
         var hoy = DiaDeNegocio.Hoy();
-        return await contratos.EnInstantaneaDeLecturaAsync<PrevisionRenovacionInboundDto?>(async dentro =>
+        var actor = await usuario.ObtenerUsuarioActualIdAsync();
+        var informe = await contratos.EnInstantaneaDeLecturaAsync<PrevisionRenovacionInboundDto?>(async dentro =>
         {
             invalidador.Invalidar();
             if (!await alcance.OperaDesdeElLadoDeGestionAsync(dentro))
@@ -60,7 +61,8 @@ public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
                 return null;
 
             var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
-                contratos, evidencias, plantillas, tipos, alcance, [centroId], hoy, dentro, soloContrato: request.ContratoAccesoId);
+                contratos, evidencias, plantillas, tipos, alcance, [centroId], hoy, dentro,
+                soloContrato: request.ContratoAccesoId, incluirAsignadosSinEvidencia: true);
             if (centros is not [var datos] || datos.Contratos is not [var contrato]
                 || contrato.FechaFin is not { } fin || request.NuevaFechaFin <= fin || contrato.FechaCierreReal is not null)
                 return null;
@@ -71,6 +73,22 @@ public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(
             return new PrevisionRenovacionInboundDto(contrato.Id, contrato.Version, fin, Situacion(datos, hoy),
                 Situacion(datos with { Exigencias = futuras }, request.NuevaFechaFin));
         }, ct);
+        if (informe is null)
+            return null;
+
+        // Fuera de la instantánea, comprobar que la previsión sigue correspondiendo al mismo contrato visible.
+        invalidador.Invalidar();
+        if (!await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
+            || !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
+            || !await alcance.OperaDesdeElLadoDeGestionAsync(ct)
+            || !await mediador.Send(new LineaInboundVigenteQuery(), ct))
+            return null;
+        var actuales = await ContratoAccesoAutorizacion.VisiblesAsync(contratos.ContratosAcceso.AsNoTracking()
+            .Where(c => c.Id == request.ContratoAccesoId && c.Version == informe.Version), alcance, ct);
+        var actual = await actuales.Select(c => (Guid?)c.CentroId).SingleOrDefaultAsync(ct);
+        return actual is { } id && await alcance.CentroVisibleAsync(id, ct)
+            && await contratos.CentrosVigentes.AnyAsync(c => c == id, ct)
+            && await usuario.ObtenerUsuarioActualIdAsync() == actor && DiaDeNegocio.Hoy() == hoy ? informe : null;
     }
 
     private static SituacionRenovacionInboundDto Situacion(ValoracionCumplimientoInbound.DatosCentro datos, DateOnly dia)

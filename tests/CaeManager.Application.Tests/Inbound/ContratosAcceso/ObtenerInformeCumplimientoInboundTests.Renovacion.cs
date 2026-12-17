@@ -22,8 +22,25 @@ public partial class ObtenerInformeCumplimientoInboundTests
         var handler = new ObtenerPrevisionRenovacionInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             cartera ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite(),
-            new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte());
+            new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte(), new UsuarioLecturaInboundFalso());
         return await handler.Handle(new(_contrato.Id, fin), default);
+    }
+
+    [Fact]
+    public async Task La_renovacion_cuenta_las_asignaciones_confirmadas_aun_sin_documentos_y_recomprueba_la_cartera()
+    {
+        _contrato.Actualizar(HoyRenovacion, CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid());
+        var fin = HoyRenovacion.AddMonths(1);
+        var prevision = (await Prever(fin))!;
+        prevision.Actual.Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 0, 1));
+        prevision.Proyectada.Recuento.Should().Be(prevision.Actual.Recuento);
+
+        var visibles = new List<Guid> { _cliente };
+        _contratos.AlLeerAsignaciones = _ => visibles.Clear();
+        (await Prever(fin, cartera: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: visibles, centroIdsVisibles: [_centro.Id]))).Should().BeNull();
+        visibles.Should().BeEmpty();
     }
 
     [Theory]
