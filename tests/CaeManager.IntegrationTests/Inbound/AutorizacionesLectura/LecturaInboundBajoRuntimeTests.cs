@@ -688,6 +688,11 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
         };
+        var invocablesSinElevacion = new Dictionary<string, string>
+        {
+            ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
+        };
+        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla" };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
@@ -701,8 +706,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "app_inbound_trabajadores_con_perfil_del_contrato",
         };
         funciones.Keys.Should().BeEquivalentTo(
-            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares),
-            "toda función app_inbound_* se clasifica aquí, en publicas, sinConsumidor, publicasSinGrantTodavia o auxiliares, " +
+            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares)
+                .Concat(invocablesSinElevacion.Keys).Concat(disparadores),
+            "toda función app_inbound_* se clasifica aquí según sus privilegios y su modo de ejecución, " +
             "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
             "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
         funciones["app_inbound_tce_coteja_identidad"].Propietario
@@ -738,6 +744,17 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas"
                 or "app_inbound_tce_asignaciones_pendientes"
                 or "app_inbound_evidencias_confirmadas_para_caducidades" ? 's' : 'v', nombre);
+        }
+
+        foreach (var nombre in invocablesSinElevacion.Keys.Concat(disparadores))
+        {
+            var f = funciones[nombre];
+            f.Definer.Should().BeFalse(nombre);
+            f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
+            f.Argumentos.Should().Be(invocablesSinElevacion.GetValueOrDefault(nombre, ""), nombre);
+            f.Runtime.Should().Be(invocablesSinElevacion.ContainsKey(nombre), nombre);
+            (f.Soporte || f.Aprovisionamiento || f.Public).Should().BeFalse(nombre);
+            f.Volatilidad.Should().Be('v', nombre);
         }
 
         foreach (var nombre in auxiliares)
