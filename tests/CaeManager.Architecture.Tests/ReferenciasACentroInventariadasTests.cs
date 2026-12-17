@@ -51,6 +51,8 @@ public class ReferenciasACentroInventariadasTests
         // AF-06: RegistroAcceso.LugarRegistroAcceso no es una entidad, es el parámetro de la fábrica RegistroAcceso.Registrar;
         // su CentroId acaba en RegistroAcceso.CentroId, que sí lleva FK compuesta (TenantId, CentroId).
         "LugarRegistroAcceso",
+        "AsignacionParaExcepcion", // Referencia de dominio reconstruida desde la Asignación individual confirmada.
+        "SolicitudExcepcionAcceso", // Centro comprobado por el disparador del vínculo y FK a la Participación.
         // B-09a2: el CentroId de la asignación es el Centro de un contrato de acceso del Tenant TCE, otro Tenant: sin FK
         // posible. No hay nada que re-anclar en el Tenant TEC; si el contrato cambia de Centro, la asignación deja de dar
         // lectura (app_inbound_documentos_del_contrato compara con el Centro actual del contrato).
