@@ -1,3 +1,4 @@
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -23,8 +24,11 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// del Trabajador (<see cref="TipoContratacion.Extranjero"/>), no este requisito.
 /// </para>
 /// </summary>
-public sealed class RequisitoPlantilla : EntidadConTenant
+public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensiblesAuditoria
 {
+    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(HistorialEdiciones)];
+
     private const TiposContratacion TodosAnteriorAlExtranjero =
         TiposContratacion.CuentaAjena | TiposContratacion.Autonomo | TiposContratacion.Voluntario;
 
@@ -106,6 +110,13 @@ public sealed class RequisitoPlantilla : EntidadConTenant
     public AmbitoDocumentoRequisito AmbitoDocumento { get; private set; }
 
     public bool Activo { get; private set; } = true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HistorialRequisito HistorialEdiciones { get; private set; } = HistorialRequisito.Vacio;
+
+    /// <summary>Versión de plantilla que pidió conservar los atributos para las altas anteriores.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? VersionSoloAltasPosteriores { get; private set; }
 
     private RequisitoPlantilla()
     {

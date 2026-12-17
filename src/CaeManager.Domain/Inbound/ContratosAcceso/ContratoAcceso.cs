@@ -78,6 +78,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public Guid ClienteEmpresarialId { get; private set; }
     public Guid CentroId { get; private set; }
 
+    /// <summary>Orden asignado por la base al dar de alta en el Tenant TCE. Las altas anteriores al versionado comparten el cero.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long OrdenAltaRequisitos { get; private set; }
+
     /// <summary>
     /// La Empresa contratista con la que se dio de alta el contrato, que es la de su primera participación
     /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,

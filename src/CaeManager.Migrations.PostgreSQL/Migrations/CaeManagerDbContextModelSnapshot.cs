@@ -9673,6 +9673,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<long>("OrdenAltaRequisitos")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<string>("PaisEmpresaContratista")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)");
@@ -9702,6 +9707,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "ClienteEmpresarialId");
 
                     b.HasIndex("TenantId", "EmpresaContratistaId");
+
+                    b.HasIndex("TenantId", "OrdenAltaRequisitos")
+                        .IsUnique()
+                        .HasFilter("\"OrdenAltaRequisitos\" > 0");
 
                     b.HasIndex("TenantId", "CentroId", "ClienteEmpresarialId");
 
@@ -11893,6 +11902,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("HistorialEdiciones")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<int?>("MesesAtrasLiquidacionSombra")
                         .HasColumnType("integer");
 
@@ -11941,6 +11956,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<int?>("ToleranciaDias")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("VersionSoloAltasPosteriores")
+                        .HasColumnType("uuid");
 
                     b.Property<int?>("VigenciaMeses")
                         .HasColumnType("integer");
@@ -16367,6 +16385,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<int>("EstadoVigencia")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("EvidenciaAnteriorId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateOnly>("FechaEmision")
                         .HasColumnType("date");

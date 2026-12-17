@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -71,6 +73,11 @@ public class PlantillaRequisitosConfiguration : IEntityTypeConfiguration<Plantil
 
 public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<RequisitoPlantilla>
 {
+    private static readonly JsonSerializerOptions FormatoRevisiones = new()
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     public void Configure(EntityTypeBuilder<RequisitoPlantilla> builder)
     {
         var vigencia = nameof(RequisitoPlantilla.VigenciaMeses);
@@ -133,6 +140,10 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
         builder.Property(r => r.Id).ValueGeneratedNever();
 
         builder.Property(r => r.Entidad).HasConversion<string>().HasMaxLength(30);
+        builder.Property(r => r.HistorialEdiciones).HasColumnType("jsonb").HasConversion(
+                h => JsonSerializer.Serialize(h.Revisiones, FormatoRevisiones),
+                json => new HistorialRequisito(JsonSerializer.Deserialize<RevisionRequisito[]>(json, FormatoRevisiones)!))
+            .HasDefaultValueSql("'[]'::jsonb").ValueGeneratedOnAddOrUpdate();
         builder.Property(r => r.PerfilLiquidacionSombra).HasConversion<string>().HasMaxLength(16);
         builder.Property(r => r.Origen).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.ModoVigencia).HasConversion<string>().HasMaxLength(30);
