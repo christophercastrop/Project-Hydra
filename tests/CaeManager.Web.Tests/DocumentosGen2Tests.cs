@@ -422,14 +422,14 @@ public partial class DocumentosGen2Tests : BunitContext
     /// deroga. La barrera va delante para que la aserción no sea verde vacío.
     /// </summary>
     [Fact]
-    public void La_cabecera_exporta_con_icono_y_conserva_importacion_y_subida_en_el_menu()
+    public async Task La_cabecera_exporta_con_icono_y_conserva_importacion_y_subida_en_el_menu()
     {
         var (cut, mediador) = Renderizar(ConDocumentos(Documento("Contrato visible")));
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Should().NotBeEmpty();
         var acciones = cut.Find(".cabecera-pagina .acciones-cabecera");
         acciones.TextContent.Should().Contain("+ Nuevo documento");
         acciones.TextContent.Should().NotContain("Subida múltiple");
-        cut.Find(".cabecera-pagina .menu-acciones-disparador").Click();
+        await cut.Find(".cabecera-pagina .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
         cut.FindAll(".cabecera-pagina a[data-keytip=X]").Should().ContainSingle()
             .Which.GetAttribute("aria-label").Should().Be("Exportar a Excel");
         cut.FindAll(".cabecera-pagina .menu-acciones-item").Select(i => i.TextContent.Trim())
@@ -704,11 +704,11 @@ public partial class DocumentosGen2Tests : BunitContext
     /// corre de verdad con el rol Consulta.
     /// </summary>
     [Fact]
-    public void Consulta_ve_Guardar_filtro_porque_guardar_sus_filtros_es_autoservicio()
+    public async Task Consulta_ve_Guardar_filtro_porque_guardar_sus_filtros_es_autoservicio()
     {
         var (cut, mediador) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")), url: "documentos?Estado=Vencido", rol: "Consulta");
         UltimaConsultaDeDocumentos(mediador).Estados.Should().Equal(EstadoDocumento.Vencido);
-        PastillaDocumentoFase1(cut, "Filtros guardados").Click();
+        await PastillaDocumentoFase1(cut, "Filtros guardados").ClickAsync(new MouseEventArgs());
         var guardar = cut.FindAll(".barra-filtros-pastillas [role=menuitem]").Single(b => b.TextContent.Trim() == "Guardar filtro");
         guardar.GetAttribute("disabled").Should().BeNull();
         guardar.GetAttribute("aria-disabled").Should().NotBe("true");
@@ -997,7 +997,7 @@ public partial class DocumentosGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Mientras_se_resuelve_la_empresa_activa_no_se_monta_la_lista_ni_se_ofrece_la_exportacion()
+    public async Task Mientras_se_resuelve_la_empresa_activa_no_se_monta_la_lista_ni_se_ofrece_la_exportacion()
     {
         var puerta = new TaskCompletionSource<object?>();
         var mediador = ConCartera(origenGestionado: false, Documento("Reconocimiento médico"));
@@ -1012,7 +1012,7 @@ public partial class DocumentosGen2Tests : BunitContext
         puerta.SetResult((IReadOnlyList<ClienteAutorizadoDto>)mediador.Autorizados.ToList());
 
         cut.WaitForAssertion(() => cut.FindAll(".barra-filtros-pastillas").Should().NotBeEmpty());
-        cut.Find(".cabecera-pagina .menu-acciones-disparador").Click();
+        await cut.Find(".cabecera-pagina .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
         cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Should().HaveCount(2);
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Should().NotBeEmpty();
     }
@@ -1068,7 +1068,7 @@ public partial class DocumentosGen2Tests : BunitContext
     /// la franja y se quita desmarcándolo, también de la URL, sin tocar los otros dos.
     /// </summary>
     [Fact]
-    public void Los_filtros_activos_salen_como_chips_el_estado_marcado_en_la_franja_y_cada_uno_se_quita_de_la_url()
+    public async Task Los_filtros_activos_salen_como_chips_el_estado_marcado_en_la_franja_y_cada_uno_se_quita_de_la_url()
     {
         var (cut, mediador) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")),
             url: "documentos?q=medico&Ambito=Trabajador&Estado=Vencido");
@@ -1078,7 +1078,7 @@ public partial class DocumentosGen2Tests : BunitContext
         chips.Should().Contain(c => c.Contains("medico")).And.Contain(c => c.Contains("Trabajador"));
         cut.MarcadosEnFranja().Should().Equal("Vencidos");
 
-        cut.BotonDeFranja("Vencidos").Click();
+        await cut.BotonDeFranja("Vencidos").ClickAsync(new MouseEventArgs());
 
         var navegacion = Services.GetRequiredService<NavigationManager>();
         navegacion.Uri.Should().NotContain("Estado=").And.Contain("Ambito=Trabajador").And.Contain("q=medico");
@@ -1086,8 +1086,9 @@ public partial class DocumentosGen2Tests : BunitContext
         UltimaConsultaDeDocumentos(mediador).Estados.Should().BeNull();
         cut.FindAll(".barra-filtros-pastillas .chip-filtro").Should().HaveCount(2);
 
-        cut.FindAll(".barra-filtros-pastillas .chip-filtro")
-            .Single(c => c.TextContent.Contains("Trabajador")).QuerySelector(".chip-filtro-quitar")!.Click();
+        await cut.FindAll(".barra-filtros-pastillas .chip-filtro")
+            .Single(c => c.TextContent.Contains("Trabajador")).QuerySelector(".chip-filtro-quitar")!
+            .ClickAsync(new MouseEventArgs());
 
         navegacion.Uri.Should().NotContain("Ambito=").And.Contain("q=medico");
         cut.FindAll(".barra-filtros-pastillas .chip-filtro").Should().ContainSingle();
@@ -1098,13 +1099,13 @@ public partial class DocumentosGen2Tests : BunitContext
     /// (<c>Estado=Urgente,Proximo</c>), y un segundo botón se suma.
     /// </summary>
     [Fact]
-    public void Marcar_Por_vencer_en_la_franja_manda_Urgente_y_Proximo_en_la_consulta_y_en_la_url()
+    public async Task Marcar_Por_vencer_en_la_franja_manda_Urgente_y_Proximo_en_la_consulta_y_en_la_url()
     {
         var (cut, mediador) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")));
         var navegacion = Services.GetRequiredService<NavigationManager>();
         cut.RotulosDeFranja().Should().Equal("Todos", "Vencidos", "Por vencer", "Sin confirmar", "Vigentes", "Sin caducidad");
 
-        cut.BotonDeFranja("Por vencer").Click();
+        await cut.BotonDeFranja("Por vencer").ClickAsync(new MouseEventArgs());
 
         var consulta = UltimaConsultaDeDocumentos(mediador);
         consulta.Estados.Should().Equal(EstadoDocumento.Urgente, EstadoDocumento.Proximo);
@@ -1113,7 +1114,7 @@ public partial class DocumentosGen2Tests : BunitContext
         Uri.UnescapeDataString(navegacion.Uri).Should().EndWith("Estado=Urgente,Proximo");
         cut.MarcadosEnFranja().Should().Equal("Por vencer");
 
-        cut.BotonDeFranja("Sin confirmar").Click();
+        await cut.BotonDeFranja("Sin confirmar").ClickAsync(new MouseEventArgs());
 
         UltimaConsultaDeDocumentos(mediador).Estados
             .Should().Equal(EstadoDocumento.Urgente, EstadoDocumento.Proximo, EstadoDocumento.SinConfirmar);
@@ -1122,13 +1123,13 @@ public partial class DocumentosGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Limpiar_todo_quita_los_tres_filtros_de_la_url()
+    public async Task Limpiar_todo_quita_los_tres_filtros_de_la_url()
     {
         var (cut, _) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")),
             url: "documentos?q=medico&Ambito=Trabajador&Estado=Vencido");
         cut.MarcadosEnFranja().Should().Equal(["Vencidos"], "control positivo: el estado llegó de la URL y está marcado en la franja");
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
         var url = Services.GetRequiredService<NavigationManager>().Uri;
         url.Should().NotContain("q=").And.NotContain("Estado=").And.NotContain("Ambito=");
@@ -1141,12 +1142,12 @@ public partial class DocumentosGen2Tests : BunitContext
     /// aparece y lo quita.
     /// </summary>
     [Fact]
-    public void Con_solo_el_estado_marcado_Limpiar_todo_aparece_y_lo_quita()
+    public async Task Con_solo_el_estado_marcado_Limpiar_todo_aparece_y_lo_quita()
     {
         var (cut, _) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")), url: "documentos?Estado=Vencido");
         cut.FindAll(".barra-filtros-pastillas .chip-filtro").Should().BeEmpty("control: el estado no pinta chip");
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("Estado=");
         cut.MarcadosEnFranja().Should().Equal("Todos");
@@ -1166,23 +1167,24 @@ public partial class DocumentosGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Nunca_hay_acciones_de_la_pagina_dentro_de_la_barra_de_filtros()
+    public async Task Nunca_hay_acciones_de_la_pagina_dentro_de_la_barra_de_filtros()
     {
         var (cut, mediador) = Renderizar(ConDocumentos(Documento("Reconocimiento médico")));
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Should().NotBeEmpty();
         cut.FindAll(".barra-filtros-pastillas a").Should().BeEmpty();
-        cut.Find(".cabecera-pagina .menu-acciones-disparador").Click();
+        await cut.Find(".cabecera-pagina .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
         cut.FindAll(".cabecera-pagina a[href^='/documentos/exportar.xlsx']").Should().HaveCount(2);
         cut.FindAll(".barra-filtros-pastillas a").Should().BeEmpty();
     }
 
     [Fact]
-    public void El_pie_ofrece_tamanos_y_cambiarlos_vuelve_a_pedir_con_ese_tamano()
+    public async Task El_pie_ofrece_tamanos_y_cambiarlos_vuelve_a_pedir_con_ese_tamano()
     {
         var mediador = ConDocumentos(Enumerable.Range(1, 21).Select(i => Documento("Contrato " + i)).ToArray());
         var (cut, _) = Renderizar(mediador);
         var consultasAntes = mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Count();
-        cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50").Click();
+        await cut.FindAll(".paginador-opciones-tamano button").Single(b => b.TextContent.Trim() == "50")
+            .ClickAsync(new MouseEventArgs());
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Last().TamanoPagina.Should().Be(50);
         mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Should().HaveCount(consultasAntes + 1);
     }
@@ -1531,17 +1533,16 @@ public partial class DocumentosGen2Tests : BunitContext
     // Helpers de adaptación: insertar dentro de DocumentosGen2Tests.
     private static IElement PastillaDocumentoFase1(IRenderedComponent<PaginaDocumentos> cut, string etiqueta)
     {
-        if (etiqueta == "Tipo de documento") AbrirMenuTipoDocumento(cut);
         return cut.FindAll(".barra-filtros-pastillas .menu-acciones-disparador-pastilla")
             .Single(b => b.GetAttribute("aria-label") is { } nombre &&
                 (nombre == etiqueta || nombre.StartsWith(etiqueta + ": ", StringComparison.Ordinal)));
     }
 
-    private static IRenderedComponent<PaginaDocumentos> AbrirMenuTipoDocumento(IRenderedComponent<PaginaDocumentos> cut)
+    private static async Task AbrirMenuTipoDocumento(IRenderedComponent<PaginaDocumentos> cut)
     {
-        var boton = cut.Find("button[aria-label='Más filtros']");
-        if (boton.GetAttribute("aria-expanded") != "true") boton.Click();
-        return cut;
+        var boton = cut.WaitForElement("button[aria-label='Más filtros']");
+        if (boton.GetAttribute("aria-expanded") != "true")
+            await boton.ClickAsync(new MouseEventArgs());
     }
 
     /// <summary>Marca o desmarca un botón de la franja de estado por su rótulo («Vencidos», «Por vencer»…).</summary>
@@ -1648,6 +1649,7 @@ public partial class DocumentosGen2Tests : BunitContext
         var (cut, mediador) = Renderizar(ConOpcionesDeFiltro());
         UltimaConsultaDeDocumentos(mediador).TipoDocumentoId.Should().BeNull("control: sin elegir no hay filtro");
 
+        await AbrirMenuTipoDocumento(cut);
         cut.WaitForAssertion(() => PastillaDocumentoFase1(cut, "Tipo de documento").Should().NotBeNull());
         await PastillaDocumentoFase1(cut, "Tipo de documento").ClickAsync(new MouseEventArgs());
         var opciones = cut.FindAll(".barra-filtros-pastillas [role=menuitemradio]").Select(b => b.TextContent.Trim()).ToList();
@@ -1675,13 +1677,13 @@ public partial class DocumentosGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Limpiar_todo_quita_tambien_tipo_y_plataforma_de_la_url_y_de_la_consulta()
+    public async Task Limpiar_todo_quita_tambien_tipo_y_plataforma_de_la_url_y_de_la_consulta()
     {
         var (cut, mediador) = Renderizar(ConOpcionesDeFiltro(),
             url: $"documentos?Tipo={TipoMedicoId}&Plataforma={PlataformaNalandaId}");
         UltimaConsultaDeDocumentos(mediador).TipoDocumentoId.Should().Be(TipoMedicoId, "control positivo: el filtro llegó");
 
-        cut.Find(".limpiar-filtros-barra").Click();
+        await cut.Find(".limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
 
         var url = Services.GetRequiredService<NavigationManager>().Uri;
         url.Should().NotContain("Tipo=").And.NotContain("Plataforma=");
