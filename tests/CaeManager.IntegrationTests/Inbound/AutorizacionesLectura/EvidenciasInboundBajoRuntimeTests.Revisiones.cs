@@ -37,8 +37,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var editable = await edicion.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.Id == plantilla.Id);
         var requisito = editable.Requisitos.Single();
         var formacion = await edicion.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
-        editable.EditarRequisito(requisito.Id, formacion, null, atributos with { VigenciaMeses = 3, Criterio = "Nuevo" });
-        edicion.Entry(requisito).Property(r => r.VersionSoloAltasPosteriores).CurrentValue = editable.Version;
+        editable.EditarRequisitoParaAltasPosteriores(requisito.Id, formacion, null, atributos with { VigenciaMeses = 3, Criterio = "Nuevo" });
 
         var primero = altaPrimero ? alta : edicion;
         var segundo = altaPrimero ? edicion : alta;

@@ -328,13 +328,12 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         async Task<ContratoAcceso> EditarYDarAltaAsync(int meses)
         {
-            plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with
+            plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, Basicos with
             {
                 ModoVigencia = ModoVigenciaRequisito.Fija,
                 VigenciaMeses = meses,
                 BloqueaAcceso = meses != 6
             });
-            contexto.Entry(requisito).Property(r => r.VersionSoloAltasPosteriores).CurrentValue = plantilla.Version;
             await contexto.SaveChangesAsync();
             var nuevo = ContratoAcceso.Crear(original.ClienteEmpresarialId, _centro, original.EmpresaContratistaId,
                 _hoy.AddMonths(-meses), null, null);

@@ -114,6 +114,21 @@ public sealed class PlantillaRequisitos : EntidadBase
         RenovarVersion();
     }
 
+    /// <summary>Conserva las condiciones aplicables a las altas anteriores. Sin cambios efectivos no hay revisión.</summary>
+    public bool EditarRequisitoParaAltasPosteriores(Guid requisitoId, TipoDocumento tipo,
+        RequisitoBase? requisitoBase, AtributosRequisito atributos)
+    {
+        ArgumentNullException.ThrowIfNull(tipo);
+        ExigirActiva();
+        var requisito = Requisito(requisitoId);
+        if (!requisito.EditarParaAltasPosteriores(this, tipo, requisitoBase, atributos))
+            return false;
+
+        RenovarVersion();
+        requisito.MarcarEdicionSoloAltasPosteriores(Version);
+        return true;
+    }
+
     public void RetirarRequisito(Guid requisitoId)
     {
         ExigirActiva();

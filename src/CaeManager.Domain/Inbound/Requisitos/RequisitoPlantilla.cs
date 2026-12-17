@@ -19,8 +19,8 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// </para>
 ///
 /// <para>
-/// <b>Lo que no hace este incremento (B-14).</b> No resuelve capas ni crea requerimientos (B-15), no aplica el «solo nuevos o
-/// también los N ya dados de alta» de la edición (revalidación, B-23). Quién es extranjero lo dice el modelo de contratación
+/// La resolución por capas toma los atributos aplicables al alta de cada contrato.
+/// Quién es extranjero lo dice el modelo de contratación
 /// del Trabajador (<see cref="TipoContratacion.Extranjero"/>), no este requisito.
 /// </para>
 /// </summary>
@@ -161,28 +161,54 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
 
     internal void Retirar() => Activo = false;
 
+    internal bool EditarParaAltasPosteriores(PlantillaRequisitos plantilla, TipoDocumento tipo,
+        RequisitoBase? requisitoBase, AtributosRequisito atributos)
+    {
+        var propuesta = (RequisitoPlantilla)MemberwiseClone();
+        propuesta.Editar(plantilla, tipo, requisitoBase, atributos);
+        if (propuesta.NivelOrigen != NivelOrigen)
+            throw new InvalidOperationException("El nivel de origen es común a los ajustes y excepciones de los contratos existentes.");
+
+        // Comparar valores ya normalizados. La igualdad de ImmutableArray solo compara la referencia.
+        var antes = RevisionRequisito.AntesDeEditar(this, 0, false);
+        var despues = RevisionRequisito.AntesDeEditar(propuesta, 0, false);
+        if (antes.Equivalencias.SequenceEqual(despues.Equivalencias)
+            && antes == (despues with { Equivalencias = antes.Equivalencias }))
+            return false;
+
+        AplicarRevision(despues);
+        return true;
+    }
+
+    internal void MarcarEdicionSoloAltasPosteriores(Guid version) => VersionSoloAltasPosteriores = version;
+
     // Proyección de lectura. Conserva la identidad y el estado de retirada actual. Nunca se adjunta
     // al agregado ni se vuelve a normalizar contra una versión posterior del catálogo de base.
     internal RequisitoPlantilla ConAtributosAnteriores(RevisionRequisito anterior)
     {
         var copia = (RequisitoPlantilla)MemberwiseClone();
-        copia.Origen = anterior.Origen;
-        copia.NivelOrigen = anterior.NivelOrigen;
-        copia.BaseNormativa = anterior.BaseNormativa;
-        copia.ReferenciaNormativa = anterior.ReferenciaNormativa;
-        copia.ModoVigencia = anterior.ModoVigencia;
-        copia.VigenciaMeses = anterior.VigenciaMeses;
-        copia.ToleranciaDias = anterior.ToleranciaDias;
-        copia.BloqueaAcceso = anterior.BloqueaAcceso;
-        copia.BloqueaPago = anterior.BloqueaPago;
-        copia.Criterio = anterior.Criterio;
-        copia.MesesAtrasLiquidacionSombra = anterior.MesesAtrasLiquidacionSombra;
-        copia.PerfilLiquidacionSombra = anterior.PerfilLiquidacionSombra;
-        copia.SePideA = anterior.SePideA;
-        copia.TiposContratacion = anterior.TiposContratacion;
-        copia._equivalencias = [.. anterior.Equivalencias];
-        copia.AmbitoDocumento = anterior.AmbitoDocumento;
+        copia.AplicarRevision(anterior);
         return copia;
+    }
+
+    private void AplicarRevision(RevisionRequisito anterior)
+    {
+        Origen = anterior.Origen;
+        NivelOrigen = anterior.NivelOrigen;
+        BaseNormativa = anterior.BaseNormativa;
+        ReferenciaNormativa = anterior.ReferenciaNormativa;
+        ModoVigencia = anterior.ModoVigencia;
+        VigenciaMeses = anterior.VigenciaMeses;
+        ToleranciaDias = anterior.ToleranciaDias;
+        BloqueaAcceso = anterior.BloqueaAcceso;
+        BloqueaPago = anterior.BloqueaPago;
+        Criterio = anterior.Criterio;
+        MesesAtrasLiquidacionSombra = anterior.MesesAtrasLiquidacionSombra;
+        PerfilLiquidacionSombra = anterior.PerfilLiquidacionSombra;
+        SePideA = anterior.SePideA;
+        TiposContratacion = anterior.TiposContratacion;
+        _equivalencias = [.. anterior.Equivalencias];
+        AmbitoDocumento = anterior.AmbitoDocumento;
     }
 
     internal static EntidadRequisito EntidadDe(TipoDocumento tipo) => tipo.AmbitoAplicacion switch

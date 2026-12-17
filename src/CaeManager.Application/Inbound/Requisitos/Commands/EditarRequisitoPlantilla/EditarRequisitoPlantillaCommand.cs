@@ -60,7 +60,8 @@ public class EditarRequisitoPlantillaCommandHandler(
 
         try
         {
-            plantilla.EditarRequisito(request.RequisitoId, tipo!, requisitoBase, request.Atributos);
+            if (!plantilla.EditarRequisitoParaAltasPosteriores(request.RequisitoId, tipo!, requisitoBase, request.Atributos))
+                return Result.Exito();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {

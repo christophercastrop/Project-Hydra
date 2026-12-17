@@ -433,8 +433,26 @@ public class PlantillaRequisitosHandlersTests
 
         resultado.EsExitoso.Should().BeTrue();
         requisito.Criterio.Should().Be("Criterio nuevo");
+        requisito.VersionSoloAltasPosteriores.Should().Be(plantilla.Version);
         requisito.RequisitoBaseId.Should().Be(requisitoBase.Id);
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Editar_sin_cambios_normalizados_no_genera_una_revision_ni_cambia_la_version()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var valores = Basicos with { Criterio = "Cobertura", Equivalencias = ["Certificado"] };
+        var requisito = plantilla.AnadirRequisito(TipoGuardado(), null, valores);
+        var version = plantilla.Version;
+        var resultado = await new EditarRequisitoPlantillaCommandHandler(
+            _plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+            new(plantilla.Id, requisito.Id, valores with { Criterio = " Cobertura ", Equivalencias = [" Certificado "] }, version),
+            CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+        plantilla.Version.Should().Be(version);
+        requisito.VersionSoloAltasPosteriores.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
