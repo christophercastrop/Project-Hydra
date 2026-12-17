@@ -1353,6 +1353,64 @@ public class ObtenerReclamacionRequisitosInboundTests
             puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador,
             invalidador ?? new InvalidadorAlcanceInerte(), _registro, new RelojFijo(Ahora));
 
+    private sealed class ActorPrevia(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
+    private Task<PreviaAportacionAsistidaDto?> Preparar(ObtenerPreviaAportacionAsistidaQuery consulta,
+        Guid? real = null, bool linea = true) =>
+        new ObtenerPreviaAportacionAsistidaQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
+            new VeredictosFalsos(_veredictos), _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte(),
+            new CurrentUserServiceFalso(_usuario), new ActorPrevia(ActorAuditoria.Normal(real ?? _usuario)), new RelojFijo(Ahora))
+            .Handle(consulta, default);
+
+    [Fact]
+    public async Task La_previa_asistida_distingue_la_cola_de_la_falta_de_datos_y_exige_el_vinculo_y_el_actor()
+    {
+        var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato.Id, _montajes.Id, _seguro.Id);
+        (await Preparar(consulta, Guid.NewGuid())).Should().BeNull();
+        (await Preparar(consulta, linea: false)).Should().BeNull();
+        (await Preparar(consulta with { EmpresaContratistaId = Guid.NewGuid() })).Should().BeNull();
+        (await Preparar(consulta))!.Situacion.Should().Be(SituacionAportacionAsistida.ComprobarOriginal);
+        Subido(null, _seguro);
+        (await Preparar(consulta))!.Situacion.Should().Be(SituacionAportacionAsistida.RevisarCola);
+        Dar(null, "Montajes", _seguro, Dia, venc: Dia.AddDays(10));
+        (await Preparar(consulta)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_previa_asistida_excluye_salud_y_trabajadores_sin_evidencia_visible()
+    {
+        var trabajador = Guid.NewGuid();
+        var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato.Id, _montajes.Id, _formacion.Id, trabajador);
+        (await Preparar(consulta)).Should().BeNull();
+        Dar(trabajador, "Pilar", _formacion, Dia.AddYears(-2));
+        (await Preparar(consulta))!.TrabajadorOrigenId.Should().Be(trabajador);
+        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
+        (await Preparar(consulta with { TipoDocumentoId = aptitud.Id })).Should().BeNull();
+        var otro = Guid.NewGuid();
+        Dar(otro, "Luis", aptitud, Dia);
+        (await Preparar(consulta with { TrabajadorOrigenId = otro })).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_previa_no_arrastra_una_entrada_sin_fecha_a_un_reingreso()
+    {
+        var corte = Ahora.UtcDateTime;
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id, corte.AddDays(-2)));
+        AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(-2));
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato.Id, _montajes.Id, _seguro.Id);
+        (await Preparar(consulta))!.Situacion.Should().Be(SituacionAportacionAsistida.ComprobarOriginal);
+    }
+
     private Empresa AnadirParticipacion(Guid tenantTecId, DateOnly? inicio = null)
     {
         var empresa = new Empresa("Cimentaciones Cinca S.A.");

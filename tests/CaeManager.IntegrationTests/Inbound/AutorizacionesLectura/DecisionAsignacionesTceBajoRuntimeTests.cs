@@ -495,6 +495,14 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             var pendientes = reclamacion.EmpresasContratistas.Single().Pendientes;
             pendientes.Should().OnlyContain(p => p.TrabajadorOrigenId == _trabajadorLuis);
             pendientes.Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(contratosDeLuis);
+            var asistencia = new ObtenerPreviaAportacionAsistidaQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario,
+                new ActorFijo(ActorAuditoria.Normal(_gestorTce)), TimeProvider.System);
+            var consulta = new ObtenerPreviaAportacionAsistidaQuery(
+                _contrato, _contratistaEnTce, pendientes.First().TipoDocumentoId, _trabajadorLuis);
+            (await asistencia.Handle(consulta, default) is not null).Should().Be(contratosDeLuis.Contains(_contrato));
+            (await asistencia.Handle(consulta with { TrabajadorOrigenId = ana }, default)).Should().BeNull();
         }
     }
 
