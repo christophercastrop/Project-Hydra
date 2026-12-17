@@ -12096,6 +12096,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid?>("VersionSoloAltasPosteriores")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("VersionTambienExistentes")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("VigenciaMeses")
                         .HasColumnType("integer");
 

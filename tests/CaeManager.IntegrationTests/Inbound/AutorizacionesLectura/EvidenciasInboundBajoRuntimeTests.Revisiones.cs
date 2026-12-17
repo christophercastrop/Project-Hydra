@@ -109,6 +109,27 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_corte_de_la_edicion_general_no_se_activa_sin_permiso_de_revalidar()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+        var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
+        var atributos = new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null,
+            true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        var requisito = plantilla.AnadirRequisito(tipo, null, atributos);
+        contexto.PlantillasRequisitos.Add(plantilla);
+        await contexto.SaveChangesAsync();
+        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null, atributos with { VigenciaMeses = 3 });
+        var error = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+        error.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        contexto.ChangeTracker.Clear();
+        var actual = await contexto.Set<RequisitoPlantilla>().SingleAsync(r => r.Id == requisito.Id);
+        actual.VersionTambienExistentes.Should().BeNull();
+        actual.VigenciaMeses.Should().Be(12);
+        actual.HistorialEdiciones.Revisiones.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_corte_de_la_edicion_reserva_el_historial_aunque_Soporte_Talveg_lea_la_regla_actual()
     {
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -117,6 +138,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             SELECT has_column_privilege('cae_app_soporte', 'public."RequisitosPlantilla"', 'Criterio', 'SELECT')
                AND NOT has_column_privilege('cae_app_soporte', 'public."RequisitosPlantilla"', 'HistorialEdiciones', 'SELECT')
                AND NOT has_column_privilege('cae_app_soporte', 'public."RequisitosPlantilla"', 'VersionSoloAltasPosteriores', 'SELECT')
+               AND NOT has_column_privilege('cae_app_soporte', 'public."RequisitosPlantilla"', 'VersionTambienExistentes', 'SELECT')
             """, conexion);
         (await consulta.ExecuteScalarAsync()).Should().Be(true);
     }

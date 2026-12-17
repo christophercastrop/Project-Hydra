@@ -39,16 +39,26 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
-        plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+        var atributos = new AtributosRequisito(
             OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
-            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        var requisito = plantilla.AnadirRequisito(tipo, null, atributos);
         contexto.PlantillasRequisitos.Add(plantilla);
         await contexto.SaveChangesAsync();
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, atributos with { VigenciaMeses = 11 });
+        await contexto.SaveChangesAsync();
+        await using var tx = await contexto.Database.BeginTransactionAsync();
+        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null, atributos with { VigenciaMeses = 10 });
+        await contexto.SaveChangesAsync();
+        requisito.VersionTambienExistentes.Should().Be(plantilla.Version);
         var evidencia = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidenciaId);
         var participacion = await contexto.Set<ParticipacionContratoAcceso>().SingleAsync(p => p.ContratoAccesoId == _contrato.Id);
-        var solicitud = RevalidacionRequisitoInbound.Solicitar(plantilla.Requisitos.Single().Id, Guid.NewGuid(),
+        var solicitud = RevalidacionRequisitoInbound.Solicitar(requisito.Id, plantilla.Version,
             participacion, evidencia, tipo, _usuarioLector, DateTime.UtcNow);
         contexto.Add(solicitud);
+        await contexto.SaveChangesAsync();
+        await tx.CommitAsync();
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, atributos with { VigenciaMeses = 9 });
         await contexto.SaveChangesAsync();
         return solicitud;
     }
@@ -57,17 +67,56 @@ public partial class EvidenciasInboundBajoRuntimeTests
         new(s.Id, s.RevisionId, s.VersionEvidencia, new(s.ContratoAccesoId, s.TenantOrigenId, s.DocumentoOrigenId,
             s.HuellaSha256, s.TipoDocumentoId, s.FechaEmision, s.FechaVencimiento), _usuarioLector, false);
 
-    private async Task<RestriccionCobertura> CoberturaDeAsync(RevalidacionRequisitoInbound solicitud, Guid revision)
+    private async Task<RestriccionCobertura> CoberturaDeAsync(RevalidacionRequisitoInbound solicitud)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var requisito = await contexto.Set<RequisitoPlantilla>().SingleAsync(r => r.Id == solicitud.RequisitoId);
         var evidencia = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == solicitud.EvidenciaId);
-        // Simular solo la edición en memoria. Las solicitudes y los veredictos se leen con el rol de ejecución.
-        var aplicada = RevisionRequisito.AntesDeEditar(requisito, 1, true) with { RevisionAplicadaId = revision };
-        var posterior = RevisionRequisito.AntesDeEditar(requisito, 2, false);
-        contexto.Entry(requisito).Property(r => r.HistorialEdiciones).CurrentValue = new([aplicada, posterior]);
+        requisito.VersionTambienExistentes.Should().Be(solicitud.RevisionId);
+        requisito.HistorialEdiciones.Revisiones.Select(r => r.TambienExistentes).Should().Equal(false, true, false);
+        requisito.HistorialEdiciones.Revisiones[1].RevisionAplicadaId.Should().Be(solicitud.RevisionId);
+        requisito.HistorialEdiciones.ParaContrato(requisito, _contrato.OrdenAltaRequisitos).VigenciaMeses.Should().Be(10);
+        requisito.VigenciaMeses.Should().Be(9);
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var meses = await tec.Database.SqlQuery<int>($"""
+            SELECT "VigenciaMeses" AS "Value" FROM public.app_inbound_tec_requerimientos()
+            WHERE "ContratoAccesoId" = {_contrato.Id} AND "RequisitoId" = {requisito.Id}
+            """).SingleAsync();
+        meses.Should().Be(10);
         var coberturas = await CoberturasRevalidacionInbound.LeerAsync(contexto, [requisito], [_contrato.Id], CancellationToken.None);
         return coberturas!.Restriccion(requisito.Id, evidencia, solicitud.ParticipacionId);
+    }
+
+    [Fact]
+    public async Task RevalidacionB23_un_cambio_general_posterior_invalida_la_lectura_y_protege_el_historial()
+    {
+        var s = await AbrirRevalidacionAsync();
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var solicitud = await contexto.Set<RevalidacionRequisitoInbound>().Include(x => x.Decisiones).SingleAsync();
+        var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos)
+            .SingleAsync(p => p.Requisitos.Any(r => r.Id == s.RequisitoId));
+        var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+        var vigente = new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 9, null, false, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+        plantilla.EditarRequisitoTambienParaExistentes(s.RequisitoId, tipo, null, vigente).Should().BeTrue();
+        await contexto.SaveChangesAsync();
+        var requisito = plantilla.Requisitos.Single();
+        requisito.VersionTambienExistentes.Should().NotBe(s.RevisionId);
+        requisito.HistorialEdiciones.ParaContrato(requisito, _contrato.OrdenAltaRequisitos).VigenciaMeses.Should().Be(9);
+        plantilla.EditarRequisitoTambienParaExistentes(s.RequisitoId, tipo, null, vigente).Should().BeFalse();
+        solicitud.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Validado);
+        var obsoleta = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+        obsoleta.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var tx = await conexion.BeginTransactionAsync();
+        var sql = new EdicionGeneralRequisitoInbound().DownOperations.OfType<SqlOperation>().First().Sql;
+        await using var revertir = new NpgsqlCommand(sql, conexion, tx);
+        var error = await FluentActions.Awaiting(() => revertir.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        error.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        await tx.RollbackAsync();
     }
 
     [Fact]
@@ -108,8 +157,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         historial.Should().HaveCount(2);
         historial.Single(d => d.Id == decision.Id).Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
         historial.Single(d => d.Id != decision.Id).CausaRechazo.Should().Be(CausaRechazoEvidenciaInbound.Incompleto);
-        (await CoberturaDeAsync(s, s.RevisionId)).Should().Be(RestriccionCobertura.Pendiente);
-        (await CoberturaDeAsync(s, Guid.NewGuid())).Should().Be(RestriccionCobertura.Ninguna);
+        (await CoberturaDeAsync(s)).Should().Be(RestriccionCobertura.Pendiente);
         (await control.EvidenciasInbound.SingleAsync()).Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         await using var ajeno = Contexto(_contratista.Id, _usuarioContratista);
         (await ajeno.Set<RevalidacionRequisitoInbound>().IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
@@ -178,7 +226,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var firme = await contexto.Set<DecisionRevalidacionInbound>().SingleAsync();
         firme.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         firme.CerradaPorUsuarioId.Should().Be(_usuarioLector);
-        (await CoberturaDeAsync(s, s.RevisionId)).Should().Be(RestriccionCobertura.Ninguna);
+        (await CoberturaDeAsync(s)).Should().Be(RestriccionCobertura.Ninguna);
         var reabrir = await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlInterpolatedAsync(
             $"""
             UPDATE public."DecisionesRevalidacionInbound"

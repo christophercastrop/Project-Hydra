@@ -116,16 +116,28 @@ public sealed class PlantillaRequisitos : EntidadBase
 
     /// <summary>Conserva las condiciones aplicables a las altas anteriores. Sin cambios efectivos no hay revisión.</summary>
     public bool EditarRequisitoParaAltasPosteriores(Guid requisitoId, TipoDocumento tipo,
-        RequisitoBase? requisitoBase, AtributosRequisito atributos)
+        RequisitoBase? requisitoBase, AtributosRequisito atributos) =>
+        EditarConHistorial(requisitoId, tipo, requisitoBase, atributos, tambienExistentes: false);
+
+    /// <summary>El guardado debe incluir la apertura de las revalidaciones en la misma transacción.</summary>
+    public bool EditarRequisitoTambienParaExistentes(Guid requisitoId, TipoDocumento tipo,
+        RequisitoBase? requisitoBase, AtributosRequisito atributos) =>
+        EditarConHistorial(requisitoId, tipo, requisitoBase, atributos, tambienExistentes: true);
+
+    private bool EditarConHistorial(Guid requisitoId, TipoDocumento tipo,
+        RequisitoBase? requisitoBase, AtributosRequisito atributos, bool tambienExistentes)
     {
         ArgumentNullException.ThrowIfNull(tipo);
         ExigirActiva();
         var requisito = Requisito(requisitoId);
-        if (!requisito.EditarParaAltasPosteriores(this, tipo, requisitoBase, atributos))
+        if (!requisito.EditarConHistorial(this, tipo, requisitoBase, atributos, tambienExistentes))
             return false;
 
         RenovarVersion();
-        requisito.MarcarEdicionSoloAltasPosteriores(Version);
+        if (tambienExistentes)
+            requisito.MarcarEdicionTambienExistentes(Version);
+        else
+            requisito.MarcarEdicionSoloAltasPosteriores(Version);
         return true;
     }
 

@@ -61,12 +61,14 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
             var nueva = Guid.NewGuid();
             version.CurrentValue = nueva;
 
-            // Una edición limitada a futuras altas lleva la versión que acaba de renovar el agregado.
+            // Una edición con historial lleva la versión que acaba de renovar el agregado.
             // Sellar esa misma edición con el token definitivo sin alterar el original que protege el UPDATE.
             if (entrada.Entity is PlantillaRequisitos plantilla && !Equals(antes, version.OriginalValue))
             {
                 foreach (var requisito in plantilla.Requisitos.Where(r => r.VersionSoloAltasPosteriores == (Guid?)antes))
                     context.Entry(requisito).Property(r => r.VersionSoloAltasPosteriores).CurrentValue = nueva;
+                foreach (var requisito in plantilla.Requisitos.Where(r => r.VersionTambienExistentes == (Guid?)antes))
+                    context.Entry(requisito).Property(r => r.VersionTambienExistentes).CurrentValue = nueva;
             }
         }
     }

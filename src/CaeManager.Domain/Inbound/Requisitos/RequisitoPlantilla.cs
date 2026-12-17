@@ -118,6 +118,10 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid? VersionSoloAltasPosteriores { get; private set; }
 
+    /// <summary>Última edición que abrió una revisión del criterio para los contratos existentes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? VersionTambienExistentes { get; private set; }
+
     private RequisitoPlantilla()
     {
     }
@@ -161,8 +165,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
 
     internal void Retirar() => Activo = false;
 
-    internal bool EditarParaAltasPosteriores(PlantillaRequisitos plantilla, TipoDocumento tipo,
-        RequisitoBase? requisitoBase, AtributosRequisito atributos)
+    internal bool EditarConHistorial(PlantillaRequisitos plantilla, TipoDocumento tipo,
+        RequisitoBase? requisitoBase, AtributosRequisito atributos, bool tambienExistentes)
     {
         var propuesta = (RequisitoPlantilla)MemberwiseClone();
         propuesta.Editar(plantilla, tipo, requisitoBase, atributos);
@@ -174,13 +178,17 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
         var despues = RevisionRequisito.AntesDeEditar(propuesta, 0, false);
         if (antes.Equivalencias.SequenceEqual(despues.Equivalencias)
             && antes == (despues with { Equivalencias = antes.Equivalencias }))
-            return false;
+        {
+            // Extender a las altas anteriores el criterio vigente para altas nuevas sí cambia su cobertura.
+            return tambienExistentes && HistorialEdiciones.Revisiones.LastOrDefault() is { TambienExistentes: false };
+        }
 
         AplicarRevision(despues);
         return true;
     }
 
     internal void MarcarEdicionSoloAltasPosteriores(Guid version) => VersionSoloAltasPosteriores = version;
+    internal void MarcarEdicionTambienExistentes(Guid version) => VersionTambienExistentes = version;
 
     // Proyección de lectura. Conserva la identidad y el estado de retirada actual. Nunca se adjunta
     // al agregado ni se vuelve a normalizar contra una versión posterior del catálogo de base.

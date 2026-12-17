@@ -152,6 +152,25 @@ public class PlantillaRequisitosTests
     }
 
     [Fact]
+    public void La_edicion_general_tiene_su_propia_version_y_una_posterior_solo_para_nuevos_la_conserva()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos);
+        var general = Basicos with { Criterio = "Firmado por ambas partes" };
+        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null, general).Should().BeTrue();
+        var version = plantilla.Version;
+        requisito.VersionTambienExistentes.Should().Be(version);
+        requisito.VersionSoloAltasPosteriores.Should().BeNull();
+        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null,
+            general with { Criterio = "  Firmado por ambas partes  " }).Should().BeFalse();
+        plantilla.Version.Should().Be(version);
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, Basicos).Should().BeTrue();
+        requisito.VersionTambienExistentes.Should().Be(version);
+        requisito.VersionSoloAltasPosteriores.Should().Be(plantilla.Version).And.NotBe(version);
+    }
+
+    [Fact]
     public void La_edicion_solo_para_nuevos_respeta_las_altas_anteriores_incluso_si_se_edita_dos_veces_sin_altas()
     {
         var plantilla = DeCentro();
