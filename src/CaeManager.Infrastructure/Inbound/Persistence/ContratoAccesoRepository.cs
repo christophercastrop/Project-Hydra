@@ -16,7 +16,7 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
         ct.ThrowIfCancellationRequested();
         if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
             throw new InvalidOperationException("La transición del contrato requiere una transacción READ COMMITTED.");
-        return dbContext.BloquearVigenciaDeCentrosAsync([centroId], paraEntrada: false);
+        return dbContext.BloquearVigenciaDeCentrosAsync([centroId], paraEntrada: false, ct);
     }
 
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
