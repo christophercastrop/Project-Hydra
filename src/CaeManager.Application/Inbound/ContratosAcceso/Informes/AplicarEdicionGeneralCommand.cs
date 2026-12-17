@@ -64,11 +64,15 @@ public sealed class AplicarEdicionGeneralCommandHandler(
             var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratos.ContratosAcceso, alcanceDatos, usuario, ct);
             if (await legibles.CountAsync(c => plan.Contratos.Contains(c.Id), ct) != plan.Contratos.Length)
                 return NoDisponible();
-            foreach (var original in plan.Originales.OrderBy(o => o.Evidencia.DocumentoOrigenId).ThenBy(o => o.Evidencia.ContratoAccesoId))
+            foreach (var original in plan.Originales.OrderBy(o => o.Sustituto?.DocumentoId ?? o.Evidencia.DocumentoOrigenId)
+                         .ThenBy(o => o.Evidencia.ContratoAccesoId))
             {
                 var e = original.Evidencia;
-                var actual = await fechas.BloquearAsync(e.ContratoAccesoId, e.DocumentoOrigenId, null, ct);
-                if (actual is null || actual.FechaEmision != e.FechaEmision || actual.FechaVencimiento != e.FechaVencimiento)
+                // Se bloquea el sucesor autorizado, manteniendo la reserva sobre la evidencia anterior.
+                var nuevo = original.Sustituto;
+                var actual = await fechas.BloquearAsync(e.ContratoAccesoId, nuevo?.DocumentoId ?? e.DocumentoOrigenId, null, ct);
+                if (actual is null || actual.FechaEmision != (nuevo?.FechaEmision ?? e.FechaEmision)
+                    || actual.FechaVencimiento != (nuevo is null ? e.FechaVencimiento : nuevo.FechaVencimiento))
                     return Repetir();
             }
 

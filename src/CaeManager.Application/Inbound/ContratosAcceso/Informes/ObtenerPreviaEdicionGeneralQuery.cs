@@ -37,7 +37,7 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
     : IRequestHandler<ObtenerPreviaEdicionGeneralQuery, PreviaEdicionGeneralDto?>
 {
     internal sealed record Original(ParticipacionContratoAcceso Participacion, EvidenciaInbound Evidencia,
-        TipoDocumento Tipo, NivelExigido Nivel);
+        TipoDocumento Tipo, NivelExigido Nivel, DocumentoInboundDto? Sustituto = null);
 
     internal sealed record Plan(PreviaEdicionGeneralDto Previa, Guid UsuarioId, Guid TenantId,
         Guid[] Contratos, List<Original> Originales);
@@ -59,6 +59,7 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
             return null;
 
         // X-1 debe dejar su traza incluso si el guardado posterior se revierte.
+        var sustitutos = new Dictionary<Guid, DocumentoInboundDto>();
         if (plan.Originales.Count > 0)
         {
             var ids = plan.Originales.Select(o => o.Evidencia.ContratoAccesoId).Distinct().ToArray();
@@ -72,6 +73,16 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
                 foreach (var original in grupo)
                 {
                     var e = original.Evidencia;
+                    if (!porId.Contains(e.DocumentoOrigenId)
+                        && lista.Where(d => d.EvidenciaAnteriorId == e.Id).ToArray() is [var nuevo]
+                        && !nuevo.SoloConclusionAptitud && nuevo.TrabajadorId == e.TrabajadorOrigenId
+                        && nuevo.SubidoUtc >= e.ValidadaEnUtc
+                        && activos.Resolver(nuevo) is { RevelaSalud: false, SoloConclusionAptitud: false } sucesor
+                        && sucesor.Id == e.TipoDocumentoId)
+                    {
+                        sustitutos[e.Id] = nuevo;
+                        continue;
+                    }
                     if (porId[e.DocumentoOrigenId].ToArray() is not [var visible] || visible.SoloConclusionAptitud
                         || visible.TrabajadorId != e.TrabajadorOrigenId || visible.SubidoUtc != e.SubidoEnUtc
                         || visible.FechaEmision != e.FechaEmision || visible.FechaVencimiento != e.FechaVencimiento
@@ -83,7 +94,12 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
         }
 
         var segunda = await CalcularAsync(request, ct);
-        return segunda?.Previa == plan.Previa ? segunda : null;
+        if (segunda is null || segunda.Previa != plan.Previa)
+            return null;
+        return segunda with
+        {
+            Originales = segunda.Originales.Select(o => o with { Sustituto = sustitutos.GetValueOrDefault(o.Evidencia.Id) }).ToList()
+        };
     }
 
     internal async Task<Plan?> CalcularAsync(ObtenerPreviaEdicionGeneralQuery request, CancellationToken ct)

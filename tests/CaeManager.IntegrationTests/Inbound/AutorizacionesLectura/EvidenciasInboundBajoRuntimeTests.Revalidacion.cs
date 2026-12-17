@@ -401,8 +401,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData(true, true, false, false)]
     [InlineData(true, false, true, false)]
     [InlineData(false, false, false, true)]
+    [InlineData(false, false, false, false, true)]
     public async Task RevalidacionB23_edicion_general_confirma_los_originales_o_revierte_los_dos_guardados(
-        bool equivalente, bool exencion, bool enVentana, bool vencidoRenovable)
+        bool equivalente, bool exencion, bool enVentana, bool vencidoRenovable, bool sustituido = false)
     {
         var evidencia = enVentana ? Guid.Empty : await RegistrarAsync(_formacion, _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
@@ -442,6 +443,29 @@ public partial class EvidenciasInboundBajoRuntimeTests
             new AlcanceDatosServiceFalso(clienteIds: []), permisos, mediador, TimeProvider.System,
             invalidador, Usuario(), actor, tenant, db, db, lector);
         (await sinCartera.Handle(consulta, default)).Should().BeNull();
+        if (sustituido)
+        {
+            await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+            var viejo = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+            var ruta = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF corregido"u8.ToArray()), "corregido.pdf");
+            var nuevo = Documento.DeTrabajador(_ana, viejo.TipoDocumentoId, _hoy, VigenciaDocumento.VenceEl(_hoy.AddYears(1)), ruta);
+            tec.Documentos.Add(nuevo);
+            await tec.SaveChangesAsync();
+            viejo.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+            var conSustitucion = await previa.Handle(consulta, default);
+            conSustitucion.Should().NotBeNull();
+            await HabilitarRevalidacionAisladaAsync();
+            (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, conSustitucion!), default)).EsExitoso.Should().BeTrue();
+            var reserva = await db.Set<RevalidacionRequisitoInbound>().AsNoTracking().SingleAsync();
+            reserva.EvidenciaId.Should().Be(evidencia);
+            await using var contexto = Contexto(_lector.Id, _usuarioLector);
+            var editado = await contexto.Set<RequisitoPlantilla>().SingleAsync(r => r.Id == reserva.RequisitoId);
+            var anterior = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia);
+            var coberturas = await CoberturasRevalidacionInbound.LeerAsync(contexto, [editado], [_contrato.Id], default);
+            coberturas!.Restriccion(editado.Id, anterior, reserva.ParticipacionId).Should().Be(RestriccionCobertura.Pendiente);
+            return;
+        }
         if (vencidoRenovable)
         {
             var antes = await previa.Handle(consulta, default);
