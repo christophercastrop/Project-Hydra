@@ -1,0 +1,216 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.FormulariosCentro;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Plantillas;
+using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.FormulariosCentro;
+
+public class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
+{
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _tce = new("Tenant del Cliente empresarial");
+    private readonly Tenant _otro = new("Tenant de la Empresa contratista");
+    private readonly Guid _usuario = Guid.NewGuid();
+    private readonly Guid _ajeno = Guid.NewGuid();
+    private readonly DateTime _ahora = DateTime.UtcNow;
+    private readonly TipoDocumento _tipo = new("Formulario", null, false, 1, AmbitoAplicacion.Trabajador,
+        sensibilidad: SensibilidadDocumental.DatosPersonales);
+    private PlantillaRequisitos _requisitos = null!;
+    private PlantillaDocumento _plantilla = null!;
+    private PlantillaDocumentoVersion _version = null!;
+    private Guid _columna;
+    private Guid _firma;
+
+    public async Task InitializeAsync()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        await contexto.Database.MigrateAsync();
+        contexto.Tenants.AddRange(_tce, _otro);
+        var rol = await contexto.Roles.Where(r => r.Name == Roles.Administrador).Select(r => r.Id).SingleAsync();
+        Cuenta(contexto, _usuario, _tce.Id, rol);
+        Cuenta(contexto, _ajeno, _otro.Id, rol);
+        await contexto.SaveChangesAsync();
+
+        var propia = new Empresa("Cliente empresarial", "B10380186");
+        var centro = new Centro(propia.Id, propia.Id, "Teruel");
+        _tipo.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        contexto.AddRange(propia, centro, _tipo);
+        await contexto.SaveChangesAsync();
+        _requisitos = PlantillaRequisitos.ParaCentro(centro.Id);
+        _requisitos.AnadirRequisito(_tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, "Firmado", DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.EspecificoCentro));
+        _plantilla = new(OrigenPlantilla.Externa, "Declaración", AmbitoAplicacion.Trabajador, FormatoOrigenPlantilla.PdfVisual,
+            _tipo.Id, centroId: centro.Id, clienteId: propia.Id);
+        contexto.AddRange(_requisitos, _plantilla);
+        await contexto.SaveChangesAsync();
+        _version = new(_plantilla.Id, 1, "original.pdf", new string('a', 64));
+        var nombre = new PlantillaElemento(_version.Id, TipoElementoPlantilla.Texto, 1, 15, 15, 100, 15, "Nombre",
+            FuenteDatoPlantilla.TrabajadorNombreCompleto);
+        _columna = nombre.Id;
+        var firma = new PlantillaElemento(_version.Id, TipoElementoPlantilla.Firma, 1, 200, 200, 100, 25, "Firma",
+            rolFirmante: RolFirmantePlantilla.Trabajador);
+        _firma = firma.Id;
+        _version.EstablecerElementos([nombre, firma]);
+        _version.Confirmar(_usuario, _ahora);
+        contexto.Add(_version);
+        await contexto.SaveChangesAsync();
+        _plantilla.EstablecerVersionActual(_version.Id);
+        await contexto.SaveChangesAsync();
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    private PublicacionFormularioCentro Nueva(string idioma) =>
+        PublicacionFormularioCentro.Publicar(_requisitos, _requisitos.Requisitos.Single().Id, _tipo, _plantilla,
+            _version, idioma, [], [_columna], 5, 25, _usuario, _ahora);
+
+    [Fact]
+    public async Task La_publicacion_es_del_Tenant_TCE_y_el_runtime_no_puede_publicar_ni_retirar_directamente()
+    {
+        await using var propietario = Contexto(_tce.Id);
+        propietario.Add(Nueva("es"));
+        await propietario.SaveChangesAsync();
+        await using var lector = Contexto(_tce.Id, _usuario);
+        var fila = await lector.PublicacionesFormularioCentro.AsNoTracking().SingleAsync();
+        fila.SigueVigente(_requisitos, _tipo, _plantilla, _version).Should().BeTrue();
+        await using var ajeno = Contexto(_otro.Id, _ajeno);
+        (await ajeno.PublicacionesFormularioCentro.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        foreach (var sql in new[]
+        {
+            "DELETE FROM public.\"PublicacionesFormularioCentro\"",
+            "UPDATE public.\"PublicacionesFormularioCentro\" SET \"Idioma\" = 'ca'",
+            "INSERT INTO public.\"PublicacionesFormularioCentro\" DEFAULT VALUES"
+        })
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => lector.Database.ExecuteSqlRawAsync(sql));
+            error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        }
+    }
+
+    [Fact]
+    public async Task Hay_una_sola_edicion_activa_por_idioma_y_retirar_conserva_el_historial()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var previa = Nueva("es-ES");
+        contexto.AddRange(previa, Nueva("ca"));
+        await contexto.SaveChangesAsync();
+        await using (var otra = Contexto(_tce.Id))
+        {
+            otra.Add(Nueva("es-es"));
+            var conflicto = await Assert.ThrowsAsync<DbUpdateException>(() => otra.SaveChangesAsync());
+            conflicto.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+        }
+        previa.Retirar(_usuario, _ahora.AddSeconds(1));
+        await contexto.SaveChangesAsync();
+        contexto.Add(Nueva("es-es"));
+        await contexto.SaveChangesAsync();
+        (await contexto.PublicacionesFormularioCentro.CountAsync()).Should().Be(3);
+        (await contexto.PublicacionesFormularioCentro.CountAsync(p => p.RetiradaEnUtc == null)).Should().Be(2);
+        foreach (var sql in new[]
+        {
+            "DELETE FROM public.\"PublicacionesFormularioCentro\"",
+            "UPDATE public.\"PublicacionesFormularioCentro\" SET \"RetiradaEnUtc\" = NULL, \"RetiradaPorUsuarioId\" = NULL",
+            "UPDATE public.\"PublicacionesFormularioCentro\" SET \"Idioma\" = 'fr'"
+        })
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => contexto.Database.ExecuteSqlRawAsync(sql));
+            error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        }
+    }
+
+    [Fact]
+    public async Task La_base_rechaza_las_firmas_abiertas_los_campos_repetidos_y_las_tablas_en_AcroForm()
+    {
+        foreach (var ids in new[] { new[] { _firma }, new[] { _columna, _columna }, new[] { Guid.NewGuid() } })
+        {
+            await using var contexto = Contexto(_tce.Id);
+            var entrada = contexto.Add(Nueva("es"));
+            entrada.Property(p => p.CamposAbiertos).CurrentValue = ids;
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => contexto.SaveChangesAsync());
+            error.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        }
+        await using var otro = Contexto(_tce.Id);
+        await otro.PlantillasDocumento.Where(p => p.Id == _plantilla.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.FormatoOrigen, FormatoOrigenPlantilla.PdfConCampos));
+        otro.Add(Nueva("es"));
+        var invalida = await Assert.ThrowsAsync<DbUpdateException>(() => otro.SaveChangesAsync());
+        invalida.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+    }
+
+    [Fact]
+    public async Task Revertir_solo_es_posible_sin_publicaciones_y_la_tabla_se_puede_recrear()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var migrador = contexto.GetService<IMigrator>();
+        var anterior = (await contexto.Database.GetAppliedMigrationsAsync()).TakeWhile(m =>
+            !m.EndsWith("_PublicacionFormularioCentro", StringComparison.Ordinal)).Last();
+        await migrador.MigrateAsync(anterior);
+        await migrador.MigrateAsync();
+        contexto.Add(Nueva("es"));
+        await contexto.SaveChangesAsync();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => migrador.MigrateAsync(anterior));
+        error.SqlState.Should().Be(PostgresErrorCodes.RaiseException);
+        (await contexto.PublicacionesFormularioCentro.CountAsync()).Should().Be(1);
+    }
+
+    private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
+    {
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = id,
+            TenantId = tenantId,
+            UserName = $"{id:N}@caemanager.local",
+            NormalizedUserName = $"{id:N}@CAEMANAGER.LOCAL",
+            Email = $"{id:N}@caemanager.local",
+            NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Usuario",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
+    }
+
+    // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    {
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
+            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (usuarioActual is not null)
+            opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
+                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}

@@ -95,6 +95,8 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound",
         // B-26 compara la propuesta con el veredicto humano. Ninguna observación resuelve un requisito ni da aptitud.
         "CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound",
+        // B-30 solo ofrece la plantilla para preparar el original. Publicar o retirar un PDF no acredita el requisito.
+        "CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro",
         // B-21b: índice de documentos por validar del Tenant TCE. Apunta al tipo de documento solo para cruzar el requisito
         // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.
         "CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound",

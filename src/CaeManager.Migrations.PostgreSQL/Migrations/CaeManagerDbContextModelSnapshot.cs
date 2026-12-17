@@ -10402,6 +10402,82 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("CamposAbiertos")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("Columnas")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int?>("FilasPorPagina")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Idioma")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<double?>("Paso")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("PlantillaDocumentoVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("PublicadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublicadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetiradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "PlantillaDocumentoVersionId");
+
+                    b.HasIndex("TenantId", "RequisitoId");
+
+                    b.HasIndex("TenantId", "CentroId", "RequisitoId", "Idioma")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PublicacionFormulario_Activa")
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
+
+                    b.ToTable("PublicacionesFormularioCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PublicacionFormulario_Retirada", "(\"RetiradaEnUtc\" IS NULL AND \"RetiradaPorUsuarioId\" IS NULL)\nOR (\"RetiradaEnUtc\" IS NOT NULL AND \"RetiradaPorUsuarioId\" IS NOT NULL\n    AND \"RetiradaPorUsuarioId\" <> '00000000-0000-0000-0000-000000000000'\n    AND \"RetiradaEnUtc\" >= \"PublicadaEnUtc\")");
+
+                            t.HasCheckConstraint("CK_PublicacionFormulario_Tabla", "array_position(\"CamposAbiertos\", NULL) IS NULL AND array_position(\"Columnas\", NULL) IS NULL\nAND ((cardinality(\"Columnas\") = 0 AND \"FilasPorPagina\" IS NULL AND \"Paso\" IS NULL)\n    OR (cardinality(\"Columnas\") > 0 AND \"FilasPorPagina\" IS NOT NULL AND \"Paso\" IS NOT NULL\n        AND \"FilasPorPagina\" BETWEEN 1 AND 200 AND \"Paso\" > 0 AND \"Paso\" < 'Infinity'::double precision))");
+
+                            t.HasCheckConstraint("CK_PublicacionFormulario_Version", "\"Idioma\" COLLATE \"C\" ~ '^[a-z]{2,3}(-[a-z]{2,8})*$'\nAND \"HuellaSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\nAND \"PublicadaPorUsuarioId\" <> '00000000-0000-0000-0000-000000000000'");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16789,6 +16865,30 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Plantillas.PlantillaDocumentoVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PlantillaDocumentoVersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RequisitoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
