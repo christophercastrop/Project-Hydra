@@ -650,6 +650,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_ajuste.Id, AjusteRequisitoContratoErrores.NoEncontrado,
             id => new AnularAjusteRequisitoContratoCommand(id, "Duplicado", _ajuste.Version));
 
+        yield return new(c.Id, FormularioCentroErrores.NoDisponible,
+            id => new GenerarFormularioCentroTecCommand(new(id, Guid.NewGuid(), "es", [trabajador], [])));
         yield return new(c.Id, SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
             id => new SubirDocumentoRequerimientoTecCommand(id, _tipoSubida, SujetoRequerimientoTec.Trabajador,
                 trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));

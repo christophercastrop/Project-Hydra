@@ -550,6 +550,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "mismo motivo que CrearTarifaClienteCommandHandler", Guardas: TarifasPorRol),
 
         // ── Configuración del Tenant, no filas de una cartera ───────────────────────────────────
+        ["FormulariosCentro.GenerarFormularioCentroTecCommandHandler"] = new(
+            "La copia pertenece al Tenant TEC. Solo su Administrador de Tenant con ParticipanteTec puede generarla " +
+            "para la Empresa propia y las asignaciones confirmadas del contrato según X-2 y X-7.",
+            Guardas: [new(typeof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad),
+                nameof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad.EsAdministradorAsync))]),
         ["InformacionCentro.AcusarInformacionCentroCommandHandler"] = new(
             "lado del Tenant TEC (B-29): el acuse es del Tenant TCE y lo escribe la función definer con el Tenant TEC, el usuario y " +
             "el Tenant de origen del contexto firmado; su alcance es la lectura efectiva de hoy en un contrato de acceso del Centro, " +
@@ -657,7 +662,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 54;
+    private const int MaximoDeExentos = 55;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;

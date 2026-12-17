@@ -146,6 +146,7 @@ namespace CaeManager.Architecture.Tests
             "FijarPlazoRetencionTipoDocumentoCommand",
             "FijarResponsableBuzonCommand",
             "GenerarClaveApiCommand",
+            "GenerarFormularioCentroTecCommand",
             "GuardarConexionPlataformaCaeCommand",
             "IniciarTramitacionSolicitudDerechoCommand",
             "ListarSolicitudesDerechoInteresadoQuery",

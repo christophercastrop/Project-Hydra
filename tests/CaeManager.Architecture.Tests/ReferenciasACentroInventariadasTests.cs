@@ -55,6 +55,7 @@ public class ReferenciasACentroInventariadasTests
         // posible. No hay nada que re-anclar en el Tenant TEC; si el contrato cambia de Centro, la asignación deja de dar
         // lectura (app_inbound_documentos_del_contrato compara con el Centro actual del contrato).
         "AsignacionTrabajadorContratoAcceso",
+        "GeneracionFormularioCentroTec", // El Centro destinatario pertenece al Tenant TCE y la copia al Tenant TEC.
     ];
 
     /// <summary>

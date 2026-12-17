@@ -4,15 +4,18 @@ using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.FormulariosCentro;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.FormulariosCentro;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Plantillas;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.FileStorage;
 using CaeManager.Infrastructure.Inbound.FormulariosCentro;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -22,6 +25,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using PdfSharp.Fonts;
@@ -92,6 +96,8 @@ public partial class RequerimientosTecBajoRuntimeTests
         var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
         var usuario = new CurrentUserServiceFalso(_usuarioTec, Roles.Administrador, _tec.Id, papel: PapelActivo.TenantDeOrigen);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
+            .AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioTec))),
+                new TenantSelladoInterceptor(tenant))
             .AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinSeleccion(), usuario,
                 BaseDatosPostgresDePruebas.FirmanteContextoRls)).Options;
         await using var db = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
@@ -148,13 +154,40 @@ public partial class RequerimientosTecBajoRuntimeTests
         almacen.Contenido = [1, 2, 3];
         (await handler.Handle(peticion, default)).Should().BeNull();
         almacen.Contenido = pdf;
+        var registro = new GeneracionesFormularioCentroTec(db);
+        var generar = new GenerarFormularioCentroTecCommandHandler(puerta, tenant, usuario,
+            new RequisitosDelPlan(consulta, handler), almacen, registro, new TransaccionDeComando(db),
+            NullLogger<GenerarFormularioCentroTecCommandHandler>.Instance);
+        var copias = db.Set<GeneracionFormularioCentroTec>().AsNoTracking();
+        (await copias.CountAsync()).Should().Be(0);
+        almacen.Tenant = _tec.Id;
+        using (var guardado = (await generar.Handle(new(peticion), default)).Valor)
+        {
+            var fila = await copias.SingleAsync();
+            guardado.Generaciones.Should().Equal(fila.Id);
+            fila.Asignaciones.Should().Equal(asignacion);
+            fila.TenantId.Should().Be(_tec.Id);
+            fila.TenantTceId.Should().Be(_tce.Id);
+            fila.DestinatarioCentroId.Should().Be(_centro);
+            fila.ConAvisos.Should().BeTrue();
+            fila.HuellaSha256.Should().Be(Convert.ToHexStringLower(SHA256.HashData(guardado.Copias.Single().Pdf)));
+            (await db.RegistrosAuditoria.CountAsync(r => r.EntidadId == fila.Id)).Should().Be(1);
+            (await origen.Set<GeneracionFormularioCentroTec>().AnyAsync()).Should().BeFalse();
+            var otra = new GeneracionFormularioCentroTec(_tec.Id, _tce.Id, Guid.NewGuid(), _activo,
+                fila.EmpresaId, fila.RequisitoId, fila.TipoDocumentoTceId, fila.PublicacionId, fila.VersionOrigenId,
+                fila.NumeroVersion, fila.Idioma, $"{_tec.Id:N}/otra.pdf", fila.HuellaSha256, _usuarioTec,
+                DateTime.UtcNow, true, [asignacion]);
+            (await registro.GuardarAsync([otra], default)).Should().BeFalse();
+            db.ChangeTracker.Clear();
+        }
+        memoria.Reservado.Should().Be(0);
         almacen.AlAbrir = async () =>
         {
             publicacion.Retirar(_usuarioTce, DateTime.UtcNow);
             await origen.SaveChangesAsync();
         };
         (await handler.Handle(peticion, default)).Should().BeNull("la publicación se retiró al abrir el archivo");
-        almacen.Aperturas.Should().Be(3);
+        almacen.Aperturas.Should().Be(4);
         almacen.AlAbrir = null;
         var personal = peticion with
         {
@@ -165,27 +198,45 @@ public partial class RequerimientosTecBajoRuntimeTests
         (await handler.Handle(personal with { Ediciones = [personal.Ediciones[0], personal.Ediciones[0]] }, default)).Should().BeNull();
         var demasiadoLargo = new string('x', PlantillaElemento.LongitudMaximaValorConstante + 1);
         (await handler.Handle(personal with { Ediciones = [new(responsable.Id, persona, demasiadoLargo)] }, default)).Should().BeNull();
-        almacen.Aperturas.Should().Be(3);
+        almacen.Aperturas.Should().Be(4);
         using (var descarga = await handler.Handle(personal, default))
         {
             descarga.Should().NotBeNull();
             descarga!.Copias.Single().ObligatoriosVacios.Should().BeEmpty();
         }
-        almacen.AlAbrir = async () =>
+        almacen.AlGuardar = async () =>
         {
             await using var tec = Contexto(_tec.Id);
             var vigente = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == asignacion);
             vigente.Retirar(_usuarioTec, DateTime.UtcNow);
             await tec.SaveChangesAsync();
         };
-        (await handler.Handle(personal, default)).Should().BeNull("la asignación se retiró durante el relleno");
+        (await generar.Handle(new(personal), default)).EsExitoso.Should().BeFalse("la asignación se retiró durante el guardado");
+        almacen.Claves.Should().Equal((await copias.SingleAsync()).ArchivoUrl);
         (await handler.Handle(personal, default)).Should().BeNull("ya no hay una asignación vigente");
-        almacen.Aperturas.Should().Be(5);
+        almacen.Aperturas.Should().Be(6);
         memoria.Reservado.Should().Be(0);
     }
 
-    private sealed class AlmacenFormulario(byte[] pdf, Guid propietario) : IAlmacenArchivosDelTenantPropietario
+    private sealed class AlmacenFormulario(byte[] pdf, Guid propietario) : IAlmacenArchivosDelTenantPropietario, IFileStorageService
     {
+        public Guid Tenant { get; set; }
+        public List<string> Claves { get; } = [];
+        public Func<Task>? AlGuardar { get; set; }
+        public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        {
+            if (AlGuardar is not null)
+                await AlGuardar();
+            var clave = $"{Tenant:N}/{Guid.NewGuid():N}.pdf";
+            Claves.Add(clave);
+            return clave;
+        }
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Claves.Remove(identificador).Should().BeTrue();
+            return Task.CompletedTask;
+        }
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public int Aperturas { get; private set; }
         public Func<Task>? AlAbrir { get; set; }
         public byte[] Contenido { get; set; } = pdf;
@@ -202,9 +253,11 @@ public partial class RequerimientosTecBajoRuntimeTests
         }
     }
 
-    private sealed class RequisitosDelPlan(ObtenerRequerimientosTecQueryHandler consulta) : ISender
+    private sealed class RequisitosDelPlan(ObtenerRequerimientosTecQueryHandler consulta,
+        DescargarFormularioCentroTecQueryHandler? descarga = null) : ISender
     {
         public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default) =>
+            request is DescargarFormularioCentroTecQuery d ? (T)(object)(await descarga!.Handle(d, cancellationToken))! :
             request is ObtenerRequerimientosTecQuery q ? (T)(object)await consulta.Handle(q, cancellationToken) : throw new NotSupportedException();
 
         public Task Send<T>(T request, CancellationToken cancellationToken = default) where T : IRequest => throw new NotSupportedException();

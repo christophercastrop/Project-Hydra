@@ -172,7 +172,7 @@ public class DiskFileStorageService : IFileStorageService
     /// (<see cref="IPresupuestoMemoriaDocumentos.TryReservar"/>), igual que <see cref="AbrirHastaAsync"/>: quien llama ya
     /// retiene la suya. Con el presupuesto al mínimo (80 MiB) y cinco reservas de 10 MiB retenidas, un guardado de 10 MiB por
     /// esta vía pide 20 MiB más 4 KiB y cabe; por <see cref="GuardarAsync"/> pediría 30 MiB más 4 KiB y esperaría hasta
-    /// rechazarse. Hoy no tiene llamadores de producción: Información del Centro presta la reserva completa con
+    /// rechazarse. La generación del Tenant TEC usa esta vía. Información del Centro presta la reserva completa con
     /// <see cref="FlujoConReservaDeGuardado"/>.
     /// </summary>
     public async Task<string> GuardarContenidoReservadoAsync(
@@ -192,6 +192,21 @@ public class DiskFileStorageService : IFileStorageService
         finally
         {
             reserva.Dispose();
+        }
+    }
+
+    public async Task<(string Clave, Func<Task> Deshacer)> GuardarReversibleAsync(
+        byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+    {
+        // La clave la acaba de crear el almacén. La compensación no acepta rutas del llamador.
+        var clave = await GuardarContenidoReservadoAsync(contenido, nombreArchivoOriginal, cancellationToken);
+        var ruta = Path.Combine(_rutaBase, clave);
+        return (clave, DeshacerAsync);
+
+        Task DeshacerAsync()
+        {
+            File.Delete(ruta);
+            return Task.CompletedTask;
         }
     }
 

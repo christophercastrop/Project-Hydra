@@ -115,6 +115,8 @@ public sealed record RequerimientoTecDto(
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
     internal bool AsignacionConfirmada { get; init; }
+    internal Guid? AsignacionId { get; init; }
+    internal Guid CentroDelContratoId { get; init; }
 }
 
 public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version);
@@ -229,7 +231,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
                     && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                         || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
-                .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId, a.Estado })
+                .Select(a => new { a.Id, a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId, a.Estado })
                 .ToListAsync(ct);
             return (delContrato, asignaciones
                 .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId))
@@ -267,7 +269,8 @@ public class ObtenerRequerimientosTecQueryHandler(
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
         var confirmados = asignados.Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
-            .Select(a => (a.ContratoAccesoId, a.TrabajadorId)).ToHashSet();
+            .GroupBy(a => (a.ContratoAccesoId, a.TrabajadorId)).Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single().Id);
         var trabajadoresPorContrato = asignados
             .Where(a => trabajadoresPorId.ContainsKey(a.TrabajadorId))
             .GroupBy(a => a.ContratoAccesoId)
@@ -459,7 +462,9 @@ public class ObtenerRequerimientosTecQueryHandler(
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
                     $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre) with
                 {
-                    AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.Contains((contrato, trabajadorId))
+                    AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
+                    AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)
+                        ? asignacionId : null,
                 });
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.
@@ -510,6 +515,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {
             AdmiteSubida = admiteSubida,
+            CentroDelContratoId = primero.CentroId,
             PendienteDeValidacion = admiteSubida ? documento?.Pendiente : null,
         };
     }

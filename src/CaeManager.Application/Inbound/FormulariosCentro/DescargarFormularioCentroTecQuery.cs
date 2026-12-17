@@ -40,8 +40,12 @@ public sealed class DescargaFormularioCentroTec : IDisposable
 {
     private readonly ReservaMemoriaDocumentos _reserva;
     internal DescargaFormularioCentroTec(EdicionFormularioCentroTec edicion, IReadOnlyList<PdfFormularioCentroTec> copias,
-        ReservaMemoriaDocumentos reserva)
+        ReservaMemoriaDocumentos reserva, Guid centroId, Guid empresaId, IReadOnlyDictionary<Guid, Guid> asignaciones)
     {
+        Edicion = edicion;
+        CentroId = centroId;
+        EmpresaId = empresaId;
+        Asignaciones = asignaciones;
         PublicacionId = edicion.PublicacionId;
         VersionId = edicion.VersionId;
         NumeroVersion = edicion.NumeroVersion;
@@ -51,6 +55,11 @@ public sealed class DescargaFormularioCentroTec : IDisposable
     }
 
     public Guid PublicacionId { get; }
+    internal EdicionFormularioCentroTec Edicion { get; }
+    internal Guid CentroId { get; }
+    internal Guid EmpresaId { get; }
+    internal IReadOnlyDictionary<Guid, Guid> Asignaciones { get; }
+    public IReadOnlyList<Guid> Generaciones { get; internal set; } = [];
     public Guid VersionId { get; }
     public int NumeroVersion { get; }
     public string Idioma { get; }
@@ -147,12 +156,14 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
                 return null;
             var final = await archivos.EnLecturaIndependienteAsync(token => ResolverAsync(request, tec, ids, token), ct);
             if (final is null || final.Archivo.Edicion != edicion || !await AutorizadoAsync()
+                || inicial.CentroId != final.CentroId || ids.Any(id => inicial.Asignaciones[id] != final.Asignaciones[id])
                 || inicial.Datos != (final.Datos with { Asignados = inicial.Datos.Asignados })
                 || !inicial.Datos.Asignados.SequenceEqual(final.Datos.Asignados))
                 return null;
 
             reserva.ReducirA(retenido);
-            var descarga = new DescargaFormularioCentroTec(edicion, copias, reserva);
+            var descarga = new DescargaFormularioCentroTec(edicion, copias, reserva, final.CentroId,
+                final.Datos.EmpresaId, final.Asignaciones);
             reserva = null;
             return descarga;
         }
@@ -178,7 +189,8 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
         }
     }
 
-    private sealed record Seleccion(ArchivoFormularioCentroTec Archivo, FormularioCentroTec Plantilla, DatosFormularioTec Datos);
+    private sealed record Seleccion(ArchivoFormularioCentroTec Archivo, FormularioCentroTec Plantilla,
+        Guid CentroId, IReadOnlyDictionary<Guid, Guid> Asignaciones, DatosFormularioTec Datos);
 
     private async Task<Seleccion?> ResolverAsync(DescargarFormularioCentroTecQuery request, Guid tec, Guid[] ids, CancellationToken ct)
     {
@@ -231,7 +243,12 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
 
         var nombres = await contactos.ObtenerAsync(propia.Id, fuentes.Contains(FuenteFormularioCentro.RepresentanteLegal),
             fuentes.Contains(FuenteFormularioCentro.ResponsablePrl), ct);
-        return new(archivo, plantilla, new(tec, contrato, propia.Id, propia.RazonSocial, propia.Cif ?? string.Empty,
+        var centro = efectivos[0].CentroDelContratoId;
+        if (centro == Guid.Empty || efectivos.Any(f => f.CentroDelContratoId != centro)
+            || ids.Length > 0 && efectivos.Any(f => f.AsignacionId.GetValueOrDefault() == Guid.Empty))
+            return null;
+        var asignaciones = efectivos.Where(f => f.AsignacionId.HasValue).ToDictionary(f => f.SujetoId, f => f.AsignacionId!.Value);
+        return new(archivo, plantilla, centro, asignaciones, new(tec, contrato, propia.Id, propia.RazonSocial, propia.Cif ?? string.Empty,
             efectivos[0].ClienteEmpresarialNombre, efectivos[0].CentroNombre, edicion.Direccion, null,
             edicion.FechaInicio, edicion.FechaFin, nombres.RepresentanteLegal, null, nombres.ResponsablePrl, null, personas));
     }
