@@ -274,6 +274,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/TenantTecDeReferenciaElegibleEnBase.cs",
             """.SqlQuery<bool>($"SELECT app_inbound_tenant_tec_elegible_para_contrato({contratoReferenciaId}) AS \"Value\"")""")] = 1,
 
+        // X-7. Estado de la copia propia con vínculo vigente y aplicabilidad para cada asignación.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/DevolucionesFormularioCentroTec.cs",
+            """.SqlQuery<bool>($"SELECT \"EdicionAnterior\" AS \"Value\" FROM public.app_inbound_tec_copia_devolvible({generacionId})")""")] = 1,
+
         // X-7. La referencia y sus cajas proceden de una sola edición activa ya visible en el catálogo del contrato.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorArchivoFormularioCentroTecEnBase.cs",
             """.SqlQuery<Fila>($"SELECT * FROM public.app_inbound_tec_formulario({contratoId}, {publicacionId}, {idioma})")""")] = 1,

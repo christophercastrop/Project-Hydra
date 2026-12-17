@@ -402,6 +402,7 @@ SolicitarCertificacionTgssCommand	cerrado-behavior	DN-4 (a): todo Outbound (Regi
 SolicitarExportacionCompletaCommand	no-aplica
 SolicitarIncorporacionCarteraCommand	cerrado-handler	por el Tenant propietario de la operación y por el Tenant de origen de su Operador CAE (EP-4)
 SubirDocumentoRequerimientoTecCommand	no-aplica
+SubirFormularioCentroTecCommand	no-aplica
 SuspenderTenantCommand	no-aplica
 ValidarContactoSeguridadCommand	no-aplica
 ValidarEvidenciaInboundCommand	no-aplica

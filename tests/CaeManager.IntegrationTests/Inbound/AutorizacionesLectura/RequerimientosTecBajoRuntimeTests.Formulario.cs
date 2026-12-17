@@ -179,6 +179,56 @@ public partial class RequerimientosTecBajoRuntimeTests
                 DateTime.UtcNow, true, [asignacion]);
             (await registro.GuardarAsync([otra], default)).Should().BeFalse();
             db.ChangeTracker.Clear();
+            var devoluciones = new DevolucionesFormularioCentroTec(db);
+            SubirFormularioCentroTecCommandHandler Subida(CaeManagerDbContext contexto, AlmacenFormulario destino) =>
+                new(puerta, tenant, usuario, destino, new DevolucionesFormularioCentroTec(contexto),
+                    new TransaccionDeComando(contexto), memoria, new InspectorDevolucionCentro(),
+                    NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
+            var subir = Subida(db, almacen);
+            SubirFormularioCentroTecCommand Enviar(byte[] contenido, Guid? anterior = null) =>
+                new(fila.Id, anterior, new MemoryStream(contenido, writable: false), contenido.Length);
+            (await subir.Handle(Enviar(guardado.Copias.Single().Pdf), default)).Error.Should()
+                .Be(SubirFormularioCentroTecCommandHandler.SinCambios);
+            (await subir.Handle(Enviar([1, 2, 3]), default)).Error.Should().Be(SubirFormularioCentroTecCommandHandler.PdfInvalido);
+            (await subir.Handle(Enviar("%PDF-1.7\ntexto\n%%EOF"u8.ToArray()), default)).Error.Should()
+                .Be(SubirFormularioCentroTecCommandHandler.PdfInvalido);
+            (await subir.Handle(Enviar(pdf) with { Longitud = pdf.Length - 1 }, default)).Error.Should()
+                .Be(SubirFormularioCentroTecCommandHandler.PdfInvalido);
+            almacen.Claves.Should().HaveCount(1);
+            var primera = (await subir.Handle(Enviar(pdf), default)).Valor;
+            primera.NumeroVersion.Should().Be(1);
+            primera.EdicionAnterior.Should().BeFalse();
+            (await subir.Handle(Enviar(pdf, primera.DevolucionId), default)).Error.Should()
+                .Be(SubirFormularioCentroTecCommandHandler.SinCambios);
+            (await origen.Set<DevolucionFormularioCentroTec>().AnyAsync()).Should().BeFalse();
+
+            // Una segunda sesión corrige mientras la primera todavía escribe el archivo.
+            var segundoAlmacen = new AlmacenFormulario(pdf, _tce.Id) { Tenant = _tec.Id };
+            Guid ganadora = Guid.Empty;
+            almacen.AlGuardar = async () =>
+            {
+                await using var paralelo = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+                var resultado = await Subida(paralelo, segundoAlmacen).Handle(Enviar([.. pdf, 10], primera.DevolucionId), default);
+                ganadora = resultado.Valor.DevolucionId;
+                resultado.Valor.NumeroVersion.Should().Be(2);
+            };
+            (await subir.Handle(Enviar([.. pdf, 13, 10], primera.DevolucionId), default)).Error.Should()
+                .Be(SubirFormularioCentroTecCommandHandler.Desactualizado);
+            almacen.AlGuardar = null;
+            almacen.Claves.Should().HaveCount(2, "solo se compensa la escritura que perdió la carrera");
+            segundoAlmacen.Claves.Should().ContainSingle();
+            var estado = await devoluciones.ObtenerAsync(fila.Id, default);
+            estado!.Ultima!.Id.Should().Be(ganadora);
+            estado.Ultima.AnteriorId.Should().Be(primera.DevolucionId);
+            (await db.Set<DevolucionFormularioCentroTec>().CountAsync()).Should().Be(2);
+            (await db.RegistrosAuditoria.CountAsync(r => r.EntidadId == ganadora)).Should().Be(1);
+            var obsoleta = DevolucionFormularioCentroTec.Registrar(fila, null, null, $"{_tec.Id:N}/intento.pdf",
+                new string('a', 64), _usuarioTec, DateTime.UtcNow);
+            (await devoluciones.GuardarAsync(obsoleta, default)).Should().BeFalse("la base tampoco permite repetir la primera versión");
+            db.ChangeTracker.Clear();
+            FluentActions.Invoking(() => DevolucionFormularioCentroTec.Registrar(fila, estado.Ultima, ganadora,
+                $"{_tec.Id:N}/atrasada.pdf", new string('b', 64), _usuarioTec, estado.Ultima.SubidoEnUtc.AddMinutes(-1)))
+                .Should().Throw<ArgumentException>();
         }
         memoria.Reservado.Should().Be(0);
         almacen.AlAbrir = async () =>
@@ -187,8 +237,23 @@ public partial class RequerimientosTecBajoRuntimeTests
             await origen.SaveChangesAsync();
         };
         (await handler.Handle(peticion, default)).Should().BeNull("la publicación se retiró al abrir el archivo");
+        (await new DevolucionesFormularioCentroTec(db).ObtenerAsync((await copias.SingleAsync()).Id, default))
+            .Should().BeNull("se retiró la única publicación para este idioma");
         almacen.Aperturas.Should().Be(4);
         almacen.AlAbrir = null;
+        var republicada = PublicacionFormularioCentro.Publicar(requisitos, nivel.Id, tipo, plantilla, version,
+            "es", [], [nombre.Id], 10, 25, _usuarioTce, DateTime.UtcNow);
+        origen.Add(republicada);
+        await origen.SaveChangesAsync();
+        var anterior = await db.Set<DevolucionFormularioCentroTec>().SingleAsync(d => d.NumeroVersion == 2);
+        var actualizada = new SubirFormularioCentroTecCommandHandler(puerta, tenant, usuario,
+            new AlmacenFormulario(pdf, _tce.Id) { Tenant = _tec.Id }, new DevolucionesFormularioCentroTec(db),
+            new TransaccionDeComando(db), memoria, new InspectorDevolucionCentro(),
+            NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
+        var recibo = await actualizada.Handle(new(anterior.GeneracionId, anterior.Id,
+            new MemoryStream(pdf, writable: false), pdf.Length), default);
+        recibo.Valor.NumeroVersion.Should().Be(3);
+        recibo.Valor.EdicionAnterior.Should().BeTrue();
         var personal = peticion with
         {
             PublicacionId = individual.Id,
@@ -212,8 +277,10 @@ public partial class RequerimientosTecBajoRuntimeTests
             await tec.SaveChangesAsync();
         };
         (await generar.Handle(new(personal), default)).EsExitoso.Should().BeFalse("la asignación se retiró durante el guardado");
-        almacen.Claves.Should().Equal((await copias.SingleAsync()).ArchivoUrl);
+        almacen.Claves.Should().BeEquivalentTo((await copias.SingleAsync()).ArchivoUrl,
+            (await db.Set<DevolucionFormularioCentroTec>().SingleAsync(d => d.NumeroVersion == 1)).ArchivoUrl);
         (await handler.Handle(personal, default)).Should().BeNull("ya no hay una asignación vigente");
+        (await new DevolucionesFormularioCentroTec(db).ObtenerAsync(anterior.GeneracionId, default)).Should().BeNull();
         almacen.Aperturas.Should().Be(6);
         memoria.Reservado.Should().Be(0);
     }

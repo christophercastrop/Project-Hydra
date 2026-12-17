@@ -17,6 +17,7 @@ public sealed class ReferenciasArchivoInbound : IContribucionReferenciasArchivo
     public IReadOnlyList<CampoReferenciaArchivo> Campos { get; } =
     [
         CampoReferenciaArchivo.De<EvidenciaInbound>(nameof(EvidenciaInbound.ArchivoUrl)),
+        CampoReferenciaArchivo.De<DevolucionFormularioCentroTec>(nameof(DevolucionFormularioCentroTec.ArchivoUrl)),
         CampoReferenciaArchivo.De<GeneracionFormularioCentroTec>(nameof(GeneracionFormularioCentroTec.ArchivoUrl))
     ];
 }

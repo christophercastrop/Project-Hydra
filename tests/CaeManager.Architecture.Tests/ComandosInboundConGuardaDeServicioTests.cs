@@ -39,6 +39,11 @@ public class ComandosInboundConGuardaDeServicioTests
         ["CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales.RotarClaveFirmaCredencialesCommand"] =
             "Plano de Plataforma; Actor de Plataforma TALVEG con AdminPlataforma global, fuera de Sesión Privilegiada; " +
             "sin papel de negocio",
+        ["CaeManager.Application.Inbound.FormulariosCentro.SubirFormularioCentroTecCommand"] =
+            "La devolución pertenece al Tenant TEC, que puede operar en Outbound. Exige ParticipanteTec, Administrador de Tenant y copia vigente.",
+        ["CaeManager.Application.Inbound.FormulariosCentro.GenerarFormularioCentroTecCommand"] =
+            "La copia pertenece al Tenant TEC, que puede operar en Outbound. ParticipanteTec y Administrador de Tenant " +
+            "son obligatorios y X-2 y X-7 comprueban el vínculo con el Tenant TCE.",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommand"] =
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
         ["CaeManager.Application.Inbound.InformacionCentro.AcusarInformacionCentroCommand"] =

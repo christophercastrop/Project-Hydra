@@ -210,6 +210,7 @@ namespace CaeManager.Architecture.Tests
             "SolicitarExportacionCompletaCommand",
             // Demo Inbound P2: la subida del Tenant TEC a un requerimiento es AutorizacionesLectura, como su Query.
             "SubirDocumentoRequerimientoTecCommand",
+            "SubirFormularioCentroTecCommand",
             // IN-43a2: la declaración del Tenant TEC tiene la misma área que la subida de documentos.
             "DeclararPerfilTrabajadorCommand",
             "TieneAutorizacionLecturaConcedidaQuery",

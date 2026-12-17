@@ -10402,6 +10402,59 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.DevolucionFormularioCentroTec", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ArchivoUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("EdicionAnterior")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("GeneracionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("NumeroVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SubidoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubidoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ArchivoUrl")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "GeneracionId", "NumeroVersion")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DevolucionFormularioTec_Version");
+
+                    b.ToTable("DevolucionesFormularioCentroTec", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DevolucionFormularioTec_Original", "((\"NumeroVersion\" = 1 AND \"AnteriorId\" IS NULL)\n OR (\"NumeroVersion\" > 1 AND \"AnteriorId\" IS NOT NULL AND \"AnteriorId\" <> \"Id\"))\nAND \"HuellaSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\nAND starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')\nAND length(\"ArchivoUrl\") > 33 AND strpos(substr(\"ArchivoUrl\", 34), '/') = 0\nAND strpos(\"ArchivoUrl\", '..') = 0 AND strpos(\"ArchivoUrl\", chr(92)) = 0");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16944,6 +16997,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.DevolucionFormularioCentroTec", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "GeneracionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec", b =>
