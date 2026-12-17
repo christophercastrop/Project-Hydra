@@ -255,6 +255,7 @@ GenerarCodigosRecuperacionCommand	no-aplica
 GenerarDocumentoIndividualCommand	no-aplica
 GenerarFormularioCentroTecCommand	no-aplica
 GenerarRespuestaSugeridaCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+GestionarExcepcionAccesoCommand	no-aplica
 GestionarPropuestaSubcontratacionTecCommand	no-aplica
 GestionarRiesgoContratoCommand	no-aplica
 GestionarSucesoCentroCommand	no-aplica

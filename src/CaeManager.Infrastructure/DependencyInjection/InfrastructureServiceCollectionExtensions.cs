@@ -543,6 +543,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IExcepcionRequisitoRepository, ExcepcionRequisitoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IAjusteRequisitoContratoRepository, AjusteRequisitoContratoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IActividadContratoRepository, ActividadContratoRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Excepciones.ISolicitudesExcepcionAcceso, SolicitudesExcepcionAcceso>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Riesgos.IRiesgosContrato, RiesgosContrato>();
         services.AddScoped<IAsignacionOperadorDelegadoRepository, AsignacionOperadorDelegadoRepository>();
         services.AddScoped<CaeManager.Domain.Operaciones.ISolicitudIncorporacionCarteraRepository, SolicitudIncorporacionCarteraRepository>();
