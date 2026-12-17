@@ -25,7 +25,7 @@ namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 /// vigente propio. Lo que de verdad aísla el Tenant TCE es la función <c>app_inbound_tec_requerimientos()</c> bajo
 /// <c>cae_app_runtime</c> (integración, solo en CI); aquí se prueba el cruce que hace el handler con los datos propios.
 /// </summary>
-public class ObtenerRequerimientosTecQueryTests
+public partial class ObtenerRequerimientosTecQueryTests
 {
     private const string Administrador = "Administrador";
 

@@ -39,6 +39,10 @@ Auditoria.Queries :: ObtenerRegistroAuditoriaPorIdQueryHandler[Auditoria.Queries
 # campos lleva el carne), no filas de una cartera. Decide la capacidad LeerInbound de IAutorizacionInbound y el lado de gestion;
 # escribirla exige AlcanzaElTenantEnteroAsync (CrearOActualizarPlantillaCredencialCommandHandler).
 Inbound.AccesoFisico.PlantillasCredencial :: ObtenerPlantillaCredencialQueryHandler[Inbound.AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQuery] = 1
+# Solo compone la copia de ObtenerPresentesAhoraDelCentroQuery, que comprueba Centro y cartera antes y después de la traza.
+Inbound.AccesoFisico.Presentes :: ObtenerListaEvacuacionDelCentroQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerListaEvacuacionDelCentroQuery] = 1
+# ObtenerPresentesAhoraEnPorteriaQuery comprueba el Centro asignado o la cartera en las dos lecturas de la copia de portería.
+Inbound.AccesoFisico.Presentes :: ObtenerListaEvacuacionEnPorteriaQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerListaEvacuacionEnPorteriaQuery] = 1
 Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura :: ObtenerAutorizacionesLecturaQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQuery] = 1
 # Fue el gate del grupo «Mis Clientes» del menu (Tenant TEC, D6) hasta la opcion A del bloqueo de usabilidad n.º 4
 # (2026-12-05), que lo sustituyo por TieneContratoAccesoVinculadoQueryHandler; se conserva sin consumidor en la interfaz hasta
@@ -51,6 +55,9 @@ Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida :: Tiene
 # alcance de datos es el Tenant entero; como el resto de AutorizacionesLectura, no recorta por cartera. Si la autoridad se abre a
 # otro rol, la Query tiene que recortar por IAlcanceDatosService y esta línea sale.
 Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequerimientosTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQuery] = 1
+# El plan combina únicamente los requerimientos del contrato y el panorama de lectura del Administrador del Tenant TEC.
+# Ambas consultas y el plan exigen ParticipanteTec y AutorizacionLecturaAutoridad. El rol tiene acceso al Tenant entero.
+Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerPlanDocumentalTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerPlanDocumentalTecQuery] = 1
 # Configuracion de Inbound del Tenant TCE (IN-40b): una fila por Tenant con los interruptores de las cadenas y el alta por CIF, y su
 # historial; configuracion del Tenant entero, no filas de una cartera. Decide la capacidad GobernarInbound de IAutorizacionInbound
 # (solo el Administrador en su propio Tenant, que no tiene Asignacion de Cartera) mas la linea Inbound vigente. Si la lectura se

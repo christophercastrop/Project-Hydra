@@ -52,6 +52,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida.TieneAutorizacionLecturaConcedidaQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerPlanDocumentalTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso.AsignarTrabajadoresContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,

@@ -111,6 +111,10 @@ public sealed record RequerimientoTecDto(
 
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
+
+    // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
+    // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
+    internal bool AsignacionConfirmada { get; init; }
 }
 
 public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version);
@@ -184,7 +188,10 @@ public sealed record VeredictoRequerimientoTecDto(
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerRequerimientosTecQuery(bool ConVeredictos = true, bool AvisarSinPermiso = false) : IRequest<IReadOnlyList<RequerimientoTecDto>>;
+public record ObtenerRequerimientosTecQuery(bool ConVeredictos = true, bool AvisarSinPermiso = false) : IRequest<IReadOnlyList<RequerimientoTecDto>>
+{
+    internal Guid? ContratoDelPlanId { get; init; }
+}
 
 public class ObtenerRequerimientosTecQueryHandler(
     ILectorRequerimientosTec lector,
@@ -214,14 +221,15 @@ public class ObtenerRequerimientosTecQueryHandler(
         var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
         {
             // Una capa individual nunca se reparte entre todos los Trabajadores del contrato.
-            var delContrato = filas.Where(r => r.CapaPlantilla != nameof(TipoPlantillaRequisitos.PorPuesto)).ToList();
+            var delContrato = filas.Where(r => r.CapaPlantilla != nameof(TipoPlantillaRequisitos.PorPuesto)
+                && (request.ContratoDelPlanId is null || r.ContratoAccesoId == request.ContratoDelPlanId)).ToList();
             var contratoYCentro = delContrato.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
             var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
             var asignaciones = contratos.Count == 0 ? [] : await contexto.AsignacionesTrabajadorContratoAcceso
                 .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
                     && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                         || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
-                .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
+                .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId, a.Estado })
                 .ToListAsync(ct);
             return (delContrato, asignaciones
                 .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId))
@@ -258,6 +266,8 @@ public class ObtenerRequerimientosTecQueryHandler(
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
+        var confirmados = asignados.Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
+            .Select(a => (a.ContratoAccesoId, a.TrabajadorId)).ToHashSet();
         var trabajadoresPorContrato = asignados
             .Where(a => trabajadoresPorId.ContainsKey(a.TrabajadorId))
             .GroupBy(a => a.ContratoAccesoId)
@@ -353,6 +363,18 @@ public class ObtenerRequerimientosTecQueryHandler(
 
                 if (valoracion.Vencimiento < hoy)
                 {
+                    // La renovación aún sin veredicto no hereda la aceptación vencida. Solo se
+                    // ofrece corrección cuando se identifica un único original vigente posterior.
+                    if (vigentes.Count == 1 && vigentes[0].Veredicto is null)
+                    {
+                        var nuevo = vigentes[0].Documento;
+                        if (nuevo.CreadoEnUtc > evidencia.Documento.CreadoEnUtc
+                            || nuevo.CreadoEnUtc == evidencia.Documento.CreadoEnUtc && nuevo.FechaEmision > evidencia.Documento.FechaEmision)
+                            return DocumentalDe(VigenciaDocumento.Rehidratar(nuevo.EstadoVigencia, nuevo.FechaVencimiento), 1, null) with
+                            {
+                                Pendiente = new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version)
+                            };
+                    }
                     var posterior = vigentes.FirstOrDefault(d =>
                         d.Veredicto is { Estado: EstadoVeredictoTec.Rechazada }
                         && (d.Documento.CreadoEnUtc > evidencia.Documento.CreadoEnUtc
@@ -435,7 +457,10 @@ public class ObtenerRequerimientosTecQueryHandler(
 
                 var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
-                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre));
+                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre) with
+                {
+                    AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.Contains((contrato, trabajadorId))
+                });
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.
         }

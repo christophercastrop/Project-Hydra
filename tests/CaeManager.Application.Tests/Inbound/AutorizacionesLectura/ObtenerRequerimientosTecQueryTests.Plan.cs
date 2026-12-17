@@ -1,0 +1,106 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
+
+public partial class ObtenerRequerimientosTecQueryTests
+{
+    private QuienLeeDto Panorama(EstadoLecturaTenantTce estado = EstadoLecturaTenantTce.Lee, bool enVigor = true) =>
+        new(new ConsentimientoVigenteDto(Guid.NewGuid(), Validada, "1", null),
+            [new TenantTceQuienLeeDto(_tenantTce, null, null, EstadoConfirmacionPar.Confirmado, 1, null,
+                [new ContratoQuienLeeDto(_contrato, _centro, null, "Activo", _hoy, null, enVigor)], estado)], true);
+
+    private async Task<RequerimientoTecDto> PrepararFila(bool confirmada)
+    {
+        Asignar(trabajadores: [_asignado]);
+        if (confirmada)
+            _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        _requisitos.Add(Requisito(_formacion.Nombre));
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
+        return (await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default)).Single();
+    }
+
+    [Fact]
+    public async Task Plan_acota_el_contrato_agrupa_las_capas_y_separa_la_asignacion_de_la_entrega()
+    {
+        var otro = Guid.NewGuid();
+        Asignar(contrato: otro, trabajadores: [_asignado]);
+        _requisitos.Add(Requisito(_formacion.Nombre, contrato: otro));
+        _requisitos.Add(Requisito(_seguro.Nombre, "Empresa"));
+        Asignar(trabajadores: [_asignado]);
+        var nivel = Requisito(_formacion.Nombre);
+        _requisitos.Add(nivel);
+        _requisitos.Add(nivel with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "DeContrato" });
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+        filas.Should().HaveCount(2).And.OnlyContain(f => f.ContratoAccesoId == _contrato);
+        var plan = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!;
+        plan.Sujetos.Should().HaveCount(2);
+        plan.Sujetos[0].Requerimientos.Single().Tarea.Should().Be(TareaDocumentalTec.Subir);
+        plan.Sujetos[1].FaltaConfirmarAsignacion.Should().BeTrue();
+        plan.Sujetos[1].Requerimientos.Single().Tarea.Should().Be(TareaDocumentalTec.GuardadoSinEntrega);
+        ObtenerPlanDocumentalTecQueryHandler.Componer(otro, filas, Panorama()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.Lee, true, TareaDocumentalTec.PendienteDeValidar)]
+    [InlineData(EstadoLecturaTenantTce.Lee, false, TareaDocumentalTec.GuardadoSinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, true, TareaDocumentalTec.GuardadoSinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.SinConfirmar, true, TareaDocumentalTec.GuardadoSinEntrega)]
+    [InlineData(EstadoLecturaTenantTce.Rechazado, true, TareaDocumentalTec.GuardadoSinEntrega)]
+    public async Task Plan_no_equipara_guardar_con_entregar(EstadoLecturaTenantTce estado, bool vigente, TareaDocumentalTec esperado)
+    {
+        var fila = await PrepararFila(true);
+        var panorama = Panorama(estado, vigente);
+        var plan = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [fila], panorama)!;
+        plan.Sujetos.Single().FaltaConfirmarAsignacion.Should().BeFalse();
+        var tarea = plan.Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(esperado);
+        tarea.OriginalParaCorreccion.Should().NotBeNull().And.Be(fila.PendienteDeValidacion);
+        var sinConsentimiento = panorama with { Consentimiento = null };
+        ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [fila], sinConsentimiento)!
+            .Sujetos.Single().Requerimientos.Single().Tarea.Should().Be(TareaDocumentalTec.GuardadoSinEntrega);
+    }
+
+    [Fact]
+    public async Task Una_renovacion_pendiente_desplaza_la_aceptacion_vencida_y_permite_corregir_solo_el_nuevo_original()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        anterior.CorregirVigencia(_hoy.AddMonths(-3), anterior.Vigencia);
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+        var plan = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!;
+        var tarea = plan.Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(TareaDocumentalTec.PendienteDeValidar);
+        tarea.TipoDocumentoId.Should().Be(requisito.TipoDocumentoId);
+        tarea.OriginalParaCorreccion.Should().Be(new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version));
+        (await Leer()).Single().PendienteDeValidacion.Should().Be(tarea.OriginalParaCorreccion);
+    }
+
+    [Fact]
+    public async Task Plan_distingue_renovacion_correccion_y_documento_incompleto_sin_copiar_el_motivo()
+    {
+        var fila = await PrepararFila(true);
+        TareaRequerimientoTecDto Tarea(RequerimientoTecDto f) =>
+            ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [f], Panorama())!.Sujetos.Single().Requerimientos.Single();
+        var rechazo = new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, "detalle reservado", Rechazada, Guid.NewGuid());
+        Tarea(fila with { Veredicto = rechazo }).Tarea.Should().Be(TareaDocumentalTec.Corregir);
+        Tarea(fila with { Veredicto = rechazo with { EsIncompleto = true } }).Tarea.Should().Be(TareaDocumentalTec.Completar);
+        var aceptada = fila with { Veredicto = new(EstadoVeredictoTec.Aceptada, null, Validada, Guid.NewGuid()) };
+        Tarea(aceptada).Tarea.Should().Be(TareaDocumentalTec.Validado);
+        Tarea(aceptada).AdmiteSubida.Should().BeFalse();
+        Tarea(aceptada with { EstadoDocumento = EstadoDocumento.Vencido }).Tarea.Should().Be(TareaDocumentalTec.Renovar);
+        Tarea(fila with { DocumentosVigentes = 2 }).OriginalParaCorreccion.Should().BeNull();
+    }
+}

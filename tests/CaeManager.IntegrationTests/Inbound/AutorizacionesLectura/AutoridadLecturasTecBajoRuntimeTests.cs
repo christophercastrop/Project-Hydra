@@ -63,12 +63,18 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
             var contrato = acceso.Contrato.Id;
             var centro = acceso.Contrato.CentroId;
             var requerimientos = await mediador.Send(new ObtenerRequerimientosTecQuery());
+            var plan = await mediador.Send(new ObtenerPlanDocumentalTecQuery(contrato));
+            (await mediador.Send(new ObtenerPlanDocumentalTecQuery(Guid.NewGuid()))).Should().BeNull();
             var carnes = await mediador.Send(new ObtenerCarnesTecQuery());
             var informacion = await mediador.Send(new ObtenerInformacionCentroTecQuery());
             await using var descarga = await mediador.Send(new DescargarInformacionCentroTecQuery(version));
             if (porMediador)
             {
                 var fila = requerimientos.Should().ContainSingle().Which;
+                var tarea = plan!.Sujetos.Single().Requerimientos.Single();
+                tarea.TipoDocumentoId.Should().Be(acceso.Tipo);
+                tarea.RequerimientoId.Should().Be(fila.Id);
+                tarea.Tarea.Should().Be(TareaDocumentalTec.Validado);
                 (fila.ContratoAccesoId, fila.TipoDocumentoId, fila.SujetoId).Should().Be((contrato, acceso.Tipo, acceso.Trabajador));
                 (fila.Veredicto!.DocumentoOrigenId, fila.Veredicto.Estado).Should().Be((documento, EstadoVeredictoTec.Aceptada));
                 var carne = carnes.Should().ContainSingle().Which;
@@ -79,6 +85,7 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
             else
             {
                 requerimientos.Should().BeEmpty();
+                plan.Should().BeNull();
                 carnes.Should().BeEmpty();
                 informacion.Should().BeEmpty();
                 descarga.Should().BeNull();

@@ -235,6 +235,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
         var visto = (await emisor.Send(new ObtenerRequerimientosTecQuery())).Single().PendienteDeValidacion;
         visto.Should().NotBeNull();
+        var plan = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
+        var tarea = plan!.Sujetos.Single().Requerimientos.Single();
+        tarea.OriginalParaCorreccion.Should().Be(visto);
+        tarea.TipoDocumentoId.Should().Be(fila.TipoDocumentoId);
         await using (var segunda = proveedor.CreateAsyncScope())
             (await SubirAsync(segunda.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
 

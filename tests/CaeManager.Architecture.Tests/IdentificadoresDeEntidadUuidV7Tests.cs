@@ -66,6 +66,8 @@ public class IdentificadoresDeEntidadUuidV7Tests
     /// </summary>
     private static readonly Dictionary<string, int> NoSonIdDeEntidad = new()
     {
+        // Clave de idempotencia del intento de salida manual. El registro genera su propio Id de entidad.
+        ["src/CaeManager.Application/Inbound/AccesoFisico/Registrar/RegistrarSalidaManualCommand.cs"] = 1,
         // Sufijo del fichero temporal donde se escribe el zip de la exportación completa en autoservicio (#2008)
         // antes de moverlo a su nombre final: solo evita que dos intentos pisen el mismo temporal.
         ["src/CaeManager.Infrastructure/Exportacion/AlmacenExportacionesCompletasEnDisco.cs"] = 1,
