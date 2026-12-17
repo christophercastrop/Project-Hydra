@@ -115,6 +115,27 @@ public class ContratoAccesoAutorizacionTests
     // ── Alta ─────────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public void La_ficha_del_Tenant_TCE_distingue_las_ramas_y_conserva_el_nivel_de_las_retiradas()
+    {
+        var contrato = ContratoExistente();
+        var raiz = contrato.Participaciones.Single();
+        var otra = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        var hija = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: raiz.Id);
+        var nieta = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: hija.Id);
+        contrato.RetirarParticipacionPorId(nieta.Id, Inicio, Guid.NewGuid(), DateTime.SpecifyKind(
+            Inicio.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc));
+        var filas = ContratoAccesoDto.Desde(contrato, Inicio, false).Participaciones.ToDictionary(p => p.Id);
+        filas[raiz.Id].NivelSubcontratacion.Should().Be(0);
+        filas[otra.Id].ParticipacionPadreId.Should().BeNull();
+        filas[hija.Id].ParticipacionPadreId.Should().Be(raiz.Id);
+        filas[hija.Id].NivelSubcontratacion.Should().Be(1);
+        filas[nieta.Id].ParticipacionPadreId.Should().Be(hija.Id);
+        filas[nieta.Id].NivelSubcontratacion.Should().Be(2);
+        filas[nieta.Id].Estado.Should().Be(EstadoParticipacionContrato.Retirada);
+        ContratoAccesoDto.Desde(contrato, Inicio, false, incluirParticipaciones: false).Participaciones.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Preparar_desde_otra_ficha_solo_reutiliza_el_Centro_y_las_condiciones_estructuradas()
     {
         var anterior = ContratoAcceso.Crear(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null,

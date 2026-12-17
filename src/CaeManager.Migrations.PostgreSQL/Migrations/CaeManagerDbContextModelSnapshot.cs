@@ -9780,6 +9780,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaRetirada")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("ParticipacionPadreId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("ReingresoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9820,6 +9823,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_ParticipacionesContratoAcceso_ContratistaActiva")
                         .HasFilter("\"Estado\" = 'Activa' AND NOT \"EstaEliminado\"");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "ParticipacionPadreId");
 
                     b.ToTable("ParticipacionesContratoAcceso", null, t =>
                         {
@@ -17331,6 +17336,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id", "ClienteEmpresarialId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "ParticipacionPadreId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato", b =>

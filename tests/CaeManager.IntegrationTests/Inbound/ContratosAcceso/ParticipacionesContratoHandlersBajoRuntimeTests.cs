@@ -27,6 +27,78 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 
 public partial class ContratosAccesoBajoRuntimeTests
 {
+    [Fact]
+    public async Task La_cadena_se_conserva_y_la_base_rechaza_reducir_el_limite_con_una_Participacion_dependiente()
+    {
+        var propia = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        Guid padre;
+        Guid hija;
+        await using (var db = ContextoAuditado(propia, usuario, _administrador))
+        {
+            var contrato = await db.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            padre = contrato.Participaciones.Single().Id;
+            var alcance = new AlcanceDatosService(db, usuario, propia, new SesionPrivilegiadaAusente());
+            var alta = new AnadirParticipacionContratoAccesoCommandHandler(
+                new ContratoAccesoRepository(db), db, db, alcance, usuario, propia, db, new AutorizacionInbound(usuario), TimeProvider.System);
+            var resultado = await alta.Handle(new(contrato.Id, _segundaContratista, _diaDeSiembra,
+                contrato.Version, ParticipacionPadreId: padre), default);
+            resultado.EsExitoso.Should().BeTrue();
+            hija = resultado.Valor;
+        }
+        await using (var sesion = Contexto(_propietario.Id, _administrador))
+        {
+            // Una escritura que omitió cargar las Participaciones también debe quedar protegida.
+            var incompleto = await sesion.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+            incompleto.FijarCondiciones(new(null, null, 0, null, null, null));
+            var fallo = await FluentActions.Awaiting(() => sesion.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+            fallo.Which.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should().Be("CK_Participacion_Cadena");
+        }
+        await using var control = Contexto(_propietario.Id, _administrador);
+        var actual = await control.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+        actual.NivelMaxSubcontrata.Should().BeNull();
+        actual.Participaciones.Single(p => p.Id == hija).ParticipacionPadreId.Should().Be(padre);
+        await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
+        (await ajeno.Set<ParticipacionContratoAcceso>().IgnoreQueryFilters().AnyAsync(p => p.Id == hija)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Dos_altas_sin_actualizar_la_version_del_contrato_no_comparten_la_ultima_plaza()
+    {
+        await using (var inicial = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await inicial.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.FijarCondiciones(new(null, null, null, null, 1, "Una Empresa subcontratada"));
+            await inicial.SaveChangesAsync();
+        }
+        async Task<ParticipacionContratoAcceso> Preparar(CaeManagerDbContext db, Guid empresa)
+        {
+            var copia = await db.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            return copia.AnadirParticipacion(empresa, _diaDeSiembra, participacionPadreId: copia.Participaciones.Single().Id);
+        }
+        async Task<bool> Guardar(CaeManagerDbContext db)
+        {
+            try
+            {
+                await db.SaveChangesAsync();
+                return true;
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "CK_Participacion_Cadena" })
+            {
+                return false;
+            }
+        }
+        await using var uno = Contexto(_propietario.Id, _administrador);
+        await using var dos = Contexto(_propietario.Id, _administrador);
+        uno.Add(await Preparar(uno, _segundaContratista));
+        dos.Add(await Preparar(dos, _otroCliente));
+        var altas = await Task.WhenAll(Guardar(uno), Guardar(dos));
+        altas.Should().BeEquivalentTo([true, false]);
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        (await lectura.Set<ParticipacionContratoAcceso>().CountAsync(p =>
+            p.ContratoAccesoId == _contratoVigente && p.ParticipacionPadreId != null)).Should().Be(1);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
