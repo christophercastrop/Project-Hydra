@@ -427,7 +427,7 @@ public class PlantillaRequisitosHandlersTests
         var requisito = plantilla.AnadirRequisito(TipoGuardado(), requisitoBase, ConBase);
         requisitoBase.Retirar();
 
-        var resultado = await new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+        var resultado = await new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite(), new(true)).Handle(
             new EditarRequisitoPlantillaCommand(plantilla.Id, requisito.Id, ConBase with { Criterio = "Criterio nuevo" }, plantilla.Version),
             CancellationToken.None);
 
@@ -439,6 +439,22 @@ public class PlantillaRequisitosHandlersTests
     }
 
     [Fact]
+    public async Task Durante_el_relevo_sin_lectores_compatibles_no_se_escriben_revisiones()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var requisito = plantilla.AnadirRequisito(TipoGuardado(), null, Basicos);
+        var version = plantilla.Version;
+        var editar = new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(),
+            _unitOfWork, new AutorizacionInboundQuePermite());
+        var resultado = await editar.Handle(new(plantilla.Id, requisito.Id, Basicos with { Criterio = "Nuevo" }, version), default);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Requisitos.RelevoEnCurso");
+        requisito.VersionSoloAltasPosteriores.Should().BeNull();
+        plantilla.Version.Should().Be(version);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Editar_sin_cambios_normalizados_no_genera_una_revision_ni_cambia_la_version()
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
@@ -446,7 +462,7 @@ public class PlantillaRequisitosHandlersTests
         var requisito = plantilla.AnadirRequisito(TipoGuardado(), null, valores);
         var version = plantilla.Version;
         var resultado = await new EditarRequisitoPlantillaCommandHandler(
-            _plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+            _plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite(), new(true)).Handle(
             new(plantilla.Id, requisito.Id, valores with { Criterio = " Cobertura ", Equivalencias = [" Certificado "] }, version),
             CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
@@ -461,7 +477,7 @@ public class PlantillaRequisitosHandlersTests
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
         var requisito = plantilla.AnadirRequisito(TipoGuardado(), null, Basicos);
 
-        (await new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite()).Handle(
+        (await new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite(), new(true)).Handle(
                 new EditarRequisitoPlantillaCommand(plantilla.Id, requisito.Id, Basicos with { BloqueaAcceso = false }), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         requisito.BloqueaAcceso.Should().BeFalse();

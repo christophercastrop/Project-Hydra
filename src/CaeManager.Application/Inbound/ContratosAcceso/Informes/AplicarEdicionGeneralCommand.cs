@@ -26,7 +26,8 @@ public sealed class AplicarEdicionGeneralCommandHandler(
     IInvalidadorAlcance invalidador, ICurrentUserService usuario, IActorAuditoria actor, ITenantActual tenant,
     ICatalogoBaseQueryContext catalogo, IVeredictosInboundQueryContext veredictos, ILectorDocumentosInbound lector,
     IPlantillaRequisitosRepository repositorio, IRevalidacionInboundRepository revisiones,
-    ISerializacionFechasDocumentoOriginal fechas, ITransaccionDeComando transaccion, IUnitOfWork unidad)
+    ISerializacionFechasDocumentoOriginal fechas, ITransaccionDeComando transaccion, IUnitOfWork unidad,
+    EscrituraHistorialRequisitos? escritura = null)
     : IRequestHandler<AplicarEdicionGeneralCommand, Result>
 {
     private static Result NoDisponible() => Result.Fallo(PlantillaRequisitosErrores.NoEncontrada);
@@ -48,6 +49,8 @@ public sealed class AplicarEdicionGeneralCommandHandler(
             return NoDisponible();
         if (plan.Previa != request.Previa)
             return Repetir();
+        if (escritura?.LectoresCompatibles != true)
+            return Result.Fallo(EscrituraHistorialRequisitos.RelevoEnCurso);
 
         return await transaccion.EjecutarAsync(async ct =>
         {

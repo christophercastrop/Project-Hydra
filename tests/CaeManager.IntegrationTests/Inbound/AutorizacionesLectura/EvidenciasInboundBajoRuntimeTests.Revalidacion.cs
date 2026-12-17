@@ -421,10 +421,12 @@ public partial class EvidenciasInboundBajoRuntimeTests
         impacto.Contratos.Should().BePositive();
         db.ChangeTracker.Entries().Should().BeEmpty();
         var orden = new AplicarEdicionGeneralCommand(consulta, impacto);
-        AplicarEdicionGeneralCommandHandler Crear(IUnitOfWork unidad, AlcanceDatosServiceFalso? cartera = null) =>
+        AplicarEdicionGeneralCommandHandler Crear(IUnitOfWork unidad, AlcanceDatosServiceFalso? cartera = null,
+            bool compatibles = true) =>
             new(db, db, db, db, cartera ?? Alcance(), permisos, mediador, TimeProvider.System, invalidador, Usuario(), actor,
                 tenant, db, db, lector, new PlantillaRequisitosRepository(db), new RevalidacionInboundRepository(db),
-                SerializarFechas(db), new TransaccionDeComando(db, invalidador), unidad);
+                SerializarFechas(db), new TransaccionDeComando(db, invalidador), unidad, new(compatibles));
+        (await Crear(db, compatibles: false).Handle(orden, default)).Error.Codigo.Should().Be("Requisitos.RelevoEnCurso");
         (await Crear(db).Handle(orden, default)).EsFallido.Should().BeTrue("todavía no se ha concedido escritura");
         await HabilitarRevalidacionAisladaAsync();
         if (exencion)

@@ -108,6 +108,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TenantRlsConnectionInterceptor>();
         // Solo medición (Server-Timing): cuentan comandos y aperturas en el CosteCarga del scope.
         services.AddScoped<MedicionCosteComandosInterceptor>();
+        services.AddSingleton(new CaeManager.Application.Inbound.Requisitos.EscrituraHistorialRequisitos(
+            configuration.GetValue<bool>(CaeManager.Application.Inbound.Requisitos.EscrituraHistorialRequisitos.Clave)));
         services.AddScoped<MedicionCosteConexionesInterceptor>();
         services.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.DetectorCambiosEstadoInterceptor>();
         services.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.RecalculoEstadoEnLinea>();
