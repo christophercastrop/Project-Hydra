@@ -112,7 +112,8 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         var editar = new PlanificarCentroCommandHandler(puerta, matrices, plan, alcance, invalidar, tenant, usuario,
             new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
         var lector = new ObtenerPlanificacionCentroQueryHandler(plan, db, alcance, puerta,
-            new Linea(true), invalidar, tenant, usuario, TimeProvider.System, matrices);
+            new Linea(true), invalidar, tenant, usuario, TimeProvider.System, matrices,
+            new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, TimeProvider.System)));
         var zona = (await editar.Handle(new(centro, new CrearZona("Nave")), default)).Valor;
         var matriz = new ConfigurarMatrizConcurrenciaCentroCommandHandler(puerta, matrices, alcance, invalidar, tenant,
             usuario, new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
@@ -126,6 +127,25 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         }
         var hoy = new ObtenerPlanificacionCentroQuery(centro, dia);
         var prevista = (await lector.Handle(hoy, default))!;
+        prevista.RevisionRecorrido.Should().BeNull();
+        var observacion = new TramoRecorridoCentro(zona, prevista.Zonas.Single().Version, desde, desde.AddHours(1),
+            MotivoTramoCentro.Presupuesto, RecorridoDeclaradoCentro.ItinerarioProtegido, false);
+        var acercamiento = observacion with
+        {
+            DesdeUtc = observacion.HastaUtc,
+            HastaUtc = medianoche,
+            Recorrido = RecorridoDeclaradoCentro.ZonaOperativa
+        };
+        var simular = hoy with { Recorrido = new([observacion, acercamiento]) };
+        var tramos = (await lector.Handle(simular, default))!.RevisionRecorrido!;
+        tramos[0].TrabajosCoincidentes.Should().Be(1);
+        tramos[0].HayIncompatibilidadEntreTrabajos.Should().BeFalse();
+        tramos[1].TrabajosCoincidentes.Should().Be(2);
+        tramos[1].CambiaRecorrido.Should().BeTrue();
+        tramos[1].HayIncompatibilidadEntreTrabajos.Should().BeTrue();
+        tramos[1].Revision.Should().Be(RevisionTramoCentro.RevisarConResponsableDeZona);
+        (await lector.Handle(hoy with { Recorrido = new([observacion with { VersionZona = Guid.NewGuid() }]) }, default))
+            .Should().BeNull();
         prevista.Zonas.Should().ContainSingle().Which.Id.Should().Be(zona);
         prevista.RevisionMatrizId.Should().Be(revision);
         prevista.Coincidencias.Should().ContainSingle().Which.DesdeUtc.Should().Be(desde.AddHours(1));

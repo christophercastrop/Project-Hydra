@@ -16,6 +16,7 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 public sealed record ObtenerPlanificacionCentroQuery(Guid CentroId, DateOnly Dia) : IRequest<PlanificacionCentroDto?>
 {
     public CursorAvisosCentro? DespuesDe { get; init; }
+    public SimulacionRecorridoCentro? Recorrido { get; init; }
 }
 
 public sealed record CursorAvisosCentro(DateOnly Dia, Guid RevisionMatrizId, Guid Primero, Guid PrimeraVersion,
@@ -29,7 +30,10 @@ public sealed record MedidaAcordadaDto(Guid Id, string Medida, DateTime Acordada
 public sealed record AvisoPlanificadoDto(Guid PrimerTrabajoId, Guid SegundoTrabajoId, DateTime DesdeUtc,
     DateTime HastaUtc, DateTime InicioCompletoUtc, DateTime FinCompletoUtc, MedidaAcordadaDto? MedidaAcordada);
 public sealed record PlanificacionCentroDto(IReadOnlyList<ZonaPlanificadaDto> Zonas, IReadOnlyList<TrabajoPrevistoDto> Trabajos,
-    Guid? RevisionMatrizId, IReadOnlyList<AvisoPlanificadoDto> Coincidencias, CursorAvisosCentro? Siguiente);
+    Guid? RevisionMatrizId, IReadOnlyList<AvisoPlanificadoDto> Coincidencias, CursorAvisosCentro? Siguiente)
+{
+    public IReadOnlyList<RevisionDeTramoDto>? RevisionRecorrido { get; init; }
+}
 
 public sealed record SolicitudConTrabajo(SolicitudPermisoTrabajoCentro Solicitud, TrabajoProgramadoCentro Trabajo);
 
@@ -45,7 +49,7 @@ public interface ILectorPlanificacionCentro : ILectorReglasDocumentalesPermiso
 public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionCentro plan,
     IContratosAccesoQueryContext contratos, IAlcanceDatosService alcance, IAutorizacionInbound autorizacion,
     ISender mediador, IInvalidadorAlcance invalidador, ITenantActual tenant, ICurrentUserService usuario, TimeProvider reloj,
-    ILectorMatrizConcurrencia matrices)
+    ILectorMatrizConcurrencia matrices, ILectorSucesosCentro sucesos)
     : IRequestHandler<ObtenerPlanificacionCentroQuery, PlanificacionCentroDto?>
 {
     public async Task<PlanificacionCentroDto?> Handle(ObtenerPlanificacionCentroQuery request, CancellationToken ct)
@@ -78,6 +82,17 @@ public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionC
             var inicio = DiaDeNegocio.InicioEnUtc(request.Dia);
             var fin = DiaDeNegocio.InicioEnUtc(request.Dia.AddDays(1));
             var (zonas, previstos, franjas) = await CargarAsync(plan, contratos, alcance, centro, empresa, inicio, fin, dentro);
+            IReadOnlyList<RevisionDeTramoDto>? recorrido = null;
+            if (request.Recorrido is { } simulacion)
+            {
+                if (request.Dia < dia || request.DespuesDe is not null)
+                    return null;
+                var paralizadas = await sucesos.ParalizadasAsync(centro, dentro);
+                recorrido = RevisarRecorridoCentro.Simular(simulacion, inicio, fin, zonas, previstos,
+                    franjas, guardada?.Pares(), paralizadas.ToHashSet(), dentro);
+                if (recorrido is null)
+                    return null;
+            }
 
             const int maximo = 200;
             var versiones = previstos.ToDictionary(t => t.Id, t => t.Version);
@@ -132,7 +147,8 @@ public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionC
                 }
             }
             return new PlanificacionCentroDto(zonas.Select(z => new ZonaPlanificadaDto(z.Id, z.Version, z.Nombre, z.RetiradaEnUtc)).ToArray(),
-                previstos, guardada?.Id, cruces, siguiente);
+                previstos, guardada?.Id, cruces, siguiente)
+            { RevisionRecorrido = recorrido };
         }, ct);
 
         invalidador.Invalidar();
