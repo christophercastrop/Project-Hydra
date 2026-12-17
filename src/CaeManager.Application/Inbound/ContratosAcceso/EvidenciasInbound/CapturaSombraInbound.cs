@@ -38,6 +38,15 @@ public sealed class CapturaSombraInbound(
         return tenant != Guid.Empty && tenants.Habilitados.Contains(tenant) ? id : null;
     }
 
+    internal async Task<bool> PuedeReabrirAsync(Guid contratoId, Guid id, CancellationToken ct)
+    {
+        (alcance as IInvalidadorAlcance)?.Invalidar();
+        return await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
+            && await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
+            && await usuario.ObtenerUsuarioActualIdAsync() == id && await MismoActorAsync(id)
+            && await LecturaInboundAutoridad.PuedeLeerAsync(contratoId, contratos, alcance, usuario, ct);
+    }
+
     private async Task<bool> MismoActorAsync(Guid id)
     {
         var actor = await auditoria.ObtenerAsync();
@@ -107,7 +116,7 @@ public sealed class CapturaSombraInbound(
             // Una avería del cotejo no debe decidir el acceso. El handler reabre por X-1 y descarta
             // los bytes de este intento. No registrar excepciones con datos del original.
             logger?.LogWarning("No se pudo completar la medición en sombra de Inbound.");
-            return await ComprobarAsync(ct) is null ? ResultadoAperturaSombra.Reabrir : ResultadoAperturaSombra.Denegar;
+            return await PuedeReabrirAsync(contratoId, usuarioId, ct) ? ResultadoAperturaSombra.Reabrir : ResultadoAperturaSombra.Denegar;
         }
     }
 }
