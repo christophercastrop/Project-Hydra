@@ -49,7 +49,8 @@ name: Desplegar
 #
 # De dónde sale cada secreto (solo nombres; los valores los carga Chris):
 #
-#   - De REPOSITORIO: VPS_SSH_KEY_STAGING (job `staging`).
+#   - De REPOSITORIO: VPS_SSH_KEY_STAGING (job `staging`). También la lee
+#     la carga de staging (carga-staging.yml), solo para `muestreo-memoria`.
 #   - Del ENVIRONMENT `produccion`: VPS_SSH_KEY_PRODUCCION (jobs
 #     `aprobacion-produccion` y `produccion`) y los secretos de aplicación del
 #     paso «Actualizar secretos de producción», todos opcionales (sin valor,
