@@ -150,7 +150,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         siguienteDia.MedidaAcordada.Should().Be(acordada);
         var sucesos = new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, TimeProvider.System));
         var previa = new ObtenerPreviaPermisoTrabajoQueryHandler(plan, db, alcance, puerta, new Linea(true),
-            invalidar, tenant, usuario, TimeProvider.System, matrices, sucesos);
+            invalidar, tenant, usuario, TimeProvider.System, matrices, sucesos, db, db, db);
         var primero = trabajos.Single(t => t.ActividadId == actividad.ActividadId);
         var segundo = trabajos.Single(t => t.ActividadId == pintura.Id);
         var solicitud = new ObtenerPreviaPermisoTrabajoQuery(centro, primero.Id, primero.Version, desde, desde.AddHours(1));
@@ -158,6 +158,10 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         sinCruces.TrabajosIncompatibles.Should().BeEmpty();
         sinCruces.RevisionMatrizId.Should().Be(revision);
         sinCruces.ZonaParalizada.Should().BeFalse();
+        sinCruces.Aptitud.Should().BeNull();
+        (await previa.Handle(solicitud with { TrabajadorId = Guid.Empty }, default)).Should().BeNull();
+        var individual = await previa.Handle(solicitud with { TrabajadorId = Guid.NewGuid() }, default);
+        individual!.Aptitud.Should().Be(new AptitudPreviaPermisoDto(DiaDeNegocio.Hoy(), false));
         (await previa.Handle(solicitud with { DesdeUtc = desde.AddTicks(-10) }, default)).Should().BeNull();
         (await previa.Handle(solicitud with { HastaUtc = desde.AddTicks(1) }, default)).Should().BeNull();
         (await previa.Handle(solicitud with { CentroId = Guid.NewGuid() }, default)).Should().BeNull();

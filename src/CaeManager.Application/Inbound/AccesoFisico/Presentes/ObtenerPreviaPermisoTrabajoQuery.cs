@@ -2,8 +2,12 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
@@ -14,16 +18,26 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerPreviaPermisoTrabajoQuery(Guid CentroId, Guid TrabajoId, Guid VersionTrabajo,
-    DateTime DesdeUtc, DateTime HastaUtc) : IRequest<PreviaPermisoTrabajoDto?>;
+    DateTime DesdeUtc, DateTime HastaUtc) : IRequest<PreviaPermisoTrabajoDto?>
+{
+    public Guid? TrabajadorId { get; init; }
+}
 
-/// <summary>Solo planificación. Ni la ausencia de cruces ni una medida acordada autorizan el trabajo.</summary>
+/// <summary>Foto de hoy en Madrid. No anticipa la aptitud de otro día ni certifica formación o EPI.</summary>
+public sealed record AptitudPreviaPermisoDto(DateOnly Dia, bool AcreditadaHoy);
+
+/// <summary>La revisión previa no autoriza el trabajo.</summary>
 public sealed record PreviaPermisoTrabajoDto(TrabajoPrevistoDto Trabajo, DateTime DesdeUtc, DateTime HastaUtc,
-    Guid? RevisionMatrizId, bool ZonaParalizada, bool HayTrabajosPorRevisar, IReadOnlyList<Guid> TrabajosIncompatibles);
+    Guid? RevisionMatrizId, bool ZonaParalizada, bool HayTrabajosPorRevisar, IReadOnlyList<Guid> TrabajosIncompatibles)
+{
+    public AptitudPreviaPermisoDto? Aptitud { get; init; }
+}
 
 public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacionCentro plan,
     IContratosAccesoQueryContext contratos, IAlcanceDatosService alcance, IAutorizacionInbound autorizacion,
     ISender mediador, IInvalidadorAlcance invalidador, ITenantActual tenant, ICurrentUserService usuario, TimeProvider reloj,
-    ILectorMatrizConcurrencia matrices, ILectorSucesosCentro sucesos)
+    ILectorMatrizConcurrencia matrices, ILectorSucesosCentro sucesos, IEvidenciasInboundQueryContext evidencias,
+    IPlantillasRequisitosQueryContext plantillas, ITiposDocumentoQueryContext tipos)
     : IRequestHandler<ObtenerPreviaPermisoTrabajoQuery, PreviaPermisoTrabajoDto?>
 {
     public async Task<PreviaPermisoTrabajoDto?> Handle(ObtenerPreviaPermisoTrabajoQuery request, CancellationToken ct)
@@ -34,7 +48,7 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
             || tenant.TenantId is not { } propietario || propietario == Guid.Empty
             || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty
             || !await mediador.Send(new LineaInboundVigenteQuery(), ct)
-            || request.TrabajoId == Guid.Empty || request.VersionTrabajo == Guid.Empty
+            || request.TrabajoId == Guid.Empty || request.VersionTrabajo == Guid.Empty || request.TrabajadorId == Guid.Empty
             || request.DesdeUtc.Kind != DateTimeKind.Utc || request.HastaUtc.Kind != DateTimeKind.Utc
             || request.DesdeUtc.Ticks % 10 != 0 || request.HastaUtc.Ticks % 10 != 0
             || request.DesdeUtc >= request.HastaUtc || request.HastaUtc <= reloj.GetUtcNow().UtcDateTime)
@@ -82,8 +96,17 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
                         cruces.Add(otra.TrabajoProgramadoId!.Value);
                 }
             }
+            AptitudPreviaPermisoDto? aptitud = null;
+            if (request.TrabajadorId is { } trabajador)
+            {
+                var evaluacion = await new EvaluadorAptitudInbound(contratos, evidencias, plantillas, tipos, alcance)
+                    .EvaluarAsync(centro, trabajador, dentro, dia: dia);
+                aptitud = new(dia, evaluacion.AcreditaParaPermiso(centro, trabajador, objetivo.ContratoAccesoId,
+                    objetivo.ParticipacionId, objetivo.EmpresaContratistaId, dia));
+            }
             return new PreviaPermisoTrabajoDto(objetivo, request.DesdeUtc, request.HastaUtc,
-                guardada?.Id, paralizada, revisar, cruces);
+                guardada?.Id, paralizada, revisar, cruces)
+            { Aptitud = aptitud };
         }, ct);
 
         invalidador.Invalidar();

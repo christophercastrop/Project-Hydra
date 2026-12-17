@@ -50,6 +50,19 @@ internal sealed record EvaluacionAptitudCentro(
     IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), Guid> EmpresasContratistas)
 {
     internal IReadOnlySet<(Guid Trabajador, Guid Empresa)>? BloqueosEnPrevision { get; init; }
+    internal IReadOnlySet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> Reemisiones { get; init; }
+        = new HashSet<(Guid, Guid, Guid)>();
+
+    // Una identidad tomada de otro contrato sirve para mostrar un bloqueo, nunca para acreditar este trabajo.
+    internal bool AcreditaParaPermiso(Guid centro, Guid trabajador, Guid contratoId, Guid participacionId,
+        Guid empresaContratistaId, DateOnly dia) =>
+        ContratosPorId.TryGetValue(contratoId, out var contrato) && contrato.CentroId == centro
+        && Identidades.TryGetValue((trabajador, contratoId), out var identidad)
+        && identidad.ContratoAccesoId == contratoId && identidad.TrabajadorOrigenId == trabajador
+        && contrato.ParticipacionVigenteDe(identidad.TenantOrigenId, dia) is { } participacion
+        && participacion.Id == participacionId && participacion.EmpresaContratistaId == empresaContratistaId
+        && !Reemisiones.Contains((identidad.TenantOrigenId, trabajador, contratoId))
+        && Trabajadores.Any(t => t.Dto.TrabajadorId == trabajador && t.Dto.Estado == EstadoAptitudInbound.Apto);
 
     public static EvaluacionAptitudCentro Vacia { get; } = new(
         [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>(),
@@ -317,6 +330,7 @@ internal sealed class EvaluadorAptitudInbound(
         return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades, empresasCitadas)
         {
             BloqueosEnPrevision = bloqueos,
+            Reemisiones = reemisiones,
         };
     }
 

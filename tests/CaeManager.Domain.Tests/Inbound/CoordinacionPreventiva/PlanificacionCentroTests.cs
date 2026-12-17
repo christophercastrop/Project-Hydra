@@ -27,6 +27,59 @@ public class PlanificacionCentroTests
     private TrabajoProgramadoCentro Crear(DateTime inicio, DateTime fin, ZonaTrabajoCentro? zona = null) =>
         new(_contrato, _contrato.Participaciones.Single(), _actividad, zona ?? _zona, inicio, fin, _actor, Ahora);
 
+    [Theory]
+    [InlineData(TipoPermisoTrabajo.EnAltura)]
+    [InlineData(TipoPermisoTrabajo.EnCaliente)]
+    [InlineData(TipoPermisoTrabajo.Electrico)]
+    [InlineData(TipoPermisoTrabajo.EspacioConfinado)]
+    public void La_solicitud_individual_caduca_al_final_exclusivo_incluso_en_el_cambio_de_hora(TipoPermisoTrabajo tipo)
+    {
+        var origen = Guid.NewGuid();
+        _contrato.VincularTenantContratista(origen);
+        var trabajo = Crear(Desde, Hasta);
+        var solicitud = new SolicitudPermisoTrabajoCentro(trabajo, trabajo.Version, _contrato, _actividad, _zona,
+            Guid.NewGuid(), tipo, Desde, Hasta, _actor, Ahora);
+        solicitud.TenantOrigenId.Should().Be(origen);
+        solicitud.Estado(trabajo, Hasta.AddTicks(-10)).Should().Be(EstadoSolicitudPermisoTrabajo.PendienteDeRevision);
+        solicitud.Estado(trabajo, Hasta).Should().Be(EstadoSolicitudPermisoTrabajo.Caducada);
+        FluentActions.Invoking(() => solicitud.Retirar(_actor, Hasta)).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void La_solicitud_no_se_traslada_a_otra_version_y_su_retirada_es_definitiva()
+    {
+        _contrato.VincularTenantContratista(Guid.NewGuid());
+        var trabajo = Crear(Desde, Hasta);
+        var version = trabajo.Version;
+        var participacion = _contrato.Participaciones.Single();
+        SolicitudPermisoTrabajoCentro Pedir() => new(trabajo, version, _contrato, _actividad, _zona, Guid.NewGuid(),
+            TipoPermisoTrabajo.EnAltura, Desde.AddHours(2), Hasta, _actor, Ahora.AddMinutes(2));
+        var solicitud = Pedir();
+        trabajo.Reprogramar(_contrato, participacion, _actividad, _zona, Desde.AddHours(1), Hasta, _actor, Ahora.AddMinutes(3));
+        solicitud.Estado(trabajo, Desde).Should().Be(EstadoSolicitudPermisoTrabajo.TrabajoModificado);
+        FluentActions.Invoking(() => Pedir()).Should().Throw<InvalidOperationException>();
+        solicitud.Retirar(_actor, Desde);
+        solicitud.Estado(trabajo, Hasta).Should().Be(EstadoSolicitudPermisoTrabajo.Retirada);
+        FluentActions.Invoking(() => solicitud.Retirar(_actor, Desde)).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void No_admite_una_participacion_sin_vinculo_ni_una_franja_ajena_al_trabajo()
+    {
+        var trabajo = Crear(Desde, Hasta);
+        SolicitudPermisoTrabajoCentro Pedir(DateTime inicio, DateTime fin) =>
+            new(trabajo, trabajo.Version, _contrato, _actividad, _zona, Guid.NewGuid(),
+                TipoPermisoTrabajo.EnCaliente, inicio, fin, _actor, Ahora);
+        FluentActions.Invoking(() => Pedir(Desde, Hasta)).Should().Throw<InvalidOperationException>();
+        _contrato.VincularTenantContratista(Guid.NewGuid());
+        FluentActions.Invoking(() => Pedir(Desde.AddTicks(-10), Hasta)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Pedir(Desde, Hasta.AddTicks(10))).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Pedir(Desde.AddTicks(1), Hasta)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Pedir(Hasta, Hasta)).Should().Throw<ArgumentException>();
+        trabajo.Cancelar(_actor, Ahora);
+        FluentActions.Invoking(() => Pedir(Desde, Hasta)).Should().Throw<InvalidOperationException>();
+    }
+
     [Fact]
     public void La_medida_identifica_ambas_versiones_y_el_cruce_completo_en_cualquier_orden()
     {
