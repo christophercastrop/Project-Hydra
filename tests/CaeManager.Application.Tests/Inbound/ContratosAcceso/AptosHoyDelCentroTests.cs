@@ -1,5 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -1155,6 +1157,40 @@ public class AptosHoyDelCentroTests
     private sealed class TenantDelRecuento : ITenantActual
     {
         public Guid? TenantId { get; set; } = Guid.NewGuid();
+    }
+
+    private sealed class BitacoraConciliacion(RegistroAcceso entrada) : IBitacoraAccesoQueryContext
+    {
+        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(new[] { entrada }.AsQueryable());
+        public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
+            RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Conciliacion_no_confunde_la_participacion_vigente_con_una_entrada_anterior_del_mismo_Trabajador(bool vigente)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var participacion = _contrato.ParticipacionVigenteDe(_tenantContratista, DiaDeNegocio.Hoy())!;
+        var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new(_centro, _contrato.Id, participacion.EmpresaContratistaId, vigente ? participacion.Id : Guid.NewGuid()),
+            new(Guid.NewGuid(), _tenantContratista, persona, "Pilar Sanjuán"), VeredictoRegistroAcceso.Autorizado,
+            Ahora.UtcDateTime, Ahora.UtcDateTime, _usuario, null, Guid.NewGuid());
+        var handler = new ObtenerConciliacionAccesoQueryHandler(new BitacoraConciliacion(entrada), _contratos,
+            new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = true },
+            new InvalidadorAlcanceInerte(), new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario));
+
+        var resultado = (await handler.Handle(new(_centro), default))!;
+        resultado.Presentes.Should().Be(1);
+        if (vigente)
+            resultado.Incidencias.Should().BeEmpty();
+        else
+            resultado.Incidencias.Single().VinculoActual.Should().Be(EstadoVinculoEntrada.ParticipacionNoAcreditada);
     }
 
     private sealed class Retirada(List<Guid> centros) : IInvalidadorAlcance

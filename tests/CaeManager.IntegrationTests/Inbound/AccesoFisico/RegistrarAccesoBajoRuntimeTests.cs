@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -18,8 +20,10 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -300,6 +304,42 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
             new AlcanceDatosServiceFalso(centroIds: []), usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(contexto),
             new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte(), TimeProvider.System);
         return handler.Handle(new RegistrarSalidaManualCommand(centroId, entradaId), CancellationToken.None);
+    }
+
+    private sealed class LineaParaConciliacion : IRequestHandler<LineaInboundVigenteQuery, bool>
+    {
+        public Task<bool> Handle(LineaInboundVigenteQuery request, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task Conciliacion_relee_la_credencial_y_la_salida_sin_modificar_la_bitacora()
+    {
+        await SembrarEntradaAsync();
+        await using var contexto = Contexto(_tceX.Id, _gestor);
+        var usuario = new CurrentUserServiceFalso(_gestor, Roles.GestorCae, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaParaConciliacion()).BuildServiceProvider();
+        var handler = new ObtenerConciliacionAccesoQueryHandler(contexto, contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new AutorizacionInbound(usuario), new Mediator(servicios),
+            new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tceX.Id }, usuario);
+        var consulta = new ObtenerConciliacionAccesoQuery(_asignado.CentroId);
+        var primera = (await handler.Handle(consulta, default))!;
+        primera.Presentes.Should().Be(1);
+        var fila = primera.Incidencias.Should().ContainSingle().Subject;
+        fila.CredencialDeEntradaEmitida.Should().BeTrue();
+        fila.VinculoActual.Should().Be(EstadoVinculoEntrada.ParticipacionNoAcreditada);
+        fila.AlEntrar.Should().Be(VeredictoRegistroAcceso.Autorizado);
+        await using (var cambio = Contexto(_tceX.Id))
+        {
+            var credencial = await cambio.CredencialesAcceso.SingleAsync(c => c.Id == _credencial.Id);
+            credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _gestor, DateTime.UtcNow);
+            await cambio.SaveChangesAsync();
+        }
+        (await handler.Handle(consulta, default))!.Incidencias.Single().CredencialDeEntradaEmitida.Should().BeFalse();
+        await using (var puesto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            (await Salida(puesto, _asignado.CentroId, Guid.NewGuid())).EsExitoso.Should().BeTrue();
+        (await handler.Handle(consulta, default))!.Presentes.Should().Be(0);
+        (await contexto.RegistrosAcceso.CountAsync()).Should().Be(2);
     }
 
     private async Task SembrarEntradaAsync()

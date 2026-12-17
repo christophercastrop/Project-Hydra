@@ -48,6 +48,16 @@ public sealed record PresentesAhoraDto(
 /// </summary>
 internal static class PresentesAhora
 {
+    internal static IQueryable<RegistroAcceso> EntradasAbiertas(IBitacoraAccesoQueryContext bitacora, Guid centroId)
+    {
+        var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
+        var ordenados = registros.MasRecientesPrimero();
+        return registros.Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
+            .Where(e => e.Id == ordenados
+                .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
+                .Select(x => x.Id).First());
+    }
+
     public static async Task<PresentesAhoraDto> LeerAsync(
         IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken, bool enPorteria = false)
@@ -58,13 +68,7 @@ internal static class PresentesAhora
         if (centro is null)
             return PresentesAhoraDto.Vacio(centroId);
 
-        var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
-        var ordenados = registros.MasRecientesPrimero();
-        var presentes = await registros
-            .Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
-            .Where(e => e.Id == ordenados
-                .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
-                .Select(x => x.Id).First())
+        var presentes = await EntradasAbiertas(bitacora, centroId)
             .Select(e => new { e.Id, e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
             .ToListAsync(cancellationToken);
 

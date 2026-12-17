@@ -28,6 +28,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
     {
         ["AccesoFisico.Bitacora.ObtenerBitacoraIngresosQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["AccesoFisico.Presentes.ObtenerConciliacionAccesoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerListaEvacuacionDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Presentes.ObtenerListaEvacuacionEnPorteriaQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Presentes.ObtenerPresentesAhoraDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,

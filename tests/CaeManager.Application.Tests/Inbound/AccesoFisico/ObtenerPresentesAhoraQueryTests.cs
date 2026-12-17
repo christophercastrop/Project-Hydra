@@ -403,6 +403,8 @@ public partial class ObtenerPresentesAhoraQueryTests
     private sealed class BitacoraAccesoQueryContextFalso(List<RegistroAcceso> lista) : IBitacoraAccesoQueryContext
     {
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable());
+        public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
+            RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
     }
 
     private sealed class Puerta(params CapacidadInbound[] concedidas) : IAutorizacionInbound

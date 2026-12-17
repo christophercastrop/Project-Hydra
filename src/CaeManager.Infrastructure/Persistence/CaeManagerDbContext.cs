@@ -485,6 +485,11 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> RegistrosAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso>();
     // La bitácora de ingresos (AF-08) la lee por aquí, con el filtro de Tenant y la RLS del DbSet.
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.RegistrosAcceso => RegistrosAcceso;
+    IQueryable<Guid> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.EntradasConCredencialEmitida(Guid centroId) =>
+        RegistrosAcceso.Where(r => r.CentroId == centroId && r.Tipo == CaeManager.Domain.Inbound.AccesoFisico.TipoRegistroAcceso.Entrada
+            && CredencialesAcceso.Any(c => c.Id == r.CredencialId && c.TenantOrigenId == r.TenantOrigenId
+                && c.TrabajadorOrigenId == r.TrabajadorOrigenId && c.Estado == CaeManager.Domain.Inbound.AccesoFisico.EstadoCredencialAcceso.Emitida))
+            .Select(r => r.Id);
     // Control de acceso físico (AF-16a): qué campos lleva el carné del Tenant TCE, una plantilla por Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> PlantillasCredencial => Set<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial>();
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext.PlantillasCredencial => PlantillasCredencial.AsNoTracking();

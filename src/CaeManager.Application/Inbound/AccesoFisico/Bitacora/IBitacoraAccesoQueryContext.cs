@@ -6,6 +6,7 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 public interface IBitacoraAccesoQueryContext
 {
     IQueryable<RegistroAcceso> RegistrosAcceso { get; }
+    IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId);
 }
 
 public static class OrdenRegistroAcceso
