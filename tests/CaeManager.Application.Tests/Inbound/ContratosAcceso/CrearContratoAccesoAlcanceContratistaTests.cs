@@ -81,7 +81,8 @@ public class CrearContratoAccesoAlcanceContratistaTests
         new CrearContratoAccesoCommandHandler(
                 _repositorio, _centros, _empresas, _contratos, alcance, new Usuario(papel),
                 new TenantActualFijo(sinTenant ? null : tenantSesion ?? _tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
-                new TransaccionDeComandoFalsa())
+                new TransaccionDeComandoFalsa(), new Requisitos.CatalogoBaseQueryContextFalso(),
+                new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System)
             .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
                 ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example"), CancellationToken.None);
 

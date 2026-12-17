@@ -175,7 +175,8 @@ public class CentrosInboundQueriesTests
         var alta = new CrearContratoAccesoCommandHandler(
             new ContratoAccesoRepositorioFalso(), centrosDelComando, _empresas, new ContratosAccesoQueryContextFalso(),
             alcance, usuario, new TenantActualFijo(_tenantPropietario), new UnitOfWorkFalso(), new AutorizacionInbound(usuario),
-            new TransaccionDeComandoFalsa());
+            new TransaccionDeComandoFalsa(), new Requisitos.CatalogoBaseQueryContextFalso(),
+            new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System);
         var ofrecidos = (await SelectorAsync(alcance)).Select(c => c.Id).ToHashSet();
         ofrecidos.Should().BeEquivalentTo([_visible.Id, _otroCentroDelTenant.Id, _centroDeOtroCliente.Id]);
 

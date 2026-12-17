@@ -9,6 +9,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
@@ -131,8 +132,10 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
         var empresaContratista = Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380194");
         var centro = new Centro(clienteEmpresarial.Id, clienteEmpresarial.Id, "Nave norte");
+        var actividad = new ActividadCatalogo("montaje-prueba", "Montaje");
         await using (var contexto = ContextoDeSiembra(_tce.Id))
         {
+            contexto.CatalogoActividades.Add(actividad);
             contexto.Empresas.AddRange(clienteEmpresarial, empresaContratista);
             contexto.Centros.Add(centro);
             await contexto.SaveChangesAsync();
@@ -142,7 +145,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             await SembrarLineaAsync(_tce.Id, dadaDeBaja: estadoLinea == EstadoProductoContratado.Finalizado);
 
         var alta = new CrearContratoAccesoCommand(clienteEmpresarial.Id, centro.Id, empresaContratista.Id, hoy, null, null,
-            ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com");
+            ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com")
+        { ActividadIds = [actividad.Id] };
         await using var corte = perderRespuestaDelCommit
             ? new CorteDeRespuestaDelCommit(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
             : null;
@@ -162,6 +166,7 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
             (await lectura.ContratosAcceso.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
             (await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+            (await lectura.ActividadesContrato.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
             (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
                 r.EntidadTipo == nameof(ContratoAcceso) || r.EntidadTipo == nameof(ParticipacionContratoAcceso))).Should().BeFalse();
             return;
@@ -170,6 +175,9 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
         var contrato = await lectura.ContratosAcceso.IgnoreQueryFilters().SingleAsync();
         (contrato.Id, contrato.TenantId, contrato.CentroId).Should().Be((resultado.Valor, _tce.Id, centro.Id));
+        var incorporada = await lectura.ActividadesContrato.IgnoreQueryFilters().SingleAsync();
+        (incorporada.TenantId, incorporada.ContratoAccesoId, incorporada.ActividadId, incorporada.AnadidaPorUsuarioId)
+            .Should().Be((_tce.Id, contrato.Id, actividad.Id, _administrador));
         var participacion = await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().SingleAsync();
         (participacion.ContratoAccesoId, participacion.EmpresaContratistaId).Should().Be((contrato.Id, empresaContratista.Id));
         (await lectura.RegistrosAuditoria.IgnoreQueryFilters().CountAsync(r =>

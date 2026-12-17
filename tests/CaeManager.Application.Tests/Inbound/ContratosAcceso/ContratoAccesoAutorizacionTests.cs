@@ -100,10 +100,13 @@ public class ContratoAccesoAutorizacionTests
     private static readonly CondicionesContratoAccesoDatos ConCupo =
         new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
 
+    private readonly Requisitos.CatalogoBaseQueryContextFalso _catalogoAlta = new();
+    private readonly RetirarConFechaCommandsTests.ActividadesFalsas _actividadesAlta = new();
+
     private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance, TransaccionDeComandoFalsa? transaccion = null) =>
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
             new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
-            transaccion ?? new TransaccionDeComandoFalsa());
+            transaccion ?? new TransaccionDeComandoFalsa(), _catalogoAlta, _actividadesAlta, AntesDelInicio);
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {
@@ -161,6 +164,76 @@ public class ContratoAccesoAutorizacionTests
         nuevo.ContactoNombre.Should().Be(ContactoNombre);
         nuevo.ContactoCorreo.Should().Be(ContactoCorreo);
         nuevo.Participaciones.Should().ContainSingle(p => p.EmpresaContratistaId == _contratista.Id);
+    }
+
+    [Fact]
+    public async Task Copiar_actividades_selecciona_el_dia_de_origen_y_la_previa_usa_solo_la_seleccion_revisada()
+    {
+        var anterior = ContratoAcceso.Crear(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null, null);
+        var ficha = ContratoAccesoDto.Desde(anterior, Inicio, conNotaInterna: false);
+        var baseAlta = CrearContratoAccesoCommand.DesdeFicha(ficha, _contratista.Id, Inicio, null,
+            ContactoNombre, ContactoCorreo);
+        var sinDatos = () => baseAlta.ConActividadesDe(ficha with { Actividades = null }, Inicio);
+        sinDatos.Should().Throw<InvalidOperationException>();
+        var vigente = new ActividadCatalogo("montaje", "Montaje");
+        _catalogoAlta.Actividades.Add(vigente);
+        var segunda = Guid.NewGuid();
+        var actividad = new ActividadContratoDto(Guid.NewGuid(), vigente.Id, Inicio, Inicio, false, Guid.NewGuid());
+        var copia = baseAlta.ConActividadesDe(ficha with
+        {
+            Actividades =
+            [
+                actividad, actividad with { ActividadId = segunda },
+                actividad with { ActividadId = Guid.NewGuid(), Anulada = true },
+                actividad with { ActividadId = Guid.NewGuid(), PrimerDia = Inicio.AddDays(1), UltimoDia = null },
+                actividad with { ActividadId = Guid.NewGuid(), PrimerDia = Inicio.AddDays(-2), UltimoDia = Inicio.AddDays(-1) }
+            ]
+        }, Inicio);
+        var fuera = () => baseAlta.ConActividadesDe(ficha with { Actividades = [actividad], FechaCierreReal = Inicio }, Inicio.AddDays(1));
+        fuera.Should().Throw<ArgumentOutOfRangeException>();
+        var cancelado = () => baseAlta.ConActividadesDe(ficha with
+        {
+            Actividades = [actividad],
+            Estado = EstadoContratoAcceso.Cancelado
+        }, Inicio);
+        cancelado.Should().Throw<InvalidOperationException>();
+        copia.ActividadIds.Should().BeEquivalentTo([vigente.Id, segunda]);
+        var revisada = copia with { ActividadIds = [vigente.Id] };
+        var previa = revisada.PrepararConsultaDeRequisitos("ES");
+        previa.ContratoAccesoId.Should().BeNull();
+        previa.CentroId.Should().Be(_centro.Id);
+        previa.ActividadIds.Should().Equal(vigente.Id);
+        previa.RiesgoIds.Should().BeNull();
+
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(revisada, default);
+        resultado.EsExitoso.Should().BeTrue();
+        var nueva = _actividadesAlta.Lista.Should().ContainSingle().Which;
+        nueva.Id.Should().NotBe(actividad.Id);
+        nueva.ContratoAccesoId.Should().Be(resultado.Valor);
+        nueva.ActividadId.Should().Be(vigente.Id);
+        nueva.AnadidaPorUsuarioId.Should().Be(_usuario);
+        nueva.VigenteHasta.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_actividad_retirada_o_duplicada_impide_el_alta_completa()
+    {
+        var a = new ActividadCatalogo("montaje", "Montaje");
+        var b = new ActividadCatalogo("visita", "Visita");
+        b.Retirar();
+        _catalogoAlta.Actividades.AddRange([a, b]);
+        var solicitud = new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+            ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo)
+        { ActividadIds = [a.Id, b.Id] };
+        var crear = Crear(AlcanceSinAcceso(_cliente.Id));
+        (await crear.Handle(solicitud, default)).Error.Codigo.Should().Be("ActividadContrato.ActividadNoEncontrada");
+        var duplicada = solicitud with { ActividadIds = [a.Id, a.Id] };
+        new CrearContratoAccesoCommandValidator().Validate(duplicada).IsValid.Should().BeFalse();
+        (await crear.Handle(duplicada, default)).EsFallido.Should().BeTrue();
+        _actividadesAlta.Lista.Should().BeEmpty();
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     private CrearContratosAccesoCommand AltaAgrupada(params Guid[] ids) =>
