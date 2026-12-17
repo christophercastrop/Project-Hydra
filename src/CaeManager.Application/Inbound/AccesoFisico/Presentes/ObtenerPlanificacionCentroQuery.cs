@@ -13,17 +13,27 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 
 [AreaDelEncargo("ContratosAcceso")]
-public sealed record ObtenerPlanificacionCentroQuery(Guid CentroId, DateOnly Dia) : IRequest<PlanificacionCentroDto?>;
+public sealed record ObtenerPlanificacionCentroQuery(Guid CentroId, DateOnly Dia) : IRequest<PlanificacionCentroDto?>
+{
+    public CursorAvisosCentro? DespuesDe { get; init; }
+}
+
+public sealed record CursorAvisosCentro(DateOnly Dia, Guid RevisionMatrizId, Guid Primero, Guid PrimeraVersion,
+    Guid Segundo, Guid SegundaVersion);
 
 public sealed record ZonaPlanificadaDto(Guid Id, Guid Version, string Nombre, DateTime? RetiradaEnUtc);
 public sealed record TrabajoPrevistoDto(Guid Id, Guid Version, Guid ContratoAccesoId, Guid EmpresaContratistaId,
     Guid ParticipacionId, Guid ActividadContratoId, Guid ActividadId, Guid ZonaId, DateTime DesdeUtc,
     DateTime HastaUtc, bool RequiereRevision);
+public sealed record MedidaAcordadaDto(Guid Id, string Medida, DateTime AcordadaEnUtc);
+public sealed record AvisoPlanificadoDto(Guid PrimerTrabajoId, Guid SegundoTrabajoId, DateTime DesdeUtc,
+    DateTime HastaUtc, DateTime InicioCompletoUtc, DateTime FinCompletoUtc, MedidaAcordadaDto? MedidaAcordada);
 public sealed record PlanificacionCentroDto(IReadOnlyList<ZonaPlanificadaDto> Zonas, IReadOnlyList<TrabajoPrevistoDto> Trabajos,
-    Guid? RevisionMatrizId, IReadOnlyList<CoincidenciaActividades> Coincidencias, bool HayMasCoincidencias);
+    Guid? RevisionMatrizId, IReadOnlyList<AvisoPlanificadoDto> Coincidencias, CursorAvisosCentro? Siguiente);
 
 public interface ILectorPlanificacionCentro
 {
+    Task<List<MedidaConcurrenciaCentro>> MedidasAsync(Guid centro, Guid matriz, Guid[] versiones, CancellationToken ct);
     Task<List<ZonaTrabajoCentro>> ZonasAsync(Guid centro, Guid[] utilizadas, CancellationToken ct);
     Task<List<TrabajoProgramadoCentro>> TrabajosAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct);
 }
@@ -88,13 +98,64 @@ public sealed class ObtenerPlanificacionCentroQueryHandler(ILectorPlanificacionC
                     t.ActividadContratoId, t.ActividadId, t.ZonaId, t.DesdeUtc, t.HastaUtc, !vigente));
                 if (vigente)
                     franjas.Add(new(centro, t.ZonaId, t.ContratoAccesoId, t.EmpresaContratistaId, t.ActividadId,
-                        t.DesdeUtc < inicio ? inicio : t.DesdeUtc, t.HastaUtc > fin ? fin : t.HastaUtc));
+                        t.DesdeUtc < inicio ? inicio : t.DesdeUtc, t.HastaUtc > fin ? fin : t.HastaUtc)
+                    { TrabajoProgramadoId = t.Id });
             }
 
             const int maximo = 200;
-            var coincidencias = ConcurrenciaActividades.Detectar(franjas, guardada?.Pares() ?? [], dentro).Take(maximo + 1).ToArray();
+            var versiones = previstos.ToDictionary(t => t.Id, t => t.Version);
+            var porTrabajo = previstos.ToDictionary(t => t.Id);
+            var cursor = request.DespuesDe;
+            if (cursor is not null && (cursor.Dia != request.Dia || cursor.RevisionMatrizId != guardada?.Id
+                || !versiones.TryGetValue(cursor.Primero, out var v1) || cursor.PrimeraVersion != v1
+                || !versiones.TryGetValue(cursor.Segundo, out var v2) || cursor.SegundaVersion != v2))
+                return null;
+            var pagina = new List<AvisoPlanificadoDto>();
+            CursorAvisosCentro? siguiente = null;
+            foreach (var c in ConcurrenciaActividades.Detectar(franjas, guardada?.Pares() ?? [], dentro))
+            {
+                var a = c.Primera.TrabajoProgramadoId!.Value;
+                var b = c.Segunda.TrabajoProgramadoId!.Value;
+                if (a.CompareTo(b) > 0)
+                    (a, b) = (b, a);
+                if (cursor is not null)
+                {
+                    if (cursor.Primero == a && cursor.Segundo == b)
+                        cursor = null;
+                    continue;
+                }
+                if (pagina.Count == maximo)
+                {
+                    var ultimo = pagina[^1];
+                    siguiente = new(request.Dia, guardada!.Id, ultimo.PrimerTrabajoId, versiones[ultimo.PrimerTrabajoId],
+                        ultimo.SegundoTrabajoId, versiones[ultimo.SegundoTrabajoId]);
+                    break;
+                }
+                var primero = porTrabajo[a];
+                var segundo = porTrabajo[b];
+                pagina.Add(new(a, b, c.DesdeUtc, c.HastaUtc!.Value,
+                    primero.DesdeUtc > segundo.DesdeUtc ? primero.DesdeUtc : segundo.DesdeUtc,
+                    primero.HastaUtc < segundo.HastaUtc ? primero.HastaUtc : segundo.HastaUtc, null));
+            }
+            if (cursor is not null)
+                return null;
+            var cruces = pagina.ToArray();
+            if (guardada is not null && cruces.Length > 0)
+            {
+                var incluidas = cruces.SelectMany(c => new[] { versiones[c.PrimerTrabajoId], versiones[c.SegundoTrabajoId] })
+                    .Distinct().ToArray();
+                var medidas = (await plan.MedidasAsync(centro, guardada.Id, incluidas, dentro))
+                    .ToDictionary(m => (m.PrimerTrabajoId, m.SegundoTrabajoId, m.PrimeraVersion, m.SegundaVersion));
+                for (var i = 0; i < cruces.Length; i++)
+                {
+                    var c = cruces[i];
+                    var clave = (c.PrimerTrabajoId, c.SegundoTrabajoId, versiones[c.PrimerTrabajoId], versiones[c.SegundoTrabajoId]);
+                    if (medidas.TryGetValue(clave, out var medida))
+                        cruces[i] = c with { MedidaAcordada = new(medida.Id, medida.Medida, medida.AcordadaEnUtc) };
+                }
+            }
             return new PlanificacionCentroDto(zonas.Select(z => new ZonaPlanificadaDto(z.Id, z.Version, z.Nombre, z.RetiradaEnUtc)).ToArray(),
-                previstos, guardada?.Id, coincidencias.Take(maximo).ToArray(), coincidencias.Length > maximo);
+                previstos, guardada?.Id, cruces, siguiente);
         }, ct);
 
         invalidador.Invalidar();

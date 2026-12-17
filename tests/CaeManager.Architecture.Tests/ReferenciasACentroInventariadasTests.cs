@@ -83,6 +83,7 @@ public class ReferenciasACentroInventariadasTests
         // B-30: cada publicación conserva la FK compuesta al Centro del Tenant TCE.
         "TrabajoProgramadoCentro", // FK al Centro a través de la zona y el Tenant propietario.
         "ZonaTrabajoCentro",
+        "MedidaConcurrenciaCentro", // FK al Centro por matriz, zona y ambos trabajos.
         "MatrizConcurrenciaCentro",
         "PublicacionFormularioCentro",
         "ReglaAvisoCentroInbound",

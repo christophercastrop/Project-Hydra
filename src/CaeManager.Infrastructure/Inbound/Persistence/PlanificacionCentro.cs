@@ -18,6 +18,10 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
         db.Set<TrabajoProgramadoCentro>().AsNoTracking().Where(t => t.CentroId == centro && t.CanceladoEnUtc == null
             && t.HastaUtc > desde && t.DesdeUtc < hasta).OrderBy(t => t.DesdeUtc).ThenBy(t => t.Id).ToListAsync(ct);
 
+    public Task<List<MedidaConcurrenciaCentro>> MedidasAsync(Guid centro, Guid matriz, Guid[] versiones, CancellationToken ct) =>
+        db.Set<MedidaConcurrenciaCentro>().AsNoTracking().Where(m => m.CentroId == centro && m.MatrizId == matriz
+            && versiones.Contains(m.PrimeraVersion) && versiones.Contains(m.SegundaVersion)).ToListAsync(ct);
+
     public Task<ZonaTrabajoCentro?> ZonaAsync(Guid centro, Guid id, CancellationToken ct) =>
         ParaEditarAsync(db.Set<ZonaTrabajoCentro>().Where(z => z.CentroId == centro && z.Id == id), ct);
 
@@ -45,6 +49,7 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
 
     public void Agregar(ZonaTrabajoCentro zona) => db.Add(zona);
     public void Agregar(TrabajoProgramadoCentro trabajo) => db.Add(trabajo);
+    public void Agregar(MedidaConcurrenciaCentro medida) => db.Add(medida);
 
     public async Task<bool> GuardarAsync(CancellationToken ct)
     {
@@ -55,8 +60,8 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
         }
         catch (DbUpdateConcurrencyException) { return false; }
         catch (DbUpdateException e) when (e.InnerException is PostgresException
-        { SqlState: "23505", ConstraintName: "UX_ZonasTrabajoCentro_Nombre" or "UX_TrabajoProgramadoCentro_Franja" }
-            or PostgresException { SqlState: "23514", ConstraintName: "CK_ZonaTrabajoCentro_Vigencia" or "CK_TrabajoProgramadoCentro_Vigencia" })
+        { SqlState: "23505", ConstraintName: "UX_ZonasTrabajoCentro_Nombre" or "UX_TrabajoProgramadoCentro_Franja" or "UX_MedidaConcurrenciaCentro_Cruce" }
+            or PostgresException { SqlState: "23514", ConstraintName: "CK_ZonaTrabajoCentro_Vigencia" or "CK_TrabajoProgramadoCentro_Vigencia" or "CK_MedidaConcurrenciaCentro_Vigencia" })
         {
             return false;
         }

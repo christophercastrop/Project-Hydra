@@ -6,7 +6,10 @@ public readonly record struct ParActividades(Guid Primera, Guid Segunda)
 }
 
 public sealed record FranjaActividad(Guid CentroId, Guid? ZonaId, Guid ContratoAccesoId,
-    Guid EmpresaContratistaId, Guid ActividadId, DateTime DesdeUtc, DateTime? HastaUtc);
+    Guid EmpresaContratistaId, Guid ActividadId, DateTime DesdeUtc, DateTime? HastaUtc)
+{
+    public Guid? TrabajoProgramadoId { get; init; }
+}
 
 /// <summary>Una zona desconocida obliga a comprobar dónde se realizan los trabajos.</summary>
 public sealed record CoincidenciaActividades(FranjaActividad Primera, FranjaActividad Segunda,
@@ -31,7 +34,8 @@ public static class ConcurrenciaActividades
         }
 
         var ordenadas = franjas.Distinct().OrderBy(f => f.DesdeUtc).ThenBy(f => f.ContratoAccesoId)
-            .ThenBy(f => f.EmpresaContratistaId).ThenBy(f => f.ActividadId).ThenBy(f => f.ZonaId).ThenBy(f => f.HastaUtc);
+            .ThenBy(f => f.EmpresaContratistaId).ThenBy(f => f.ActividadId).ThenBy(f => f.ZonaId).ThenBy(f => f.HastaUtc)
+            .ThenBy(f => f.TrabajoProgramadoId);
         var abiertas = new Dictionary<(Guid Centro, Guid Actividad), List<FranjaActividad>>();
         foreach (var actual in ordenadas)
         {

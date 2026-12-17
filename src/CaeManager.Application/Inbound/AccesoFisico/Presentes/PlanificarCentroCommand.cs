@@ -22,6 +22,8 @@ public sealed record ProgramarTrabajo(Guid ContratoId, Guid ParticipacionId, Gui
     : OperacionPlanificacion;
 public sealed record ReprogramarTrabajo(Guid TrabajoId, Guid Version, FranjaPrevista Franja) : OperacionPlanificacion;
 public sealed record CancelarTrabajo(Guid TrabajoId, Guid Version) : OperacionPlanificacion;
+public sealed record AcordarMedida(Guid MatrizId, Guid PrimerTrabajoId, Guid PrimeraVersion, Guid SegundoTrabajoId,
+    Guid SegundaVersion, string Medida) : OperacionPlanificacion;
 
 public interface IPlanificacionCentro
 {
@@ -31,6 +33,7 @@ public interface IPlanificacionCentro
     Task<ActividadContrato?> ActividadAsync(Guid contrato, Guid id, CancellationToken ct);
     void Agregar(ZonaTrabajoCentro zona);
     void Agregar(TrabajoProgramadoCentro trabajo);
+    void Agregar(MedidaConcurrenciaCentro medida);
     Task<bool> GuardarAsync(CancellationToken ct);
 }
 
@@ -44,7 +47,7 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
     public static readonly Error Cambio = Error.Crear("PlanificacionCentro.Cambio",
         "Revisa la versión, la vigencia del contrato y los trabajos pendientes de la zona.");
     public static readonly Error NoValida = Error.Crear("PlanificacionCentro.NoValida",
-        "Revisa el nombre de la zona o el horario del trabajo.");
+        "Revisa el nombre de la zona, el horario del trabajo o el texto de la medida.");
 
     public async Task<Result<Guid>> Handle(PlanificarCentroCommand request, CancellationToken cancellationToken)
     {
@@ -97,6 +100,16 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
                         pendiente.Cancelar(actor, ahora);
                         id = pendiente.Id;
                         break;
+                    case AcordarMedida acuerdo:
+                        if (await matrices.ActualAsync(centro, ct) is not { } matriz || matriz.Id != acuerdo.MatrizId
+                            || await VigenteAsync(clienteEmpresarial, acuerdo.PrimerTrabajoId, acuerdo.PrimeraVersion, ct) is not { } primero
+                            || await VigenteAsync(clienteEmpresarial, acuerdo.SegundoTrabajoId, acuerdo.SegundaVersion, ct) is not { } segundo)
+                            return Result.Fallo(Cambio);
+                        var medida = MedidaConcurrenciaCentro.Acordar(matriz, primero, segundo, acuerdo.Medida,
+                            actor, reloj.GetUtcNow().UtcDateTime);
+                        plan.Agregar(medida);
+                        id = medida.Id;
+                        break;
                     case ProgramarTrabajo alta:
                         id = await ProgramarAsync(clienteEmpresarial, alta, null, ahora, ct);
                         break;
@@ -123,6 +136,17 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
             return Result.Exito();
         }, cancellationToken);
         return resultado.EsExitoso ? Result.Exito(id) : Result.Fallo<Guid>(resultado.Error);
+
+        async Task<TrabajoProgramadoCentro?> VigenteAsync(Guid clienteEmpresarial, Guid trabajo, Guid version, CancellationToken ct)
+        {
+            if (await plan.TrabajoAsync(centro, trabajo, ct) is not { } t || t.Version != version
+                || await plan.ContratoAsync(centro, clienteEmpresarial, t.ContratoAccesoId, ct) is not { } contrato
+                || contrato.Participaciones.SingleOrDefault(p => p.Id == t.ParticipacionContratoAccesoId) is not { } participacion
+                || await plan.ActividadAsync(contrato.Id, t.ActividadContratoId, ct) is not { } actividad
+                || await plan.ZonaAsync(centro, t.ZonaId, ct) is not { } zona)
+                return null;
+            return t.SigueVigente(contrato, participacion, actividad, zona) ? t : null;
+        }
 
         async Task<Guid> ProgramarAsync(Guid clienteEmpresarial, ProgramarTrabajo alta, TrabajoProgramadoCentro? actual,
             DateTime ahora, CancellationToken ct)
