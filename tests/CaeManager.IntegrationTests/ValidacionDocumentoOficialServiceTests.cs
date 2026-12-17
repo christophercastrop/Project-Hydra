@@ -13,7 +13,11 @@ using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests;
@@ -199,6 +203,36 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         if (otroCif.Length > 0) revision.Motivo.Should().Contain("hay varios identificadores fiscales");
         if (resultado == "NEGATIVO") revision.Motivo.Should().StartWith(MotivosRevisionIa.CertificadoEnNegativo);
         revision.TieneAlertaDeterminista.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Revertir_la_huella_del_original_rechaza_la_perdida_y_permite_una_columna_vacia()
+    {
+        var documento = await CrearDocumentoAsync();
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), Result.Exito<IReadOnlyList<string>>([TextoTgssValido]))
+            .ProcesarDocumentoAsync(documento.Id);
+        var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.VinculaVerificacionOficialAlOriginal();
+        var comandos = _dbContext.GetService<IMigrationsSqlGenerator>().Generate(migracion.DownOperations);
+        async Task Revertir(bool vaciar)
+        {
+            await using var tx = await _dbContext.Database.BeginTransactionAsync();
+            await using var orden = _dbContext.Database.GetDbConnection().CreateCommand();
+            orden.Transaction = tx.GetDbTransaction();
+            if (vaciar)
+            {
+                orden.CommandText = """UPDATE "VerificacionesDocumentoOficial" SET "HuellaOriginalSha256" = NULL""";
+                await orden.ExecuteNonQueryAsync();
+            }
+            orden.CommandText = string.Join(Environment.NewLine, comandos.Select(c => c.CommandText));
+            await orden.ExecuteNonQueryAsync();
+            await tx.RollbackAsync();
+        }
+
+        var fallo = await FluentActions.Awaiting(() => Revertir(false)).Should().ThrowAsync<PostgresException>();
+        fallo.Which.ConstraintName.Should().Be("CK_VerificacionOficial_ReversionSinHuella");
+        await Revertir(true);
+        (await _dbContext.VerificacionesDocumentoOficial.AsNoTracking().SingleAsync(v => v.DocumentoId == documento.Id))
+            .HuellaOriginalSha256.Should().NotBeNullOrEmpty();
     }
 
     [Fact]
