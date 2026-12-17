@@ -148,6 +148,7 @@ public class MedicionSombraInboundTests
         var r = MedicionSombraInbound.CalcularPeriodo(Tce, [fila, visible], [Decision(fila)],
             Ahora.AddDays(-1), Ahora, Ahora.AddHours(1)).Single();
         r.NoComparables.Should().Be(1);
+        r.NoComparablesPorMotivo.Should().ContainSingle().Which.Key.Should().Be(MotivoExclusionSombra.ExposicionPrevia);
         r.OriginalesDistintosConAprobacionEvaluada.Should().Be(0);
         r.ProporcionOriginalesSinDiscrepancias.Should().BeNull();
     }
@@ -547,8 +548,35 @@ public class MedicionSombraInboundTests
             [Decision(a), Decision(b), Decision(c), Decision(c), Decision(d)]).Single();
 
         r.NoComparables.Should().Be(4);
+        r.NoComparablesPorMotivo.Should().BeEquivalentTo(new Dictionary<MotivoExclusionSombra, int>
+        {
+            [MotivoExclusionSombra.PropuestaTardia] = 1,
+            [MotivoExclusionSombra.PropuestasContradictorias] = 1,
+            [MotivoExclusionSombra.VariosVeredictos] = 1,
+            [MotivoExclusionSombra.PropuestaInvalida] = 1
+        });
         r.Comparables.Should().Be(0);
         r.PrecisionAprobaciones.Should().BeNull();
+    }
+
+    [Fact]
+    public void Las_exclusiones_cuentan_una_causa_por_caso_sin_confundirlas_con_pendientes()
+    {
+        var fila = Propuesta();
+        var visible = fila with { OcultaAlGestorCae = false };
+        var otra = Propuesta();
+        var pendiente = Propuesta();
+        var desconocida = MedicionSombraInbound.Proyectar.Compile()(Decision(fila)) with { Via = (ViaVeredictoInbound)999 };
+        var segunda = desconocida with { Id = Guid.NewGuid(), Original = otra.Original };
+        var resultado = MedicionSombraInbound.CalcularProyecciones(Tce, [fila, visible, otra, pendiente],
+            [desconocida, segunda], Ahora.AddHours(-1), Ahora, Ahora.AddHours(1)).Single(r => r.OcultaAlGestorCae);
+
+        resultado.SinVeredictoDefinitivo.Should().Be(1);
+        resultado.NoComparables.Should().Be(2);
+        resultado.NoComparablesPorMotivo.Should().ContainSingle().Which.Value.Should().Be(2);
+        resultado.NoComparablesPorMotivo[MotivoExclusionSombra.ViaDesconocida].Should().Be(2);
+        resultado.AprobacionesNoComparables.Should().Be(2);
+        resultado.PrecisionAprobaciones.Should().BeNull();
     }
 
     [Fact]

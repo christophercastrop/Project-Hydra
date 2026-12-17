@@ -84,6 +84,17 @@ public sealed record RevisionHumanaSombra(int Decisiones, int Abstenciones, int 
     public decimal? FraccionValidacionesAnticipadas => ValidadosPorPersona == 0 ? null : (decimal)AprobacionesConfirmadas / ValidadosPorPersona;
 }
 
+/// <summary>Una sola causa por caso excluido. El orden de los controles evita atribuir una exposición a un veredicto ambiguo.</summary>
+public enum MotivoExclusionSombra
+{
+    PropuestaInvalida,
+    PropuestasContradictorias,
+    VariosVeredictos,
+    PropuestaTardia,
+    ViaDesconocida,
+    ExposicionPrevia
+}
+
 public sealed record ResultadoSombraInbound(
     Guid TipoDocumentoId, MetodoValidacionInbound Metodo, bool OcultaAlGestorCae,
     int Observaciones, int SinVeredictoDefinitivo, int NoComparables, int Abstenciones,
@@ -91,6 +102,8 @@ public sealed record ResultadoSombraInbound(
     int RechazosDeValidados, int IncompletosValidados)
 {
     public int Comparables => Observaciones - SinVeredictoDefinitivo - NoComparables - Abstenciones;
+    public IReadOnlyDictionary<MotivoExclusionSombra, int> NoComparablesPorMotivo { get; init; }
+        = new Dictionary<MotivoExclusionSombra, int>();
     public IReadOnlyDictionary<ViaVeredictoInbound, RevisionHumanaSombra> RevisionPorVia { get; init; }
         = new Dictionary<ViaVeredictoInbound, RevisionHumanaSombra>();
     /// <summary>Tiempo desde la primera propuesta hasta el límite inclusivo para materializar el veredicto.</summary>
@@ -283,7 +296,9 @@ public static class MedicionSombraInbound
             .GroupBy(c => (c.Primera.Original.TipoDocumentoId, c.Primera.Metodo, c.Primera.OcultaAlGestorCae))
             .Select(grupo =>
             {
-                int total = 0, sinFinal = 0, noComparables = 0, aciertos = 0;
+                int total = 0, sinFinal = 0, aciertos = 0;
+                var exclusiones = new Dictionary<MotivoExclusionSombra, int>();
+                void Excluir(MotivoExclusionSombra motivo) => exclusiones[motivo] = exclusiones.GetValueOrDefault(motivo) + 1;
                 int falsosRechazos = 0, falsosIncompletos = 0;
                 int pendientesDeValidar = 0, aprobacionesNoComparables = 0;
                 int rechazosConfirmados = 0, rechazosIncompletos = 0, incompletosConfirmados = 0, incompletosRechazados = 0;
@@ -308,12 +323,13 @@ public static class MedicionSombraInbound
                     var intentos = todosLosIntentos.Where(o => limite is null || o.PropuestaEnUtc <= limite);
                     total++;
                     var original = observacion.Original;
-                    if (intentos.Any(o => o.Propuesta != observacion.Propuesta || !EsValida(o)))
+                    var invalida = intentos.Any(o => !EsValida(o));
+                    if (invalida || intentos.Any(o => o.Propuesta != observacion.Propuesta))
                     {
                         if (intentos.Any(o => o.Propuesta == PropuestaValidacionInbound.Validar)
                             && intentos.Any(o => o.Propuesta != PropuestaValidacionInbound.Validar))
                             contradiccionesConAprobacion++;
-                        noComparables++;
+                        Excluir(invalida ? MotivoExclusionSombra.PropuestaInvalida : MotivoExclusionSombra.PropuestasContradictorias);
                         continue;
                     }
 
@@ -341,10 +357,14 @@ public static class MedicionSombraInbound
                     var expuesta = observacion.OcultaAlGestorCae
                         && visibles.TryGetValue((original.TenantOrigenId, original.HuellaOriginalSha256), out var visibleDesde)
                         && visibleDesde <= decision.RegistradoEnUtc;
-                    if (expuesta || decisiones.Length != 1 || decision.RegistradoEnUtc <= observacion.PropuestaEnUtc
-                        || decision.Via is not (ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote))
+                    MotivoExclusionSombra? exclusion = decisiones.Length != 1 ? MotivoExclusionSombra.VariosVeredictos
+                        : decision.RegistradoEnUtc <= observacion.PropuestaEnUtc ? MotivoExclusionSombra.PropuestaTardia
+                        : decision.Via is not (ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote) ? MotivoExclusionSombra.ViaDesconocida
+                        : expuesta ? MotivoExclusionSombra.ExposicionPrevia
+                        : null;
+                    if (exclusion is { } causaExclusion)
                     {
-                        noComparables++;
+                        Excluir(causaExclusion);
                         if (observacion.Propuesta == PropuestaValidacionInbound.Validar)
                             aprobacionesNoComparables++;
                         continue;
@@ -394,11 +414,12 @@ public static class MedicionSombraInbound
                 demoras.Sort();
                 var n = demoras.Count;
                 var resultado = new ResultadoSombraInbound(grupo.Key.TipoDocumentoId, grupo.Key.Metodo, grupo.Key.OcultaAlGestorCae,
-                    total, sinFinal, noComparables, porVia.Values.Sum(v => v.Abstenciones), aciertos,
+                    total, sinFinal, exclusiones.Values.Sum(), porVia.Values.Sum(v => v.Abstenciones), aciertos,
                     porVia.Values.Sum(v => v.AprobacionesConfirmadas), porVia.Values.Sum(v => v.AprobacionesRechazadas),
                     porVia.Values.Sum(v => v.AprobacionesIncompletas),
                     falsosRechazos, falsosIncompletos)
                 {
+                    NoComparablesPorMotivo = exclusiones,
                     Seguimiento = seguimiento,
                     SinSeguimientoCompleto = sinSeguimiento,
                     RevisionPorVia = porVia.AsReadOnly(),

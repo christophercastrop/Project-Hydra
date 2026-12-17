@@ -60,6 +60,11 @@ public partial class VeredictosInboundBajoRuntimeTests
         var informe = new InformeSombraInbound(db, new TenantActualAmbiental { TenantId = _tce.Id }, usuario,
             new TenantsSombraInbound(new HashSet<Guid> { _tce.Id }), TimeProvider.System);
         (await informe.MedirAsync(inicio, fin, corte, default)).Should().BeEmpty();
+        var cotejo = (await informe.MedirAsync(inicio.AddHours(-1), fin, corte, default))
+            .Single(r => r.Metodo.VersionReglas == "reglas-2" && r.OcultaAlGestorCae);
+        cotejo.NoComparablesPorMotivo.GetValueOrDefault(MotivoExclusionSombra.ExposicionPrevia).Should().Be(antes ? 1 : 0);
+        cotejo.NoComparables.Should().Be(antes ? 1 : 0);
+        cotejo.AprobacionesConfirmadas.Should().Be(antes ? 0 : 1);
         (await informe.MedirCapturaAsync(inicio, fin, fin, default)).Should().BeEmpty();
         (await informe.MedirCapturaAsync(fin, corte, corte, default)).Should().BeEmpty();
         var fila = (await informe.MedirCapturaAsync(inicio, fin, corte, default)).Single();
