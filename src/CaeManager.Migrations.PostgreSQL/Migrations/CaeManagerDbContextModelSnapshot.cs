@@ -4128,11 +4128,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("date");
 
                     b.Property<string>("Motivo")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
                     b.Property<bool>("Resuelta")
+                        .IsConcurrencyToken()
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("TenantId")
