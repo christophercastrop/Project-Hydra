@@ -131,9 +131,12 @@ public static class CorpusRegresionIa
                 ["nombreEmpresa"] = "Construcciones Ejemplo"
             }),
 
-        // Este RNT con trabajadores forma pareja con la cabecera anterior. El 17-12, con clave
-        // real, claude-sonnet-5 dio a la cabecera una confianza de 55 porque descuenta la falta
-        // del listado de trabajadores. El mínimo de 45 deja margen para la variación normal.
+        // Este RNT con trabajadores forma pareja con la cabecera anterior. Solo hay una muestra
+        // (run 50038320646 de la CI de main, 17-12-2026). Con clave real, claude-sonnet-5 dio
+        // a la cabecera una confianza de 55 por la falta del listado de trabajadores.
+        // El margen hasta el mínimo de 45 es una estimación. No se midió la variación.
+        // En esa ejecución, el RNT con trabajadores pasó con una confianza >= 60,
+        // pero no quedó registrado el valor exacto.
         // Si cae solo la cabecera, pesa lo que le falta. Si caen las dos, hay que mirar el
         // prompt o el modelo. Los documentos 00000001R a 00000003A son de prueba.
         new DocumentoCorpusIa(
