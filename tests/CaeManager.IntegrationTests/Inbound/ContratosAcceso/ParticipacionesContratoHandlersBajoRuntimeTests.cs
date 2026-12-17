@@ -17,6 +17,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,71 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 
 public partial class ContratosAccesoBajoRuntimeTests
 {
+    [Fact]
+    public async Task Cancelar_el_cambio_de_vigencia_interrumpe_la_espera_sin_cerrar_porteria()
+    {
+        await using var porteria = Contexto(_propietario.Id, _administrador);
+        var centro = await porteria.ContratosAcceso.Where(c => c.Id == _contratoVigente).Select(c => c.CentroId).SingleAsync();
+        await using var entrada = await porteria.Database.BeginTransactionAsync();
+        await new RegistroAccesoRepository(porteria).BloquearVigenciaDelCentroAsync(centro);
+        var pid = ((NpgsqlConnection)porteria.Database.GetDbConnection()).ProcessID;
+        await using var gestion = Contexto(_propietario.Id, _administrador);
+        await using var tx = await gestion.Database.BeginTransactionAsync();
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var espera = new ContratoAccesoRepository(gestion).BloquearVigenciaDelCentroAsync(centro, plazo.Token);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, espera, "la entrada mantiene el bloqueo compartido");
+        await plazo.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => espera.WaitAsync(TimeSpan.FromSeconds(10)));
+        await tx.RollbackAsync();
+        await entrada.CommitAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cambiar_la_participacion_espera_a_porteria_y_relee_la_version(bool anular)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var actor = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        await using var db = ContextoAuditado(tenant, actor, _administrador);
+        var repositorio = new ContratoAccesoRepository(db);
+        var contrato = (await repositorio.ObtenerConParticipacionesPorIdAsync(_contratoVigente))!;
+        var id = contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(anular ? 1 : -1)).Id;
+        await db.SaveChangesAsync();
+        var alcance = new AlcanceDatosService(db, actor, tenant, new SesionPrivilegiadaAusente());
+        var permiso = new AutorizacionInbound(actor);
+
+        await using var porteria = Contexto(_propietario.Id, _administrador);
+        await using var tx = await porteria.Database.BeginTransactionAsync();
+        await new RegistroAccesoRepository(porteria).BloquearVigenciaDelCentroAsync(contrato.CentroId);
+        var pid = ((NpgsqlConnection)porteria.Database.GetDbConnection()).ProcessID;
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var cambio = anular
+            ? new AnularParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
+                  new TransaccionDeComando(db), alcance)
+                .Handle(new(contrato.Id, id, contrato.Version), plazo.Token)
+            : new RetirarParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
+                  new TransaccionDeComando(db), alcance)
+                .Handle(new(contrato.Id, id, hoy, contrato.Version), plazo.Token);
+        Result resultado;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, cambio, "la transición espera a la entrada en curso");
+            await using var edicion = Contexto(_propietario.Id, _administrador);
+            var actual = await edicion.ContratosAcceso.SingleAsync(c => c.Id == contrato.Id);
+            actual.Renovar(hoy.AddDays(40), _administrador, DateTime.UtcNow);
+            await edicion.SaveChangesAsync();
+        }
+        finally
+        {
+            await tx.CommitAsync();
+            resultado = await cambio;
+        }
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        (await db.ParticipacionesContratoAcceso.AsNoTracking().SingleAsync(p => p.Id == id)).EstaActiva.Should().BeTrue();
+    }
+
     [Fact]
     public async Task La_cadena_se_conserva_y_la_base_rechaza_reducir_el_limite_con_una_Participacion_dependiente()
     {
@@ -127,10 +193,12 @@ public partial class ContratosAccesoBajoRuntimeTests
         var resultado = anular
             ? await EscrituraConFechaContrato.EjecutarAsync(db,
                 new AnularParticipacionContratoAccesoCommand(_contratoVigente, id, version),
-                new AnularParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso))
+                new AnularParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso,
+                    new TransaccionDeComando(db), ambito))
             : await EscrituraConFechaContrato.EjecutarAsync(db,
                 new RetirarParticipacionContratoAccesoCommand(_contratoVigente, id, ayer, version),
-                new RetirarParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso));
+                new RetirarParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso,
+                    new TransaccionDeComando(db), ambito));
 
         rechazo.Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation
             && e.ConstraintName == "TR_ParticipacionesContratoAcceso_SalidaIrreversible");
@@ -162,9 +230,10 @@ public partial class ContratosAccesoBajoRuntimeTests
         var id = contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(-1)).Id;
         await db.SaveChangesAsync();
         var comando = new RetirarParticipacionContratoAccesoCommand(contrato.Id, id, hoy, contrato.Version);
+        var cartera = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
         var handler = new RetirarParticipacionContratoAccesoCommandHandler(repositorio,
-            new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente()), db, usuario, tenant,
-            TimeProvider.System, new AutorizacionInbound(usuario));
+            cartera, db, usuario, tenant,
+            TimeProvider.System, new AutorizacionInbound(usuario), new TransaccionDeComando(db), cartera);
         var avisos = db.EventosBandejaSalida.AsNoTracking().Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable);
         (await avisos.AnyAsync()).Should().BeFalse();
         db.ChangeTracker.Clear();
@@ -271,9 +340,11 @@ public partial class ContratosAccesoBajoRuntimeTests
                 var permiso = new AutorizacionInbound(actor);
                 var repositorio = new ContratoAccesoRepository(db);
                 return anular
-                    ? await new AnularParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso)
+                    ? await new AnularParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
+                                new TransaccionDeComando(db), alcance)
                         .Handle(new(_contratoVigente, id, activa.Version), CancellationToken.None)
-                    : await new RetirarParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso)
+                    : await new RetirarParticipacionContratoAccesoCommandHandler(repositorio, alcance, db, actor, tenant, TimeProvider.System, permiso,
+                                new TransaccionDeComando(db), alcance)
                         .Handle(new(_contratoVigente, id, hoy, activa.Version), CancellationToken.None);
             }
         }

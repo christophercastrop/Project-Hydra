@@ -10,11 +10,12 @@ public partial class CaeManagerDbContext
 {
     // Las entradas pueden coexistir. La baja individual y la de lote esperan a que se confirmen, o ganan
     // el cerrojo y la entrada ve la baja al releer. El orden de los cerrojos de un lote lo fija BloquearAsync.
-    internal Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> ids, bool paraEntrada)
+    internal Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> ids, bool paraEntrada,
+        CancellationToken cancellationToken = default)
     {
         var tenantId = TenantPropietarioId ?? throw new InvalidOperationException("Falta el Tenant propietario del Centro.");
         var claves = ids.Select(id => $"inbound.vigencia_centro:{tenantId}:{id}").ToArray();
-        return CerrojosEstadoMaterializado.BloquearAsync(this, claves, compartido: paraEntrada);
+        return CerrojosEstadoMaterializado.BloquearAsync(this, claves, compartido: paraEntrada, cancellationToken);
     }
 
     internal async Task ConVigenciaDeCentrosAsync(

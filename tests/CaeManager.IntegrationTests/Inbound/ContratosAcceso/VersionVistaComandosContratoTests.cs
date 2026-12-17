@@ -202,7 +202,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         pantalla.ParticipacionesContratoAcceso.Local.Count(p => p.ContratoAccesoId == _contratoVigente && p.EstaActiva).Should().Be(2);
 
         var retirar = new RetirarParticipacionContratoAccesoCommandHandler(new ContratoAccesoRepository(pantalla),
-            cartera, pantalla, usuario, tenant, TimeProvider.System, permiso);
+            cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
+                new TransaccionDeComando(pantalla), cartera);
         var resultado = await retirar.Handle(new(_contratoVigente, ultima.Id, hoy, actual.Version), default);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -285,9 +286,11 @@ public partial class ContratosAccesoBajoRuntimeTests
                 .Handle(new(id, version, "B10380194"), CancellationToken.None),
             "añadir participación" => await new AnadirParticipacionContratoAccesoCommandHandler(repo, pantalla, pantalla, cartera, usuario, tenant, pantalla, permiso, TimeProvider.System)
                 .Handle(new(id, _segundaContratista, hoy, version), CancellationToken.None),
-            "retirar participación" => await new RetirarParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso)
+            "retirar participación" => await new RetirarParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
+                new TransaccionDeComando(pantalla), cartera)
                 .Handle(new(id, participacionId, hoy, version), CancellationToken.None),
-            "anular participación" => await new AnularParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso)
+            "anular participación" => await new AnularParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
+                new TransaccionDeComando(pantalla), cartera)
                 .Handle(new(id, participacionId, version), CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(accion))
         };

@@ -24,11 +24,11 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 public static class ContratoAccesoAutorizacion
 {
     /// <summary>
-    /// Para suspender, reanudar o finalizar dentro de la transacción. Las entradas bloquean el mismo Centro en
+    /// Para cambiar la vigencia del contrato o de una Participación. Las entradas bloquean el mismo Centro en
     /// modo compartido antes de evaluar la aptitud. Durante la espera pueden cambiar la cartera y el contrato.
     /// </summary>
     internal static async Task<ContratoAcceso?> ReleerParaTransicionAsync(Guid id, IContratoAccesoRepository repositorio,
-        IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, CancellationToken ct)
+        IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, CancellationToken ct, bool conParticipaciones = false)
     {
         invalidador.Invalidar();
         var previo = await repositorio.ReleerPorIdAsync(id, ct);
@@ -37,7 +37,9 @@ public static class ContratoAccesoAutorizacion
 
         await repositorio.BloquearVigenciaDelCentroAsync(previo.CentroId, ct);
         invalidador.Invalidar();
-        var actual = await repositorio.ReleerPorIdAsync(id, ct);
+        var actual = conParticipaciones
+            ? await repositorio.ReleerConParticipacionesPorIdAsync(id, ct)
+            : await repositorio.ReleerPorIdAsync(id, ct);
         return actual is not null && actual.CentroId == previo.CentroId && await PermitidoAsync(actual) ? actual : null;
 
         async Task<bool> PermitidoAsync(ContratoAcceso contrato) =>
