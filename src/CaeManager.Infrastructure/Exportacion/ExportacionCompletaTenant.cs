@@ -545,12 +545,16 @@ public static class ExportacionCompletaTenant
             var decisiones = ConsultaDeTenant<VeredictoInbound>(contexto, tenantId)
                 .Where(v => v.Estado == EstadoVeredictoInbound.Materializado
                     && (v.Via == ViaVeredictoInbound.Manual || v.Via == ViaVeredictoInbound.Lote));
-            return ConsultaDeTenant<ObservacionSombraInbound>(contexto, tenantId)
-                .Where(o => !o.OcultaAlGestorCae || decisiones.Any(v =>
+            var observaciones = ConsultaDeTenant<ObservacionSombraInbound>(contexto, tenantId);
+            var pendientes = observaciones
+                .Where(o => o.OcultaAlGestorCae && !decisiones.Any(v =>
                     v.ContratoAccesoId == o.ContratoAccesoId && v.TenantOrigenId == o.TenantOrigenId
                     && v.DocumentoOrigenId == o.DocumentoOrigenId && v.TipoDocumentoId == o.TipoDocumentoId
                     && v.HuellaOriginalSha256 == o.HuellaOriginalSha256 && v.FechaEmisionVista == o.FechaEmision
-                    && v.FechaVencimientoVista == o.FechaVencimiento && v.RegistradoEnUtc > o.PropuestaEnUtc))
+                    && v.FechaVencimientoVista == o.FechaVencimiento && v.RegistradoEnUtc > o.PropuestaEnUtc));
+            // Una copia del mismo PDF en otro contrato puede seguir bajo revisión ciega.
+            return observaciones.Where(o => !o.OcultaAlGestorCae || !pendientes.Any(p =>
+                    p.TenantOrigenId == o.TenantOrigenId && p.HuellaOriginalSha256 == o.HuellaOriginalSha256))
                 .AsAsyncEnumerable();
         }
         return (IAsyncEnumerable<object>)LeerConjuntoGenerico.MakeGenericMethod(tipo).Invoke(null, [contexto, tenantId])!;

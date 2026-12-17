@@ -139,6 +139,59 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_exportacion_reserva_la_misma_huella_hasta_que_termina_el_ultimo_cotejo_ciego()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
+        var empresa = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
+        var centro = new Centro(empresa.Id, empresa.Id, "Planta");
+        var tipo = new TipoDocumento("Informe", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _propietario.AddRange(empresa, centro, tipo);
+        await _propietario.SaveChangesAsync();
+        var dia = new DateOnly(2026, 1, 1);
+        var contrato = ContratoAcceso.Crear(empresa.Id, centro.Id, _empresaA, dia, null, null);
+        _propietario.Add(contrato);
+        await _propietario.SaveChangesAsync();
+        var original = new VeredictoInbound.Objeto(contrato.Id, _tenantB, Guid.NewGuid(), new string('b', 64), tipo.Id, dia, null);
+        var resuelta = ObservacionSombraInbound.Crear(original, new("version-1"), PropuestaValidacionInbound.Validar,
+            MotivoCotejoSombra.Coincidencia, true);
+        _propietario.Add(resuelta);
+        await _propietario.SaveChangesAsync();
+        var autor = await _propietario.Users.Where(u => u.Email == _administradorA && u.TenantId == _tenantA)
+            .Select(u => u.Id).SingleAsync();
+        await using var firmado = CrearRuntime(new CurrentUserServiceFalso(autor, Roles.Administrador, _tenantA));
+        var decision = VeredictoInbound.Validar(original, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
+        firmado.Add(decision);
+        await firmado.SaveChangesAsync();
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, original.DocumentoOrigenId, Guid.NewGuid()),
+            tipo.Id, new(null, "Empresa", null), dia, null, false, null,
+            new($"{_tenantA:N}/informe.pdf", original.HuellaOriginalSha256!), autor, DateTime.UtcNow);
+        _propietario.Add(evidencia);
+        await _propietario.SaveChangesAsync();
+        decision.Materializar(evidencia.Id, DateTime.UtcNow);
+        await firmado.SaveChangesAsync();
+
+        async Task<string> Exportar()
+        {
+            using var destino = new MemoryStream();
+            await using var runtime = CrearRuntime();
+            await ExportacionCompletaTenant.ExportarAsync(runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
+            destino.Position = 0;
+            using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
+            using var json = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/ObservacionSombraInbound.json")));
+            return json.RootElement.GetRawText();
+        }
+
+        (await Exportar()).Should().Contain(resuelta.Id.ToString());
+        var segundo = original with { DocumentoOrigenId = Guid.NewGuid() };
+        _propietario.Add(ObservacionSombraInbound.Crear(segundo, new("version-1"), PropuestaValidacionInbound.Validar,
+            MotivoCotejoSombra.Coincidencia, true));
+        await _propietario.SaveChangesAsync();
+        (await Exportar()).Should().Be("[]");
+    }
+
+    [Fact]
     public async Task La_exportacion_de_sombra_solo_trae_las_observaciones_del_Tenant_TCE_pedido()
     {
         async Task<(Guid Pendiente, Guid Visible)> SembrarObservacion(Guid tce, Guid empresaContratista)
@@ -413,14 +466,14 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>Como el modo de CLI: sin usuario ni sesión; el Tenant sale solo del ámbito explícito.</summary>
-    private CaeManagerDbContext CrearRuntime()
+    private CaeManagerDbContext CrearRuntime(CurrentUserServiceFalso? usuario = null)
     {
         var tenant = new TenantActualPorAmbito();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
-                new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(), new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
+                new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(), usuario ?? new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
