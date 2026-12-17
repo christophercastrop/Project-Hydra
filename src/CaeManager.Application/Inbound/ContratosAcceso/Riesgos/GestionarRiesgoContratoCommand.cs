@@ -35,7 +35,7 @@ public sealed class GestionarRiesgoContratoCommandHandler(IContratoAccesoReposit
     IRiesgosContrato riesgos, IContratosAccesoQueryContext consultas, ICatalogoBaseQueryContext catalogo,
     ITenantActual tenant, ICurrentUserService usuario, IActorAuditoria auditoria,
     IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, IAutorizacionInbound autorizacion,
-    ITransaccionDeComando transaccion, IUnitOfWork unidad, IBandejaSalidaEventos bandeja, TimeProvider reloj)
+    ITransaccionDeComando transaccion, IUnitOfWork unidad, IBandejaSalidaEventos eventos, TimeProvider reloj)
     : IRequestHandler<GestionarRiesgoContratoCommand, Result<Guid>>
 {
     internal static Error Invalido => Error.Crear("RiesgoContrato.Invalido", "Revisa la selección de riesgos y la versión del contrato.");
@@ -133,7 +133,7 @@ public sealed class GestionarRiesgoContratoCommandHandler(IContratoAccesoReposit
                 if (resolver.Validar)
                 {
                     riesgo.Validar(actor, ahora);
-                    bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, $"riesgo:{riesgo.Id:N}"));
+                    eventos.Registrar(new RecalcularCumplimientoInbound(contrato.Id, $"riesgo:{riesgo.Id:N}"));
                 }
                 else
                     riesgo.Descartar(actor, ahora);
