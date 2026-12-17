@@ -711,6 +711,16 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Una_indexacion_posterior_al_corte_no_oculta_el_seguro_ni_al_consultar_manana()
+    {
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
+            Ahora.UtcDateTime.AddSeconds(1), subidoEnUtc: Ahora.UtcDateTime));
+        foreach (var dia in new[] { Dia, Dia.AddDays(1) })
+            (await Pedir(dia)).EmpresasContratistas.Single(e => e.EmpresaContratistaId == _montajes.Id)
+                .Pendientes.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Un_requisito_sin_documento_validado_con_un_documento_subido_sin_veredicto_no_se_reclama()
     {
         // IN-D7 (Chris, 2026-11-30): la Empresa contratista ya subió el seguro y espera veredicto.
@@ -1164,7 +1174,7 @@ public class ObtenerReclamacionRequisitosInboundTests
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
             _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, _registro);
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, _registro, new RelojFijo(Ahora));
 
     private Empresa AnadirParticipacion(Guid tenantTecId, DateOnly? inicio = null)
     {

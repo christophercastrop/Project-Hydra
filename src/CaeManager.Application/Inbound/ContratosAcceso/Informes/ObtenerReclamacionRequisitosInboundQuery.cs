@@ -194,7 +194,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IAutorizacionInbound autorizacionInbound,
     ICurrentUserService usuario,
     ISender mediador,
-    ILogger<ObtenerReclamacionRequisitosInboundQueryHandler>? registro = null)
+    ILogger<ObtenerReclamacionRequisitosInboundQueryHandler>? registro = null,
+    TimeProvider? reloj = null)
     : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>
 {
     private static readonly IReadOnlyList<int> OlasEnDias = OlasAvisoVencimientoInbound.Dias;
@@ -213,7 +214,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             return null;
 
         // Un día pasado lo rechaza el validador; sin el pipeline, se trata como hoy (ver la petición).
-        var diaDeNegocio = DiaDeNegocio.Hoy();
+        var corte = (reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        var diaDeNegocio = DiaDeNegocio.De(corte);
         var hoy = request.Dia is { } pedido && pedido > diaDeNegocio ? pedido : diaDeNegocio;
         var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
         var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
@@ -231,7 +233,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             if (contrato.TenantContratistaId is { } origen
                 && contrato.ParticipacionVigenteDe(origen, diaDeNegocio) is { } actual)
                 participantes.Add(contrato.Id, (actual.Id, contrato.Participaciones.Count > 1));
-        var subidosSinValidar = await SubidosSinValidarAsync(participantes, cancellationToken);
+        var subidosSinValidar = await SubidosSinValidarAsync(participantes, corte, cancellationToken);
         foreach (var centro in centros)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -302,7 +304,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     /// entradas pendientes y con tipo del catálogo de este Tenant TCE; los contratos son los visibles que ya recorrió el valorador.
     /// </summary>
     private async Task<Dictionary<(Guid ParticipacionId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId), DateTime?>> SubidosSinValidarAsync(
-        Dictionary<Guid, (Guid Id, bool ExigeFecha)> participantes, CancellationToken cancellationToken)
+        Dictionary<Guid, (Guid Id, bool ExigeFecha)> participantes, DateTime corte, CancellationToken cancellationToken)
     {
         var contratoIds = participantes.Keys.ToList();
         if (contratoIds.Count == 0)
@@ -310,7 +312,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
 
         var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
             .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
-            .Where(p => contratoIds.Contains(p.ContratoAccesoId))
+            .Where(p => contratoIds.Contains(p.ContratoAccesoId) && p.IndexadoEnUtc <= corte)
             .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value, p.SubidoEnUtc })
             .ToListAsync(cancellationToken);
         return filas.Where(f => f.SubidoEnUtc.HasValue || !participantes[f.ContratoAccesoId].ExigeFecha)
