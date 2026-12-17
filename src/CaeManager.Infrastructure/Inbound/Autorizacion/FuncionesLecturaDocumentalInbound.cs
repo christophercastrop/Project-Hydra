@@ -25,7 +25,7 @@ public abstract class FuncionesLecturaDocumentalInbound
         builder.Entity<FilaAutorizacionContrato>().HasNoKey().ToTable((string?)null);
         builder.Entity<FilaDocumentoContrato>().HasNoKey().ToTable((string?)null);
         builder.HasDbFunction(() => Autorizacion(default)).HasSchema("public").HasName("app_inbound_autorizacion_del_contrato");
-        builder.HasDbFunction(() => Documentos(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados");
+        builder.HasDbFunction(() => Documentos(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v2");
     }
 
     // Partir de los ids parametrizados evita que la RLS de ContratosAcceso oculte un contexto sin firma.

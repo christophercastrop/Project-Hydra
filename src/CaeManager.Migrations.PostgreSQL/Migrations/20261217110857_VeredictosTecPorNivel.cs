@@ -11,22 +11,22 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     public partial class VeredictosTecPorNivel : Migration
     {
         private const string Firma = "public.app_inbound_tec_veredictos()";
+        private const string Nueva = "public.app_inbound_tec_veredictos_v2()";
         private static string Anterior => new AnadeTratamientoRequisitosReingresoInbound().UpOperations
             .OfType<SqlOperation>().Select(o => o.Sql.ReplaceLineEndings("\n"))
             .Single(s => s.StartsWith("CREATE OR REPLACE FUNCTION " + Firma, StringComparison.Ordinal));
 
-        private static string Recrear(string cuerpo) => $$"""
+        private static string CrearVersion(string cuerpo) => $$"""
             DO $migracion$
             DECLARE
                 propietario name;
             BEGIN
                 SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT propietario
                   FROM pg_catalog.pg_proc p WHERE p.oid = '{{Firma}}'::regprocedure;
-                DROP FUNCTION {{Firma}};
-                {{UnaSolaVez(cuerpo, "CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ")}}
-                REVOKE ALL ON FUNCTION {{Firma}} FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-                GRANT EXECUTE ON FUNCTION {{Firma}} TO cae_app_runtime;
-                EXECUTE pg_catalog.format('ALTER FUNCTION {{Firma}} OWNER TO %I', propietario);
+                {{UnaSolaVez(cuerpo, "CREATE OR REPLACE FUNCTION " + Firma, "CREATE FUNCTION " + Nueva)}}
+                REVOKE ALL ON FUNCTION {{Nueva}} FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+                GRANT EXECUTE ON FUNCTION {{Nueva}} TO cae_app_runtime;
+                EXECUTE pg_catalog.format('ALTER FUNCTION {{Nueva}} OWNER TO %I', propietario);
             END
             $migracion$;
             """.ReplaceLineEndings("\n");
@@ -46,7 +46,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 )
                 """.ReplaceLineEndings("\n"));
             const string desde = "FROM public.\"EvidenciasInbound\" e";
-            migrationBuilder.Sql(Recrear(UnaSolaVez(sql, desde, """
+            migrationBuilder.Sql(CrearVersion(UnaSolaVez(sql, desde, """
                 , CASE WHEN e."Estado" = 'Aceptada' AND NOT e."SoloConclusionAptitud" AND NOT td."SoloConclusionAptitud"
                          AND td."Sensibilidad" IN ('SinDatosPersonales', 'DatosPersonales')
                     THEN (
@@ -100,7 +100,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 ALTER TABLE public."RevalidacionesRequisitoInbound"
                     DROP CONSTRAINT "CK_Reversion_SinRevisionesTec";
                 """);
-            migrationBuilder.Sql(Recrear(Anterior));
+            migrationBuilder.Sql($"DROP FUNCTION {Nueva};");
         }
     }
 }

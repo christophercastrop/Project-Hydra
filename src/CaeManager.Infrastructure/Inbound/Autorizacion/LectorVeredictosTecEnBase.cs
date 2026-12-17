@@ -7,7 +7,7 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 
 /// <inheritdoc cref="ILectorVeredictosTec" />
 /// <remarks>
-/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_veredictos()</c> y no por EF: las evidencias viven en los
+/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_veredictos_v2()</c> y no por EF: las evidencias viven en los
 /// Tenants TCE y la RLS <c>aislamiento_tenant</c> las oculta, como debe, a la conexión del Tenant TEC. No pasa ningún
 /// parámetro: el Tenant TEC y el usuario los toma la función del contexto firmado. Mismo patrón que
 /// <see cref="LectorDocumentosInboundEnBase"/>. No deja traza (no lee Documentos ni datos personales del Tenant TCE), así que,
@@ -20,13 +20,13 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
 {
     public async Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default)
     {
-        var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos()").ToListAsync(cancellationToken);
+        var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos_v2()").ToListAsync(cancellationToken);
 
         return filas
             .Select(f => new VeredictoTecDto(
                 f.ContratoAccesoId, f.DocumentoOrigenId, f.TipoDocumentoId,
                 PorNombre<EstadoVeredictoTec>(f.Estado)
-                    ?? throw new InvalidOperationException($"app_inbound_tec_veredictos devolvió el estado «{f.Estado}», que no es un veredicto."),
+                    ?? throw new InvalidOperationException($"app_inbound_tec_veredictos_v2 devolvió el estado «{f.Estado}», que no es un veredicto."),
                 // Una causa sin equivalente Inbound se calla en vez de tumbar la lectura entera del Tenant TEC: es menos
                 // información, nunca otra.
                 f.CausaRechazo is null ? null : PorNombre<CausaRechazoEvidenciaInbound>(f.CausaRechazo),

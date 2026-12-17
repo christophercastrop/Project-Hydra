@@ -31,7 +31,7 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
     public async Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
         ExigirFueraDeTransaccion();
-        var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);
+        var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados_v2({contratoAccesoId})").ToListAsync(cancellationToken);
 
         return filas
             .Select(d => new DocumentoInboundDto(

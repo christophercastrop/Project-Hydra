@@ -231,7 +231,7 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaAutorizacion>($"SELECT * FROM app_inbound_autorizacion_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados_v2({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
         // B-26. La función reutiliza una sola apertura X-1 y su traza. El registro no devuelve la muestra.
@@ -317,12 +317,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
             """dbContext.Database.ExecuteSqlAsync($"SELECT public.app_inbound_recuperar_senal({eventoId})", cancellationToken);""")] = 1,
 
-        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos(), vigente desde LecturaVeredictosTecPorAsignacion.
+        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos_v2(), vigente desde LecturaVeredictosTecPorAsignacion.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant
         // TEC del contexto firmado, exige el gate D10 con la participación vigente y, para un Trabajador, la asignación
         // Confirmada (C4), y no devuelve ninguna identidad de Gestor CAE. Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorVeredictosTecEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos()").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos_v2()").ToListAsync(cancellationToken);""")] = 1,
 
         // Proyección de tres identificadores de asignaciones individuales: app_inbound_tce_asignaciones_confirmadas() de la
         // migración AnadeAsignacionConfirmadaParaTce. Las asignaciones son del Tenant TEC y RLS las oculta al Tenant TCE; la

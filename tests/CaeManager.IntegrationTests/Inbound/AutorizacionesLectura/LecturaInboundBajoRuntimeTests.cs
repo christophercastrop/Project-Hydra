@@ -608,6 +608,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             ["app_inbound_autorizacion_del_contrato"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
+            ["app_inbound_documentos_autorizados_v2"] = "p_contrato uuid",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
@@ -619,6 +620,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Lectura inversa X-2 (P0b): los veredictos, con la asignación Confirmada y el Trabajador vivo
             // (LecturaVeredictosTecPorAsignacion); su consumidor es ObtenerRequerimientosTecQuery.
             ["app_inbound_tec_veredictos"] = "",
+            ["app_inbound_tec_veredictos_v2"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -822,12 +824,14 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("app_inbound_autorizacion_del_contrato(uuid)", "SELECT * FROM public.app_inbound_autorizacion_del_contrato(NULL)")]
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
+    [InlineData("app_inbound_documentos_autorizados_v2(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v2(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_idiomas_formulario(uuid)", "SELECT * FROM public.app_inbound_tec_idiomas_formulario(NULL)")]
     [InlineData("app_inbound_tec_formulario(uuid,uuid,text)", "SELECT * FROM public.app_inbound_tec_formulario(NULL,NULL,NULL)")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
+    [InlineData("app_inbound_tec_veredictos_v2()", "SELECT * FROM public.app_inbound_tec_veredictos_v2()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]

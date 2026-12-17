@@ -6,17 +6,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
 public partial class VinculoVersionValidadaInbound : Migration
 {
-    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Definicion(conVinculo: true));
+    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Definicion());
 
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Definicion(conVinculo: false));
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.Sql("DROP FUNCTION public.app_inbound_documentos_autorizados_v2(uuid);");
 
     // Conserva los filtros, el registro y los permisos de AnadeFechaSubidaLecturaInbound.
-    private static string Definicion(bool conVinculo)
+    private static string Definicion()
     {
-        var columna = conVinculo ? ", \"EvidenciaAnteriorId\" uuid" : string.Empty;
         // Seguir solo sustituciones explícitas del mismo sujeto y tipo y de una única Participación vigente.
         // El corte se comprueba antes de elegir la evidencia. Nunca devolver ids históricos del Tenant TEC.
-        var expresion = conVinculo ? """
+        const string expresion = """
             , CASE WHEN NOT td."SoloConclusionAptitud" AND td."Sensibilidad" <> 'CategoriaEspecialSalud' THEN (
                 WITH RECURSIVE cadena AS (
                     SELECT d."Id" AS id, d."CreadoEnUtc" AS alta, ARRAY[d."Id"] AS ruta
@@ -56,7 +56,7 @@ public partial class VinculoVersionValidadaInbound : Migration
                  ORDER BY pg_catalog.cardinality(c.ruta), e."Id"
                  LIMIT 1
             ) END
-            """ : string.Empty;
+            """;
         return $$"""
             DO $migracion$
             DECLARE
@@ -66,11 +66,10 @@ public partial class VinculoVersionValidadaInbound : Migration
                   FROM pg_catalog.pg_proc p
                  WHERE p.oid = 'public.app_inbound_documentos_autorizados(uuid)'::regprocedure;
 
-                DROP FUNCTION public.app_inbound_documentos_autorizados(uuid);
-                CREATE FUNCTION public.app_inbound_documentos_autorizados(p_contrato uuid)
+                CREATE FUNCTION public.app_inbound_documentos_autorizados_v2(p_contrato uuid)
                 RETURNS TABLE("DocumentoId" uuid, "TrabajadorId" uuid, "TrabajadorNombre" text, "TrabajadorApellidos" text,
                               "TrabajadorDni" text, "TipoDocumentoNombre" text, "FechaEmision" date, "FechaVencimiento" date,
-                              "EstadoVigencia" integer, "SoloConclusionAptitud" boolean, "SubidoPorQuienLee" boolean, "SubidoUtc" timestamptz{{columna}})
+                              "EstadoVigencia" integer, "SoloConclusionAptitud" boolean, "SubidoPorQuienLee" boolean, "SubidoUtc" timestamptz, "EvidenciaAnteriorId" uuid)
                 LANGUAGE plpgsql SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
@@ -121,9 +120,9 @@ public partial class VinculoVersionValidadaInbound : Migration
                      ORDER BY d."TrabajadorId" NULLS FIRST, td."Nombre", d."FechaEmision", d."Id";
             END;
             $$;
-                REVOKE ALL ON FUNCTION public.app_inbound_documentos_autorizados(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-                GRANT EXECUTE ON FUNCTION public.app_inbound_documentos_autorizados(uuid) TO cae_app_runtime;
-                EXECUTE pg_catalog.format('ALTER FUNCTION public.app_inbound_documentos_autorizados(uuid) OWNER TO %I', v_propietario);
+                REVOKE ALL ON FUNCTION public.app_inbound_documentos_autorizados_v2(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+                GRANT EXECUTE ON FUNCTION public.app_inbound_documentos_autorizados_v2(uuid) TO cae_app_runtime;
+                EXECUTE pg_catalog.format('ALTER FUNCTION public.app_inbound_documentos_autorizados_v2(uuid) OWNER TO %I', v_propietario);
             END;
             $migracion$;
             """.ReplaceLineEndings("\n");
