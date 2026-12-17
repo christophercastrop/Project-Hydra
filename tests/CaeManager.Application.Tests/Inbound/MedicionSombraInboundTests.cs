@@ -89,6 +89,7 @@ public class MedicionSombraInboundTests
         var (fila, motivo) = CotejoOficialSombraInbound.Comparar(Tce, original, PerfilDocumentoOficial.Rnt,
             senales, Ahora, "v1", caso != "criterio", caso == "sin periodo exigido" ? null : original.FechaEmision);
         fila.Propuesta.Should().Be(PropuestaValidacionInbound.Abstenerse);
+        fila.Motivo.Should().Be(motivo);
         motivo.Should().NotBe(MotivoCotejoSombra.Coincidencia);
     }
 
@@ -283,6 +284,24 @@ public class MedicionSombraInboundTests
         r.PrecisionRechazos.Should().Be(1m / 3);
         r.PrecisionIncompletos.Should().Be(1m / 3);
         (r.RechazosEvaluados + r.IncompletosEvaluados + r.AprobacionesEvaluadas).Should().Be(r.Comparables);
+    }
+
+    [Fact]
+    public void Los_motivos_cuentan_una_vez_por_original_incluso_sin_veredicto_y_sin_elegir_entre_reintentos()
+    {
+        var a = Propuesta(PropuestaValidacionInbound.Abstenerse) with { Motivo = MotivoCotejoSombra.SinLectura };
+        var b = Propuesta(PropuestaValidacionInbound.Abstenerse) with { Motivo = MotivoCotejoSombra.FirmaInsuficiente };
+        var c = Propuesta(PropuestaValidacionInbound.Abstenerse);
+        var d = Propuesta(PropuestaValidacionInbound.Abstenerse) with { Motivo = MotivoCotejoSombra.SinLectura };
+        var r = MedicionSombraInbound.Calcular(Tce,
+            [a, a, b, b with { Motivo = MotivoCotejoSombra.SinLectura }, c, d, d with { Propuesta = PropuestaValidacionInbound.Validar }],
+            [Decision(b)]).Single();
+
+        r.AbstencionesAlCotejar.Should().Be(3);
+        r.AbstencionesPorMotivo.Should().ContainSingle().And.ContainKey(MotivoCotejoSombra.SinLectura);
+        r.AbstencionesSinMotivoUnico.Should().Be(2);
+        r.Abstenciones.Should().Be(1);
+        r.PrecisionAprobaciones.Should().BeNull();
     }
 
     [Fact]

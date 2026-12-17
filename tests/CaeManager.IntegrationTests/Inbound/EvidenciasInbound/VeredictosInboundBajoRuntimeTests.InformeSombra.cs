@@ -77,6 +77,33 @@ public partial class VeredictosInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Informe_sombra_separa_abstenciones_sin_veredicto_por_motivo()
+    {
+        var fila = Observacion(Objeto(), abstenerse: true);
+        await using (var propietario = Contexto(_tce.Id))
+        {
+            propietario.ObservacionesSombraInbound.Add(fila);
+            await propietario.SaveChangesAsync();
+        }
+
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tce.Id);
+        var usuario = new CurrentUserServiceFalso();
+        await using var db = Contexto(_tce.Id, _gestora, usuario);
+        var informe = new InformeSombraInbound(db, new TenantActualAmbiental { TenantId = _tce.Id }, usuario,
+            new TenantsSombraInbound(new HashSet<Guid> { _tce.Id }), TimeProvider.System);
+        var t = fila.PropuestaEnUtc;
+        var corte = DateTime.UtcNow;
+        var comparacion = (await informe.CompararAsync(t.AddSeconds(-1), t, corte, corte, default)).Single();
+        comparacion.Anterior.Should().BeNull();
+        var r = comparacion.Actual!;
+        r.AbstencionesPorMotivo[MotivoCotejoSombra.SinLectura].Should().Be(1);
+        r.AbstencionesAlCotejar.Should().Be(1);
+        r.Abstenciones.Should().Be(0);
+        r.PrecisionAprobaciones.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Informe_sombra_no_pierde_una_propuesta_entre_periodos_contiguos_con_decimas_de_microsegundo()
     {
         var fila = Observacion(Objeto());

@@ -173,7 +173,8 @@ public static class CotejoOficialSombraInbound
         var mes = perfilExigido is PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc
             ? periodoExigido?.ToString("yyyy-MM", CultureInfo.InvariantCulture) ?? "sin-mes" : "na";
         return (new(tenantTceId, original, new($"{metodo}/{perfilExigido}/{mes}/{versionCriterios}"),
-            ahoraUtc, propuesta, OcultaAlGestorCae: true), motivo);
+            ahoraUtc, propuesta, OcultaAlGestorCae: true)
+        { Motivo = motivo }, motivo);
 
         MotivoCotejoSombra Evaluar()
         {

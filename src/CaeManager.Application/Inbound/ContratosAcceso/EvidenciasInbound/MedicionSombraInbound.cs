@@ -31,10 +31,13 @@ public sealed record ObservacionValidacionInbound(
     Guid TenantTceId, VeredictoInbound.Objeto Original, MetodoValidacionInbound Metodo,
     DateTime PropuestaEnUtc, PropuestaValidacionInbound Propuesta, bool OcultaAlGestorCae)
 {
+    public MotivoCotejoSombra? Motivo { get; init; }
+
     public static ObservacionValidacionInbound Desde(ObservacionSombraInbound fila) =>
         new(fila.TenantId, new(fila.ContratoAccesoId, fila.TenantOrigenId, fila.DocumentoOrigenId,
             fila.HuellaOriginalSha256, fila.TipoDocumentoId, fila.FechaEmision, fila.FechaVencimiento),
-            new(fila.VersionReglas, fila.Modelo, fila.VersionPrompt), fila.PropuestaEnUtc, fila.Propuesta, fila.OcultaAlGestorCae);
+            new(fila.VersionReglas, fila.Modelo, fila.VersionPrompt), fila.PropuestaEnUtc, fila.Propuesta, fila.OcultaAlGestorCae)
+        { Motivo = fila.Motivo };
 }
 
 public sealed record ResultadoSombraInbound(
@@ -44,6 +47,11 @@ public sealed record ResultadoSombraInbound(
     int RechazosDeValidados, int IncompletosValidados)
 {
     public int Comparables => Observaciones - SinVeredictoDefinitivo - NoComparables - Abstenciones;
+    /// <summary>Abstenciones al cotejar, incluso sin decisión posterior. No se suman a las categorías del veredicto humano.</summary>
+    public IReadOnlyDictionary<MotivoCotejoSombra, int> AbstencionesPorMotivo { get; init; }
+        = new Dictionary<MotivoCotejoSombra, int>();
+    public int AbstencionesSinMotivoUnico { get; init; }
+    public int AbstencionesAlCotejar => AbstencionesPorMotivo.Values.Sum() + AbstencionesSinMotivoUnico;
     public int AprobacionesEvaluadas => AprobacionesConfirmadas + AprobacionesRechazadas + AprobacionesIncompletas;
     /// <summary>Desde la primera propuesta hasta registrar el veredicto humano comparable. No mide tiempo de trabajo ni SLA.</summary>
     public TimeSpan? MedianaHastaVeredicto { get; init; }
@@ -189,6 +197,8 @@ public static class MedicionSombraInbound
                 var originales = new Dictionary<string, (bool Confirmada, bool Discrepancia)>(StringComparer.OrdinalIgnoreCase);
                 var causas = new Dictionary<CausaRechazoEvidenciaInbound, int>();
                 var demoras = new List<long>();
+                var motivos = new Dictionary<MotivoCotejoSombra, int>();
+                var sinMotivoUnico = 0;
 
                 // Un reintento idéntico no multiplica la muestra. Si hay predicciones contradictorias
                 // para el mismo caso, no se puede escoger retrospectivamente la que acertó.
@@ -200,6 +210,17 @@ public static class MedicionSombraInbound
                     {
                         noComparables++;
                         continue;
+                    }
+
+                    // El diagnóstico de la lectura no depende de la rapidez de la revisión humana.
+                    // Los reintentos con distintos motivos representan un solo caso sin atribución inequívoca.
+                    if (observacion.Propuesta == PropuestaValidacionInbound.Abstenerse)
+                    {
+                        if (observacion.Motivo is { } motivo && Enum.IsDefined(motivo)
+                            && motivo != MotivoCotejoSombra.Coincidencia && intentos.All(o => o.Motivo == motivo))
+                            motivos[motivo] = motivos.GetValueOrDefault(motivo) + 1;
+                        else
+                            sinMotivoUnico++;
                     }
 
                     var decisiones = finales[original].Take(2).ToArray();
@@ -269,6 +290,8 @@ public static class MedicionSombraInbound
                     falsosRechazos, falsosIncompletos)
                 {
                     AprobacionesSinVeredictoDefinitivo = pendientesDeValidar,
+                    AbstencionesPorMotivo = motivos.AsReadOnly(),
+                    AbstencionesSinMotivoUnico = sinMotivoUnico,
                     MedianaHastaVeredicto = n == 0 ? null : TimeSpan.FromTicks((demoras[(n - 1) / 2] + demoras[n / 2]) / 2),
                     Percentil90HastaVeredicto = n == 0 ? null : TimeSpan.FromTicks(demoras[n - 1 - n / 10]),
                     AprobacionesNoComparables = aprobacionesNoComparables,
