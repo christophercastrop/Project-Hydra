@@ -355,12 +355,13 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, false, false, true)]
     public async Task RevalidacionB23_edicion_general_confirma_los_originales_o_revierte_los_dos_guardados(
-        bool equivalente, bool exencion, bool enVentana)
+        bool equivalente, bool exencion, bool enVentana, bool vencidoRenovable)
     {
         var evidencia = enVentana ? Guid.Empty : await RegistrarAsync(_formacion, _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
@@ -400,6 +401,19 @@ public partial class EvidenciasInboundBajoRuntimeTests
             new AlcanceDatosServiceFalso(clienteIds: []), permisos, mediador, TimeProvider.System,
             invalidador, Usuario(), actor, tenant, db, db, lector);
         (await sinCartera.Handle(consulta, default)).Should().BeNull();
+        if (vencidoRenovable)
+        {
+            var antes = await previa.Handle(consulta, default);
+            antes!.OriginalesEnContratos.Should().Be(1);
+            await using var cambio = Contexto(_lector.Id);
+            await cambio.ContratosAcceso.Where(c => c.Id == _contrato.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.FechaFin, _hoy.AddDays(-1)));
+            var renovable = await cambio.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id);
+            renovable.Renovar(_hoy.AddMonths(1), _usuarioLector, DateTime.UtcNow);
+            (await previa.Handle(consulta, default)).Should().BeNull("el original sigue siendo reutilizable tras renovar");
+            (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, antes), default)).EsFallido.Should().BeTrue();
+            return;
+        }
         if (enVentana)
         {
             var anterior = await previa.Handle(consulta, default);

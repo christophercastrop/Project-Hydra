@@ -177,9 +177,12 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
 
     private IQueryable<ContratoAcceso> Afectados(PlantillaRequisitos plantilla, DateOnly hoy)
     {
+        // Vencer no equivale a cerrar. Una ampliación de vigencia puede recuperar las evidencias.
+        // CandidatosAsync impide aplicar la edición si un original reutilizable no se puede cotejar hoy.
         var abiertos = contratos.ContratosAcceso.Where(c => c.Estado != EstadoContratoAcceso.Cancelado
             && c.Estado != EstadoContratoAcceso.Rechazado && (c.FechaCierreReal == null || c.FechaCierreReal >= hoy)
-            && (c.FechaFin == null || c.FechaFin >= hoy));
+            && (c.FechaFin == null || c.FechaFin >= hoy
+                || c.FechaCierreReal == null && (c.Estado == EstadoContratoAcceso.Activo || c.Estado == EstadoContratoAcceso.Suspendido)));
         return plantilla.Tipo switch
         {
             TipoPlantillaRequisitos.DeCentro => abiertos.Where(c => c.CentroId == plantilla.CentroId),
