@@ -35,7 +35,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [Fact]
     public async Task Solicitud_de_permiso_exige_asignacion_confirmada_y_solo_se_retira_una_vez_en_el_Tenant_TCE()
     {
-        var inicio = DateTime.UtcNow.Date.AddDays(1);
+        var inicio = DiaDeNegocio.InicioEnUtc(_hoy.AddDays(2)).AddHours(9);
         var fin = inicio.AddHours(3);
         var zona = new ZonaTrabajoCentro(_vigente.CentroId, "Taller", _usuarioLector, DateTime.UtcNow);
         var catalogo = new ActividadCatalogo("soldadura-permiso", "Soldadura");
