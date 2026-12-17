@@ -11,6 +11,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
@@ -398,15 +399,41 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         }
     }
 
+    [Fact]
+    public async Task Simular_plazos_solo_prioriza_pares_visibles_y_no_duplica_el_listado_entre_Tenants()
+    {
+        Guid[] ids = [_vigente.Id];
+        var cartera = new AlcanceDatosServiceFalso();
+        var normal = await ColaDeLaMuestraAsync(ids, cartera);
+        normal.Should().HaveCount(2).And.OnlyContain(f => f.PreviaPlazo == null);
+        var trabajador = normal.Single(f => f.DocumentoOrigenId == _deTrabajador);
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var inicio = DateTime.UtcNow;
+        contexto.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(new(_vigente.Id, _deTrabajador),
+            trabajador.TrabajadorId, trabajador.TipoDocumentoId, inicio, trabajador.SubidoUtc));
+        await contexto.SaveChangesAsync();
+        var regla = new SimulacionPlazosValidacionInbound(InicioPlazoValidacionInbound.Indexacion,
+            TimeSpan.FromHours(5), TimeSpan.FromHours(1), [new(_vigente.Id, _deTrabajador, trabajador.SubidoUtc),
+                new(_sinAutorizacion.Id, _deEmpresa, normal.Single(f => f.DocumentoOrigenId == _deEmpresa).SubidoUtc)]);
+        var simulada = await ColaDeLaMuestraAsync(ids, cartera, simulacion: regla);
+        simulada.Select(d => d.DocumentoOrigenId).Should().Equal(_deTrabajador, _deEmpresa);
+        simulada[0].PreviaPlazo!.Urgente.Should().BeTrue();
+        simulada[0].PreviaPlazo!.LimiteUtc.Should().BeCloseTo(inicio.AddHours(1), TimeSpan.FromMilliseconds(1));
+        simulada[1].PreviaPlazo!.Urgente.Should().BeFalse();
+        simulada[1].PreviaPlazo!.PlazoAgotado.Should().BeNull();
+        (await AccesosEnElTenantPropietarioAsync()).Where(a => a.ContratoAccesoId == _vigente.Id
+            && a.Tipo == TipoAccesoLecturaInbound.Listado).Should().HaveCount(2);
+    }
+
     private async Task<IReadOnlyList<DocumentoPendienteInboundDto>> ColaDeLaMuestraAsync(Guid[] ids, AlcanceDatosServiceFalso cartera,
-        List<string>? consultas = null)
+        List<string>? consultas = null, SimulacionPlazosValidacionInbound? simulacion = null)
     {
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
         await using var db = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
         var handler = new ObtenerColaValidacionInboundQueryHandler(
             new ContratosDeLaMuestra(db, ids), cartera, usuario, new LectorDocumentosInboundEnBase(db),
-            db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
-        return await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+            db, db, db, db, db, new AutorizacionInboundQuePermite(), db, indice: db);
+        return await handler.Handle(new ObtenerColaValidacionInboundQuery { SimularPlazos = simulacion }, CancellationToken.None);
     }
 
     [Fact]

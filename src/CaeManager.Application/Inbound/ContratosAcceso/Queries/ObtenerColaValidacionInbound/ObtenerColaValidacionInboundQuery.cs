@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
@@ -31,6 +32,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 public record ObtenerColaValidacionInboundQuery : IRequest<IReadOnlyList<DocumentoPendienteInboundDto>>
 {
     internal bool SinAntecedentesNiLotes { get; init; }
+    public SimulacionPlazosValidacionInbound? SimularPlazos { get; init; }
 }
 
 /// <summary>Un Documento original pendiente de veredicto en un contrato de acceso, sin referencia de archivo.</summary>
@@ -65,6 +67,7 @@ public record DocumentoPendienteInboundDto(
     DateTime SubidoUtc)
 {
     public GrupoValidacionInboundDto? GrupoElegible { get; init; }
+    public PreviaPlazoValidacionInbound? PreviaPlazo { get; init; }
     public IReadOnlyList<AntecedenteValidacionInboundDto> Anteriores { get; init; } = [];
 }
 
@@ -85,7 +88,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
     IAutorizacionInbound autorizacionInbound,
     IVeredictosInboundQueryContext veredictosContext,
     IAcreditacionLoteInbound? acreditacion = null,
-    IActorAuditoria? actorAuditoria = null)
+    IActorAuditoria? actorAuditoria = null,
+    IPendientesValidacionInboundQueryContext? indice = null,
+    TimeProvider? reloj = null)
     : IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>
 {
     public async Task<IReadOnlyList<DocumentoPendienteInboundDto>> Handle(
@@ -205,6 +210,11 @@ public class ObtenerColaValidacionInboundQueryHandler(
             && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
             ? acreditacion : null;
         var candidatos = new List<(int Fila, ElementoLoteValidacionInbound Elemento, AcreditacionLoteInbound Datos)>();
+        var planificador = request.SimularPlazos is { } regla
+            ? await PlanificadorValidacionInbound.PrepararAsync(regla, (reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime,
+                indice, contratos.Where(c => c.Participaciones.Count(p => p.VigenteEn(hoy)) == 1)
+                    .Select(c => c.Id).ToArray(), cancellationToken)
+            : null;
         var porContrato = await lector.DocumentosAutorizadosAsync(contratoIds, cancellationToken);
         foreach (var contrato in contratos)
         {
@@ -304,6 +314,6 @@ public class ObtenerColaValidacionInboundQueryHandler(
             }
         }
 
-        return cola;
+        return planificador?.Ordenar(cola) ?? cola;
     }
 }
