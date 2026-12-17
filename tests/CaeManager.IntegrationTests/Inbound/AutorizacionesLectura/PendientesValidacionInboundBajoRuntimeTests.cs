@@ -235,8 +235,9 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
         var leida = await contexto.PendientesValidacionInbound.AsNoTracking().SingleAsync();
         leida.SubidoEnUtc!.Value.Should().BeCloseTo(subida, TimeSpan.FromMicroseconds(1));
-        var sql = contexto.GetService<IMigrator>().GenerateScript(
-            "20261216232508_SubidaOriginalPendienteInbound", "20261216224700_PeriodoLiquidacionSombraInbound");
+        var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.SubidaOriginalPendienteInbound();
+        var comandos = contexto.GetService<IMigrationsSqlGenerator>().Generate(migracion.DownOperations);
+        var sql = string.Join(Environment.NewLine, comandos.Select(c => c.CommandText));
         (await FallaComoPropietarioAsync(sql)).ConstraintName.Should().Be("CK_PendientesValidacionInbound_ReversionSinSubida");
     }
 

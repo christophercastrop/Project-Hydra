@@ -105,8 +105,9 @@ public class PlantillasRequisitosBajoRuntimeTests : IAsyncLifetime
         });
         await contexto.SaveChangesAsync();
 
-        var sql = contexto.GetService<IMigrator>().GenerateScript(
-            "20261216224700_PeriodoLiquidacionSombraInbound", "20261216211525_RegistraPropuestaCiegaInbound");
+        var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.PeriodoLiquidacionSombraInbound();
+        var comandos = contexto.GetService<IMigrationsSqlGenerator>().Generate(migracion.DownOperations);
+        var sql = string.Join(Environment.NewLine, comandos.Select(c => c.CommandText));
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var revertir = new NpgsqlCommand(sql, conexion);

@@ -9,8 +9,11 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.FormulariosCentro;
@@ -61,5 +64,18 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         recuperada.Seleccion.Formacion.Should().Equal(curso.Id);
         (await Lector(estable).Handle(consulta with { Tipo = TipoPermisoTrabajo.EnAltura }, default))!.RevisionId.Should().BeNull();
         (await Lector(new RevocarAlReleer(visibles, 2)).Handle(consulta, default)).Should().BeNull();
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        var sql = new ReglasDocumentalesPermisoCentro().DownOperations.OfType<SqlOperation>().Single().Sql;
+        await using var intento = new NpgsqlCommand(sql, conexion, transaccion);
+        var fallo = await FluentActions.Awaiting(() => intento.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        fallo.Which.MessageText.Should().Be("No se puede descartar el historial documental de permisos.");
+        await transaccion.RollbackAsync();
+        (await plan.ReglasActualesAsync(centro, [actividad.Id], default)).Single().Id.Should().Be(primera);
+        await using var comprobar = new NpgsqlCommand("""
+            SELECT relforcerowsecurity FROM pg_class WHERE oid = 'public."ReglasDocumentalesPermisoCentro"'::regclass
+            """, conexion);
+        (await comprobar.ExecuteScalarAsync()).Should().Be(true);
     }
 }

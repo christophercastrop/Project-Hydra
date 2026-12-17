@@ -23,8 +23,6 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -32,7 +30,9 @@ namespace CaeManager.IntegrationTests.Inbound.FormulariosCentro;
 
 public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetime
 {
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena;
+    public PublicacionFormularioCentroBajoRuntimeTests() : this(BaseDatosPostgresDePruebas.CadenaConexionUnica()) { }
+    internal PublicacionFormularioCentroBajoRuntimeTests(string cadena) => _cadena = cadena;
     private readonly Tenant _tce = new("Tenant del Cliente empresarial");
     private readonly Tenant _otro = new("Tenant de la Empresa contratista");
     private readonly Guid _usuario = Guid.NewGuid();
@@ -243,21 +243,8 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetim
         invalida.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
     }
 
-    [Fact]
-    public async Task Revertir_solo_es_posible_sin_publicaciones_y_la_tabla_se_puede_recrear()
-    {
-        await using var contexto = Contexto(_tce.Id);
-        var migrador = contexto.GetService<IMigrator>();
-        var anterior = (await contexto.Database.GetAppliedMigrationsAsync()).TakeWhile(m =>
-            !m.EndsWith("_PublicacionFormularioCentro", StringComparison.Ordinal)).Last();
-        await migrador.MigrateAsync(anterior);
-        await migrador.MigrateAsync();
-        contexto.Add(Nueva("es"));
-        await contexto.SaveChangesAsync();
-        var error = await Assert.ThrowsAsync<PostgresException>(() => migrador.MigrateAsync(anterior));
-        error.SqlState.Should().Be(PostgresErrorCodes.RaiseException);
-        (await contexto.PublicacionesFormularioCentro.CountAsync()).Should().Be(1);
-    }
+    internal CaeManagerDbContext ContextoDePublicacion() => Contexto(_tce.Id);
+    internal void PrepararPublicacion(CaeManagerDbContext contexto) => contexto.Add(Nueva("es"));
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {

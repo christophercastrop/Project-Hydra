@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Presentes;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Common;
@@ -35,6 +36,12 @@ public partial class LecturaInboundBajoRuntimeTests
     private sealed class LineaPermisos : IRequestHandler<LineaInboundVigenteQuery, bool>
     {
         public Task<bool> Handle(LineaInboundVigenteQuery request, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class ValidacionLimitada(int lecturas) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad != CapacidadInbound.ValidarInbound || lecturas-- > 0);
     }
 
     [Fact]
@@ -87,24 +94,25 @@ public partial class LecturaInboundBajoRuntimeTests
         using var servicios = new ServiceCollection()
             .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaPermisos()).BuildServiceProvider();
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
-        async Task<Result<Guid>> Ejecutar(OperacionPlanificacion operacion, bool visible = true)
+        async Task<Result<Guid>> Ejecutar(OperacionPlanificacion operacion, bool visible = true, IAutorizacionInbound? puerta = null)
         {
             await using var contexto = Contexto(_lector.Id, usuarioActual: usuario, actorAuditoria: new ActorSombra(_usuarioLector));
             var cartera = new AlcanceDatosServiceFalso(clienteIds: [visible ? _vigente.ClienteEmpresarialId : Guid.NewGuid()]);
-            var comando = new PlanificarCentroCommandHandler(new AutorizacionInboundQuePermite(),
+            var comando = new PlanificarCentroCommandHandler(puerta ?? new AutorizacionInboundQuePermite(),
                 new MatricesConcurrenciaCentro(contexto), new PlanificacionCentro(contexto), cartera,
                 new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _lector.Id }, usuario,
                 new Mediator(servicios), new TransaccionDeComando(contexto), TimeProvider.System);
             return await comando.Handle(new(_vigente.CentroId, operacion), default);
         }
         var dia = DiaDeNegocio.De(inicio);
-        async Task<SolicitudesPermisoTrabajoDto?> Consultar(DateOnly fecha, bool visible = true, TimeProvider? reloj = null)
+        async Task<SolicitudesPermisoTrabajoDto?> Consultar(DateOnly fecha, bool visible = true, TimeProvider? reloj = null,
+            IAutorizacionInbound? puerta = null)
         {
             await using var contexto = Contexto(_lector.Id, usuarioActual: usuario);
             var cartera = new AlcanceDatosServiceFalso(clienteIds: [visible ? _vigente.ClienteEmpresarialId : Guid.NewGuid()]);
             var sucesos = new SucesosPreventivosCentro(contexto, new BandejaSalidaEventos(contexto, TimeProvider.System));
             var consulta = new ObtenerSolicitudesPermisoTrabajoQueryHandler(new PlanificacionCentro(contexto), contexto,
-                cartera, new AutorizacionInboundQuePermite(), new Mediator(servicios), new InvalidadorAlcanceInerte(),
+                cartera, puerta ?? new AutorizacionInboundQuePermite(), new Mediator(servicios), new InvalidadorAlcanceInerte(),
                 new TenantActualAmbiental { TenantId = _lector.Id }, usuario, reloj ?? TimeProvider.System,
                 new MatricesConcurrenciaCentro(contexto), sucesos, contexto, contexto, contexto);
             return await consulta.Handle(new(_vigente.CentroId, fecha), default);
@@ -123,6 +131,8 @@ public partial class LecturaInboundBajoRuntimeTests
         abierta.RevisionActual.ResultadoDocumental!.Formacion.Should().Be(EstadoDocumentalPermiso.SinConfigurar);
         var seleccion = new SimulacionDocumentalPermiso(catalogo.Id, pedir.Tipo, [curso.Id], []);
         var configurar = new ConfigurarDocumentosPermiso(null, seleccion);
+        (await Ejecutar(configurar, puerta: new ValidacionLimitada(0))).EsExitoso.Should().BeFalse();
+        (await Ejecutar(configurar, puerta: new ValidacionLimitada(2))).EsExitoso.Should().BeFalse();
         (await Ejecutar(configurar, visible: false)).EsExitoso.Should().BeFalse();
         (await Ejecutar(new ConfigurarDocumentosPermiso(null, seleccion with
         {
@@ -136,6 +146,11 @@ public partial class LecturaInboundBajoRuntimeTests
         actual.RevisionDocumentalId.Should().Be(guardada.Valor);
         actual.ResultadoDocumental!.Formacion.Should().Be(EstadoDocumentalPermiso.VigenteHoy);
         actual.ResultadoDocumental.EntregaEpi.Should().Be(EstadoDocumentalPermiso.SinConfigurar);
+        var limitada = (await Consultar(dia, puerta: new ValidacionLimitada(0)))!.Solicitudes.Single().RevisionActual!;
+        limitada.AsignacionConfirmadaHoy.Should().BeTrue();
+        limitada.RevisionDocumentalId.Should().BeNull();
+        limitada.ResultadoDocumental.Should().BeNull();
+        (await Consultar(dia, puerta: new ValidacionLimitada(1))).Should().BeNull();
         await using (var otroTenant = Contexto(_otroLector.Id, _usuarioOtroLector))
             (await otroTenant.Set<ReglaDocumentalPermisoCentro>().IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
         var limpiar = new ConfigurarDocumentosPermiso(guardada.Valor, seleccion with { Formacion = [] });
