@@ -538,7 +538,20 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var empresa = contrato.EmpresaContratistaId;
         var usuario = Guid.NewGuid();
         await AportarAsync(tec.Id, tipos[0]);
+        await AportarAsync(otroTec.Id, tipos[2]);
+        var trabajadorAjeno = Guid.NewGuid();
+        await repositorio.AgregarAsync(EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, otroTec.Id, Guid.NewGuid(), Guid.NewGuid()), tipos[3].Id,
+            new EvidenciaInbound.Sujeto(trabajadorAjeno, "Sujeto de prueba", "12345678Z"), inicio, inicio.AddDays(15),
+            true, ConclusionAptitud.Apto, null, usuario, reloj.GetUtcNow().UtcDateTime), CancellationToken.None);
         await GuardarYDespacharAsync();
+
+        var iniciales = await db.EstadosCumplimientoInbound.AsNoTracking()
+            .Where(e => e.ParticipacionId == contrato.Participaciones.Single().Id).ToListAsync();
+        iniciales.Single(e => e.TipoDocumentoId == tipos[0].Id).Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        iniciales.Single(e => e.TipoDocumentoId == tipos[2].Id).Causa.Should()
+            .Be(nameof(CausaNoAptitudInbound.SinDocumentoValidado), "el Tenant TEC ajeno tampoco acredita antes del primer corte");
+        iniciales.Should().NotContain(e => e.TrabajadorOrigenId == trabajadorAjeno);
 
         contrato.AnadirParticipacion(otra.Id, inicio);
         contrato.RetirarParticipacion(empresa, inicio, usuario, reloj.GetUtcNow().UtcDateTime);

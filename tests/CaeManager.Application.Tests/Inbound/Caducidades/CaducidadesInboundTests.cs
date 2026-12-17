@@ -647,7 +647,7 @@ public class CaducidadesInboundTests
     }
 
     [Fact]
-    public async Task Dos_participaciones_TEC_materializan_los_mismos_requisitos_que_la_valoracion_del_contrato_completo()
+    public async Task Dos_participaciones_TEC_materializan_solo_sus_evidencias_como_el_informe_por_Participacion()
     {
         var segunda = _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy);
         // Prepara en memoria otro vínculo TEC. La guarda de la base todavía reserva su alta a un incremento posterior.
@@ -662,14 +662,19 @@ public class CaducidadesInboundTests
         await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
             1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
 
-        var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
-            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy,
-            (ids, _) => Task.FromResult(ids), CancellationToken.None))
-            .Single().Requisitos;
-        alVuelo.Should().HaveCount(2).And.OnlyContain(r => r.Valorado.Resultado.Estado == EstadoAptitudInbound.Apto);
-        contexto.Actuales.Should().HaveCount(4);
+        var datos = await ValoracionCumplimientoInbound.CargarCentrosAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), [_contrato.CentroId], Hoy,
+            CancellationToken.None, confirmadasDeProceso: (ids, _) => Task.FromResult(ids));
+        var valoraciones = ValoracionCumplimientoInbound.ValorarPorParticipacion(datos.Single(), Hoy);
+        contexto.Actuales.Should().HaveCount(3);
+        contexto.Actuales.Where(e => e.ParticipacionId != segunda.Id).Should().HaveCount(2)
+            .And.OnlyContain(e => e.Estado == nameof(EstadoAptitudInbound.Apto));
+        var sinSeguro = contexto.Actuales.Single(e => e.ParticipacionId == segunda.Id);
+        sinSeguro.TipoDocumentoId.Should().Be(_seguro.Id);
+        sinSeguro.Causa.Should().Be(nameof(CausaNoAptitudInbound.SinDocumentoValidado));
         foreach (var participacion in _contrato.Participaciones)
         {
+            var alVuelo = valoraciones.Single(v => v.Participacion.Id == participacion.Id).Requisitos;
             contexto.Actuales.Where(e => e.ParticipacionId == participacion.Id)
                 .Select(e => (e.TipoDocumentoId, e.TrabajadorOrigenId, e.Estado, e.Causa, e.Vencimiento))
                 .Should().BeEquivalentTo(alVuelo.Select(r => (r.TipoDocumentoId, r.TrabajadorOrigenId ?? Guid.Empty,
@@ -737,6 +742,7 @@ public class CaducidadesInboundTests
         typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
             .SetValue(retirada, Guid.NewGuid());
         Dar(_seguro, venc: Hoy.AddDays(10));
+        Dar(_seguro, venc: Hoy.AddDays(5), origen: retirada.TenantContratistaId);
         var contexto = new CumplimientoFalso();
         var suscriptor = CrearSuscriptor(contexto);
         var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
@@ -746,6 +752,8 @@ public class CaducidadesInboundTests
         var filaRetirada = contexto.Actuales.Single(e => e.ParticipacionId == retirada.Id);
         var revisionVigente = filaVigente.Revision;
         filaRetirada.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        filaRetirada.Vencimiento.Should().Be(Hoy.AddDays(5));
+        filaVigente.Vencimiento.Should().Be(Hoy.AddDays(10));
 
         _contrato.RetirarParticipacionPorId(retirada.Id, Hoy, _usuario, AhoraUtc);
         await suscriptor.ProcesarAsync(evento with { Id = Guid.NewGuid() }, CancellationToken.None);
@@ -882,10 +890,10 @@ public class CaducidadesInboundTests
 
     private void Dar(
         TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
-        Guid? trabajador = null, ContratoAcceso? contrato = null, DateTime? subida = null, bool confirmada = true)
+        Guid? trabajador = null, ContratoAcceso? contrato = null, DateTime? subida = null, bool confirmada = true, Guid? origen = null)
     {
         _evidencias.Add(EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, origen ?? _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
