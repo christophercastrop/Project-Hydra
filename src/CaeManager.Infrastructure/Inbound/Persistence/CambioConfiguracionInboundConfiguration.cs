@@ -22,7 +22,8 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint(
                 "CK_CambiosConfiguracionInbound_Ajuste",
                 $"\"{ajuste}\" IN ({Lista(CambioConfiguracionInbound.CodigosDeAjuste)})");
-            // Cada ajuste admite solo los valores de su propio enum.
+            static string Plazo(string columna) =>
+                $"(CASE WHEN \"{columna}\" ~ '^[1-9][0-9]{{0,9}}$' THEN \"{columna}\"::bigint <= 2147483647 ELSE \"{columna}\" = 'SinConfigurar' END)";
             var cif = Lista(Enum.GetNames<ModoAltaPorCif>());
             var subcontratacion = Lista(Enum.GetNames<ModoAltaSubcontratacion>());
             var cadena = Lista(Enum.GetNames<ModoCadena>());
@@ -32,6 +33,8 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
                 $"THEN \"{anterior}\" IN ({cif}) AND \"{nuevo}\" IN ({cif}) " +
                 $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoAltaSubcontratacion}' " +
                 $"THEN \"{anterior}\" IN ({subcontratacion}) AND \"{nuevo}\" IN ({subcontratacion}) " +
+                $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoPlazoRegistrosAcceso}' " +
+                $"THEN {Plazo(anterior)} AND {Plazo(nuevo)} " +
                 $"ELSE \"{anterior}\" IN ({cadena}) AND \"{nuevo}\" IN ({cadena}) END");
         });
         builder.HasKey(h => h.Id);

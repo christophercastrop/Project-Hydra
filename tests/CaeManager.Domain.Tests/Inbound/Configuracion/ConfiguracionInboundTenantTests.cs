@@ -25,8 +25,29 @@ public class ConfiguracionInboundTenantTests
     {
         Enum.GetValues<CadenaInbound>().Select(c => (int)c).Should().Equal(Enumerable.Range(1, 10));
         CambioConfiguracionInbound.CodigosDeAjuste.Should().Equal(
-            "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif", "AltaSubcontratacion");
+            "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif", "AltaSubcontratacion",
+            "PlazoRegistrosAccesoDias");
         Enum.GetNames<ModoCadena>().Should().Equal("Apagada", "SoloProponer", "Activa");
+    }
+
+    [Fact]
+    public void El_plazo_de_entradas_y_salidas_es_opcional_y_no_admite_cero_ni_valores_negativos()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        configuracion.PlazoRegistrosAccesoDias.Should().BeNull();
+        configuracion.CambiarPlazoRegistrosAcceso(null, Usuario, Ahora).Should().BeFalse();
+        foreach (var dias in new[] { -1, 0 })
+            FluentActions.Invoking(() => configuracion.CambiarPlazoRegistrosAcceso(dias, Usuario, Ahora))
+                .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => configuracion.CambiarPlazoRegistrosAcceso(90, Guid.Empty, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        configuracion.Historial.Should().BeEmpty();
+        configuracion.CambiarPlazoRegistrosAcceso(90, Usuario, Ahora).Should().BeTrue();
+        configuracion.CambiarPlazoRegistrosAcceso(90, Usuario, Ahora).Should().BeFalse();
+        var cambio = configuracion.Historial.Single();
+        cambio.Ajuste.Should().Be("PlazoRegistrosAccesoDias");
+        cambio.ValorAnterior.Should().Be("SinConfigurar");
+        cambio.ValorNuevo.Should().Be("90");
     }
 
     [Fact]

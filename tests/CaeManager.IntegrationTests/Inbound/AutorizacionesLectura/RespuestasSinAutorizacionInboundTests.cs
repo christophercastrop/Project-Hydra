@@ -426,6 +426,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private static readonly Dictionary<Type, string> Exclusiones = new()
     {
         [typeof(CambiarAltaSubcontratacionCommand)] = "Configura la tramitación de altas de Empresas subcontratadas del Tenant TCE activo.",
+        [typeof(CambiarPlazoRegistrosAccesoCommand)] = "Configura el plazo de los registros de acceso del Tenant TCE activo.",
         [typeof(CambiarInterruptorCadenaInboundCommand)] = "Configura una cadena del Tenant actual por enumeración.",
         [typeof(CrearOActualizarPlantillaCredencialCommand)] = "Plantilla única por Tenant. El Guid es de concurrencia.",
         [typeof(RotarClaveFirmaCredencialesCommand)] = "Rota la clave vigente sin seleccionar una clave por identificador.",

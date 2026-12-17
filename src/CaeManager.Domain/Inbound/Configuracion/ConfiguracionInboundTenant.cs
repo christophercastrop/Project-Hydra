@@ -115,6 +115,9 @@ public class ConfiguracionInboundTenant : EntidadBase
     public ModoAltaPorCif AltaPorCif { get; private set; } = AltaPorCifPorOmision;
     public ModoAltaSubcontratacion AltaSubcontratacion { get; private set; } = AltaSubcontratacionPorOmision;
 
+    /// <summary>Preferencia del Tenant TCE para entradas y salidas. Sin configurar por omisión. No habilita purgas.</summary>
+    public int? PlazoRegistrosAccesoDias { get; private set; }
+
     /// <summary>
     /// Los cambios hechos en esta instancia, solo inserción. No lo carga el repositorio: el historial completo se lee de su
     /// tabla. Lo que vale como versión vigente es <see cref="NumeroVersion"/>.
@@ -213,6 +216,23 @@ public class ConfiguracionInboundTenant : EntidadBase
         AltaSubcontratacion = modo;
         Registrar(cambio);
         return true;
+    }
+
+    public bool CambiarPlazoRegistrosAcceso(int? dias, Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (dias is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(dias));
+        ExigirUsuario(usuarioId);
+        ExigirUtc(ahoraUtc);
+        if (PlazoRegistrosAccesoDias == dias)
+            return false;
+        var cambio = PrepararCambio(CambioConfiguracionInbound.CodigoPlazoRegistrosAcceso,
+            Valor(PlazoRegistrosAccesoDias), Valor(dias), usuarioId, ahoraUtc);
+        PlazoRegistrosAccesoDias = dias;
+        Registrar(cambio);
+        return true;
+
+        static string Valor(int? valor) => valor?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "SinConfigurar";
     }
 
     private static void ExigirUtc(DateTime ahoraUtc)

@@ -8903,11 +8903,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("CambiosConfiguracionInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif', 'AltaSubcontratacion')");
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif', 'AltaSubcontratacion', 'PlazoRegistrosAccesoDias')");
 
                             t.HasCheckConstraint("CK_CambiosConfiguracionInbound_CambiaElValor", "\"ValorAnterior\" <> \"ValorNuevo\"");
 
-                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') WHEN \"Ajuste\" = 'AltaSubcontratacion' THEN \"ValorAnterior\" IN ('RequiereConfirmacion', 'Directa') AND \"ValorNuevo\" IN ('RequiereConfirmacion', 'Directa') ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') WHEN \"Ajuste\" = 'AltaSubcontratacion' THEN \"ValorAnterior\" IN ('RequiereConfirmacion', 'Directa') AND \"ValorNuevo\" IN ('RequiereConfirmacion', 'Directa') WHEN \"Ajuste\" = 'PlazoRegistrosAccesoDias' THEN (CASE WHEN \"ValorAnterior\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorAnterior\"::bigint <= 2147483647 ELSE \"ValorAnterior\" = 'SinConfigurar' END) AND (CASE WHEN \"ValorNuevo\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorNuevo\"::bigint <= 2147483647 ELSE \"ValorNuevo\" = 'SinConfigurar' END) ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
 
                             t.HasCheckConstraint("CK_CambiosConfiguracionInbound_VersionConsecutiva", "\"VersionAnterior\" >= 0 AND \"VersionNueva\" = \"VersionAnterior\" + 1");
                         });
@@ -8996,6 +8996,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<int>("NumeroVersion")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("PlazoRegistrosAccesoDias")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -9016,6 +9019,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_AltaSubcontratacion", "\"AltaSubcontratacion\" IN ('RequiereConfirmacion', 'Directa')");
 
                             t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_ModosCadena", "\"ModoDocumentoCaducado\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoContratoFinalizado\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoNuevaVersionInformacionCentro\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoAltaDeSujeto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoAccidenteOParalizacion\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoPermisoDeTrabajoAbierto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoCambioDeActividadOCentro\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoRequisitoQueBloqueaPagoIncumplido\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoSlaDeValidacionRoto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoCierreDelDia\" IN ('Apagada', 'SoloProponer', 'Activa')");
+
+                            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_PlazoRegistrosAcceso", "\"PlazoRegistrosAccesoDias\" > 0");
 
                             t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_VersionPositiva", "\"NumeroVersion\" >= 1");
                         });

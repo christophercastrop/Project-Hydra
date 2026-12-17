@@ -23,10 +23,11 @@ public class CambioConfiguracionInbound : EntidadConTenant
     /// <summary>Código del ajuste del modo de alta por CIF.</summary>
     public const string CodigoAltaPorCif = "AltaPorCif";
     public const string CodigoAltaSubcontratacion = "AltaSubcontratacion";
+    public const string CodigoPlazoRegistrosAcceso = "PlazoRegistrosAccesoDias";
 
     /// <summary>Códigos de las cadenas y de las modalidades de alta del Tenant TCE.</summary>
     public static IReadOnlyList<string> CodigosDeAjuste { get; } =
-        [.. Enum.GetValues<CadenaInbound>().Select(CodigoDe), CodigoAltaPorCif, CodigoAltaSubcontratacion];
+        [.. Enum.GetValues<CadenaInbound>().Select(CodigoDe), CodigoAltaPorCif, CodigoAltaSubcontratacion, CodigoPlazoRegistrosAcceso];
 
     public Guid ConfiguracionInboundTenantId { get; private set; }
     public int VersionAnterior { get; private set; }

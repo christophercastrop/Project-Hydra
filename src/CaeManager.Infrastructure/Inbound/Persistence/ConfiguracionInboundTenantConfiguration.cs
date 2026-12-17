@@ -22,6 +22,7 @@ public class ConfiguracionInboundTenantConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint(
                 "CK_ConfiguracionesInboundTenant_VersionPositiva",
                 $"\"{nameof(ConfiguracionInboundTenant.NumeroVersion)}\" >= 1");
+            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_PlazoRegistrosAcceso", "\"PlazoRegistrosAccesoDias\" > 0");
             // Los enums se guardan como texto: solo sus nombres.
             t.HasCheckConstraint(
                 "CK_ConfiguracionesInboundTenant_ModosCadena",

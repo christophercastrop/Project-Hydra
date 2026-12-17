@@ -40,6 +40,7 @@ public sealed record ConfiguracionInboundDto(
     IReadOnlyList<CambioConfiguracionInboundDto> Historial)
 {
     public ModoAltaSubcontratacion AltaSubcontratacion { get; init; } = ConfiguracionInboundTenant.AltaSubcontratacionPorOmision;
+    public int? PlazoRegistrosAccesoDias { get; init; }
 }
 
 /// <summary>
@@ -99,6 +100,9 @@ public class ObtenerConfiguracionInboundQueryHandler(
                 new InterruptorCadenaInboundDto(c, CambioConfiguracionInbound.CodigoDe(c), configuracion.ModoDe(c)))],
             configuracion.AltaPorCif,
             historial)
-        { AltaSubcontratacion = configuracion.AltaSubcontratacion };
+        {
+            AltaSubcontratacion = configuracion.AltaSubcontratacion,
+            PlazoRegistrosAccesoDias = configuracion.PlazoRegistrosAccesoDias
+        };
     }
 }

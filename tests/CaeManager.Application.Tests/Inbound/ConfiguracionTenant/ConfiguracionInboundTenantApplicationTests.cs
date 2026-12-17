@@ -40,6 +40,28 @@ public class ConfiguracionInboundTenantApplicationTests
         new(cadena, modo, version);
 
     [Fact]
+    public async Task Plazo_de_registros_de_acceso_sin_valor_implicito_con_historial_y_control_de_version()
+    {
+        var handler = new CambiarPlazoRegistrosAccesoCommandHandler(_repositorio, _usuario, _unidad, _descarte,
+            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario));
+        (await handler.Handle(new(null, 0), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(0, 0), default)).EsFallido.Should().BeTrue();
+        _repositorio.Altas.Should().Be(0);
+        (await handler.Handle(new(90, 0), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(90, 1), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(60, 0), default)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        var guardada = _repositorio.Guardada!;
+        var dto = await QueryHandler(new QueryContextFalso([guardada], [.. guardada.Historial]))
+            .Handle(new ObtenerConfiguracionInboundQuery(), default);
+        dto!.PlazoRegistrosAccesoDias.Should().Be(90);
+        dto.NumeroVersion.Should().Be(1);
+        dto.Historial.Single().ValorAnterior.Should().Be("SinConfigurar");
+        (await handler.Handle(new(null, 1), default)).EsExitoso.Should().BeTrue();
+        _repositorio.Guardada!.PlazoRegistrosAccesoDias.Should().BeNull();
+        _unidad.Guardados.Should().Be(2);
+    }
+
+    [Fact]
     public async Task La_subcontratacion_comparte_version_con_las_cadenas_y_rechaza_una_pantalla_antigua()
     {
         var handler = new CambiarAltaSubcontratacionCommandHandler(_repositorio, _usuario, _unidad, _descarte,

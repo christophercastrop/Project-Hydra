@@ -1116,6 +1116,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // peticiones en Application.Inbound.ConfiguracionTenant, fuera de la carpeta del área clasificada Configuracion del
         // núcleo porque llevan la marca ContratosAcceso (AreaDelEncargoPorTipoTests). Es la misma feature con dos nombres.
         ("ConfiguracionTenant.CambiarAltaSubcontratacionCommandHandler", "IConfiguracionInboundTenantRepository"),
+        ("ConfiguracionTenant.CambiarPlazoRegistrosAccesoCommandHandler", "IConfiguracionInboundTenantRepository"),
         ("ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler", "IConfiguracionInboundTenantRepository"),
         // La preparación de un Centro vigente requiere una instantánea de lectura aun antes del primer contrato.
         ("ConfiguracionCentro.ObtenerPreparacionCentroQueryHandler", "IContratosAccesoQueryContext"),
