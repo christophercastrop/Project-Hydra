@@ -195,6 +195,51 @@ public class MedicionSombraInboundTests
     }
 
     [Fact]
+    public void La_comparacion_distingue_los_PDF_repetidos_los_reintentos_y_los_cambios_de_metodo()
+    {
+        var anterior = Propuesta() with { PropuestaEnUtc = Ahora.AddDays(-31) };
+        var repetida = Propuesta();
+        var nueva = Propuesta();
+        nueva = nueva with { Original = nueva.Original with { HuellaOriginalSha256 = new string('b', 64) } };
+        var pendiente = Propuesta();
+        var otroMetodo = Propuesta() with { Metodo = new("reglas-2") };
+        var decidir = MedicionSombraInbound.Proyectar.Compile();
+        var filas = MedicionSombraInbound.CompararProyecciones(Tce,
+            [anterior, anterior with { PropuestaEnUtc = Ahora.AddSeconds(-1) }, repetida, nueva, pendiente, otroMetodo],
+            [decidir(Decision(anterior)), decidir(Decision(repetida, CausaRechazoEvidenciaInbound.Incompleto)),
+                decidir(Decision(nueva)), decidir(Decision(otroMetodo))],
+            Ahora.AddDays(-32), repetida.PropuestaEnUtc, Ahora, Ahora.AddMinutes(1));
+        filas.Should().HaveCount(2);
+        var serie = filas.Single(f => f.Metodo == anterior.Metodo);
+        serie.Anterior!.Observaciones.Should().Be(1);
+        serie.Actual!.Observaciones.Should().Be(3);
+        serie.Actual.AprobacionesSinVeredictoDefinitivo.Should().Be(1);
+        serie.OriginalesEvaluadosEnAmbosPeriodos.Should().Be(1);
+        serie.OriginalesNuevosConAprobacionEvaluada.Should().Be(1);
+        serie.VariacionPrecisionAprobaciones.Should().Be(-0.5m);
+        serie.VariacionCoberturaRevision.Should().Be(2m / 3 - 1);
+        var sinBase = filas.Single(f => f.Metodo == otroMetodo.Metodo);
+        sinBase.Anterior.Should().BeNull();
+        sinBase.VariacionPrecisionAprobaciones.Should().BeNull();
+        sinBase.VariacionCoberturaRevision.Should().BeNull();
+    }
+
+    [Fact]
+    public void El_tiempo_hasta_el_veredicto_excluye_la_ventana_los_pendientes_y_las_abstenciones()
+    {
+        var propuestas = Enumerable.Range(1, 10).Select(i => Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-i) }).ToArray();
+        var abstencion = Propuesta(PropuestaValidacionInbound.Abstenerse) with { PropuestaEnUtc = Ahora.AddDays(-2) };
+        var fila = MedicionSombraInbound.Calcular(Tce, [.. propuestas, abstencion, Propuesta()],
+            propuestas.Append(abstencion).Select(o => Decision(o))).Single();
+        fila.Comparables.Should().Be(10);
+        fila.MedianaHastaVeredicto.Should().Be(TimeSpan.FromMinutes(5.5));
+        fila.Percentil90HastaVeredicto.Should().Be(TimeSpan.FromMinutes(9));
+        var sinDecision = MedicionSombraInbound.Calcular(Tce, propuestas, []).Single();
+        sinDecision.MedianaHastaVeredicto.Should().BeNull();
+        sinDecision.Percentil90HastaVeredicto.Should().BeNull();
+    }
+
+    [Fact]
     public void Veinte_aciertos_y_ochenta_pendientes_no_representan_cien_revisiones()
     {
         var propuestas = Enumerable.Range(0, 100).Select(_ => Propuesta()).ToArray();

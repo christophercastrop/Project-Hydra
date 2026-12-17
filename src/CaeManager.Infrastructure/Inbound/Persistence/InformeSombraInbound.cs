@@ -10,8 +10,23 @@ public sealed class InformeSombraInbound(
     CaeManagerDbContext db, ITenantActual tenantActual, ICurrentUserService usuario,
     TenantsSombraInbound tenants, TimeProvider reloj) : IInformeSombraInbound
 {
-    public async Task<IReadOnlyList<ResultadoSombraInbound>> MedirAsync(
-        DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct)
+    public Task<IReadOnlyList<ResultadoSombraInbound>> MedirAsync(
+        DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct) =>
+        LeerAsync(desdeUtc, hastaExclusivoUtc, corteUtc, ct, (tenant, filas, decisiones) =>
+            MedicionSombraInbound.CalcularProyecciones(tenant, filas, decisiones, desdeUtc, hastaExclusivoUtc, corteUtc));
+
+    public Task<IReadOnlyList<ComparacionSombraInbound>> CompararAsync(
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct)
+    {
+        MedicionSombraInbound.ExigirPeriodo(desdeUtc, separacionUtc, corteUtc);
+        MedicionSombraInbound.ExigirPeriodo(separacionUtc, hastaExclusivoUtc, corteUtc);
+        return LeerAsync(desdeUtc, hastaExclusivoUtc, corteUtc, ct, (tenant, filas, decisiones) =>
+            MedicionSombraInbound.CompararProyecciones(tenant, filas, decisiones, desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc));
+    }
+
+    private async Task<IReadOnlyList<T>> LeerAsync<T>(DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc,
+        CancellationToken ct, Func<Guid, IReadOnlyList<ObservacionValidacionInbound>,
+            IReadOnlyList<MedicionSombraInbound.Decision>, IReadOnlyList<T>> calcular)
     {
         MedicionSombraInbound.ExigirPeriodo(desdeUtc, hastaExclusivoUtc, corteUtc);
         if (corteUtc > reloj.GetUtcNow().UtcDateTime)
@@ -26,7 +41,7 @@ public sealed class InformeSombraInbound(
         // ambos límites se redondean hacia arriba. El corte inclusivo admite la truncación.
         var inicioSql = TechoMicrosegundo(desdeUtc);
         var finSql = TechoMicrosegundo(hastaExclusivoUtc);
-        return await InstantaneaDeLectura.EjecutarEstrictaAsync<IReadOnlyList<ResultadoSombraInbound>>(db, async dentro =>
+        return await InstantaneaDeLectura.EjecutarEstrictaAsync<IReadOnlyList<T>>(db, async dentro =>
         {
             var observaciones = db.ObservacionesSombraInbound.AsNoTracking()
                 .Where(o => o.TenantId == tenant && o.PropuestaEnUtc <= corteUtc);
@@ -46,8 +61,7 @@ public sealed class InformeSombraInbound(
                         && p.DocumentoOrigenId == v.DocumentoOrigenId && p.TenantOrigenId == v.TenantOrigenId
                         && p.TipoDocumentoId == v.TipoDocumentoId && p.HuellaOriginalSha256 == v.HuellaOriginalSha256))
                 .Select(MedicionSombraInbound.Proyectar).ToListAsync(dentro);
-            return MedicionSombraInbound.CalcularProyecciones(tenant, filas.Select(ObservacionValidacionInbound.Desde),
-                decisiones, desdeUtc, hastaExclusivoUtc, corteUtc);
+            return calcular(tenant, filas.Select(ObservacionValidacionInbound.Desde).ToArray(), decisiones);
         }, ct);
     }
 

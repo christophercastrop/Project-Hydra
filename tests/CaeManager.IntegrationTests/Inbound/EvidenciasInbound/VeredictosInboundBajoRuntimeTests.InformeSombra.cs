@@ -67,6 +67,12 @@ public partial class VeredictosInboundBajoRuntimeTests
         final.OriginalesConDecisionesMixtas.Should().Be(1);
         final.ProporcionOriginalesSinDiscrepancias.Should().Be(0m);
         (await informe.MedirAsync(fin, corte, corte, default)).Should().BeEmpty();
+        var comparacion = (await informe.CompararAsync(inicio, fin, corte, corte, default)).Single();
+        comparacion.Anterior.Should().BeEquivalentTo(final);
+        comparacion.Actual.Should().BeNull();
+        comparacion.VariacionPrecisionAprobaciones.Should().BeNull();
+        (final.MedianaHastaVeredicto > TimeSpan.Zero).Should().BeTrue();
+        (final.Percentil90HastaVeredicto >= final.MedianaHastaVeredicto).Should().BeTrue();
         db.ChangeTracker.Entries().Should().BeEmpty();
     }
 
@@ -92,6 +98,9 @@ public partial class VeredictosInboundBajoRuntimeTests
         (await informe.MedirAsync(t.AddSeconds(-1), t, corte, default)).Should().BeEmpty();
         (await informe.MedirAsync(t, frontera, corte, default)).Should().ContainSingle().Which.Observaciones.Should().Be(1);
         (await informe.MedirAsync(frontera, corte, corte, default)).Should().BeEmpty();
+        var comparacion = (await informe.CompararAsync(t, frontera, corte, corte, default)).Single();
+        comparacion.Anterior!.Observaciones.Should().Be(1);
+        comparacion.Actual.Should().BeNull();
     }
 
     [Fact]
@@ -104,6 +113,8 @@ public partial class VeredictosInboundBajoRuntimeTests
         var lista = new TenantsSombraInbound(new HashSet<Guid> { _tce.Id });
         var informe = new InformeSombraInbound(db, tenant, usuario, lista, TimeProvider.System);
         var leer = () => informe.MedirAsync(corte.AddDays(-1), corte, corte, default);
+        var comparar = () => informe.CompararAsync(corte.AddDays(-2), corte.AddDays(-1), corte, corte, default);
+        await comparar.Should().ThrowAsync<InvalidOperationException>();
         await leer.Should().ThrowAsync<InvalidOperationException>();
         using var sistema = AmbitoActorAuditoria.EstablecerSistema();
         await leer.Should().ThrowAsync<InvalidOperationException>();
@@ -119,5 +130,6 @@ public partial class VeredictosInboundBajoRuntimeTests
         var futuro = () => informe.MedirAsync(corte.AddDays(-1), corte, corte.AddDays(1), default);
         await futuro.Should().ThrowAsync<ArgumentOutOfRangeException>();
         (await leer()).Should().BeEmpty();
+        (await comparar()).Should().BeEmpty();
     }
 }

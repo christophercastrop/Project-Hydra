@@ -8,6 +8,19 @@ public interface IInformeSombraInbound
 {
     Task<IReadOnlyList<ResultadoSombraInbound>> MedirAsync(
         DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct);
+
+    Task<IReadOnlyList<ComparacionSombraInbound>> CompararAsync(
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, CancellationToken ct);
+}
+
+/// <summary>Periodos contiguos de propuesta al mismo corte. La variación es una diferencia de proporciones.</summary>
+public sealed record ComparacionSombraInbound(Guid TipoDocumentoId, MetodoValidacionInbound Metodo, bool OcultaAlGestorCae,
+    ResultadoSombraInbound? Anterior, ResultadoSombraInbound? Actual, int OriginalesEvaluadosEnAmbosPeriodos)
+{
+    public decimal? VariacionPrecisionAprobaciones => Actual?.PrecisionAprobaciones - Anterior?.PrecisionAprobaciones;
+    public decimal? VariacionCoberturaRevision => Actual?.CoberturaRevisionAprobaciones - Anterior?.CoberturaRevisionAprobaciones;
+    public int OriginalesNuevosConAprobacionEvaluada =>
+        (Actual?.OriginalesDistintosConAprobacionEvaluada ?? 0) - OriginalesEvaluadosEnAmbosPeriodos;
 }
 
 /// <summary>
@@ -32,6 +45,10 @@ public sealed record ResultadoSombraInbound(
 {
     public int Comparables => Observaciones - SinVeredictoDefinitivo - NoComparables - Abstenciones;
     public int AprobacionesEvaluadas => AprobacionesConfirmadas + AprobacionesRechazadas + AprobacionesIncompletas;
+    /// <summary>Desde la primera propuesta hasta registrar el veredicto humano comparable. No mide tiempo de trabajo ni SLA.</summary>
+    public TimeSpan? MedianaHastaVeredicto { get; init; }
+    /// <summary>Percentil 90 por rango más próximo superior, sin la ventana posterior de Deshacer.</summary>
+    public TimeSpan? Percentil90HastaVeredicto { get; init; }
     /// <summary>Propuestas de validar coherentes y aún sin veredicto materializado al corte.</summary>
     public int AprobacionesSinVeredictoDefinitivo { get; init; }
     /// <summary>Las propuestas contradictorias o inválidas no tienen un sentido único y quedan en NoComparables.</summary>
@@ -109,9 +126,37 @@ public static class MedicionSombraInbound
             throw new ArgumentException("Indica un periodo UTC válido y un corte al finalizar el periodo o posterior.");
     }
 
+    public static IReadOnlyList<ComparacionSombraInbound> CompararProyecciones(
+        Guid tenantTceId, IReadOnlyList<ObservacionValidacionInbound> observaciones, IReadOnlyList<Decision> veredictos,
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc)
+    {
+        ExigirPeriodo(desdeUtc, separacionUtc, corteUtc);
+        ExigirPeriodo(separacionUtc, hastaExclusivoUtc, corteUtc);
+        var anteriores = new Dictionary<Serie, HashSet<string>>();
+        var comunes = new Dictionary<Serie, int>();
+        var antes = Medir(tenantTceId, observaciones, veredictos, desdeUtc, separacionUtc, corteUtc,
+            (s, huellas) => anteriores.Add(s, huellas.ToHashSet(StringComparer.OrdinalIgnoreCase))).ToDictionary(Serie.De);
+        var ahora = Medir(tenantTceId, observaciones, veredictos, separacionUtc, hastaExclusivoUtc, corteUtc,
+            (s, huellas) =>
+            {
+                if (anteriores.TryGetValue(s, out var previas))
+                    comunes.Add(s, huellas.Count(previas.Contains));
+            }).ToDictionary(Serie.De);
+        return antes.Keys.Union(ahora.Keys).OrderBy(s => s.Tipo).ThenBy(s => s.Metodo.VersionReglas, StringComparer.Ordinal)
+            .ThenBy(s => s.Metodo.Modelo, StringComparer.Ordinal).ThenBy(s => s.Metodo.VersionPrompt, StringComparer.Ordinal)
+            .ThenBy(s => s.Oculta)
+            .Select(s => new ComparacionSombraInbound(s.Tipo, s.Metodo, s.Oculta, antes.GetValueOrDefault(s),
+                ahora.GetValueOrDefault(s), comunes.GetValueOrDefault(s))).ToArray();
+    }
+
+    private readonly record struct Serie(Guid Tipo, MetodoValidacionInbound Metodo, bool Oculta)
+    {
+        public static Serie De(ResultadoSombraInbound r) => new(r.TipoDocumentoId, r.Metodo, r.OcultaAlGestorCae);
+    }
+
     private static IReadOnlyList<ResultadoSombraInbound> Medir(
         Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<Decision> veredictos,
-        DateTime? desde, DateTime? hasta, DateTime? corte)
+        DateTime? desde, DateTime? hasta, DateTime? corte, Action<Serie, IEnumerable<string>>? contarOriginales = null)
     {
         if (tenantTceId == Guid.Empty)
             throw new ArgumentException("Falta el Tenant TCE.", nameof(tenantTceId));
@@ -143,6 +188,7 @@ public static class MedicionSombraInbound
                 int rechazosConfirmados = 0, rechazosIncompletos = 0, incompletosConfirmados = 0, incompletosRechazados = 0;
                 var originales = new Dictionary<string, (bool Confirmada, bool Discrepancia)>(StringComparer.OrdinalIgnoreCase);
                 var causas = new Dictionary<CausaRechazoEvidenciaInbound, int>();
+                var demoras = new List<long>();
 
                 // Un reintento idéntico no multiplica la muestra. Si hay predicciones contradictorias
                 // para el mismo caso, no se puede escoger retrospectivamente la que acertó.
@@ -182,6 +228,7 @@ public static class MedicionSombraInbound
                         continue;
                     }
 
+                    demoras.Add((decision.RegistradoEnUtc - observacion.PropuestaEnUtc).Ticks);
                     var real = decision.Tipo switch
                     {
                         TipoVeredictoInbound.Validado => PropuestaValidacionInbound.Validar,
@@ -215,11 +262,15 @@ public static class MedicionSombraInbound
                     }
                 }
 
-                return new ResultadoSombraInbound(grupo.Key.TipoDocumentoId, grupo.Key.Metodo, grupo.Key.OcultaAlGestorCae,
+                demoras.Sort();
+                var n = demoras.Count;
+                var resultado = new ResultadoSombraInbound(grupo.Key.TipoDocumentoId, grupo.Key.Metodo, grupo.Key.OcultaAlGestorCae,
                     total, sinFinal, noComparables, abstenciones, aciertos, confirmadas, rechazadas, incompletas,
                     falsosRechazos, falsosIncompletos)
                 {
                     AprobacionesSinVeredictoDefinitivo = pendientesDeValidar,
+                    MedianaHastaVeredicto = n == 0 ? null : TimeSpan.FromTicks((demoras[(n - 1) / 2] + demoras[n / 2]) / 2),
+                    Percentil90HastaVeredicto = n == 0 ? null : TimeSpan.FromTicks(demoras[n - 1 - n / 10]),
                     AprobacionesNoComparables = aprobacionesNoComparables,
                     RechazosConfirmados = rechazosConfirmados,
                     RechazosMarcadosIncompletos = rechazosIncompletos,
@@ -230,6 +281,8 @@ public static class MedicionSombraInbound
                     OriginalesConDecisionesMixtas = originales.Values.Count(o => o.Confirmada && o.Discrepancia),
                     CausasDeAprobacionesNoConfirmadas = causas.AsReadOnly()
                 };
+                contarOriginales?.Invoke(Serie.De(resultado), originales.Keys);
+                return resultado;
             }).ToArray();
     }
 
