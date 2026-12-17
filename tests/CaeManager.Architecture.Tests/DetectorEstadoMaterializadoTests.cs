@@ -109,6 +109,7 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaCorrectoraCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaConcurrenciaCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.ReglaDocumentalPermisoCentro",
         "CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro",
         // Copia sin firma del Tenant TEC. Nunca acredita el cumplimiento de un requisito.
         // Una propuesta local no da de alta Participaciones ni cambia requisitos o aptitud.

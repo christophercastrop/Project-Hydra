@@ -1,11 +1,16 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
@@ -40,9 +45,22 @@ public partial class LecturaInboundBajoRuntimeTests
         var zona = new ZonaTrabajoCentro(_vigente.CentroId, "Taller", _usuarioLector, DateTime.UtcNow);
         var catalogo = new ActividadCatalogo("soldadura-permiso", "Soldadura");
         var actividad = ActividadContrato.Anadir(_vigente.Id, catalogo, _usuarioLector);
+        var tipoCurso = new TipoDocumento("Formación para el permiso", null, false, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipoCurso.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        var plantilla = PlantillaRequisitos.ParaActividad(catalogo);
+        var curso = plantilla.AnadirRequisito(tipoCurso, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
         await using (var semilla = Contexto(_lector.Id))
         {
-            semilla.AddRange(catalogo, actividad);
+            semilla.AddRange(catalogo, actividad, tipoCurso);
+            await semilla.SaveChangesAsync();
+            semilla.Add(plantilla);
+            semilla.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                new(_vigente.Id, _contratista.Id, Guid.NewGuid(), Guid.NewGuid()), tipoCurso.Id,
+                new(_ana, "Ana", "12345678Z"), _hoy.AddMonths(-1), _hoy.AddMonths(1), false, null,
+                new($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('a', 64)), _usuarioLector, DateTime.UtcNow));
             await semilla.SaveChangesAsync();
         }
         var trabajo = new TrabajoProgramadoCentro(_vigente, _vigente.Participaciones.Single(), actividad,
@@ -102,6 +120,31 @@ public partial class LecturaInboundBajoRuntimeTests
         abierta.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.PendienteDeRevision);
         abierta.RevisionActual!.AsignacionConfirmadaHoy.Should().BeTrue();
         abierta.RevisionActual.RevisionMatrizId.Should().BeNull();
+        abierta.RevisionActual.ResultadoDocumental!.Formacion.Should().Be(EstadoDocumentalPermiso.SinConfigurar);
+        var seleccion = new SimulacionDocumentalPermiso(catalogo.Id, pedir.Tipo, [curso.Id], []);
+        var configurar = new ConfigurarDocumentosPermiso(null, seleccion);
+        (await Ejecutar(configurar, visible: false)).EsExitoso.Should().BeFalse();
+        (await Ejecutar(new ConfigurarDocumentosPermiso(null, seleccion with
+        {
+            Formacion = [],
+            EntregaEpi = [curso.Id]
+        }))).EsExitoso.Should().BeFalse();
+        var guardada = await Ejecutar(configurar);
+        guardada.EsExitoso.Should().BeTrue();
+        (await Ejecutar(configurar)).EsExitoso.Should().BeFalse();
+        var actual = (await Consultar(dia))!.Solicitudes.Single().RevisionActual!;
+        actual.RevisionDocumentalId.Should().Be(guardada.Valor);
+        actual.ResultadoDocumental!.Formacion.Should().Be(EstadoDocumentalPermiso.VigenteHoy);
+        actual.ResultadoDocumental.EntregaEpi.Should().Be(EstadoDocumentalPermiso.SinConfigurar);
+        await using (var otroTenant = Contexto(_otroLector.Id, _usuarioOtroLector))
+            (await otroTenant.Set<ReglaDocumentalPermisoCentro>().IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+        var limpiar = new ConfigurarDocumentosPermiso(guardada.Valor, seleccion with { Formacion = [] });
+        var limpieza = await Ejecutar(limpiar);
+        limpieza.EsExitoso.Should().BeTrue();
+        (await Ejecutar(limpiar)).EsExitoso.Should().BeFalse();
+        var sinRegla = (await Consultar(dia))!.Solicitudes.Single().RevisionActual!;
+        sinRegla.RevisionDocumentalId.Should().Be(limpieza.Valor);
+        sinRegla.ResultadoDocumental!.Formacion.Should().Be(EstadoDocumentalPermiso.SinConfigurar);
         var caducada = (await Consultar(dia, reloj: new RelojPermisos(fin)))!.Solicitudes.Single();
         caducada.Estado.Should().Be(EstadoSolicitudPermisoTrabajo.Caducada);
         caducada.RevisionActual.Should().BeNull();

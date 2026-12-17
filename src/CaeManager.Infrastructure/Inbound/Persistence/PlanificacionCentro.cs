@@ -9,6 +9,16 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacionCentro, ILectorPlanificacionCentro
 {
+    public void Agregar(ReglaDocumentalPermisoCentro regla) => db.Add(regla);
+
+    public Task<List<ReglaDocumentalPermisoCentro>> ReglasActualesAsync(Guid centro, Guid[] actividades, CancellationToken ct)
+    {
+        var reglas = db.Set<ReglaDocumentalPermisoCentro>().AsNoTracking()
+            .Where(r => r.CentroId == centro && actividades.Contains(r.ActividadId));
+        return reglas.Where(r => !reglas.Any(n => n.TenantId == r.TenantId && n.ActividadId == r.ActividadId
+            && n.Tipo == r.Tipo && n.Revision > r.Revision)).ToListAsync(ct);
+    }
+
     public Task<List<SolicitudConTrabajo>> SolicitudesAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct) =>
         (from s in db.Set<SolicitudPermisoTrabajoCentro>().AsNoTracking()
          join t in db.Set<TrabajoProgramadoCentro>().AsNoTracking()
@@ -77,11 +87,12 @@ public sealed class PlanificacionCentro(CaeManagerDbContext db) : IPlanificacion
         }
         catch (DbUpdateConcurrencyException) { return false; }
         catch (DbUpdateException e) when (e.InnerException is PostgresException
-        { SqlState: "23505", ConstraintName: "UX_SolicitudPermisoTrabajo_Activa" }
+        { SqlState: "23505", ConstraintName: "UX_SolicitudPermisoTrabajo_Activa" or "UX_ReglaDocumentalPermisoCentro_Revision" }
             or PostgresException
         {
             SqlState: "23514",
-            ConstraintName: "CK_SolicitudPermisoTrabajo_Vigencia" or "CK_SolicitudPermisoTrabajo_Retirada"
+            ConstraintName: "CK_ReglaDocumentalPermisoCentro_Vigencia" or "CK_ReglaDocumentalPermisoCentro_Datos"
+                    or "CK_SolicitudPermisoTrabajo_Vigencia" or "CK_SolicitudPermisoTrabajo_Retirada"
                     or "CK_SolicitudPermisoTrabajo_Asignacion" or "CK_SolicitudPermisoTrabajo_Datos"
         })
         {

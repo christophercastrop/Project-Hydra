@@ -22,6 +22,7 @@ public sealed record ObtenerPreviaPermisoTrabajoQuery(Guid CentroId, Guid Trabaj
 {
     public Guid? TrabajadorId { get; init; }
     public SimulacionDocumentalPermiso? Simulacion { get; init; }
+    public TipoPermisoTrabajo? TipoConfigurado { get; init; }
 }
 
 /// <summary>Foto de hoy en Madrid. No anticipa la aptitud de otro día ni certifica formación o EPI.</summary>
@@ -33,6 +34,8 @@ public sealed record PreviaPermisoTrabajoDto(TrabajoPrevistoDto Trabajo, DateTim
 {
     public AptitudPreviaPermisoDto? Aptitud { get; init; }
     public ResultadoSimulacionPermiso? ResultadoDocumental { get; init; }
+    public Guid? RevisionDocumentalId { get; init; }
+    public SimulacionDocumentalPermiso? ConfiguracionDocumental { get; init; }
 }
 
 public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacionCentro plan,
@@ -47,6 +50,8 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
         if (!await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
             || !await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
             || request.Simulacion is { } seleccion && (!seleccion.Valida || request.TrabajadorId is null
+                || !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct))
+            || request.TipoConfigurado is { } tipo && (request.Simulacion is not null || !Enum.IsDefined(tipo)
                 || !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct))
             || request.CentroId == Guid.Empty || contratos.HayTransaccionAbierta
             || tenant.TenantId is not { } propietario || propietario == Guid.Empty
@@ -87,18 +92,35 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
             var cruces = Incompatibles(objetivo, request.DesdeUtc, request.HastaUtc, franjas, guardada?.Pares().ToHashSet(), dentro);
             AptitudPreviaPermisoDto? aptitud = null;
             ResultadoSimulacionPermiso? documentos = null;
+            var mapa = request.Simulacion;
+            Guid? revision = null;
+            if (request.TipoConfigurado is { } solicitado)
+            {
+                var regla = (await plan.ReglasActualesAsync(centro, [objetivo.ActividadId], dentro))
+                    .SingleOrDefault(r => r.Tipo == solicitado);
+                if (regla is not null && (regla.TenantId != propietario || regla.CentroId != centro
+                    || regla.ActividadId != objetivo.ActividadId))
+                    return null;
+                revision = regla?.Id;
+                mapa = regla is null ? new(objetivo.ActividadId, solicitado, [], []) : SimulacionDocumentalPermiso.Desde(regla);
+            }
             if (request.TrabajadorId is { } trabajador)
             {
                 var evaluacion = await new EvaluadorAptitudInbound(contratos, evidencias, plantillas, tipos, alcance)
-                    .EvaluarAsync(centro, trabajador, dentro, dia: dia, permiso: request.Simulacion is { } simulacion
-                        ? new(objetivo.ContratoAccesoId, objetivo.ParticipacionId, trabajador, simulacion) : null);
-                documentos = evaluacion.SimulacionPermiso;
+                    .EvaluarAsync(centro, trabajador, dentro, dia: dia, permisos: mapa is null ? null
+                        : [new(objetivo.ContratoAccesoId, objetivo.ParticipacionId, trabajador, mapa)]);
+                documentos = evaluacion.DocumentosPermisos.Values.SingleOrDefault();
                 aptitud = new(dia, evaluacion.AcreditaParaPermiso(centro, trabajador, objetivo.ContratoAccesoId,
                     objetivo.ParticipacionId, objetivo.EmpresaContratistaId, dia));
             }
             return new PreviaPermisoTrabajoDto(objetivo, request.DesdeUtc, request.HastaUtc,
                 guardada?.Id, paralizada, revisar, cruces)
-            { Aptitud = aptitud, ResultadoDocumental = documentos };
+            {
+                Aptitud = aptitud,
+                ResultadoDocumental = documentos,
+                RevisionDocumentalId = revision,
+                ConfiguracionDocumental = request.TipoConfigurado.HasValue ? mapa : null
+            };
         }, ct);
 
         invalidador.Invalidar();
@@ -108,7 +130,8 @@ public sealed class ObtenerPreviaPermisoTrabajoQueryHandler(ILectorPlanificacion
             || !ObtenerInicioInboundQueryHandler.MismaCartera(cartera, await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcance, ct))
             || !await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
             || !await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
-            || request.Simulacion is not null && !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
+            || (request.Simulacion is not null || request.TipoConfigurado.HasValue)
+                && !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
             || !await mediador.Send(new LineaInboundVigenteQuery(), ct) || DiaDeNegocio.De(reloj.GetUtcNow()) != dia
             || request.HastaUtc <= reloj.GetUtcNow().UtcDateTime)
             return null;

@@ -28,7 +28,11 @@ public sealed record SolicitudPermisoTrabajoDto(Guid Id, Guid TrabajoId, Guid Ve
 /// <summary>Comprobaciones parciales en el momento de la consulta. No habilitan el trabajo ni la entrada.</summary>
 public sealed record RevisionPermisoTrabajoDto(bool AsignacionConfirmadaHoy, AptitudPreviaPermisoDto Aptitud,
     bool RevisarVigencia, bool ZonaParalizada, bool HayTrabajosPorRevisar, Guid? RevisionMatrizId,
-    IReadOnlyList<Guid> TrabajosIncompatibles);
+    IReadOnlyList<Guid> TrabajosIncompatibles)
+{
+    public Guid? RevisionDocumentalId { get; init; }
+    public ResultadoSimulacionPermiso? ResultadoDocumental { get; init; }
+}
 
 public sealed class ObtenerSolicitudesPermisoTrabajoQueryHandler(ILectorPlanificacionCentro plan,
     IContratosAccesoQueryContext contratos, IAlcanceDatosService alcance, IAutorizacionInbound autorizacion,
@@ -49,6 +53,7 @@ public sealed class ObtenerSolicitudesPermisoTrabajoQueryHandler(ILectorPlanific
             return null;
 
         var centro = request.CentroId;
+        var conDocumentos = await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct);
         var dia = DiaDeNegocio.De(reloj.GetUtcNow());
         HashSet<Guid>? cartera = null;
         Guid? clienteEmpresarial = null;
@@ -97,8 +102,30 @@ public sealed class ObtenerSolicitudesPermisoTrabajoQueryHandler(ILectorPlanific
                         confirmadas.Add((lote.Key, a.ContratoAccesoId, a.TrabajadorId));
                 }
                 var sujetos = pendientes.Select(s => s.TrabajadorOrigenId).Distinct().Take(2).ToArray();
+                var cotejos = new Dictionary<Guid, CotejoPermiso>();
+                var versiones = new Dictionary<Guid, Guid>();
+                if (conDocumentos)
+                {
+                    var actividades = pendientes.Select(s => porTrabajo.GetValueOrDefault(s.TrabajoId)?.ActividadId)
+                        .OfType<Guid>().Distinct().ToArray();
+                    var reglas = await plan.ReglasActualesAsync(centro, actividades, dentro);
+                    if (reglas.Any(r => r.TenantId != propietario || r.CentroId != centro))
+                        return null;
+                    var porClave = reglas.ToDictionary(r => (r.ActividadId, r.Tipo));
+                    foreach (var s in pendientes)
+                    {
+                        if (!porTrabajo.TryGetValue(s.TrabajoId, out var trabajo)
+                            || !confirmadas.Contains((s.TenantOrigenId, s.ContratoAccesoId, s.TrabajadorOrigenId)))
+                            continue;
+                        var regla = porClave.GetValueOrDefault((trabajo.ActividadId, s.Tipo));
+                        if (regla is not null)
+                            versiones[s.Id] = regla.Id;
+                        cotejos[s.Id] = new(s.ContratoAccesoId, s.ParticipacionId, s.TrabajadorOrigenId,
+                            regla is null ? new(trabajo.ActividadId, s.Tipo, [], []) : SimulacionDocumentalPermiso.Desde(regla));
+                    }
+                }
                 var evaluacion = await new EvaluadorAptitudInbound(contratos, evidencias, plantillas, tipos, alcance)
-                    .EvaluarAsync(centro, sujetos.Length == 1 ? sujetos[0] : null, dentro, dia: dia);
+                    .EvaluarAsync(centro, sujetos.Length == 1 ? sujetos[0] : null, dentro, dia: dia, permisos: cotejos.Values);
                 foreach (var s in pendientes)
                 {
                     dentro.ThrowIfCancellationRequested();
@@ -112,7 +139,12 @@ public sealed class ObtenerSolicitudesPermisoTrabajoQueryHandler(ILectorPlanific
                         && o.HastaUtc > s.DesdeUtc && o.DesdeUtc < s.HastaUtc);
                     var cruces = ObtenerPreviaPermisoTrabajoQueryHandler.Incompatibles(t, s.DesdeUtc, s.HastaUtc, franjas, pares, dentro);
                     revisiones.Add(s.Id, new(confirmada, new(dia, apta), t.RequiereRevision, paralizadas.Contains(s.ZonaId),
-                        revisar, matriz?.Id, cruces));
+                        revisar, matriz?.Id, cruces)
+                    {
+                        RevisionDocumentalId = versiones.TryGetValue(s.Id, out var revision) ? revision : null,
+                        ResultadoDocumental = cotejos.TryGetValue(s.Id, out var cotejo)
+                            ? evaluacion.DocumentosPermisos.GetValueOrDefault(cotejo) : null
+                    });
                 }
             }
 
@@ -132,6 +164,7 @@ public sealed class ObtenerSolicitudesPermisoTrabajoQueryHandler(ILectorPlanific
             || !ObtenerInicioInboundQueryHandler.MismaCartera(cartera, await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcance, ct))
             || !await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
             || !await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
+            || conDocumentos && !await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
             || !await mediador.Send(new LineaInboundVigenteQuery(), ct) || DiaDeNegocio.De(reloj.GetUtcNow()) != dia
             || resultado.Solicitudes.Any(s => s.Estado is EstadoSolicitudPermisoTrabajo.PendienteDeRevision
                 or EstadoSolicitudPermisoTrabajo.TrabajoModificado && s.HastaUtc <= reloj.GetUtcNow().UtcDateTime))

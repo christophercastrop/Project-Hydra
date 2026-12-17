@@ -54,7 +54,8 @@ internal sealed record EvaluacionAptitudCentro(
     IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), Guid> EmpresasContratistas)
 {
     internal IReadOnlySet<(Guid Trabajador, Guid Empresa)>? BloqueosEnPrevision { get; init; }
-    internal ResultadoSimulacionPermiso? SimulacionPermiso { get; init; }
+    internal IReadOnlyDictionary<CotejoPermiso, ResultadoSimulacionPermiso> DocumentosPermisos { get; init; }
+        = new Dictionary<CotejoPermiso, ResultadoSimulacionPermiso>();
     internal IReadOnlySet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> Reemisiones { get; init; }
         = new HashSet<(Guid, Guid, Guid)>();
 
@@ -134,10 +135,10 @@ internal sealed class EvaluadorAptitudInbound(
     public async Task<EvaluacionAptitudCentro> EvaluarAsync(
         Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
         AlcanceEvaluacionAptitud alcance = AlcanceEvaluacionAptitud.CarteraDelActor, DateOnly? dia = null,
-        CotejoPermiso? permiso = null)
+        IReadOnlyCollection<CotejoPermiso>? permisos = null)
     {
         var hoy = dia ?? DiaDeNegocio.Hoy();
-        var evaluar = await PrepararAsync(centroId, trabajadorId, cancellationToken, alcance, hoy, prevision: false, permiso);
+        var evaluar = await PrepararAsync(centroId, trabajadorId, cancellationToken, alcance, hoy, prevision: false, permisos);
         return evaluar(hoy);
     }
 
@@ -148,7 +149,7 @@ internal sealed class EvaluadorAptitudInbound(
 
     private async Task<Func<DateOnly, EvaluacionAptitudCentro>> PrepararAsync(
         Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        AlcanceEvaluacionAptitud alcance, DateOnly hoy, bool prevision, CotejoPermiso? permiso = null)
+        AlcanceEvaluacionAptitud alcance, DateOnly hoy, bool prevision, IReadOnlyCollection<CotejoPermiso>? permisos = null)
     {
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return _ => EvaluacionAptitudCentro.Vacia;
@@ -209,16 +210,17 @@ internal sealed class EvaluadorAptitudInbound(
 
         var porContrato = evidencias.ToLookup(e => e.ContratoAccesoId);
         return dia => EvaluarDia(contratos, dia, exigenciasEn(dia), porContrato, noAptosDelCentro, reemisiones,
-            prevision && dia != hoy ? hoy : null, cancellationToken, permiso);
+            prevision && dia != hoy ? hoy : null, cancellationToken, permisos);
     }
 
     internal static EvaluacionAptitudCentro EvaluarDia(
         IReadOnlyList<ContratoAcceso> actuales, DateOnly hoy, ExigenciasDelCentro exigencias,
         ILookup<Guid, EvidenciaInbound> evidencias, ILookup<Guid, EvidenciaInbound> noAptosDelCentro,
         HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, DateOnly? inicioPrevision, CancellationToken ct,
-        CotejoPermiso? permiso = null)
+        IReadOnlyCollection<CotejoPermiso>? permisos = null)
     {
-        ResultadoSimulacionPermiso? simulacion = null;
+        var cotejos = permisos?.Distinct().ToLookup(p => (p.ContratoId, p.ParticipacionId, p.TrabajadorId));
+        var resultados = new Dictionary<CotejoPermiso, ResultadoSimulacionPermiso>();
         var proyectando = inicioPrevision.HasValue;
         var contratos = proyectando ? actuales.Where(c => c.VigenteEn(hoy)).ToList() : actuales;
         List<RequisitoValorado> Valorar(IReadOnlyList<RequisitoExigido> pedidos, List<EvidenciaInbound> documentos,
@@ -279,10 +281,10 @@ internal sealed class EvaluadorAptitudInbound(
                         continue;
                     }
                     identidades[(porTrabajador.Key, contrato.Id)] = identidad;
-                    if (!proyectando && permiso is not null && permiso.ContratoId == contrato.Id
-                        && permiso.ParticipacionId == participacion.Id && permiso.TrabajadorId == porTrabajador.Key
-                        && permiso.Seleccion.Valida && !reemisiones.Contains((identidad.TenantOrigenId, porTrabajador.Key, contrato.Id)))
-                        simulacion = permiso.Evaluar(exigencias, participacion, propias, hoy);
+                    if (!proyectando && cotejos is not null && !reemisiones.Contains((identidad.TenantOrigenId, porTrabajador.Key, contrato.Id)))
+                        foreach (var permiso in cotejos[(contrato.Id, participacion.Id, porTrabajador.Key)])
+                            if (permiso.Seleccion.Valida)
+                                resultados[permiso] = permiso.Evaluar(exigencias, participacion, propias, hoy);
                     empresasCitadas[(porTrabajador.Key, contrato.Id)] = participacion.EmpresaContratistaId;
                     var fila = Resumir(porTrabajador.Key, identidad, contrato, participacion.EmpresaContratistaId, evaluadas, hoy);
                     if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
@@ -342,7 +344,7 @@ internal sealed class EvaluadorAptitudInbound(
         return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades, empresasCitadas)
         {
             BloqueosEnPrevision = bloqueos,
-            SimulacionPermiso = simulacion,
+            DocumentosPermisos = resultados,
             Reemisiones = reemisiones,
         };
     }

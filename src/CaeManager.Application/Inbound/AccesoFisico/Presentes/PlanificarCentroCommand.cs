@@ -14,6 +14,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 public sealed record PlanificarCentroCommand(Guid CentroId, OperacionPlanificacion Operacion) : ICommand<Guid>, IComandoInbound;
 
 public abstract record OperacionPlanificacion;
+public sealed record ConfigurarDocumentosPermiso(Guid? RevisionEsperadaId,
+    ContratosAcceso.AptosHoy.SimulacionDocumentalPermiso Seleccion) : OperacionPlanificacion;
 public sealed record SolicitarPermisoTrabajo(Guid TrabajoId, Guid VersionTrabajo, Guid TrabajadorOrigenId,
     TipoPermisoTrabajo Tipo, DateTime DesdeUtc, DateTime HastaUtc) : OperacionPlanificacion;
 public sealed record RetirarSolicitudPermisoTrabajo(Guid SolicitudId) : OperacionPlanificacion;
@@ -28,8 +30,14 @@ public sealed record CancelarTrabajo(Guid TrabajoId, Guid Version) : OperacionPl
 public sealed record AcordarMedida(Guid MatrizId, Guid PrimerTrabajoId, Guid PrimeraVersion, Guid SegundoTrabajoId,
     Guid SegundaVersion, string Medida) : OperacionPlanificacion;
 
-public interface IPlanificacionCentro
+public interface ILectorReglasDocumentalesPermiso
 {
+    Task<List<ReglaDocumentalPermisoCentro>> ReglasActualesAsync(Guid centro, Guid[] actividades, CancellationToken ct);
+}
+
+public interface IPlanificacionCentro : ILectorReglasDocumentalesPermiso
+{
+    void Agregar(ReglaDocumentalPermisoCentro regla);
     Task<ZonaTrabajoCentro?> ZonaAsync(Guid centro, Guid id, CancellationToken ct);
     Task<TrabajoProgramadoCentro?> TrabajoAsync(Guid centro, Guid id, CancellationToken ct);
     Task<SolicitudPermisoTrabajoCentro?> SolicitudAsync(Guid centro, Guid id, CancellationToken ct);
@@ -79,6 +87,21 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
                 var ahora = reloj.GetUtcNow().UtcDateTime;
                 switch (request.Operacion)
                 {
+                    case ConfigurarDocumentosPermiso configurar:
+                        {
+                            if (configurar.Seleccion is not { Valida: true } seleccion)
+                                return Result.Fallo(NoValida);
+                            var previa = (await plan.ReglasActualesAsync(centro, [seleccion.ActividadId], ct))
+                                .SingleOrDefault(r => r.Tipo == seleccion.Tipo);
+                            if (previa?.Id != configurar.RevisionEsperadaId
+                                || previa is not null && (previa.TenantId != propietario || previa.CentroId != centro))
+                                return Result.Fallo(Cambio);
+                            var regla = ReglaDocumentalPermisoCentro.Configurar(centro, seleccion.ActividadId, seleccion.Tipo,
+                                previa, seleccion.Formacion, seleccion.EntregaEpi, actor, ahora);
+                            plan.Agregar(regla);
+                            id = regla.Id;
+                            break;
+                        }
                     case CrearZona crear:
                         var nueva = new ZonaTrabajoCentro(centro, crear.Nombre, actor, ahora);
                         plan.Agregar(nueva);
@@ -193,7 +216,9 @@ public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autoriza
         async Task<bool> PermitidoAsync(Guid clienteEmpresarial, CancellationToken ct) =>
             tenant.TenantId == propietario && await usuario.ObtenerUsuarioActualIdAsync() == actor
             && await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
-            && (request.Operacion is not (SolicitarPermisoTrabajo or RetirarSolicitudPermisoTrabajo)
+            && (request.Operacion is not ConfigurarDocumentosPermiso
+                || await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct))
+            && (request.Operacion is not (SolicitarPermisoTrabajo or RetirarSolicitudPermisoTrabajo or ConfigurarDocumentosPermiso)
                 || await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct))
             && await ContratoAccesoAutorizacion.GestionableAsync(clienteEmpresarial, alcance, ct)
             && await alcance.CentroVisibleAsync(centro, ct)

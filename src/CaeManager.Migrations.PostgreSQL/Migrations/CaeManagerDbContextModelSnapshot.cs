@@ -10232,6 +10232,58 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ReglaDocumentalPermisoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActividadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ConfiguradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfiguradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("EntregaEpi")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.PrimitiveCollection<Guid[]>("Formacion")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "ActividadId", "Tipo", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ReglaDocumentalPermisoCentro_Revision");
+
+                    b.ToTable("ReglasDocumentalesPermisoCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ReglaDocumentalPermisoCentro_Datos", "((\"Revision\" = 1 AND \"AnteriorId\" IS NULL AND cardinality(\"Formacion\") + cardinality(\"EntregaEpi\") > 0)\n    OR (\"Revision\" > 1 AND \"AnteriorId\" IS NOT NULL AND \"AnteriorId\" <> \"Id\"))\nAND \"Tipo\" IN ('EnCaliente', 'EnAltura', 'EspacioConfinado', 'Electrico')\nAND cardinality(\"Formacion\") <= 100 AND cardinality(\"EntregaEpi\") <= 100\nAND coalesce(array_ndims(\"Formacion\"), 1) = 1 AND coalesce(array_lower(\"Formacion\", 1), 1) = 1\nAND coalesce(array_ndims(\"EntregaEpi\"), 1) = 1 AND coalesce(array_lower(\"EntregaEpi\", 1), 1) = 1\nAND array_position(\"Formacion\", NULL) IS NULL AND array_position(\"EntregaEpi\", NULL) IS NULL\nAND NOT (\"Formacion\" && \"EntregaEpi\")");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17694,6 +17746,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "SucesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ReglaDocumentalPermisoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();

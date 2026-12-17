@@ -34,7 +34,7 @@ public partial class EvaluadorAptitudInboundTests
             _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso());
         async Task<ResultadoSimulacionPermiso?> Simular(SimulacionDocumentalPermiso propuesta, Guid? vinculo = null) =>
             (await evaluador.EvaluarAsync(_centro, pilar, default, dia: dia,
-                permiso: new(_contrato.Id, vinculo ?? participacion, pilar, propuesta))).SimulacionPermiso;
+                permisos: [new(_contrato.Id, vinculo ?? participacion, pilar, propuesta)])).DocumentosPermisos.Values.SingleOrDefault();
 
         Dar(pilar, "Pilar", curso, dia.AddMonths(-1));
         Dar(pilar, "Pilar", entrega, dia.AddYears(-1).AddDays(-2));

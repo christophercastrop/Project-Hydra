@@ -33,7 +33,7 @@ public sealed record PlanificacionCentroDto(IReadOnlyList<ZonaPlanificadaDto> Zo
 
 public sealed record SolicitudConTrabajo(SolicitudPermisoTrabajoCentro Solicitud, TrabajoProgramadoCentro Trabajo);
 
-public interface ILectorPlanificacionCentro
+public interface ILectorPlanificacionCentro : ILectorReglasDocumentalesPermiso
 {
     Task<List<SolicitudConTrabajo>> SolicitudesAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct);
     Task<bool> CubreFranjaAsync(Guid centro, Guid trabajo, Guid version, DateTime desde, DateTime hasta, CancellationToken ct);

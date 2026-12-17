@@ -36,6 +36,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.Presentes.PlanificarCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerConcurrenciaCentroQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerPlanificacionCentroQueryHandler"] = CapacidadInbound.GestionarInbound,
+        ["AccesoFisico.Presentes.ObtenerReglaDocumentalPermisoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerPreviaPermisoTrabajoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Presentes.ObtenerListaEvacuacionDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Presentes.ObtenerListaEvacuacionEnPorteriaQueryHandler"] = CapacidadInbound.ControlarAcceso,

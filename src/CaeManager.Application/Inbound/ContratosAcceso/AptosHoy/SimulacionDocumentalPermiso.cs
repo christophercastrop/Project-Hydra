@@ -11,8 +11,12 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 public sealed record SimulacionDocumentalPermiso(Guid ActividadId, TipoPermisoTrabajo Tipo,
     ImmutableArray<Guid> Formacion, ImmutableArray<Guid> EntregaEpi)
 {
+    internal static SimulacionDocumentalPermiso Desde(ReglaDocumentalPermisoCentro regla) =>
+        new(regla.ActividadId, regla.Tipo, [.. regla.Formacion], [.. regla.EntregaEpi]);
+
     internal bool Valida => ActividadId != Guid.Empty && Enum.IsDefined(Tipo)
-        && !Formacion.IsDefault && !EntregaEpi.IsDefault && Formacion.Length <= 100 && EntregaEpi.Length <= 100
+        && !Formacion.IsDefault && !EntregaEpi.IsDefault && Formacion.Length <= ReglaDocumentalPermisoCentro.MaximoPorGrupo
+        && EntregaEpi.Length <= ReglaDocumentalPermisoCentro.MaximoPorGrupo
         && !Formacion.Contains(Guid.Empty) && !EntregaEpi.Contains(Guid.Empty)
         && Formacion.Concat(EntregaEpi).Distinct().Count() == Formacion.Length + EntregaEpi.Length;
 }
