@@ -28,7 +28,20 @@ public class RevalidacionRequisitoInboundTests
         _evidencia = Registrar(_tipo, origen);
         _solicitud = Solicitar(_tipo, _evidencia);
         _lectura = new(_solicitud.Id, _solicitud.RevisionId, _evidencia.Version, new(contrato.Id, origen, _evidencia.DocumentoOrigenId,
-            _evidencia.HuellaSha256, _tipo.Id, Emision, null), _autor, false);
+            _evidencia.HuellaSha256, _tipo.Id, Emision, null), _autor, false, new string('b', 64));
+    }
+
+    [Fact]
+    public void La_decision_esta_vinculada_al_nivel_efectivo_incluso_si_la_revision_general_se_mantiene()
+    {
+        FluentActions.Invoking(() => _solicitud.Decidir(_lectura with { HuellaNivelSha256 = "" }, _autor, Ahora,
+            TipoVeredictoInbound.Validado)).Should().Throw<InvalidOperationException>();
+        var decision = _solicitud.Decidir(_lectura, _autor, Ahora, TipoVeredictoInbound.Validado);
+        FluentActions.Invoking(() => _solicitud.Materializar(decision.Id,
+            _lectura with { HuellaNivelSha256 = new string('c', 64) }, _autor, Ahora.AddMinutes(1)))
+            .Should().Throw<InvalidOperationException>();
+        decision.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        ((IPropiedadesSensiblesAuditoria)decision).PropiedadesSensiblesAuditoria.Should().Contain("HuellaNivelSha256");
     }
 
     private EvidenciaInbound Registrar(TipoDocumento tipo, Guid origen) => EvidenciaInbound.Registrar(

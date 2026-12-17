@@ -10647,6 +10647,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("HuellaNivelSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("MotivoRechazo")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -10682,6 +10687,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("DecisionesRevalidacionInbound", null, t =>
                         {
+                            t.HasCheckConstraint("CK_DecisionRevalidacion_Nivel", "\"HuellaNivelSha256\" ~ '^[0-9a-f]{64}$'");
+
                             t.HasCheckConstraint("CK_DecisionRevalidacion_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL)\nOR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN\n    ('Ilegible','DocumentoEquivocado','DatosErroneos','CaducadoAlPresentar','FaltaFirmaOSello','FormatoNoAdmitido','Otro','Incompleto')\n    AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
 
                             t.HasCheckConstraint("CK_DecisionRevalidacion_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds' AND (\n    (\"Estado\" = 'EnVentana' AND \"CerradaEnUtc\" IS NULL AND \"CerradaPorUsuarioId\" IS NULL)\n    OR (\"CerradaEnUtc\" IS NOT NULL AND \"CerradaPorUsuarioId\" IS NOT NULL AND (\n        (\"Estado\" = 'Deshecho' AND \"CerradaPorUsuarioId\" = \"RegistradoPorUsuarioId\"\n            AND \"CerradaEnUtc\" BETWEEN \"RegistradoEnUtc\" AND \"EfectivoDesdeUtc\")\n        OR (\"Estado\" IN ('Materializado', 'Descartado') AND \"CerradaEnUtc\" > \"EfectivoDesdeUtc\"))))");

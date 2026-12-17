@@ -45,6 +45,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // contrato legible según LecturaInboundAutoridad.LegiblesAsync (la regla de PuedeLeerAsync en la consulta), igual
         // que ObtenerDocumentosInboundQueryHandler.
         typeof(ObtenerColaValidacionInboundQueryHandler),
+        typeof(ObtenerDecisionesRevalidacionQueryHandler),
         // Demo Inbound P6: el archivo pedido desde la cola de validación. Pide ValidarInbound y LeerInbound y luego abre con
         // la misma apertura que ObtenerArchivoInboundQueryHandler, que decide la cartera con LecturaInboundAutoridad.
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),

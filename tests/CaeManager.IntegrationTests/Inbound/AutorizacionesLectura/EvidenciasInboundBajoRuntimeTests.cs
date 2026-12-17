@@ -84,6 +84,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _contratista = new("Tenant de la Empresa contratista");
     private readonly Tenant _otro = new("Tenant de otro Cliente empresarial");
     private readonly Guid _usuarioLector = Guid.NewGuid();
+    private readonly Guid _relevoLector = Guid.NewGuid();
     private readonly Guid _usuarioContratista = Guid.NewGuid();
     private readonly Guid _usuarioOtro = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
@@ -109,6 +110,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contexto.Tenants.AddRange(_lector, _contratista, _otro);
             var roles = await contexto.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
             Cuenta(contexto, _usuarioLector, _lector.Id, roles[Roles.GestorCae]);
+            Cuenta(contexto, _relevoLector, _lector.Id, roles[Roles.GestorCae]);
             Cuenta(contexto, _usuarioContratista, _contratista.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _usuarioOtro, _otro.Id, roles[Roles.Administrador]);
 
@@ -1985,6 +1987,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private AlcanceDatosServiceFalso Alcance() => new(clienteIds: [_cliente]);
 
     private CurrentUserServiceFalso Usuario() => new(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
+    private CurrentUserServiceFalso Relevo() => new(_relevoLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
 
     // Ruta absoluta: el entorno de host no se usa.
     private DiskFileStorageService Almacen(Guid tenantId) =>

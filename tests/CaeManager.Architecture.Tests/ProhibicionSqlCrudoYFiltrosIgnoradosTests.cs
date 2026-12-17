@@ -110,6 +110,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // B-23. Solo consulta privilegios del rol actual antes de abrir un original para decidir. Sin datos de Tenant.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "if (!await db.Database.SqlQuery<bool>($\"\"\"")] = 1,
+        // Excluye los ajustes concurrentes durante el cotejo del nivel efectivo. Se conserva RLS.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var bloqueados = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // Emitir una cartera y su fila heredada bloquea con FOR SHARE las DelegacionesTenant del par antes de decidir por
         // el amparo de origen (ronda 2 de Codex en la PR #2253): EF no expresa el bloqueo. Solo por el par y el propósito;
         // la tabla no lleva filtro global de EF y RLS sigue aplicando.

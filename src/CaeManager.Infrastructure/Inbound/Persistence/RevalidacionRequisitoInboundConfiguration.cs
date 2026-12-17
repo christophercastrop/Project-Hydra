@@ -45,6 +45,7 @@ public sealed class DecisionRevalidacionInboundConfiguration : IEntityTypeConfig
     {
         builder.ToTable("DecisionesRevalidacionInbound", t =>
         {
+            t.HasCheckConstraint("CK_DecisionRevalidacion_Nivel", "\"HuellaNivelSha256\" ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("CK_DecisionRevalidacion_Rechazo", """
                 ("Tipo" = 'Validado' AND "CausaRechazo" IS NULL AND "MotivoRechazo" IS NULL)
                 OR ("Tipo" = 'Rechazado' AND "CausaRechazo" IS NOT NULL AND "CausaRechazo" IN
@@ -67,6 +68,7 @@ public sealed class DecisionRevalidacionInboundConfiguration : IEntityTypeConfig
         builder.Property(d => d.EfectivoDesdeUtc).ValueGeneratedOnAdd().Metadata
             .SetBeforeSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
         builder.Property(d => d.Tipo).HasConversion<string>().HasMaxLength(20);
+        builder.Property(d => d.HuellaNivelSha256).HasMaxLength(EvidenciaInbound.LongitudHuellaSha256).IsRequired();
         builder.Property(d => d.Estado).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
         builder.Property(d => d.CausaRechazo).HasConversion<string>().HasMaxLength(40);
         builder.Property(d => d.MotivoRechazo).HasMaxLength(VeredictoInbound.LongitudMaximaMotivoRechazo);

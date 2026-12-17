@@ -65,11 +65,12 @@ public sealed class RevalidacionRequisitoInbound : EntidadConTenant, IPropiedade
 
     // El llamador comprueba cartera, consentimiento, vigencia y revisión efectiva bajo bloqueo.
     public sealed record Lectura(Guid RevalidacionId, Guid RevisionId, Guid VersionEvidencia, VeredictoInbound.Objeto Original,
-        Guid UsuarioLectorId, bool SubidoPorQuienLee);
+        Guid UsuarioLectorId, bool SubidoPorQuienLee, string HuellaNivelSha256);
 
     private void ComprobarLectura(Lectura lectura, Guid usuarioId, TipoVeredictoInbound tipo)
     {
-        if (lectura.RevalidacionId != Id || lectura.RevisionId != RevisionId || lectura.VersionEvidencia != VersionEvidencia
+        if (!EvidenciaInbound.EsHuellaSha256(lectura.HuellaNivelSha256)
+            || lectura.RevalidacionId != Id || lectura.RevisionId != RevisionId || lectura.VersionEvidencia != VersionEvidencia
             || lectura.Original != new VeredictoInbound.Objeto(ContratoAccesoId, TenantOrigenId, DocumentoOrigenId,
                 HuellaSha256, TipoDocumentoId, FechaEmision, FechaVencimiento))
             throw new InvalidOperationException("Ha cambiado la revisión o el original que se debe revalidar.");
@@ -93,7 +94,7 @@ public sealed class RevalidacionRequisitoInbound : EntidadConTenant, IPropiedade
         var manual = causa is { } rechazo
             ? VeredictoInbound.Rechazar(lectura.Original, ViaVeredictoInbound.Manual, rechazo, motivo ?? "", usuarioId, ahoraUtc)
             : VeredictoInbound.Validar(lectura.Original, ViaVeredictoInbound.Manual, usuarioId, ahoraUtc);
-        var decision = new DecisionRevalidacionInbound(Id, manual);
+        var decision = new DecisionRevalidacionInbound(Id, manual, lectura.HuellaNivelSha256);
         _decisiones.Add(decision);
         return decision;
     }
@@ -102,13 +103,18 @@ public sealed class RevalidacionRequisitoInbound : EntidadConTenant, IPropiedade
     {
         var decision = _decisiones.Single(d => d.Id == decisionId);
         ComprobarLectura(lectura, usuarioId, decision.Tipo);
+        if (lectura.HuellaNivelSha256 != decision.HuellaNivelSha256)
+            throw new InvalidOperationException("El nivel efectivo ha cambiado desde la decisión.");
         decision.Cerrar(usuarioId, ahoraUtc, materializar: true);
     }
 }
 
 public sealed class DecisionRevalidacionInbound : EntidadConTenant, IPropiedadesSensiblesAuditoria
 {
-    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria => [nameof(MotivoRechazo)];
+    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(MotivoRechazo), nameof(HuellaNivelSha256)];
+
+    public string HuellaNivelSha256 { get; private set; } = null!;
 
     public Guid RevalidacionId { get; private set; }
     public TipoVeredictoInbound Tipo { get; private set; }
@@ -123,8 +129,9 @@ public sealed class DecisionRevalidacionInbound : EntidadConTenant, IPropiedades
 
     private DecisionRevalidacionInbound() { }
 
-    internal DecisionRevalidacionInbound(Guid revalidacionId, VeredictoInbound manual)
+    internal DecisionRevalidacionInbound(Guid revalidacionId, VeredictoInbound manual, string huellaNivelSha256)
     {
+        HuellaNivelSha256 = huellaNivelSha256;
         RevalidacionId = revalidacionId;
         Tipo = manual.Tipo;
         CausaRechazo = manual.CausaRechazo;

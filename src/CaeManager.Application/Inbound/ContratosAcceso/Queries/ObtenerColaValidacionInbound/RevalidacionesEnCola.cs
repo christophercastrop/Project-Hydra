@@ -12,7 +12,31 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 
 public sealed record RevalidacionPendienteInboundDto(Guid RevalidacionId, Guid RequisitoId, Guid RevisionId,
     Guid VersionEvidencia, DateTime SolicitadaEnUtc, string? Criterio, IReadOnlyList<VigenciaNivel> Vigencias,
-    int ToleranciaDias, bool BloqueaAcceso, bool BloqueaPago);
+    int ToleranciaDias, bool BloqueaAcceso, bool BloqueaPago)
+{
+    // Formato v1 independiente del idioma, de la serialización de transporte y del orden de las vigencias.
+    internal string HuellaNivel()
+    {
+        using var buffer = new MemoryStream();
+        using (var escritor = new BinaryWriter(buffer, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            escritor.Write("nivel-revalidacion-1");
+            escritor.Write(RequisitoId.ToByteArray());
+            escritor.Write(RevisionId.ToByteArray());
+            escritor.Write(Criterio is not null);
+            escritor.Write(Criterio ?? "");
+            escritor.Write(ToleranciaDias);
+            escritor.Write(BloqueaAcceso);
+            escritor.Write(BloqueaPago);
+            foreach (var vigencia in Vigencias.OrderBy(v => v.Modo).ThenBy(v => v.Meses))
+            {
+                escritor.Write((int)vigencia.Modo);
+                escritor.Write(vigencia.Meses ?? -1);
+            }
+        }
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(buffer.ToArray()));
+    }
+}
 
 internal static class RevalidacionesEnCola
 {
@@ -26,7 +50,7 @@ internal static class RevalidacionesEnCola
         IContratosAccesoQueryContext contratos, IPlantillasRequisitosQueryContext plantillas,
         ITiposDocumentoQueryContext tipos, IEvidenciasInboundQueryContext evidencias,
         CatalogoValidacionInbound catalogo, IEnumerable<(Guid Contrato, Guid Tec, Guid? Sujeto, Guid Tipo)> conclusiones,
-        DateOnly hoy, CancellationToken ct, Guid? decisionEnVentana = null)
+        DateOnly hoy, CancellationToken ct, Guid[]? decisionesEnVentana = null)
     {
         Dictionary<(Guid, Guid), List<RevalidacionPendienteInboundDto>> resultado = [];
         var ids = versiones.Keys.Where(id => originales.TryGetValue(id, out var lista) && lista.Count > 0).ToArray();
@@ -43,9 +67,9 @@ internal static class RevalidacionesEnCola
         var definiciones = await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratos, plantillas, tipos, null,
             actuales.Values.ToList(), hoy, false, ct, soloDefinicion: true);
         var exigencias = definiciones(hoy);
-        var solicitudes = decisionEnVentana is { } decision
+        var solicitudes = decisionesEnVentana is { } decisiones
             ? plantillas.RevalidacionesRequisito.Where(s => s.Decisiones.Any(d =>
-                d.Id == decision && d.Estado == EstadoVeredictoInbound.EnVentana))
+                decisiones.Contains(d.Id) && d.Estado == EstadoVeredictoInbound.EnVentana))
             : Pendientes(plantillas);
         var filas = await (from s in solicitudes
                            join e in evidencias.EvidenciasInbound on s.EvidenciaId equals e.Id
