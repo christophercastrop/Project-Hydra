@@ -871,6 +871,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.ICompositorFormularioCentroPdf,
             CaeManager.Infrastructure.Inbound.FormulariosCentro.CompositorFormularioCentroPdf>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorFormulariosCentroTec, LectorFormulariosCentroTecEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ReferenciasCorreccionTec>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IEvidenciaInboundRepository, EvidenciaInboundRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IVeredictoInboundRepository, VeredictoInboundRepository>();

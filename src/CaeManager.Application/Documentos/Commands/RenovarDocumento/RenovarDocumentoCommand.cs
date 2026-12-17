@@ -53,6 +53,9 @@ public record RenovarDocumentoCommand(
 
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
+
+    /// <summary>Condición del llamante que debe seguir vigente tras bloquear el original.</summary>
+    internal Func<CancellationToken, Task<Error?>>? ComprobarSustitucion { get; init; }
 }
 
 public class RenovarDocumentoCommandValidator : AbstractValidator<RenovarDocumentoCommand>
@@ -146,7 +149,11 @@ public class RenovarDocumentoCommandHandler(
     {
         Documento? nuevo = null;
         if (anterior.Ambito != AmbitoAplicacion.Empresa)
+        {
+            if (await ComprobarAsync(cancellationToken) is { } error)
+                return Result.Fallo<Guid>(error);
             nuevo = await SustituirPorUnoNuevoAsync(anterior, tipoDocumento, request, vigencia, cancellationToken);
+        }
         else
         {
             var guardado = await serializacionAltas.EjecutarAsync(async ct =>
@@ -168,11 +175,24 @@ public class RenovarDocumentoCommandHandler(
                 if (ConcurrenciaOptimista.Verificar(vigente, request.Version, "este documento") is { } conflicto)
                     return Result.Fallo(conflicto);
 
+                if (await ComprobarAsync(ct) is { } error)
+                    return Result.Fallo(error);
                 nuevo = await SustituirPorUnoNuevoAsync(vigente, tipoDocumento, request, vigencia, ct);
                 return Result.Exito();
             }, cancellationToken);
             if (guardado.EsFallido)
                 return Result.Fallo<Guid>(guardado.Error);
+        }
+
+        async Task<Error?> ComprobarAsync(CancellationToken ct)
+        {
+            if (request.ComprobarSustitucion is null)
+                return null;
+            var actual = await repositorio.BloquearYObtenerIncluidoEliminadoSinRastrearAsync(anterior.Id, anterior.TenantId, ct);
+            if (actual is null || actual.EstaEliminado || !DocumentoOperativo.Es(actual))
+                return DocumentoEnHistorial.NuevoError();
+            return ConcurrenciaOptimista.Verificar(actual, request.Version, "este documento")
+                ?? await request.ComprobarSustitucion(ct);
         }
 
         // Renovar puede sacar de "Vencido" el último documento que bloqueaba el expediente de una visita pendiente. El

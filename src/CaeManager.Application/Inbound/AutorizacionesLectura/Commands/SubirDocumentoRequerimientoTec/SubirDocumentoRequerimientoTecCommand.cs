@@ -96,6 +96,7 @@ public record SubirDocumentoRequerimientoTecCommand(
 {
     /// <summary>Si se corrige un PDF concreto, nunca convertir la corrección en un alta o renovar otro original.</summary>
     public OriginalParaCorreccionTec? Corregir { get; init; }
+    internal bool EsperabaAlta { get; init; }
 }
 
 public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<SubirDocumentoRequerimientoTecCommand>
@@ -177,7 +178,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     IMediator mediator,
     IBandejaSalidaEventos eventos,
     ISenalizadorInbound senalizador,
-    ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
+    ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger,
+    ReferenciasCorreccionTec? referencias = null)
     : IRequestHandler<SubirDocumentoRequerimientoTecCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(SubirDocumentoRequerimientoTecCommand request, CancellationToken cancellationToken)
@@ -187,6 +189,15 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        var clave = IdRequerimientoTec.De(request.ContratoAccesoId, request.TipoDocumentoId, request.Sujeto, request.SujetoId);
+        var observada = request.Corregir is null ? referencias?.Buscar(clave) : null;
+        if (observada is { } vista)
+        {
+            if (vista.Recargar || vista.Usuario is null || vista.Usuario != await currentUserService.ObtenerUsuarioActualIdAsync())
+                return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            request = request with { Corregir = vista.Original, EsperabaAlta = vista.Original is null };
+        }
 
         var reservado = IdentificadorEntidad.Nuevo();
         Result<Guid>? escrito = null;
@@ -242,11 +253,14 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             {
                 if (escrito is not null)
                     throw new ConfirmacionSubidaTecInciertaException();
+                if (observada is not null && resultado.Error == SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
+                    referencias!.ExigirRecarga(clave, observada);
                 return Result.Fallo<Guid>(resultado.Error);
             }
             escrito = Result.Exito(reservado);
         }
         var subido = escrito ?? throw new InvalidOperationException("El bloqueo de la asignación confirmó sin ejecutar la subida.");
+        referencias?.Confirmar(clave, request.Corregir);
 
         // Ambas notificaciones corresponden al Documento confirmado, aunque ya se haya cancelado la petición.
         try
@@ -305,6 +319,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return tipo;
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, requerimiento, cancellationToken);
+        if (request.EsperabaAlta && vigente is not null)
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         if (request.Corregir is { } visto &&
             ((visto.Rechazo is null ? requerimiento.PendienteDeValidacion : requerimiento.OriginalRechazado) != visto
              || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
@@ -321,10 +337,24 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // intento justo antes de guardar evita dejar un evento huérfano o perderlo al reintentar.
         void Registrar(Guid id) => eventos.Registrar(new DocumentoSubidoPorTec(id));
 
+        async Task<Error?> ComprobarSustitucionAsync(CancellationToken ct)
+        {
+            var referencia = request.Corregir!;
+            var actual = (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
+                .SingleOrDefault(f => f.Id == requerimiento.Id);
+            return (referencia.Rechazo is null ? actual?.PendienteDeValidacion : actual?.OriginalRechazado) == referencia
+                ? null : SubirDocumentoRequerimientoTecErrores.OriginalCambiado;
+        }
+
         return vigente is { } anterior
             ? await mediator.Send(
                 Renovacion(anterior.Id, anterior.Version, request) with
-                { DocumentoIdReservado = reservado, DifierePublicacion = true, RegistrarAlta = Registrar }, cancellationToken)
+                {
+                    DocumentoIdReservado = reservado,
+                    DifierePublicacion = true,
+                    RegistrarAlta = Registrar,
+                    ComprobarSustitucion = request.Corregir is null ? null : ComprobarSustitucionAsync
+                }, cancellationToken)
             : await mediator.Send(
                 Alta(tipo.Valor, request) with
                 { DocumentoIdReservado = reservado, DifierePublicacion = true, RegistrarAlta = Registrar }, cancellationToken);

@@ -221,7 +221,8 @@ public class ObtenerRequerimientosTecQueryHandler(
     IConfiguracionQueryContext configuracionContext,
     ICurrentUserService currentUserService,
     IAutorizacionInbound autorizacionInbound,
-    ILectorVeredictosTec lectorVeredictos)
+    ILectorVeredictosTec lectorVeredictos,
+    ReferenciasCorreccionTec? referencias = null)
     : IRequestHandler<ObtenerRequerimientosTecQuery, IReadOnlyList<RequerimientoTecDto>>
 {
     private const string EntidadEmpresa = "Empresa";
@@ -569,6 +570,8 @@ public class ObtenerRequerimientosTecQueryHandler(
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.
         }
 
+        if (request.AvisarSinPermiso && request.ConVeredictos && referencias is not null)
+            referencias.Recordar(await currentUserService.ObtenerUsuarioActualIdAsync(), resultado);
         return resultado;
     }
 
