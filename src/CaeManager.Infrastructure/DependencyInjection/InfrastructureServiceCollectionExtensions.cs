@@ -918,6 +918,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorMatrizConcurrencia>(
             sp => sp.GetRequiredService<CaeManager.Application.Inbound.AccesoFisico.Presentes.IMatricesConcurrenciaCentro>());
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IPublicacionesFormularioCentro, PublicacionesFormularioCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.ConfiguracionCentro.ILectorPreparacionCentro, LectorPreparacionCentro>();
         services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ILectorInformacionCentroTec, LectorInformacionCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Tenants.Logo.IAutorizacionLogoTenant,

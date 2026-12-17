@@ -1,11 +1,14 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ConfiguracionCentro;
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Inbound.FormulariosCentro;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Plantillas;
@@ -23,6 +26,7 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -89,6 +93,63 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetim
     private PublicacionFormularioCentro Nueva(string idioma) =>
         PublicacionFormularioCentro.Publicar(_requisitos, _requisitos.Requisitos.Single().Id, _tipo, _plantilla,
             _version, idioma, [], [_columna], 5, 25, _usuario, _ahora);
+
+    [Fact]
+    public async Task Preparacion_sin_contratos_distingue_formulario_obsoleto_y_revalida_la_cartera()
+    {
+        await using var propietario = Contexto(_tce.Id);
+        propietario.Add(Nueva("es"));
+        await propietario.SaveChangesAsync();
+
+        var centro = _requisitos.CentroId!.Value;
+        await using var db = Contexto(_tce.Id, _usuario);
+        var usuario = new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: _tce.Id);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddSingleton(db);
+        servicios.AddIdentityCore<ApplicationUser>().AddRoles<IdentityRole<Guid>>().AddEntityFrameworkStores<CaeManagerDbContext>();
+        await using var proveedor = servicios.BuildServiceProvider();
+        using var ambito = proveedor.CreateScope();
+        var directorio = new DirectorioUsuariosTenant(ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
+            db, tenant, new PuertaAccesoDatos(), db, usuario);
+        var matrices = new MatricesConcurrenciaCentro(db);
+        var lector = new LectorPreparacionCentro(db, new PlanificacionCentro(db), matrices, new PublicacionesFormularioCentro(db), directorio);
+        Task<PreparacionCentroDto?> Leer(IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidar = null,
+            bool linea = true, bool validar = true) =>
+            new ObtenerPreparacionCentroQueryHandler(lector, db, matrices, alcance ?? new AlcanceDatosServiceFalso(),
+                new PermisosPreparacion(validar), tenant, usuario, new Linea(linea), invalidar ?? new InvalidadorAlcanceInerte())
+                .Handle(new(centro), default);
+
+        (await Leer()).Should().Be(new PreparacionCentroDto(1, 0, 0, 1, 0, 0, false, 0, false));
+        (await Leer(validar: false))!.ReglasDocumentalesConfiguradas.Should().BeNull();
+        (await Leer(linea: false)).Should().BeNull();
+        (await Leer(new AlcanceDatosServiceFalso(clienteIds: []))).Should().BeNull();
+        var visibles = new List<Guid> { centro };
+        (await Leer(new AlcanceDatosServiceFalso(centroIds: visibles), new RevocarAlReleer(visibles))).Should().BeNull();
+        visibles.Should().BeEmpty();
+
+        var cuenta = Guid.NewGuid();
+        var rol = await propietario.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
+        Cuenta(propietario, cuenta, _tce.Id, rol);
+        propietario.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(cuenta, centro));
+        await propietario.SaveChangesAsync();
+        (await Leer())!.HayCuentaActivaDePorteria.Should().BeTrue();
+        propietario.UserRoles.Remove(await propietario.UserRoles.SingleAsync(r => r.UserId == cuenta && r.RoleId == rol));
+        await propietario.SaveChangesAsync();
+        (await Leer())!.HayCuentaActivaDePorteria.Should().BeFalse();
+
+        var origen = await propietario.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync();
+        origen.RetirarRequisito(origen.Requisitos.Single().Id);
+        await propietario.SaveChangesAsync();
+        (await Leer()).Should().Be(new PreparacionCentroDto(0, 0, 0, 0, 1, 0, false, 0, false));
+    }
+
+    private sealed class PermisosPreparacion(bool validar) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(validar || capacidad != CapacidadInbound.ValidarInbound);
+    }
 
     [Fact]
     public async Task La_publicacion_es_del_Tenant_TCE_y_el_runtime_no_puede_borrar_editar_o_suplantar_al_actor()
