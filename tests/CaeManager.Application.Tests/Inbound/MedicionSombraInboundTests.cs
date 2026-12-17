@@ -267,6 +267,64 @@ public class MedicionSombraInboundTests
         invalido.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    [Theory]
+    [InlineData("Rnt")]
+    [InlineData("Rlc")]
+    public void Compara_meses_exigidos_consecutivos_sin_cambiar_el_metodo_del_original(string perfil)
+    {
+        var huella = new string('A', 64);
+        var mes = new DateOnly(2026, 12, 1);
+        var primera = Propuesta() with
+        {
+            PropuestaEnUtc = Ahora.AddDays(-31),
+            Metodo = new($"experimental-sello-2/{perfil}/2026-12/{huella}")
+        };
+        var siguiente = Propuesta() with { Metodo = new($"experimental-sello-2/{perfil}/2027-01/{huella}") };
+        var distinto = Propuesta() with { Metodo = new($"experimental-sello-2/{perfil}/2027-01/{new string('B', 64)}") };
+        var emisor = Propuesta() with { Metodo = new($"emisor-confirmado-2/{perfil}/2027-01/{huella}") };
+        var sinPeriodo = Propuesta() with { Metodo = new($"experimental-sello-2/{perfil}/sin-mes/{huella}") };
+        var otroMes = Propuesta() with { Metodo = primera.Metodo };
+        var decidir = MedicionSombraInbound.Proyectar.Compile();
+        IReadOnlyList<ComparacionSombraInbound> Comparar(DateOnly? inicio) =>
+            MedicionSombraInbound.CompararProyecciones(Tce,
+                [primera, siguiente, distinto, emisor, sinPeriodo, otroMes],
+                [decidir(Decision(primera)), decidir(Decision(siguiente, CausaRechazoEvidenciaInbound.Incompleto))],
+                Ahora.AddDays(-32), Ahora.AddHours(-1), Ahora, Ahora.AddDays(40), TimeSpan.FromDays(32), inicio);
+
+        var series = Comparar(mes);
+        series.Should().HaveCount(3);
+        var par = series.Single(s => s.Anterior is not null);
+        par.PrimeraLiquidacion.Should().Be(mes);
+        par.Anterior!.Metodo.Should().Be(primera.Metodo);
+        par.Actual!.Metodo.Should().Be(siguiente.Metodo);
+        par.Actual.Observaciones.Should().Be(1);
+        par.VariacionPrecisionAprobaciones.Should().Be(-1m);
+        par.OriginalesEvaluadosEnAmbosPeriodos.Should().Be(1);
+        series.Where(s => s.Anterior is null).Should().OnlyContain(s => s.VariacionPrecisionAprobaciones == null);
+        Comparar(null).Should().HaveCount(5).And.OnlyContain(s => s.PrimeraLiquidacion == null);
+        var invalido = () => Comparar(mes.AddDays(1));
+        invalido.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Una_exposicion_fuera_del_mes_solicitado_sigue_invalidando_el_cotejo_ciego()
+    {
+        var huella = new string('A', 64);
+        var propuesta = Propuesta() with { Metodo = new($"experimental-sello-2/Rlc/2026-11/{huella}") };
+        var expuesta = propuesta with
+        {
+            OcultaAlGestorCae = false,
+            Metodo = new($"experimental-sello-2/Rlc/2026-08/{huella}"),
+            PropuestaEnUtc = Ahora.AddMonths(-3)
+        };
+        var resultado = MedicionSombraInbound.CompararProyecciones(Tce, [expuesta, propuesta],
+            [MedicionSombraInbound.Proyectar.Compile()(Decision(propuesta))],
+            Ahora.AddDays(-32), Ahora.AddDays(-1), Ahora, Ahora.AddDays(1), TimeSpan.FromDays(1), new DateOnly(2026, 10, 1));
+        var mes = resultado.Single().Actual!;
+        mes.NoComparables.Should().Be(1);
+        mes.PrecisionAprobaciones.Should().BeNull();
+    }
+
     [Fact]
     public void La_comparacion_distingue_los_PDF_repetidos_los_reintentos_y_los_cambios_de_metodo()
     {

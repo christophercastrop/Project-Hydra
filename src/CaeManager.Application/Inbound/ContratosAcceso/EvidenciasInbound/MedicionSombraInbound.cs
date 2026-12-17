@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 
@@ -17,6 +18,10 @@ public interface IInformeSombraInbound
 
     Task<IReadOnlyList<ComparacionSombraInbound>> CompararConSeguimientoAsync(
         DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan seguimiento, CancellationToken ct);
+
+    Task<IReadOnlyList<ComparacionSombraInbound>> CompararLiquidacionesAsync(
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc,
+        DateOnly primeraLiquidacion, TimeSpan seguimiento, CancellationToken ct);
 }
 
 /// <summary>
@@ -41,6 +46,8 @@ public sealed record CoberturaCapturaSombraInbound(
 public sealed record ComparacionSombraInbound(Guid TipoDocumentoId, MetodoValidacionInbound Metodo, bool OcultaAlGestorCae,
     ResultadoSombraInbound? Anterior, ResultadoSombraInbound? Actual, int OriginalesEvaluadosEnAmbosPeriodos)
 {
+    /// <summary>Solo RNT/RLC. El segundo mes es el siguiente. Cada resultado conserva su versión exacta con el mes exigido.</summary>
+    public DateOnly? PrimeraLiquidacion { get; init; }
     public decimal? VariacionPrecisionAprobaciones => Actual?.PrecisionAprobaciones - Anterior?.PrecisionAprobaciones;
     public decimal? VariacionCoberturaRevision => Actual?.CoberturaRevisionAprobaciones - Anterior?.CoberturaRevisionAprobaciones;
     public int OriginalesNuevosConAprobacionEvaluada =>
@@ -166,37 +173,75 @@ public static class MedicionSombraInbound
 
     public static IReadOnlyList<ComparacionSombraInbound> CompararProyecciones(
         Guid tenantTceId, IReadOnlyList<ObservacionValidacionInbound> observaciones, IReadOnlyList<Decision> veredictos,
-        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan? seguimiento = null)
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan? seguimiento = null,
+        DateOnly? primeraLiquidacion = null)
     {
         if (seguimiento <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(seguimiento));
         ExigirPeriodo(desdeUtc, separacionUtc, corteUtc);
         ExigirPeriodo(separacionUtc, hastaExclusivoUtc, corteUtc);
+        var segundaLiquidacion = primeraLiquidacion is { } mes ? SiguienteLiquidacion(mes) : (DateOnly?)null;
         var anteriores = new Dictionary<Serie, HashSet<string>>();
         var comunes = new Dictionary<Serie, int>();
-        var antes = Medir(tenantTceId, observaciones, veredictos, desdeUtc, separacionUtc, corteUtc,
-            (s, huellas) => anteriores.Add(s, huellas.ToHashSet(StringComparer.OrdinalIgnoreCase)), seguimiento).ToDictionary(Serie.De);
-        var ahora = Medir(tenantTceId, observaciones, veredictos, separacionUtc, hastaExclusivoUtc, corteUtc,
-            (s, huellas) =>
+        // Primero medir con el método exacto y todas las exposiciones del PDF. El emparejamiento
+        // mensual posterior nunca fusiona intentos ni elimina una exposición de otro mes.
+        var antes = Indexar(desdeUtc, separacionUtc, primeraLiquidacion,
+            (s, huellas) => anteriores.Add(s, huellas.ToHashSet(StringComparer.OrdinalIgnoreCase)));
+        var ahora = Indexar(separacionUtc, hastaExclusivoUtc, segundaLiquidacion, (s, huellas) =>
             {
                 if (anteriores.TryGetValue(s, out var previas))
                     comunes.Add(s, huellas.Count(previas.Contains));
-            }, seguimiento).ToDictionary(Serie.De);
+            });
         return antes.Keys.Union(ahora.Keys).OrderBy(s => s.Tipo).ThenBy(s => s.Metodo.VersionReglas, StringComparer.Ordinal)
             .ThenBy(s => s.Metodo.Modelo, StringComparer.Ordinal).ThenBy(s => s.Metodo.VersionPrompt, StringComparer.Ordinal)
             .ThenBy(s => s.Oculta)
             .Select(s => new ComparacionSombraInbound(s.Tipo, s.Metodo, s.Oculta, antes.GetValueOrDefault(s),
-                ahora.GetValueOrDefault(s), comunes.GetValueOrDefault(s))).ToArray();
+                ahora.GetValueOrDefault(s), comunes.GetValueOrDefault(s))
+            { PrimeraLiquidacion = primeraLiquidacion }).ToArray();
+
+        Dictionary<Serie, ResultadoSombraInbound> Indexar(DateTime inicio, DateTime fin, DateOnly? liquidacion,
+            Action<Serie, IEnumerable<string>> contar)
+        {
+            var indice = new Dictionary<Serie, ResultadoSombraInbound>();
+            Medir(tenantTceId, observaciones, veredictos, inicio, fin, corteUtc, (resultado, huellas) =>
+            {
+                if (Serie.De(resultado).ParaComparacion(liquidacion) is not { } clave)
+                    return;
+                indice.Add(clave, resultado);
+                contar(clave, huellas);
+            }, seguimiento);
+            return indice;
+        }
     }
+
+    public static DateOnly SiguienteLiquidacion(DateOnly mes) =>
+        mes.Day == 1 && mes < new DateOnly(9999, 12, 1)
+            ? mes.AddMonths(1) : throw new ArgumentOutOfRangeException(nameof(mes));
 
     private readonly record struct Serie(Guid Tipo, MetodoValidacionInbound Metodo, bool Oculta)
     {
         public static Serie De(ResultadoSombraInbound r) => new(r.TipoDocumentoId, r.Metodo, r.OcultaAlGestorCae);
+
+        public Serie? ParaComparacion(DateOnly? liquidacion)
+        {
+            if (liquidacion is null)
+                return this;
+            // Solo el formato emitido por CotejoOficialSombraInbound. El perfil, la procedencia
+            // del contraste y la huella de criterios (incluido el desfase) siguen en la clave.
+            if (Metodo.Modelo is not null || Metodo.VersionPrompt is not null
+                || Metodo.VersionReglas.Split('/') is not [var origen, var perfil, var mes, var huella]
+                || origen is not ("experimental-sello-2" or "emisor-confirmado-2")
+                || perfil is not ("Rnt" or "Rlc")
+                || mes != liquidacion.Value.ToString("yyyy-MM", CultureInfo.InvariantCulture)
+                || huella.Length != 64 || !huella.All(char.IsAsciiHexDigitUpper))
+                return null;
+            return this with { Metodo = new($"{origen}/{perfil}/mensual/{huella}") };
+        }
     }
 
     private static IReadOnlyList<ResultadoSombraInbound> Medir(
         Guid tenantTceId, IEnumerable<ObservacionValidacionInbound> observaciones, IEnumerable<Decision> veredictos,
-        DateTime? desde, DateTime? hasta, DateTime? corte, Action<Serie, IEnumerable<string>>? contarOriginales = null,
+        DateTime? desde, DateTime? hasta, DateTime? corte, Action<ResultadoSombraInbound, IEnumerable<string>>? contarOriginales = null,
         TimeSpan? seguimiento = null)
     {
         if (tenantTceId == Guid.Empty)
@@ -352,7 +397,7 @@ public static class MedicionSombraInbound
                     OriginalesConDecisionesMixtas = originales.Values.Count(o => o.Confirmada && o.Discrepancia),
                     CausasDeAprobacionesNoConfirmadas = causas.AsReadOnly()
                 };
-                contarOriginales?.Invoke(Serie.De(resultado), originales.Keys);
+                contarOriginales?.Invoke(resultado, originales.Keys);
                 return resultado;
             }).ToArray();
     }

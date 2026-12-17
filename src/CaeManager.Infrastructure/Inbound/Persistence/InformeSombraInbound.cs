@@ -23,15 +23,25 @@ public sealed class InformeSombraInbound(
         DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan seguimiento, CancellationToken ct) =>
         CompararPeriodosAsync(desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc, seguimiento, ct);
 
+    public Task<IReadOnlyList<ComparacionSombraInbound>> CompararLiquidacionesAsync(
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc,
+        DateOnly primeraLiquidacion, TimeSpan seguimiento, CancellationToken ct)
+    {
+        MedicionSombraInbound.SiguienteLiquidacion(primeraLiquidacion);
+        return CompararPeriodosAsync(desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc, seguimiento, ct, primeraLiquidacion);
+    }
+
     private Task<IReadOnlyList<ComparacionSombraInbound>> CompararPeriodosAsync(
-        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan? seguimiento, CancellationToken ct)
+        DateTime desdeUtc, DateTime separacionUtc, DateTime hastaExclusivoUtc, DateTime corteUtc, TimeSpan? seguimiento,
+        CancellationToken ct, DateOnly? primeraLiquidacion = null)
     {
         if (seguimiento <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(seguimiento));
         MedicionSombraInbound.ExigirPeriodo(desdeUtc, separacionUtc, corteUtc);
         MedicionSombraInbound.ExigirPeriodo(separacionUtc, hastaExclusivoUtc, corteUtc);
         return LeerAsync(desdeUtc, hastaExclusivoUtc, corteUtc, ct, (tenant, filas, decisiones) =>
-            MedicionSombraInbound.CompararProyecciones(tenant, filas, decisiones, desdeUtc, separacionUtc, hastaExclusivoUtc, corteUtc, seguimiento));
+            MedicionSombraInbound.CompararProyecciones(tenant, filas, decisiones, desdeUtc, separacionUtc,
+                hastaExclusivoUtc, corteUtc, seguimiento, primeraLiquidacion));
     }
 
     private async Task<Guid> ExigirAccesoAsync(DateTime desdeUtc, DateTime hastaExclusivoUtc, DateTime corteUtc)

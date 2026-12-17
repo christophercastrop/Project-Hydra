@@ -185,6 +185,36 @@ public partial class VeredictosInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Informe_sombra_compara_solo_las_dos_liquidaciones_pedidas_con_la_misma_regla()
+    {
+        var inicio = DateTime.UtcNow.AddSeconds(-1);
+        var huella = new string('A', 64);
+        ObservacionSombraInbound Fila(string mes) => ObservacionSombraInbound.Crear(Objeto(),
+            new MetodoValidacionInbound($"experimental-sello-2/Rnt/{mes}/{huella}"),
+            PropuestaValidacionInbound.Abstenerse, MotivoCotejoSombra.SinLectura, true);
+        await using var propietario = Contexto(_tce.Id);
+        propietario.ObservacionesSombraInbound.Add(Fila("2026-10"));
+        await propietario.SaveChangesAsync();
+        var frontera = DateTime.UtcNow;
+        propietario.ObservacionesSombraInbound.AddRange(Fila("2026-11"), Fila("2026-09"));
+        await propietario.SaveChangesAsync();
+        var corte = DateTime.UtcNow;
+        var usuario = new CurrentUserServiceFalso();
+        await using var db = Contexto(_tce.Id, _gestora, usuario);
+        var informe = new InformeSombraInbound(db, new TenantActualAmbiental { TenantId = _tce.Id }, usuario,
+            new TenantsSombraInbound(new HashSet<Guid> { _tce.Id }), TimeProvider.System);
+        var leer = () => informe.CompararLiquidacionesAsync(inicio, frontera, corte, corte, new DateOnly(2026, 10, 1),
+            TimeSpan.FromTicks(1), default);
+        await leer.Should().ThrowAsync<InvalidOperationException>();
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tce.Id);
+        var par = (await leer()).Should().ContainSingle().Subject;
+        par.Anterior!.AbstencionesAlCotejar.Should().Be(1);
+        par.Actual!.AbstencionesAlCotejar.Should().Be(1);
+        par.VariacionPrecisionAprobaciones.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Informe_sombra_requiere_sistema_sin_sesion_y_un_solo_Tenant_explicito_habilitado()
     {
         var corte = DateTime.UtcNow;
