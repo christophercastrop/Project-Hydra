@@ -98,7 +98,7 @@ public sealed class ClosedXmlLectorEmpresasContratistas(IOptions<OpcionesLimites
         return CabecerasCif.Contains(nombre) ? true : nombre == CabeceraRazonSocial ? false : null;
     }
 
-    private static string Normalizar(string? texto)
+    internal static string Normalizar(string? texto)
     {
         if (string.IsNullOrWhiteSpace(texto)) return string.Empty;
         var sinTildes = new StringBuilder(texto.Length);

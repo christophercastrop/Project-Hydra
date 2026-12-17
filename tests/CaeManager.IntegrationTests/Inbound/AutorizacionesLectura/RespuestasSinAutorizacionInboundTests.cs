@@ -11,6 +11,7 @@ using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.Trabajadores;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
@@ -664,6 +665,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(c.Id, SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
             id => new SubirDocumentoRequerimientoTecCommand(id, _tipoSubida, SujetoRequerimientoTec.Trabajador,
                 trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
+        yield return new(_empresaContratistaLocal, ImportarTrabajadoresTecCommandHandler.EmpresaNoDisponible,
+            id => new ImportarTrabajadoresTecCommand(id, [new(2, "Ana", "Vidal", "12345678Z", "Cuenta ajena")]));
         yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
             id => new GestionarPropuestaSubcontratacionTecCommand(
                 new OperacionPropuestaTec.Proponer(id, Guid.NewGuid(), _hoy, "Ana", "ana@example.org")));

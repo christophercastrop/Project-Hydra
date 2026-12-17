@@ -58,6 +58,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ConfiguracionTenant.CambiarAltaSubcontratacionCommandHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionTenant.ObtenerConfiguracionInboundQueryHandler"] = CapacidadInbound.GobernarInbound,
+        ["Trabajadores.ImportarTrabajadoresTecCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["PerfilesTrabajador.Commands.DeclararPerfilTrabajador.DeclararPerfilTrabajadorCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["FormulariosCentro.SubirFormularioCentroTecCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["FormulariosCentro.GenerarFormularioCentroTecCommandHandler"] = CapacidadInbound.ParticipanteTec,

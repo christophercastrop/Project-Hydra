@@ -1308,6 +1308,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("TiposDocumento.EditarTipoDocumentoCommandHandler", "ITipoDocumentoRepository"),
         ("TiposDocumento.ObtenerTiposDocumentoQueryHandler", "ICentrosQueryContext"),
         ("Trabajadores.CrearTrabajadorCommandHandler", "IEmpresasQueryContext"),
+        ("Trabajadores.ImportarTrabajadoresTecCommandHandler", "IEmpresasQueryContext"),
         ("Trabajadores.CrearTrabajadorCommandHandler", "ISubcontratasQueryContext"),
         ("Trabajadores.EliminarTrabajadorCommandHandler", "IAsignacionRepository"),
         ("Trabajadores.EliminarTrabajadoresCommandHandler", "IAsignacionRepository"),

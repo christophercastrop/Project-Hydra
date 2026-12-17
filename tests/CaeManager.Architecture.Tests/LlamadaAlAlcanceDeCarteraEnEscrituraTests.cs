@@ -357,6 +357,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Trabajadores.EliminarTrabajadorCommandHandler",
         "Trabajadores.EliminarTrabajadoresCommandHandler",
         "Trabajadores.FijarDelegacionEmpresaYOficioTrabajadorCommandHandler",
+        "Trabajadores.ImportarTrabajadoresTecCommandHandler",
         "Trabajadores.GuardarNotaInternaTrabajadorCommandHandler",
         "Trabajadores.ResolverDeteccionAusenteCommandHandler",
         "Trabajadores.ResolverDeteccionNuevoCommandHandler",
