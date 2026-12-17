@@ -1,0 +1,57 @@
+using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Domain.Tests.Inbound.CoordinacionPreventiva;
+
+public class SucesoPreventivoCentroTests
+{
+    private static readonly DateTime Ahora = new(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
+    private readonly Guid _actor = Guid.NewGuid();
+    private readonly ZonaTrabajoCentro _zona = new(Guid.NewGuid(), "Cubierta", Guid.NewGuid(), Ahora.AddDays(-1));
+
+    [Fact]
+    public void La_paralizacion_solo_se_cierra_tras_resolver_todas_las_medidas_con_evidencia()
+    {
+        var suceso = new SucesoPreventivoCentro(_zona, TipoSucesoPreventivo.Paralizacion, Ahora.AddHours(-1),
+            "Acceso al borde sin protección", [], _actor, Ahora);
+        suceso.ParalizadaEnUtc.Should().Be(Ahora);
+        FluentActions.Invoking(() => suceso.Cerrar(_actor, Ahora)).Should().Throw<InvalidOperationException>();
+        var primera = suceso.AnadirMedida("Delimitar la zona", _actor, Ahora);
+        var segunda = suceso.AnadirMedida("Reponer protección colectiva", _actor, Ahora);
+        suceso.ResolverMedida(primera, "Cierre del paso verificado", _actor, Ahora);
+        var version = suceso.Version;
+        FluentActions.Invoking(() => suceso.ResolverMedida(segunda, " ", _actor, Ahora)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => suceso.Cerrar(_actor, Ahora)).Should().Throw<InvalidOperationException>();
+        suceso.Version.Should().Be(version);
+        suceso.ResolverMedida(segunda, "Protección verificada", _actor, Ahora.AddHours(1));
+        FluentActions.Invoking(() => suceso.Cerrar(_actor, Ahora)).Should().Throw<InvalidOperationException>();
+        suceso.Cerrar(_actor, Ahora.AddHours(1));
+        suceso.CerradoEnUtc.Should().Be(Ahora.AddHours(1));
+        FluentActions.Invoking(() => suceso.AnadirMedida("Otra", _actor, Ahora.AddHours(2))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData(TipoSucesoPreventivo.Accidente)]
+    [InlineData(TipoSucesoPreventivo.Incidente)]
+    public void Registrar_no_paraliza_por_si_solo_y_las_empresas_del_Centro_no_se_duplican(TipoSucesoPreventivo tipo)
+    {
+        var empresa = Guid.NewGuid();
+        var suceso = new SucesoPreventivoCentro(_zona, tipo, Ahora, "Caída de material", [empresa, empresa], _actor, Ahora);
+        suceso.EmpresasPresentesCentro[0] = Guid.Empty;
+        suceso.EmpresasPresentesCentro.Should().Equal(empresa);
+        suceso.ParalizadaEnUtc.Should().BeNull();
+        suceso.Paralizar(_actor, Ahora);
+        FluentActions.Invoking(() => suceso.Paralizar(_actor, Ahora)).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Rechaza_un_hecho_futuro_o_una_zona_retirada()
+    {
+        SucesoPreventivoCentro Registrar(DateTime ocurrido) =>
+            new(_zona, TipoSucesoPreventivo.Incidente, ocurrido, "Derrame", [], _actor, Ahora);
+        FluentActions.Invoking(() => Registrar(Ahora.AddSeconds(1))).Should().Throw<ArgumentException>();
+        _zona.Retirar(_actor, Ahora);
+        FluentActions.Invoking(() => Registrar(Ahora)).Should().Throw<ArgumentException>();
+    }
+}
