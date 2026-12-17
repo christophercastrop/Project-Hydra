@@ -572,6 +572,59 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_cola_de_trabajo_solo_abre_los_originales_del_Centro_elegido()
+    {
+        var otro = new Centro(_cliente, _cliente, "Segundo Centro del mismo Cliente empresarial");
+        var segundo = ContratoAcceso.Crear(_cliente, otro.Id, _contrato.EmpresaContratistaId, _hoy.AddDays(-10), null, null);
+        segundo.VincularTenantContratista(_contratista.Id);
+        await using (var alta = Contexto(_lector.Id, _usuarioLector))
+        {
+            alta.Centros.Add(otro);
+            alta.ContratosAcceso.Add(segundo);
+            await alta.SaveChangesAsync();
+        }
+        await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            origen.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _lector.Id, segundo.Id, otro.Id, _ana, _usuarioContratista, TimeProvider.System.GetUtcNow().UtcDateTime));
+            await origen.SaveChangesAsync();
+        }
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
+        var permisos = new AutorizacionInboundQuePermite();
+        var invalidador = new InvalidadorAlcanceInerte();
+        var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector));
+        using var servicios = new ServiceCollection()
+            .AddSingleton<MediatR.IRequestHandler<LineaInboundVigenteQuery, bool>>(
+                new LineaInboundVigenteQueryHandler(db, tenant, TimeProvider.System))
+            .AddSingleton<MediatR.IRequestHandler<ObtenerPrevisionAccesoInboundQuery, PrevisionAccesoInboundDto?>>(s =>
+                new ObtenerPrevisionAccesoInboundQueryHandler(db, db, db, db, Alcance(), permisos,
+                    new MediatR.Mediator(s), invalidador, tenant, Usuario()))
+            .AddSingleton<MediatR.IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>>(
+                new ObtenerColaValidacionInboundQueryHandler(db, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(db),
+                    db, db, db, db, db, permisos, db, actorAuditoria: actor))
+            .BuildServiceProvider();
+        var cola = new ObtenerColaTrabajoInboundQueryHandler(permisos, Alcance(), db, new MediatR.Mediator(servicios),
+            tenant, Usuario(), invalidador, new DisponibilidadColaInicioInbound(() => "true"), actor, TimeProvider.System);
+        var regla = new SimulacionPlazosValidacionInbound(InicioPlazoValidacionInbound.SubidaOriginal,
+            TimeSpan.FromDays(2), TimeSpan.FromHours(4), []);
+        var resultado = await cola.Handle(new(_contrato.CentroId, 7, regla), CancellationToken.None);
+        var pendientes = resultado!.Tareas.Select(t => t.Validacion).OfType<ValidacionPendienteTrabajoDto>().ToList();
+        pendientes.Should().Contain(t => t.DocumentoOrigenId == _formacion && t.PlazoSimulado!.LimiteUtc.HasValue);
+        pendientes.Should().OnlyContain(t => t.ContratoAccesoId == _contrato.Id);
+
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var lecturas = await tec.AccesosLecturaInbound.AsNoTracking().Select(a => a.ContratoAccesoId).ToListAsync();
+        lecturas.Should().ContainSingle().Which.Should().Be(_contrato.Id);
+        // Control positivo. El otro Centro también podía leer el mismo original.
+        var segunda = await cola.Handle(new(otro.Id, 7), CancellationToken.None);
+        segunda!.Tareas.Should().Contain(t => t.Validacion != null && t.Validacion.ContratoAccesoId == segundo.Id
+            && t.Validacion.DocumentoOrigenId == _formacion && t.Validacion.PlazoSimulado == null);
+    }
+
+    [Fact]
     public async Task La_previa_de_impacto_excluye_un_rechazo_posterior_sin_modificar_la_evidencia()
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);

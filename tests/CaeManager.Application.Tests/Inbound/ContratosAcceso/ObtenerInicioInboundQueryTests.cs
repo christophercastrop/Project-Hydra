@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesP
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using MediatR;
 using Xunit;
@@ -96,21 +97,141 @@ public class ObtenerInicioInboundQueryTests
         (await Leer()).Should().BeNull();
     }
 
+    private Task<ColaTrabajoInboundDto?> Trabajo(bool habilitada = true, bool gestionar = true,
+        SimulacionPlazosValidacionInbound? plazos = null, AlcanceDatosServiceFalso? alcance = null)
+    {
+        if (_contexto.ListaContratos.Count == 0)
+            _contexto.ListaContratos.Add(ContratoAcceso.Crear(Guid.NewGuid(), _centro, Guid.NewGuid(),
+                DiaDeNegocio.Hoy().AddDays(-10), null, null));
+        var usuario = Guid.NewGuid();
+        return new ObtenerColaTrabajoInboundQueryHandler(new Permisos(gestionar), alcance ?? new AlcanceDatosServiceFalso(),
+            _contexto, _consultas, _tenant, new CurrentUserServiceFalso(usuario), new InvalidadorAlcanceInerte(),
+            new DisponibilidadColaInicioInbound(() => habilitada.ToString()),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(usuario)), TimeProvider.System).Handle(new(_centro, 7, plazos), default);
+    }
+
+    [Fact]
+    public async Task Espera_una_sola_lectura_interactiva_del_Centro_y_separa_la_perdida_del_plazo_simulado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var manana = hoy.AddDays(1);
+        var medianoche = DiaDeNegocio.InicioEnUtc(manana);
+        var empresa = Guid.NewGuid();
+        _consultas.Prioridades =
+        [
+            new(empresa, manana, AccionPrevisionInbound.RevisarVinculo, 6, 1),
+            new(Guid.NewGuid(), manana, AccionPrevisionInbound.RevisarRequisitos, 4, 3)
+        ];
+        DocumentoPendienteInboundDto Fila(DateTime? limite, bool urgente = false, bool propio = false) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), "Seguro", null, null, null, null, null, null, "Delta", hoy, null,
+                default, false, propio, medianoche.AddDays(-1))
+            {
+                PreviaPlazo = new(urgente, InicioPlazoValidacionInbound.Indexacion, null, limite, null, propio),
+                NuevaVersionEnRevision = propio
+            };
+
+        var venceHoy = Fila(medianoche.AddTicks(-1), propio: true);
+        var venceManana = Fila(medianoche);
+        var sinFecha = Fila(null);
+        var urgente = Fila(null, urgente: true);
+        var urgenteManana = Fila(medianoche, urgente: true);
+        _consultas.Documentos = [sinFecha, venceManana, urgente, venceHoy, urgenteManana];
+        var regla = new SimulacionPlazosValidacionInbound(InicioPlazoValidacionInbound.Indexacion,
+            TimeSpan.FromDays(2), TimeSpan.FromHours(4), []);
+        var resultado = await Trabajo(plazos: regla);
+        resultado!.PlazosSimulados.Should().BeTrue();
+        resultado.HayAltasProgramadasSinValorar.Should().BeTrue();
+        var tareas = resultado.Tareas;
+        resultado.LecturaValidacion!.InicioUtc.Should().BeOnOrAfter(resultado.LecturaPrevision.FinUtc);
+        tareas.Should().HaveCount(7);
+        tareas[0].Validacion!.DocumentoOrigenId.Should().Be(urgenteManana.DocumentoOrigenId);
+        tareas[1].Validacion!.DocumentoOrigenId.Should().Be(urgente.DocumentoOrigenId);
+        tareas[2].Validacion.Should().Be(new ValidacionPendienteTrabajoDto(venceHoy.ContratoAccesoId,
+            venceHoy.DocumentoOrigenId, true, true, venceHoy.PreviaPlazo));
+        tareas[3].Prevision!.AfectadosEnElCentro.Should().Be(3);
+        tareas[4].Prevision!.EmpresaContratistaId.Should().Be(empresa);
+        tareas[5].Validacion!.DocumentoOrigenId.Should().Be(venceManana.DocumentoOrigenId);
+        tareas[6].Validacion!.PlazoSimulado!.LimiteUtc.Should().BeNull();
+        var apertura = _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().ContainSingle().Which;
+        apertura.SoloCentroId.Should().Be(_centro);
+        apertura.SinAntecedentesNiLotes.Should().BeTrue();
+        apertura.SimularPlazos.Should().BeSameAs(regla);
+    }
+
+    [Fact]
+    public async Task Sin_validacion_disponible_solo_devuelve_la_prevision_y_no_abre_originales()
+    {
+        _consultas.Prioridades = [new(Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(1), AccionPrevisionInbound.RevisarVinculo, 2, 1)];
+        var cola = await Trabajo(habilitada: false);
+        cola!.ValidacionDisponible.Should().BeFalse();
+        cola.LecturaValidacion.Should().BeNull();
+        cola.PlazosSimulados.Should().BeFalse();
+        cola.Tareas.Should().ContainSingle().Which.Prevision.Should().Be(_consultas.Prioridades.Single());
+        _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task No_abre_originales_sin_permiso_y_descarta_un_cese_del_Centro_durante_la_lectura()
+    {
+        (await Trabajo(gestionar: false)).Should().BeNull();
+        (await Trabajo(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []))).Should().BeNull();
+        _consultas.Enviadas.Should().BeEmpty();
+        _consultas.AlAbrir = () => _contexto.CentrosDeBaja.Add(_centro);
+        (await Trabajo()).Should().BeNull();
+        _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Descarta_la_cola_si_cambia_el_dia_o_la_cartera_del_Cliente_empresarial(bool cambiaDia)
+    {
+        var medianoche = DiaDeNegocio.InicioEnUtc(new DateOnly(2026, 10, 26));
+        var reloj = new RelojCola { Ahora = medianoche.AddTicks(-1) };
+        using var flujo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
+        var empresas = new List<Guid> { Guid.NewGuid() };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro],
+            clienteIdsVisibles: empresas);
+        _consultas.AlAbrir = () =>
+        {
+            if (cambiaDia)
+                reloj.Ahora = medianoche;
+            else
+                empresas.Clear();
+        };
+        (await Trabajo(alcance: cartera)).Should().BeNull();
+        _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().ContainSingle();
+    }
+
+    private sealed class RelojCola : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; }
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
+
     private sealed class Consultas : ISender
     {
         public List<object> Enviadas { get; } = [];
         public bool Vigente { get; set; } = true;
         public Action? AlContar { get; set; }
+        public Action? AlAbrir { get; set; }
+        public IReadOnlyList<PrioridadPrevisionInboundDto> Prioridades { get; set; } = [];
+        public IReadOnlyList<DocumentoPendienteInboundDto> Documentos { get; set; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
             if (request is ContarAsignacionesPendientesQuery)
                 AlContar?.Invoke();
+            if (request is ObtenerColaValidacionInboundQuery)
+                AlAbrir?.Invoke();
             object respuesta = request switch
             {
                 LineaInboundVigenteQuery => Vigente,
-                ObtenerColaValidacionInboundQuery => Array.Empty<DocumentoPendienteInboundDto>(),
+                ObtenerColaValidacionInboundQuery => Documentos,
+                ObtenerPrevisionAccesoInboundQuery q => new PrevisionAccesoInboundDto(q.CentroId, DiaDeNegocio.Hoy(),
+                    DiaDeNegocio.Hoy().AddDays(q.Dias), true, 10, [], [])
+                { Prioridades = Prioridades },
                 ObtenerReclamacionRequisitosInboundQuery => Reclamaciones(),
                 ContarAsignacionesPendientesQuery => 7,
                 ContarAutorizacionesHoyQuery => 2,

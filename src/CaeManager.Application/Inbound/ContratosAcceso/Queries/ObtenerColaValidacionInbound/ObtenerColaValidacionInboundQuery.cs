@@ -32,6 +32,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 public record ObtenerColaValidacionInboundQuery : IRequest<IReadOnlyList<DocumentoPendienteInboundDto>>
 {
     internal bool SinAntecedentesNiLotes { get; init; }
+    internal Guid? SoloCentroId { get; init; }
     public SimulacionPlazosValidacionInbound? SimularPlazos { get; init; }
 }
 
@@ -107,6 +108,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // LecturaInboundAutoridad.PuedeLeerAsync resuelta en la consulta para todos los contratos a la vez (H-5).
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(
             contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null), alcanceDatos, currentUser, cancellationToken);
+        // Acotar antes de obtener los originales. Filtrar al final dejaría trazas de otros Centros en el Tenant TEC.
+        if (request.SoloCentroId is { } centroElegido)
+            legibles = legibles.Where(c => c.CentroId == centroElegido);
         var contratos = await legibles.AsNoTracking()
             .Select(c => new
             {
