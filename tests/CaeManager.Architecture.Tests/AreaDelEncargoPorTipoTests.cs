@@ -121,6 +121,7 @@ namespace CaeManager.Architecture.Tests
             "ConfirmarYEnviarPrimerAvisoCommand",
             "CrearLineaWhatsAppCommand",
             // B-29: la descarga del PDF de la Información del Centro del Tenant TEC, AutorizacionesLectura como su lista.
+            "DescargarCopiaFormularioCentroTecQuery",
             "DescargarFormularioCentroTecQuery",
             "DescargarInformacionCentroTecQuery",
             "CrearTarifaClienteCommand",
@@ -170,6 +171,7 @@ namespace CaeManager.Architecture.Tests
             "ObtenerContactoSeguridadDeMiOrganizacionQuery",
             "ObtenerContactoSeguridadVigenteQuery",
             "ObtenerContactosSeguridadPropuestosQuery",
+            "ObtenerCopiasFormularioCentroTecQuery",
             "ObtenerHistorialImportacionesQuery",
             "ObtenerIncidenteSeguridadQuery",
             // B-29: la Información del Centro que lista el Tenant TEC es AutorizacionesLectura, como su carné.

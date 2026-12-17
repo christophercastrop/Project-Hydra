@@ -99,7 +99,9 @@ Inbound.AccesoFisico.IngresosTec :: ObtenerIngresosTecQueryHandler[Inbound.Acces
 # lectura entre Tenants ILectorInformacionCentroTec (lectura efectiva de hoy en un contrato de acceso del Centro). Como
 # ObtenerCarnesTec, solo para la capacidad ParticipanteTec y el rol Administrador, cuyo alcance es el Tenant entero; no recorta
 # por cartera. Si la autoridad se abre a otro rol, tienen que recortar por IAlcanceDatosService y estas lineas salen.
+Inbound.FormulariosCentro :: DescargarCopiaFormularioCentroTecQueryHandler[Inbound.FormulariosCentro.DescargarCopiaFormularioCentroTecQuery] = 1
 Inbound.FormulariosCentro :: DescargarFormularioCentroTecQueryHandler[Inbound.FormulariosCentro.DescargarFormularioCentroTecQuery] = 1
+Inbound.FormulariosCentro :: ObtenerCopiasFormularioCentroTecQueryHandler[Inbound.FormulariosCentro.ObtenerCopiasFormularioCentroTecQuery] = 1
 Inbound.InformacionCentro :: DescargarInformacionCentroTecQueryHandler[Inbound.InformacionCentro.DescargarInformacionCentroTecQuery] = 1
 Inbound.InformacionCentro :: ObtenerInformacionCentroTecQueryHandler[Inbound.InformacionCentro.ObtenerInformacionCentroTecQuery] = 1
 Bandeja.Queries.ObtenerBandejaAgrupada :: ObtenerBandejaAgrupadaQueryHandler[Bandeja.Queries.ObtenerBandejaAgrupada.ObtenerBandejaAgrupadaQuery] = 1

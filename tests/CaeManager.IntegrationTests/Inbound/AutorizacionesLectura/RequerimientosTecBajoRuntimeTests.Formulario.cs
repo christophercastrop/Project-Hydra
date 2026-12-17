@@ -202,6 +202,38 @@ public partial class RequerimientosTecBajoRuntimeTests
                 .Be(SubirFormularioCentroTecCommandHandler.SinCambios);
             (await origen.Set<DevolucionFormularioCentroTec>().AnyAsync()).Should().BeFalse();
 
+            var listar = new ObtenerCopiasFormularioCentroTecQueryHandler(puerta, tenant, usuario, devoluciones);
+            var abrir = new DescargarCopiaFormularioCentroTecQueryHandler(puerta, tenant, usuario, devoluciones, almacen, memoria);
+            var consultaCopias = new ObtenerCopiasFormularioCentroTecQuery(_activo, fila.RequisitoId);
+            var pagina = await listar.Handle(consultaCopias, default);
+            var resumen = pagina!.Copias.Single();
+            resumen.GeneracionId.Should().Be(fila.Id);
+            resumen.Trabajadores.Should().Equal(persona);
+            resumen.UltimaDevolucionId.Should().Be(primera.DevolucionId);
+            resumen.VersionDevuelta.Should().Be(1);
+            pagina.Siguiente.Should().BeNull();
+            (await listar.Handle(consultaCopias with { TrabajadorId = persona }, default))!.Copias.Should().ContainSingle();
+            (await listar.Handle(consultaCopias with { TrabajadorId = Guid.NewGuid() }, default))!.Copias.Should().BeEmpty();
+            (await listar.Handle(consultaCopias with { ContratoAccesoId = Guid.NewGuid() }, default))!.Copias.Should().BeEmpty();
+            (await listar.Handle(consultaCopias with { AntesDe = new(fila.GeneradoEnUtc, fila.Id) }, default))!
+                .Copias.Should().BeEmpty();
+            var solicitud = new DescargarCopiaFormularioCentroTecQuery(_activo, fila.RequisitoId, fila.Id);
+            (await abrir.Handle(solicitud with { RequisitoId = Guid.NewGuid() }, default)).Should().BeNull();
+            (await abrir.Handle(solicitud with { DevolucionId = Guid.NewGuid() }, default)).Should().BeNull();
+            using (var original = await abrir.Handle(solicitud, default))
+                original!.Pdf.Should().Equal(guardado.Copias.Single().Pdf);
+            var firmada = solicitud with { DevolucionId = primera.DevolucionId };
+            byte[] temporal;
+            using (var devuelta = await abrir.Handle(firmada, default))
+            {
+                temporal = devuelta!.Pdf;
+                temporal.Should().Equal(pdf);
+            }
+            temporal.Should().OnlyContain(b => b == 0);
+            almacen.Alterar = true;
+            (await abrir.Handle(firmada, default)).Should().BeNull("la huella almacenada no coincide");
+            almacen.Alterar = false;
+
             // Una segunda sesión corrige mientras la primera todavía escribe el archivo.
             var segundoAlmacen = new AlmacenFormulario(pdf, _tce.Id) { Tenant = _tec.Id };
             Guid ganadora = Guid.Empty;
@@ -212,8 +244,15 @@ public partial class RequerimientosTecBajoRuntimeTests
                 ganadora = resultado.Valor.DevolucionId;
                 resultado.Valor.NumeroVersion.Should().Be(2);
             };
-            (await subir.Handle(Enviar([.. pdf, 13, 10], primera.DevolucionId), default)).Error.Should()
-                .Be(SubirFormularioCentroTecCommandHandler.Desactualizado);
+            almacen.AlRecuperar = async () =>
+            {
+                (await subir.Handle(Enviar([.. pdf, 13, 10], primera.DevolucionId), default)).Error.Should()
+                    .Be(SubirFormularioCentroTecCommandHandler.Desactualizado);
+            };
+            (await abrir.Handle(firmada, default)).Should().BeNull("otra sesión corrigió el archivo durante su descarga");
+            almacen.AlRecuperar = null;
+            (await abrir.Handle(firmada, default)).Should().BeNull("la versión anterior no debe entregarse como actual");
+            (await listar.Handle(consultaCopias, default))!.Copias.Single().UltimaDevolucionId.Should().Be(ganadora);
             almacen.AlGuardar = null;
             almacen.Claves.Should().HaveCount(2, "solo se compensa la escritura que perdió la carrera");
             segundoAlmacen.Claves.Should().ContainSingle();
@@ -233,8 +272,17 @@ public partial class RequerimientosTecBajoRuntimeTests
         memoria.Reservado.Should().Be(0);
         almacen.AlAbrir = async () =>
         {
-            publicacion.Retirar(_usuarioTce, DateTime.UtcNow);
-            await origen.SaveChangesAsync();
+            var vigencia = new DevolucionesFormularioCentroTec(db);
+            var recuperar = new DescargarCopiaFormularioCentroTecQueryHandler(puerta, tenant, usuario, vigencia, almacen, memoria);
+            var guardada = await copias.SingleAsync();
+            almacen.AlRecuperar = async () =>
+            {
+                publicacion.Retirar(_usuarioTce, DateTime.UtcNow);
+                await origen.SaveChangesAsync();
+            };
+            (await recuperar.Handle(new(_activo, guardada.RequisitoId, guardada.Id), default)).Should()
+                .BeNull("se retiró la publicación durante la lectura de la copia sin firma");
+            almacen.AlRecuperar = null;
         };
         (await handler.Handle(peticion, default)).Should().BeNull("la publicación se retiró al abrir el archivo");
         (await new DevolucionesFormularioCentroTec(db).ObtenerAsync((await copias.SingleAsync()).Id, default))
@@ -289,6 +337,9 @@ public partial class RequerimientosTecBajoRuntimeTests
     {
         public Guid Tenant { get; set; }
         public List<string> Claves { get; } = [];
+        private readonly Dictionary<string, byte[]> _archivos = [];
+        public Func<Task>? AlRecuperar { get; set; }
+        public bool Alterar { get; set; }
         public Func<Task>? AlGuardar { get; set; }
         public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
@@ -296,14 +347,23 @@ public partial class RequerimientosTecBajoRuntimeTests
                 await AlGuardar();
             var clave = $"{Tenant:N}/{Guid.NewGuid():N}.pdf";
             Claves.Add(clave);
+            using var copia = new MemoryStream();
+            await contenido.CopyToAsync(copia, cancellationToken);
+            _archivos.Add(clave, copia.ToArray());
             return clave;
         }
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Claves.Remove(identificador).Should().BeTrue();
+            _archivos.Remove(identificador).Should().BeTrue();
             return Task.CompletedTask;
         }
-        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public async Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            if (AlRecuperar is not null)
+                await AlRecuperar();
+            return new MemoryStream(Alterar ? [1] : _archivos[identificador], writable: false);
+        }
         public int Aperturas { get; private set; }
         public Func<Task>? AlAbrir { get; set; }
         public byte[] Contenido { get; set; } = pdf;

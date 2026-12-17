@@ -30,6 +30,7 @@ public interface IInspectorDevolucionCentro
 public interface IDevolucionesFormularioCentroTec
 {
     bool AdmiteOperacionIndependiente { get; }
+    Task<PaginaCopiasFormularioTec> ListarAsync(Guid tenantTecId, ObtenerCopiasFormularioCentroTecQuery consulta, CancellationToken ct);
     Task<EstadoDevolucionCentroTec?> ObtenerAsync(Guid generacionId, CancellationToken ct);
     Task<bool> GuardarAsync(DevolucionFormularioCentroTec devolucion, CancellationToken ct);
 }
