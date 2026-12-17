@@ -144,8 +144,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
 
     /// <summary>
     /// Las participaciones de las Empresas contratistas, activas, retiradas y anuladas (IN-44). El alta del contrato
-    /// crea la primera. Las escrituras de participaciones cargan toda la colección con
-    /// <c>ObtenerConParticipacionesPorIdAsync</c> para comprobar sus invariantes.
+    /// crea la primera. Antes de añadir, retirar o anular una participación, los comandos releen el contrato y sus
+    /// participaciones con <c>ReleerConParticipacionesPorIdAsync</c> para comprobar la versión y las invariantes
+    /// con los datos actuales.
     /// </summary>
     public IReadOnlyList<ParticipacionContratoAcceso> Participaciones => _participaciones.AsReadOnly();
 
