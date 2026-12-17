@@ -1,9 +1,13 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 
@@ -22,7 +26,15 @@ public enum SituacionLecturaTec
 }
 
 public sealed record PlanDocumentalTecDto(Guid ContratoAccesoId, string Centro, SituacionLecturaTec Lectura,
-    IReadOnlyList<PlanSujetoTecDto> Sujetos);
+    IReadOnlyList<PlanSujetoTecDto> Sujetos)
+{
+    public DatosContratoPlanTec? Contrato { get; init; }
+    // Sin tareas visibles no se puede deducir la aptitud de acceso ni que el Centro haya terminado la configuración.
+    public bool SinRequerimientosVisibles => Sujetos.All(s => s.Requerimientos.Count == 0);
+}
+
+public sealed record DatosContratoPlanTec(Guid CentroId, string? NombreTce, string Estado, DateOnly FechaInicio,
+    DateOnly? FechaFin, bool ParticipacionEnVigor);
 
 public sealed record PlanSujetoTecDto(SujetoRequerimientoTec Sujeto, Guid SujetoId, string Nombre,
     bool FaltaConfirmarAsignacion, IReadOnlyList<TareaRequerimientoTecDto> Requerimientos);
@@ -34,7 +46,8 @@ public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDoc
 }
 
 public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound autorizacion, ICurrentUserService usuario,
-    ITenantActual tenant, ISender mediador, ILectorFormulariosCentroTec formularios)
+    ITenantActual tenant, ISender mediador, ILectorFormulariosCentroTec formularios, ILectorContratosVinculadosTec contratos,
+    IConsentimientoLecturaQueryContext contexto, ITrabajadoresQueryContext trabajadores)
     : IRequestHandler<ObtenerPlanDocumentalTecQuery, PlanDocumentalTecDto?>
 {
     public async Task<PlanDocumentalTecDto?> Handle(ObtenerPlanDocumentalTecQuery request, CancellationToken ct)
@@ -45,20 +58,87 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             || await usuario.ObtenerUsuarioActualIdAsync() is not { } id || id == Guid.Empty)
             return null;
 
-        var (filas, opciones, panorama) = await formularios.EnInstantaneaAsync(async token =>
+        var plan = await formularios.EnInstantaneaAsync<PlanDocumentalTecDto?>(async token =>
         {
+            var vinculos = (await contratos.ContratosVinculadosAsync(token))
+                .Where(c => c.ContratoAccesoId == request.ContratoAccesoId).Take(2).ToArray();
+            if (vinculos.Length != 1 || vinculos[0].TenantTceId == propietario || vinculos[0].TenantTceId == Guid.Empty
+                || vinculos[0].CentroId == Guid.Empty || tenant.TenantId != propietario)
+                return null;
+            var contrato = vinculos[0];
             var efectivos = await mediador.Send(new ObtenerRequerimientosTecQuery { ContratoDelPlanId = request.ContratoAccesoId }, token);
+            if (efectivos.Any(f => f.ContratoAccesoId != contrato.ContratoAccesoId || f.CentroDelContratoId != contrato.CentroId))
+                return null;
             IReadOnlyList<FormularioDisponibleTec> disponibles = efectivos.Any(f => f.Niveles.Any(EsDeCentro))
                 ? await formularios.DisponiblesAsync(request.ContratoAccesoId, token) : [];
-            var entrega = efectivos.Count == 0 || tenant.TenantId != propietario
+            var entrega = tenant.TenantId != propietario
                 ? null : await mediador.Send(new ObtenerQuienLeeQuery(SoloEntrega: true), token);
-            return (efectivos, disponibles, entrega);
+            if (entrega is null)
+                return null;
+
+            // SoloEntrega omite los vínculos cuando no hay consentimiento.
+            var enVigor = entrega.Consentimiento is null
+                ? (await contratos.ContratosConParticipacionVigenteAsync(token)).Contains(contrato.ContratoAccesoId)
+                : ParticipacionEnVigor(contrato, entrega);
+            if (enVigor is null)
+                return null;
+            var asignaciones = await (from a in contexto.AsignacionesTrabajadorContratoAcceso.AsNoTracking()
+                                      join t in trabajadores.Trabajadores.AsNoTracking() on a.TrabajadorId equals t.Id
+                                      where a.TenantId == propietario && t.TenantId == propietario && !t.EstaEliminado
+                                          && t.AnonimizadoEnUtc == null && a.TenantTceId == contrato.TenantTceId
+                                          && a.ContratoAccesoId == contrato.ContratoAccesoId && a.CentroId == contrato.CentroId
+                                          && a.RetiradaEnUtc == null && (a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
+                                              || a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)
+                                      select new AsignacionPlanTec(a.Id, t.Id, t.Nombre, t.Apellidos,
+                                          a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)).ToListAsync(token);
+            return ConAsignaciones(contrato, enVigor.Value, asignaciones, efectivos, entrega, disponibles);
         }, ct);
-        if (panorama is null || tenant.TenantId != propietario || await usuario.ObtenerUsuarioActualIdAsync() != id
+        if (plan is null || tenant.TenantId != propietario || await usuario.ObtenerUsuarioActualIdAsync() != id
             || !await autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, ct)
             || !await AutorizacionLecturaAutoridad.EsAdministradorAsync(usuario))
             return null;
-        return Componer(request.ContratoAccesoId, filas, panorama, opciones);
+        return plan;
+    }
+
+    internal sealed record AsignacionPlanTec(Guid Id, Guid TrabajadorId, string Nombre, string Apellidos, bool Confirmada);
+
+    internal static PlanDocumentalTecDto? ConAsignaciones(ContratoVinculadoTecDto contrato, bool enVigor,
+        IReadOnlyList<AsignacionPlanTec> asignaciones, IReadOnlyList<RequerimientoTecDto> filas, QuienLeeDto panorama,
+        IReadOnlyList<FormularioDisponibleTec> opciones)
+    {
+        var id = contrato.ContratoAccesoId;
+        var plan = filas.Count == 0
+            ? new PlanDocumentalTecDto(id, contrato.CentroNombre ?? string.Empty, Lectura(id, panorama), [])
+            : Componer(id, filas, panorama, opciones);
+        if (plan is null || (!enVigor && plan.Lectura == SituacionLecturaTec.Vigente)
+            || asignaciones.DistinctBy(a => a.TrabajadorId).Count() != asignaciones.Count)
+            return null;
+        var porTrabajador = asignaciones.ToDictionary(a => a.TrabajadorId);
+        foreach (var fila in filas.Where(f => f.Sujeto == SujetoRequerimientoTec.Trabajador))
+            if (!porTrabajador.TryGetValue(fila.SujetoId, out var a) || a.Confirmada != fila.AsignacionConfirmada
+                || (a.Confirmada && a.Id != fila.AsignacionId))
+                return null;
+
+        var conTareas = plan.Sujetos.Where(s => s.Sujeto == SujetoRequerimientoTec.Trabajador).Select(s => s.SujetoId).ToHashSet();
+        var sinTareas = asignaciones.Where(a => !conTareas.Contains(a.TrabajadorId))
+            .Select(a => new PlanSujetoTecDto(SujetoRequerimientoTec.Trabajador, a.TrabajadorId,
+                $"{a.Nombre} {a.Apellidos}".Trim(), !a.Confirmada, []));
+        return plan with
+        {
+            Contrato = new(contrato.CentroId, contrato.NombreTce, ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato),
+                contrato.FechaInicio, contrato.FechaFin, enVigor),
+            Sujetos = plan.Sujetos.Concat(sinTareas).OrderBy(s => s.Sujeto)
+                .ThenBy(s => s.Nombre, StringComparer.InvariantCultureIgnoreCase).ThenBy(s => s.SujetoId).ToArray()
+        };
+    }
+
+    internal static bool? ParticipacionEnVigor(ContratoVinculadoTecDto contrato, QuienLeeDto panorama)
+    {
+        var pares = panorama.TenantsTce.SelectMany(t => t.Contratos
+            .Where(c => c.ContratoAccesoId == contrato.ContratoAccesoId)
+            .Select(c => (t.TenantTceId, c.CentroId, c.EnVigor))).Take(2).ToArray();
+        return pares.Length == 1 && pares[0].TenantTceId == contrato.TenantTceId && pares[0].CentroId == contrato.CentroId
+            ? pares[0].EnVigor : null;
     }
 
     private static bool EsDeCentro(NivelRequerimientoTecDto nivel) =>

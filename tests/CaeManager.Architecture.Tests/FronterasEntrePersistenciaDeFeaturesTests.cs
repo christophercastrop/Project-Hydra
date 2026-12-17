@@ -892,6 +892,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // X-7. El PDF se rellena en el Tenant TEC con su Empresa propia y los Trabajadores con asignación confirmada.
         ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "IEmpresasQueryContext"),
         ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "ITrabajadoresQueryContext"),
+        ("AutorizacionesLectura.ObtenerPlanDocumentalTecQueryHandler", "ITrabajadoresQueryContext"),
+        ("AutorizacionesLectura.ObtenerPlanDocumentalTecQueryHandler", "IConsentimientoLecturaQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IEmpresasQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),

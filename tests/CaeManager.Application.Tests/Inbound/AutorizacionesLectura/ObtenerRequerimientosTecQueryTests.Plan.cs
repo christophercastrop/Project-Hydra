@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -52,6 +53,41 @@ public partial class ObtenerRequerimientosTecQueryTests
         Para(aplicable with { EsAptitudMedica = true }).Should().BeEmpty();
         Para(aplicable with { Niveles = [nivel with { AmbitoDocumento = "GeneralTec" }] }).Should().BeEmpty();
         Para(aplicable with { Niveles = [nivel with { CapaPlantilla = "ExigenciaContrato" }] }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_plan_identifica_al_asignado_sin_requisitos_y_descarta_asignaciones_ambiguas_o_sustituidas()
+    {
+        var contrato = new ContratoVinculadoTecDto(_contrato, _tenantTce, "Delta Sur", _centro, "Nave", "Activo",
+            _hoy.AddDays(-1), null, null);
+        var fila = await PrepararFila(confirmada: true);
+        var asignada = new ObtenerPlanDocumentalTecQueryHandler.AsignacionPlanTec(
+            fila.AsignacionId!.Value, fila.SujetoId, "Ana", "Vidal", true);
+        var nueva = new ObtenerPlanDocumentalTecQueryHandler.AsignacionPlanTec(
+            Guid.NewGuid(), Guid.NewGuid(), "Inés", "Vidal", false);
+        PlanDocumentalTecDto? Plan(IReadOnlyList<ObtenerPlanDocumentalTecQueryHandler.AsignacionPlanTec> asignaciones) =>
+            ObtenerPlanDocumentalTecQueryHandler.ConAsignaciones(contrato, true, asignaciones, [fila], Panorama(), []);
+
+        ObtenerPlanDocumentalTecQueryHandler.ParticipacionEnVigor(contrato, Panorama()).Should().BeTrue();
+        ObtenerPlanDocumentalTecQueryHandler.ParticipacionEnVigor(contrato, Panorama(enVigor: false)).Should().BeFalse();
+        ObtenerPlanDocumentalTecQueryHandler.ParticipacionEnVigor(contrato with { CentroId = Guid.NewGuid() }, Panorama()).Should().BeNull();
+        ObtenerPlanDocumentalTecQueryHandler.ParticipacionEnVigor(contrato with { TenantTceId = Guid.NewGuid() }, Panorama()).Should().BeNull();
+        var plan = Plan([asignada, nueva])!;
+        plan.SinRequerimientosVisibles.Should().BeFalse();
+        plan.Contrato!.CentroId.Should().Be(_centro);
+        var pendiente = plan.Sujetos.Single(s => s.SujetoId == nueva.TrabajadorId);
+        pendiente.FaltaConfirmarAsignacion.Should().BeTrue();
+        pendiente.Requerimientos.Should().BeEmpty();
+        Plan([asignada, asignada]).Should().BeNull();
+        Plan([asignada with { Id = Guid.NewGuid() }]).Should().BeNull();
+        Plan([asignada with { Confirmada = false }]).Should().BeNull();
+        Plan([nueva]).Should().BeNull();
+
+        var sinConsentimiento = new QuienLeeDto(null, [], false);
+        var vacio = ObtenerPlanDocumentalTecQueryHandler.ConAsignaciones(contrato, true, [nueva], [], sinConsentimiento, [])!;
+        vacio.SinRequerimientosVisibles.Should().BeTrue();
+        vacio.Lectura.Should().Be(SituacionLecturaTec.SinConsentimiento);
+        vacio.Sujetos.Single().FaltaConfirmarAsignacion.Should().BeTrue();
     }
 
     [Fact]

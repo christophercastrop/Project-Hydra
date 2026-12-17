@@ -30,6 +30,48 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contrato_visible_sin_requisitos_identifica_las_asignaciones_sin_abrir_el_plan_a_otro_Tenant_Tec(bool consentido)
+    {
+        var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        await using var origen = Runtime(Tec);
+        var pendiente = Trabajador.DeEmpresa(origen.Empresas.Single().Id, "Inés", "Vidal", "87654321X");
+        origen.Trabajadores.Add(pendiente);
+        await origen.SaveChangesAsync();
+        origen.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            Tce.Id, acceso.Contrato.Id, acceso.Contrato.CentroId, pendiente.Id, Tec.Usuario, DateTime.UtcNow));
+        if (consentido)
+        {
+            origen.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(Tec.Usuario, "v1", DateTime.UtcNow));
+            origen.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(Tce.Id, Tec.Usuario, DateTime.UtcNow));
+        }
+        await origen.SaveChangesAsync();
+        foreach (var cuenta in new[] { Tec, OtroTec })
+        {
+            var sesion = new CurrentUserServiceFalso(cuenta.Usuario, cuenta.Rol, cuenta.Id, papel: PapelActivo.TenantDeOrigen);
+            await using var proveedor = AplicacionLecturasInbound.Crear(Cadena, cuenta.Id, cuenta.Usuario, sesion,
+                new AlcanceDatosServiceFalso(), _ => { });
+            await using var peticion = proveedor.CreateAsyncScope();
+            var mediador = peticion.ServiceProvider.GetRequiredService<ISender>();
+            var plan = await mediador.Send(new ObtenerPlanDocumentalTecQuery(acceso.Contrato.Id));
+            if (cuenta.Id != Tec.Id)
+            {
+                plan.Should().BeNull();
+                continue;
+            }
+            plan!.SinRequerimientosVisibles.Should().BeTrue();
+            plan.Contrato!.CentroId.Should().Be(acceso.Contrato.CentroId);
+            plan.Contrato.ParticipacionEnVigor.Should().BeTrue();
+            plan.Lectura.Should().Be(consentido ? SituacionLecturaTec.Vigente : SituacionLecturaTec.SinConsentimiento);
+            plan.Sujetos.Should().HaveCount(2);
+            plan.Sujetos.Single(s => s.SujetoId == acceso.Trabajador).FaltaConfirmarAsignacion.Should().BeFalse();
+            plan.Sujetos.Single(s => s.SujetoId == pendiente.Id).FaltaConfirmarAsignacion.Should().BeTrue();
+            plan.Sujetos.Should().OnlyContain(s => s.Requerimientos.Count == 0);
+        }
+    }
+
     // A08a. Caracterización, no política: el rol y el papel se dan ya resueltos y las funciones de lectura reciben el
     // contexto firmado del mismo actor. Exigir Administrador en SQL (A08b) cambiaría a propósito la primera fila.
     // Mutaciones que sí debe detectar: admitir Consulta en Application o filtrar por el Tenant de origen en SQL.
