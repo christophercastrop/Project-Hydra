@@ -10944,11 +10944,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "TipoDocumentoId", "PropuestaEnUtc")
                         .HasDatabaseName("IX_ObservacionesSombra_TipoFecha");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta")
+                    b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta", "Motivo")
                         .IsUnique()
                         .HasDatabaseName("UX_ObservacionesSombra_Variante");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta", "Motivo"), false);
 
                     b.ToTable("ObservacionesSombraInbound", null, t =>
                         {

@@ -30,6 +30,21 @@ public partial class LecturaInboundBajoRuntimeTests
             Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
     }
 
+    private sealed class RegistroConDosMotivos(IRegistroSombraInbound registro) : IRegistroSombraInbound
+    {
+        public async Task GuardarAsync(ObservacionSombraInbound p, string referenciaAutorizada, CancellationToken ct)
+        {
+            var original = new VeredictoInbound.Objeto(p.ContratoAccesoId, p.TenantOrigenId, p.DocumentoOrigenId,
+                p.HuellaOriginalSha256, p.TipoDocumentoId, p.FechaEmision, p.FechaVencimiento);
+            foreach (var motivo in new[] { MotivoCotejoSombra.SinLectura, MotivoCotejoSombra.FirmaInsuficiente })
+            {
+                var fila = ObservacionSombraInbound.Crear(original, new MetodoValidacionInbound(p.VersionReglas),
+                    PropuestaValidacionInbound.Abstenerse, motivo, true);
+                await registro.GuardarAsync(fila, referenciaAutorizada, ct);
+            }
+        }
+    }
+
     private sealed class RegistroAveriado : IRegistroSombraInbound
     {
         public int Intentos { get; private set; }
@@ -43,6 +58,7 @@ public partial class LecturaInboundBajoRuntimeTests
 
     [Theory]
     [InlineData("ciega")]
+    [InlineData("dos motivos")]
     [InlineData("RNT")]
     [InlineData("RLC")]
     [InlineData("RLC otro periodo")]
@@ -117,7 +133,12 @@ public partial class LecturaInboundBajoRuntimeTests
             new TenantsSombraInbound(new HashSet<Guid> { caso == "otro Tenant" ? _otroLector.Id : _lector.Id }),
             new ActorSombra(caso == "otro actor" ? _usuarioOtroLector : _usuarioLector), usuario, permisos, cartera,
             db, db, db, db, db, new SerializacionFechasDocumentoOriginal(db, new TransaccionDeComando(db),
-                new InvalidadorAlcanceInerte(), lector), caso == "avería" ? averiado : new RegistroSombraInbound(db), TimeProvider.System);
+                new InvalidadorAlcanceInerte(), lector), caso switch
+                {
+                    "avería" => averiado,
+                    "dos motivos" => new RegistroConDosMotivos(new RegistroSombraInbound(db)),
+                    _ => new RegistroSombraInbound(db)
+                }, TimeProvider.System);
         var handler = new ObtenerArchivoParaValidarInboundQueryHandler(db, cartera, usuario, lector, new OriginalSombra(bytes),
             permisos, sombra: captura);
         var consulta = new ObtenerArchivoParaValidarInboundQuery(_vigente.Id, _deEmpresa) { ParaLote = caso == "lote" };
@@ -133,7 +154,18 @@ public partial class LecturaInboundBajoRuntimeTests
         (await AccesosEnElTenantPropietarioAsync()).Count(a => a.DocumentoId == _deEmpresa)
             .Should().Be(caso == "avería" ? 4 : 2);
         var observaciones = await propietario.ObservacionesSombraInbound.AsNoTracking().ToListAsync();
-        if (caso == "ciega" || liquidacion)
+        if (caso == "dos motivos")
+        {
+            observaciones.Select(o => o.Motivo).Should().BeEquivalentTo(
+                new[] { MotivoCotejoSombra.SinLectura, MotivoCotejoSombra.FirmaInsuficiente });
+            var serie = MedicionSombraInbound.Calcular(_lector.Id,
+                observaciones.Select(ObservacionValidacionInbound.Desde), []).Single();
+            serie.Observaciones.Should().Be(1);
+            serie.AbstencionesAlCotejar.Should().Be(1);
+            serie.AbstencionesSinMotivoUnico.Should().Be(1);
+            serie.AbstencionesPorMotivo.Should().BeEmpty();
+        }
+        else if (caso == "ciega" || liquidacion)
         {
             var fila = observaciones.Should().ContainSingle().Which;
             fila.OcultaAlGestorCae.Should().BeTrue();

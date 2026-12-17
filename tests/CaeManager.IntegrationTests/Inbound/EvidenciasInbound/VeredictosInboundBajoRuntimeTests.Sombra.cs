@@ -83,6 +83,43 @@ public partial class VeredictosInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_indice_anterior_solo_se_recupera_si_no_se_perderian_motivos_de_abstencion()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var comandos = contexto.GetService<IMigrationsSqlGenerator>()
+            .Generate(new ConservaMotivosSombraInbound().DownOperations, contexto.Model);
+        comandos.Should().OnlyContain(c => !c.TransactionSuppressed);
+        async Task<string?> Revertir()
+        {
+            await using var tx = await contexto.Database.BeginTransactionAsync();
+            try
+            {
+                foreach (var comando in comandos)
+                    await contexto.Database.ExecuteSqlRawAsync(comando.CommandText);
+                return null;
+            }
+            catch (PostgresException ex)
+            {
+                return ex.SqlState;
+            }
+            finally
+            {
+                await tx.RollbackAsync();
+            }
+        }
+
+        var original = Objeto();
+        contexto.ObservacionesSombraInbound.Add(Observacion(original, abstenerse: true));
+        await contexto.SaveChangesAsync();
+        (await Revertir()).Should().BeNull();
+        contexto.ObservacionesSombraInbound.Add(ObservacionSombraInbound.Crear(original, new MetodoValidacionInbound("reglas-1"),
+            PropuestaValidacionInbound.Abstenerse, MotivoCotejoSombra.FirmaInsuficiente, true));
+        await contexto.SaveChangesAsync();
+        (await Revertir()).Should().Be("23505");
+        (await contexto.ObservacionesSombraInbound.AsNoTracking().CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
     public async Task Sombra_solo_revierte_sin_filas_y_con_instantanea_posterior_al_bloqueo()
     {
         await using var contexto = Contexto(_tce.Id);

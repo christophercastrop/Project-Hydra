@@ -40,7 +40,7 @@ public sealed class ObservacionSombraInboundConfiguration : IEntityTypeConfigura
         builder.Property(o => o.Motivo).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(o => o.PropuestaEnUtc).HasDefaultValueSql("clock_timestamp()");
 
-        // Una exposición posterior o propuestas contradictorias no se pueden perder como si fueran reintentos.
+        // Una exposición posterior, una propuesta distinta u otro motivo no son reintentos idénticos.
         builder.HasIndex(o => new
         {
             o.TenantId,
@@ -55,7 +55,8 @@ public sealed class ObservacionSombraInboundConfiguration : IEntityTypeConfigura
             o.Modelo,
             o.VersionPrompt,
             o.OcultaAlGestorCae,
-            o.Propuesta
+            o.Propuesta,
+            o.Motivo
         }).IsUnique().AreNullsDistinct(false).HasDatabaseName("UX_ObservacionesSombra_Variante");
         builder.HasIndex(o => new { o.TenantId, o.TipoDocumentoId, o.PropuestaEnUtc })
             .HasDatabaseName("IX_ObservacionesSombra_TipoFecha");
