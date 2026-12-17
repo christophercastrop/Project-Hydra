@@ -177,6 +177,10 @@ public class ValidacionDocumentoOficialService(
                     ? "El archivo es una reimpresión o escaneo (imprimir a PDF destruye la firma digital) — pide el original descargado de la Sede."
                     : "El documento no está firmado digitalmente.",
             };
+            if (extraidoPrevio?.ResultadoPositivo == false)
+                motivo += " " + MotivosRevisionIa.CertificadoEnNegativo;
+            if (extraidoPrevio?.CamposObligatoriosFaltantes.Contains(MotivosRevisionIa.IdentidadFiscalAmbigua) == true)
+                motivo += " " + MotivosRevisionIa.IdentidadFiscalAmbigua;
             return new VerificacionDocumentoOficial(
                 documentoId, perfil, nivel,
                 extraidoPrevio?.CodigoVerificacion, extraidoPrevio?.Cif, extraidoPrevio?.RazonSocial,
@@ -221,6 +225,12 @@ public class ValidacionDocumentoOficialService(
         var motivos = new List<string>();
         var cotejo = ResultadoCotejoDocumentoOficial.Coincide;
 
+        if (extraido.ResultadoPositivo == false)
+        {
+            cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
+            motivos.Add(MotivosRevisionIa.CertificadoEnNegativo);
+        }
+
         if (extraido.CamposObligatoriosFaltantes.Count > 0)
         {
             cotejo = ResultadoCotejoDocumentoOficial.ParserSinDatos;
@@ -228,12 +238,6 @@ public class ValidacionDocumentoOficialService(
         }
         else
         {
-            if (extraido.ResultadoPositivo == false)
-            {
-                cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
-                motivos.Add(MotivosRevisionIa.CertificadoEnNegativo);
-            }
-
             if (string.IsNullOrWhiteSpace(cifPropietario))
             {
                 // El cotejo de identidad es el corazón de la auto-validación

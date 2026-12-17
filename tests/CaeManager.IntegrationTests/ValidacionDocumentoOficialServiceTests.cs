@@ -182,6 +182,25 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("NEGATIVO", " CIF: B99999999")]
+    [InlineData("POSITIVO", " CIF: B99999999")]
+    [InlineData("NEGATIVO", "")]
+    public async Task Un_certificado_con_identidad_ambigua_o_negativo_incompleto_exige_revision_individual(
+        string resultado, string otroCif)
+    {
+        var documento = await CrearDocumentoAsync();
+        var texto = TextoTgssValido.Replace("POSITIVO", resultado) + otroCif;
+        if (otroCif.Length == 0) texto = texto.Replace("4 de agosto de 2026", "fecha ilegible");
+        var servicio = CrearServicio(Result.Exito(FirmaSelloDeOrgano()), Result.Exito<IReadOnlyList<string>>([texto]));
+        await servicio.ProcesarDocumentoAsync(documento.Id);
+
+        var revision = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
+        if (otroCif.Length > 0) revision.Motivo.Should().Contain("hay varios identificadores fiscales");
+        if (resultado == "NEGATIVO") revision.Motivo.Should().StartWith(MotivosRevisionIa.CertificadoEnNegativo);
+        revision.TieneAlertaDeterminista.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Un_certificado_en_negativo_exige_revision_aunque_la_firma_sea_valida()
     {
