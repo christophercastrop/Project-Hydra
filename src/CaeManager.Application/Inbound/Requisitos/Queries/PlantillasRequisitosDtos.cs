@@ -42,6 +42,9 @@ public record RequisitoPlantillaDto(
     AmbitoDocumentoRequisito AmbitoDocumento,
     bool Activo)
 {
+    public bool BloqueaPago { get; init; }
+    public string? BaseNormativa { get; init; }
+    public string? ReferenciaNormativa { get; init; }
     public int? MesesAtrasLiquidacionSombra { get; init; }
     public PerfilDocumentoOficial? PerfilLiquidacionSombra { get; init; }
 }

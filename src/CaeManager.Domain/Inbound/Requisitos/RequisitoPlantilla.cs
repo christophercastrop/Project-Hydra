@@ -286,6 +286,14 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
 
         var baseNormativa = string.IsNullOrWhiteSpace(atributos.BaseNormativa) ? null : atributos.BaseNormativa.Trim();
         var referencia = string.IsNullOrWhiteSpace(atributos.ReferenciaNormativa) ? null : atributos.ReferenciaNormativa.Trim();
+        if (atributos.RetirarBaseNormativa && (baseNormativa is not null || referencia is not null))
+            throw new ArgumentException("No se puede retirar la base normativa y aportar otra en la misma edición.",
+                nameof(atributos.RetirarBaseNormativa));
+        if (!atributos.RetirarBaseNormativa && baseNormativa is null && referencia is null)
+        {
+            baseNormativa = BaseNormativa;
+            referencia = ReferenciaNormativa;
+        }
         if (baseNormativa?.Length > AtributosRequisito.LongitudMaximaBaseNormativa)
             throw new ArgumentException(
                 $"La base normativa tiene como máximo {AtributosRequisito.LongitudMaximaBaseNormativa} caracteres.", nameof(atributos.BaseNormativa));
@@ -312,7 +320,7 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
         NivelOrigen = NivelDe(origen, requisitoBase);
         BaseNormativa = baseNormativa;
         ReferenciaNormativa = referencia;
-        BloqueaPago = atributos.BloqueaPago;
+        BloqueaPago = atributos.BloqueaPago ?? BloqueaPago;
         ModoVigencia = modo;
         VigenciaMeses = atributos.VigenciaMeses;
         ToleranciaDias = tolerancia;

@@ -36,6 +36,9 @@ public class ObtenerPlantillaRequisitosPorIdQueryHandler(IPlantillasRequisitosQu
                 r.Id, r.TipoDocumentoId, r.RequisitoBaseId, r.Entidad, r.Origen, r.ModoVigencia, r.VigenciaMeses, r.ToleranciaDias,
                 r.BloqueaAcceso, r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento, r.Activo)
             {
+                BloqueaPago = r.BloqueaPago,
+                BaseNormativa = r.BaseNormativa,
+                ReferenciaNormativa = r.ReferenciaNormativa,
                 MesesAtrasLiquidacionSombra = r.MesesAtrasLiquidacionSombra,
                 PerfilLiquidacionSombra = r.PerfilLiquidacionSombra
             })

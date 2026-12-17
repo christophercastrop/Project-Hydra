@@ -39,17 +39,18 @@ public sealed record AtributosRequisito(
 
     public const int LongitudMaximaReferenciaNormativa = 500;
 
-    /// <summary>Si el requisito no acreditado bloquea también el pago (IN-06). Por defecto no.</summary>
-    public bool BloqueaPago { get; init; }
+    /// <summary>Omitir conserva el bloqueo de pago al editar. En el alta se parte de false (IN-06).</summary>
+    public bool? BloqueaPago { get; init; }
 
     /// <summary>
-    /// Base normativa citada (IN-05): texto libre corto, por ejemplo «RD 171/2004, art. 4». Opcional mientras los Commands no
-    /// la reciban; el nivel de origen no depende de ella.
+    /// Base normativa citada (IN-05). La cita y su referencia se sustituyen juntas.
+    /// Omitir ambas conserva las anteriores. Para retirarlas, usar RetirarBaseNormativa.
     /// </summary>
     public string? BaseNormativa { get; init; }
 
     /// <summary>Referencia opcional de la base normativa (un enlace o un identificador oficial); exige la cita.</summary>
     public string? ReferenciaNormativa { get; init; }
+    public bool RetirarBaseNormativa { get; init; }
 }
 
 /// <summary>Mes natural de liquidación exigido por el Tenant TCE respecto al día de la revisión. Cero indica el mes en curso.</summary>

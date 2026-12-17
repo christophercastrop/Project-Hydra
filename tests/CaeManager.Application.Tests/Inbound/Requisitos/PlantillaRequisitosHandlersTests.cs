@@ -640,7 +640,12 @@ public class PlantillaRequisitosHandlersTests
     {
         var ajena = PlantillaDe(PlantillaRequisitos.ParaCentro(_centroAjeno.Id));
         var propia = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
-        propia.AnadirRequisito(TipoGuardado(), null, Basicos);
+        propia.AnadirRequisito(TipoGuardado(), null, Basicos with
+        {
+            BaseNormativa = "Norma",
+            ReferenciaNormativa = "Referencia",
+            BloqueaPago = true
+        });
         var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
 
         (await new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, Acotado(), new AutorizacionInboundQuePermite()).Handle(new(ajena.Id), CancellationToken.None))
@@ -649,7 +654,10 @@ public class PlantillaRequisitosHandlersTests
             .Should().BeNull();
         var detalle = await new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, Acotado(), new AutorizacionInboundQuePermite()).Handle(new(propia.Id), CancellationToken.None);
         detalle!.ReferenciaId.Should().Be(_centro.Id);
-        detalle.Requisitos.Should().ContainSingle();
+        var requisito = detalle.Requisitos.Should().ContainSingle().Which;
+        requisito.BloqueaPago.Should().BeTrue();
+        requisito.BaseNormativa.Should().Be("Norma");
+        requisito.ReferenciaNormativa.Should().Be("Referencia");
     }
 
     [Fact]

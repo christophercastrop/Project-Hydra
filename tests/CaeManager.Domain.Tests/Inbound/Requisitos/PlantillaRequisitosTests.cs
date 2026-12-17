@@ -152,6 +152,37 @@ public class PlantillaRequisitosTests
     }
 
     [Fact]
+    public void La_edicion_parcial_conserva_la_cita_y_el_bloqueo_hasta_que_se_retiran_expresamente()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos with
+        {
+            BaseNormativa = "Norma",
+            ReferenciaNormativa = "Referencia",
+            BloqueaPago = true
+        });
+        var parcial = Basicos with { Criterio = "Comprobar fecha" };
+        plantilla.EditarRequisitoTambienParaExistentes(requisito.Id, tipo, null, parcial).Should().BeTrue();
+        requisito.BaseNormativa.Should().Be("Norma");
+        requisito.ReferenciaNormativa.Should().Be("Referencia");
+        requisito.BloqueaPago.Should().BeTrue();
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null, parcial).Should().BeFalse();
+        var anterior = RevisionRequisito.AntesDeEditar(requisito, 1, false);
+        plantilla.EditarRequisitoParaAltasPosteriores(requisito.Id, tipo, null,
+            parcial with { RetirarBaseNormativa = true, BloqueaPago = false }).Should().BeTrue();
+        requisito.BaseNormativa.Should().BeNull();
+        requisito.ReferenciaNormativa.Should().BeNull();
+        requisito.BloqueaPago.Should().BeFalse();
+        var previo = new HistorialRequisito([anterior]).ParaContrato(requisito, 0);
+        previo.BaseNormativa.Should().Be("Norma");
+        previo.ReferenciaNormativa.Should().Be("Referencia");
+        previo.BloqueaPago.Should().BeTrue();
+        FluentActions.Invoking(() => plantilla.EditarRequisito(requisito.Id, tipo, null,
+            parcial with { RetirarBaseNormativa = true, BaseNormativa = "Otra" })).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void La_edicion_general_tiene_su_propia_version_y_una_posterior_solo_para_nuevos_la_conserva()
     {
         var plantilla = DeCentro();
