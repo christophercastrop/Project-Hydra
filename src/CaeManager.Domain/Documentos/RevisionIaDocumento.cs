@@ -65,6 +65,15 @@ public class RevisionIaDocumento : EntidadConTenant
         DateOnly? fechaVencimientoDetectada, bool? tieneFirmaDetectada, string motivo) =>
         new(documentoId, confianzaGeneral, tipoDetectado, fechaEmisionDetectada, fechaVencimientoDetectada, tieneFirmaDetectada, motivo);
 
+    public void IncorporarAlertaOficial(string motivo)
+    {
+        if (Resuelta || !MotivosRevisionIa.ContieneAlerta(motivo) || Motivo.StartsWith(motivo, StringComparison.Ordinal))
+            return;
+        // Priorizar la alerta nueva sin borrar una alerta previa al recibir una lectura sin incidencias.
+        var actualizado = $"{motivo} {Motivo}";
+        Motivo = actualizado.Length > LongitudMaximaMotivo ? actualizado[..LongitudMaximaMotivo] : actualizado;
+    }
+
     public void Resolver() => Resuelta = true;
 
     public void VincularAuditoriaExtraccionIa(Guid auditoriaId)

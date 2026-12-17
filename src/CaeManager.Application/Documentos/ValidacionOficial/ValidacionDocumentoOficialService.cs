@@ -111,9 +111,11 @@ public class ValidacionDocumentoOficialService(
         await ReemplazarResultadosAsync(documentoId, verificacion, firmas, cancellationToken);
 
         // La comprobación oficial también requiere una decisión humana.
-        var yaHayRevisionPendiente = await documentosContext.RevisionesIaDocumento
-            .AnyAsync(r => r.DocumentoId == documentoId && !r.Resuelta, cancellationToken);
-        if (!yaHayRevisionPendiente)
+        var pendientes = await documentosContext.RevisionesIaDocumento.AsTracking()
+            .Where(r => r.DocumentoId == documentoId && !r.Resuelta).ToListAsync(cancellationToken);
+        foreach (var pendiente in pendientes)
+            pendiente.IncorporarAlertaOficial(verificacion.Motivos);
+        if (pendientes.Count == 0)
         {
             revisionRepositorio.Agregar(RevisionIaDocumento.Crear(
                 documentoId, confianzaGeneral: 0, tipoDetectado: null,

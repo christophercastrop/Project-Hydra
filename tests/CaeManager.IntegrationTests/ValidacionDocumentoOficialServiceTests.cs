@@ -394,6 +394,20 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Reprocesar_un_negativo_ambiguo_refuerza_la_revision_pendiente_anterior()
+    {
+        var documento = await CrearDocumentoAsync();
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano())).ProcesarDocumentoAsync(documento.Id);
+        _dbContext.ChangeTracker.Clear();
+        var texto = TextoTgssValido.Replace("POSITIVO", "NEGATIVO") + " CIF: B99999999";
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), Result.Exito<IReadOnlyList<string>>([texto]))
+            .ProcesarDocumentoAsync(documento.Id);
+        var revision = await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.DocumentoId == documento.Id && !r.Resuelta);
+        revision.TieneAlertaDeterminista.Should().BeTrue();
+        revision.Motivo.Should().Contain(MotivosRevisionIa.CertificadoEnNegativo).And.Contain("hay varios identificadores fiscales");
+    }
+
+    [Fact]
     public async Task Reprocesar_reemplaza_el_resultado_anterior_en_vez_de_acumular()
     {
         var documento = await CrearDocumentoAsync();
