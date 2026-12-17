@@ -1145,6 +1145,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Actividades del contrato de acceso (B15b-5): la Actividad que se añade es del catálogo base, solo por su Id.
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "ICatalogoBaseQueryContext"),
         ("ContratosAcceso.AnadirActividadContratoCommandHandler", "ICatalogoBaseQueryContext"),
+        ("ContratosAcceso.GestionarRiesgoContratoCommandHandler", "ICatalogoBaseQueryContext"),
+        ("ContratosAcceso.ObtenerRiesgosContratoQueryHandler", "ICatalogoBaseQueryContext"),
         // «¿Es alguno de estos?» (D-28): compara con los Tipos de documento y sus alias y con el catálogo base.
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ITiposDocumentoQueryContext"),

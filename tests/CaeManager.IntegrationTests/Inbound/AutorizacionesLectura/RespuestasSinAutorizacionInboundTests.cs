@@ -57,6 +57,7 @@ using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisito
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
@@ -608,6 +609,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new RetirarParticipacionContratoAccesoCommand(id, participacion, _hoy, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new AnadirActividadContratoCommand(id, _actividad.ActividadId));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new GestionarRiesgoContratoCommand(id, c.Version, new CambioRiesgoContrato.Proponer(_actividad.ActividadId)));
         yield return new(_actividad.Id, ActividadContratoErrores.NoEncontrada,
             id => new QuitarActividadContratoCommand(id, _hoy, "Fin de trabajos", _actividad.Version));
         yield return new(c.Id, DecisionAsignacionTrabajadorErrores.NoEncontrada,

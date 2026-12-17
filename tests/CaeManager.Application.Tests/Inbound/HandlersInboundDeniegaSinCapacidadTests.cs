@@ -122,6 +122,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Informes.AplicarEdicionGeneralCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Informes.ObtenerReclamacionRequisitosInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.QueSeLePedira.ObtenerQueSeLePediraInboundQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["ContratosAcceso.Riesgos.GestionarRiesgoContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Riesgos.ObtenerRiesgosContratoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.ActividadesContrato.AnadirActividadContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.ActividadesContrato.QuitarActividadContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.ActualizarContratoAcceso.ActualizarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,

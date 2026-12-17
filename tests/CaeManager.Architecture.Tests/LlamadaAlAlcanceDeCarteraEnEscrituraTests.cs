@@ -304,6 +304,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.CambiarAjusteRequisitoContratoCommandHandler",
         "Requisitos.CrearAjusteRequisitoContratoCommandHandler",
         "ContratosAcceso.AnadirActividadContratoCommandHandler",
+        "ContratosAcceso.GestionarRiesgoContratoCommandHandler",
         "ContratosAcceso.QuitarActividadContratoCommandHandler",
 
         // Proyectos
