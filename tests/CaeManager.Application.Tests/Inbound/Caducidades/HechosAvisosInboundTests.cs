@@ -396,6 +396,7 @@ public class HechosAvisosInboundTests
         public IQueryable<RequisitoPlantilla> RequisitosPlantilla => Consulta(Plantillas.SelectMany(p => p.Requisitos));
         public IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales => Consulta(Equivalencias);
         public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato => Consulta(Ajustes);
+        public IQueryable<RevalidacionRequisitoInbound> RevalidacionesRequisito => Consulta(Array.Empty<RevalidacionRequisitoInbound>());
         public IQueryable<ExcepcionRequisito> ExcepcionesRequisito => Consulta<ExcepcionRequisito>([]);
         public IQueryable<TipoDocumento> TiposDocumento => Consulta(Tipos);
         public IQueryable<EvidenciaInbound> EvidenciasInbound => Consulta(EvidenciasDeEmpresa);

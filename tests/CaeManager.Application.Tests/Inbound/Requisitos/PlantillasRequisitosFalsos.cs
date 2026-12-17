@@ -39,6 +39,10 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
 
     public List<AjusteRequisitoContrato> Ajustes { get; } = [];
 
+    public List<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> Revalidaciones { get; } = [];
+    public IQueryable<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> RevalidacionesRequisito =>
+        new TestAsyncQueryable<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound>(Revalidaciones.AsQueryable());
+
     public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato =>
         new TestAsyncQueryable<AjusteRequisitoContrato>(Ajustes.AsQueryable());
 }

@@ -32,7 +32,9 @@ internal sealed record RequisitoDeSujetoInbound(
     /// Sin niveles («No aplica» en todos) no lo cubre nada: el valorador ya lo da por cumplido.
     /// </summary>
     public bool LoCubreLoSubidoSinValidar(Func<Guid, bool> subidoDelTipo) =>
-        TiposPorNivel.Count > 0 && TiposPorNivel.All(tipos => tipos.Any(subidoDelTipo));
+        Valorado.HayRevalidacionPendiente
+            ? Valorado.TiposPorNivelBloqueado.All(tipos => tipos.Any(subidoDelTipo))
+            : TiposPorNivel.Count > 0 && TiposPorNivel.All(tipos => tipos.Any(subidoDelTipo));
 }
 
 /// <summary>Un contrato de acceso visible que cuenta en el Centro, con el valor de todos sus requisitos obligatorios.</summary>

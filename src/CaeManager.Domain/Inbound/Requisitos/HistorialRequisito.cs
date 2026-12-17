@@ -19,6 +19,10 @@ public sealed record RevisionRequisito(
     DestinatarioRequisito SePideA, TiposContratacion TiposContratacion, ImmutableArray<string> Equivalencias,
     AmbitoDocumentoRequisito AmbitoDocumento)
 {
+    // Identifica la edición que empezó a regir para los contratos ya existentes.
+    // Las ediciones posteriores que solo alcanzan a las altas nuevas no la sustituyen.
+    public Guid? RevisionAplicadaId { get; init; }
+
     public static RevisionRequisito AntesDeEditar(RequisitoPlantilla requisito, long hastaAltaInclusive, bool tambienExistentes) =>
         new(requisito.TenantId, requisito.Id, requisito.PlantillaId, requisito.TipoDocumentoId, requisito.RequisitoBaseId,
             hastaAltaInclusive, tambienExistentes, requisito.Origen, requisito.NivelOrigen,

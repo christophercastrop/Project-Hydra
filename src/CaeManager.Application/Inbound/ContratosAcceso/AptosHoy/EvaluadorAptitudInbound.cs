@@ -376,7 +376,8 @@ internal sealed class EvaluadorAptitudInbound(
                 e.RevelaSalud ? null : e.Resultado.Vencimiento,
                 e.RevelaSalud, e.HayRechazada)
             {
-                TiposPorNivelBloqueado = e.TiposPorNivelBloqueado
+                TiposPorNivelBloqueado = e.TiposPorNivelBloqueado,
+                PendienteDeValidar = e.HayRevalidacionPendiente && e.TiposPorNivelBloqueado.Count == 0
             })
             .ToList();
 

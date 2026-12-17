@@ -243,6 +243,15 @@ public static class HechosAvisosInbound
             yield return new(Clave(subida.Id, pendiente, instante, entrada), pendiente, entrada, false, CentroId: centroId);
         }
 
+        // Una revisión interna que bastaría para cubrir los niveles pendientes no requiere otra subida.
+        if (requisito.Niveles.Any(n => n.Revalidaciones is not null))
+        {
+            var valorado = ValoradorRequisitoInbound.Evaluar([requisito], propias, hoy,
+                SujetoDelRequisitoInbound.EmpresaContratista, participacion: participacion).Single();
+            if (valorado.HayRevalidacionPendiente && valorado.TiposPorNivelBloqueado.Count == 0)
+                yield break;
+        }
+
         // Una renovación o una nueva subida deja sin efecto el rechazo anterior. Sin una fecha
         // acreditada de entrada en «Pendiente de subir» no se infiere esa fecha del inicio del contrato.
         var ultima = propias.OrderByDescending(e => EvidenciasInboundProyeccion.EstaRechazada(e)
@@ -269,7 +278,8 @@ public static class HechosAvisosInbound
         foreach (var nivel in requisito.Niveles)
         {
             var candidatas = propias.Where(e => nivel.Tipos.Contains(e.TipoDocumentoId)
-                && EvidenciasInboundProyeccion.EstaAceptada(e)).ToList();
+                && EvidenciasInboundProyeccion.EstaAceptada(e)
+                && nivel.Restriccion(e, participacion.Id) == RestriccionCobertura.Ninguna).ToList();
             if (candidatas.Count == 0)
                 yield break;
             int Tolerancia(EvidenciaInbound e) => nivel.TiposSinTolerancia.Contains(e.TipoDocumentoId) ? 0 : nivel.ToleranciaDias;

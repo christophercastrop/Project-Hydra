@@ -18,7 +18,15 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// </summary>
 internal sealed record NivelRequisitoExigido(
     IReadOnlyList<VigenciaNivel> Vigencias, string Nombre, int ToleranciaDias, bool RevelaSalud, IReadOnlySet<Guid> Tipos,
-    IReadOnlySet<Guid> TiposSinTolerancia, IReadOnlySet<Guid>? TiposSoloBloqueo = null);
+    IReadOnlySet<Guid> TiposSinTolerancia, IReadOnlySet<Guid>? TiposSoloBloqueo = null)
+{
+    internal Guid? RequisitoId { get; init; }
+    internal CoberturasRevalidacionInbound? Revalidaciones { get; init; }
+
+    internal RestriccionCobertura Restriccion(EvidenciaInbound evidencia, Guid? participacionId) =>
+        RequisitoId is { } id && Revalidaciones is not null
+            ? Revalidaciones.Restriccion(id, evidencia, participacionId) : RestriccionCobertura.Ninguna;
+}
 
 /// <summary>
 /// Lo que se exige a un sujeto de un contrato por un tipo de documento, una sola vez aunque lo pidan varias capas («Cubre N
@@ -50,9 +58,10 @@ internal sealed record RequisitoValorado(
     bool NoAplica = false, TratamientoRequisitosReingreso? Tratamiento = null)
 {
     internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
+    internal bool HayRevalidacionPendiente { get; init; }
 
     public CausaNoAptitudInbound? CausaParaMostrar =>
-        !RevelaSalud && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
+        !RevelaSalud && !HayRevalidacionPendiente && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
             && Tratamiento is TratamientoRequisitosReingreso.Rechazar or TratamientoRequisitosReingreso.Limpiar
             ? HayRechazada || Tratamiento == TratamientoRequisitosReingreso.Rechazar
                 ? CausaNoAptitudInbound.Rechazado
@@ -70,7 +79,8 @@ internal sealed class ExigenciasDelCentro(
     ILookup<Guid, ExcepcionRequisito> excepcionesPorContrato, ILookup<Guid, EquivalenciaDocumental> equivalenciasPorRequisito,
     ILookup<Guid, AjusteRequisitoContrato> ajustesPorContrato,
     IReadOnlyDictionary<Guid, TipoDocumento> tipos, DateOnly hoy,
-    IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? soloBloqueoPorRequisito = null)
+    IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? soloBloqueoPorRequisito = null,
+    CoberturasRevalidacionInbound? revalidaciones = null)
 {
     public static ExigenciasDelCentro Ninguna(DateOnly hoy) =>
         new(new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(),
@@ -124,7 +134,11 @@ internal sealed class ExigenciasDelCentro(
                                 id != r.TipoDocumentoId
                                 && (!tipos.TryGetValue(id, out var cubre) || !ReglaToleranciaRequisito.AdmiteTolerancia(cubre)))
                             .ToHashSet(),
-                        n.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(n.Requisito.Id)))
+                        n.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(n.Requisito.Id))
+                    {
+                        RequisitoId = n.Requisito?.Id,
+                        Revalidaciones = revalidaciones
+                    })
                     .ToList();
                 return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles,
                     niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true));
@@ -380,8 +394,10 @@ internal static class ValoradorRequisitoInbound
         var excepcionesPorContrato = excepciones.ToLookup(e => e.ContratoAccesoId);
         var equivalenciasPorRequisito = equivalencias.ToLookup(e => e.RequisitoId);
         var ajustesPorContrato = ajustes.ToLookup(a => a.ContratoAccesoId);
+        var revisiones = await CoberturasRevalidacionInbound.LeerAsync(plantillasContext,
+            capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito), contratoIds, cancellationToken);
         return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepcionesPorContrato,
-            equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito);
+            equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito, revisiones);
     }
 
     /// <summary>
@@ -546,13 +562,28 @@ internal static class ValoradorRequisitoInbound
                         // Al valorar el contrato completo, cada evidencia tiene el corte de su Participación vigente.
                         delTipo.RemoveAll(e => !EsNoApto(e)
                             && (participacion ?? contrato?.ParticipacionVigenteDe(e.TenantOrigenId, hoy))?.AdmiteSubida(e.SubidoEnUtc) == false);
+                        var pendiente = false;
+                        var rechazada = false;
+                        if (x.Revalidaciones is not null)
+                        {
+                            delTipo.RemoveAll(e =>
+                            {
+                                var activa = participacion ?? contrato?.ParticipacionVigenteDe(e.TenantOrigenId, hoy);
+                                var restriccion = x.Restriccion(e, activa?.Id);
+                                pendiente |= restriccion == RestriccionCobertura.Pendiente
+                                    && Valorar(x, e, hoy).Estado != EstadoAptitudInbound.NoApto;
+                                rechazada |= restriccion == RestriccionCobertura.Rechazada;
+                                return restriccion != RestriccionCobertura.Ninguna;
+                            });
+                        }
                         // R-6: la tolerancia nunca se aplica a la aptitud médica, tampoco cuando lo dice la marca de la evidencia y
                         // no el tipo del Tenant TCE.
                         var exigido = acreditaConSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
                             exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(),
                             ajenas ?? new HashSet<Guid>(), hoy);
-                        return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
+                        return (Resultado: resultado, HayRechazada: rechazada || delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada),
+                            EnRevision: pendiente && resultado.Estado == EstadoAptitudInbound.NoApto);
                     })
                     .ToList();
                 var peor = PeorNivel(porNivel, n => n.Resultado).Resultado;
@@ -569,8 +600,9 @@ internal static class ValoradorRequisitoInbound
                 return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada),
                     Tratamiento: participacion?.TratamientoCorte)
                 {
+                    HayRevalidacionPendiente = !revelaSalud && porNivel.Any(n => n.EnRevision),
                     TiposPorNivelBloqueado = revelaSalud || peor.Estado != EstadoAptitudInbound.NoApto ? []
-                        : efectivo.Niveles.Where((_, i) => porNivel[i].Resultado.Estado == EstadoAptitudInbound.NoApto)
+                        : efectivo.Niveles.Where((_, i) => porNivel[i].Resultado.Estado == EstadoAptitudInbound.NoApto && !porNivel[i].EnRevision)
                             .Select(n => n.Tipos).ToArray()
                 };
             })
