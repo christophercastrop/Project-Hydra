@@ -345,7 +345,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         var plantilla = PlantillaRequisitos.ParaCentro(centro);
         plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
             ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
-            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        { BloqueaPago = true });
         contexto.PlantillasRequisitos.Add(plantilla);
         await contexto.SaveChangesAsync();
         using var servicios = new ServiceCollection()
@@ -362,11 +363,20 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             new PuertaQuePermite(), new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
             new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
         var listado = new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+        var pago = new ObtenerPreviaDocumentalPagoQueryHandler(contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
+            new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        var participacion = (await contexto.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
+            .SingleAsync(c => c.Id == _contrato)).Participaciones.Single().Id;
+        var consultaPago = new ObtenerPreviaDocumentalPagoQuery(centro, _contrato, participacion);
+        (await pago.Handle(consultaPago, default))!.SinAcreditar.Should().Be(0);
         (await reclamacion.Handle(listado, default))!.Comprobaciones.Should().BeEmpty();
         previa!.Total.Should().Be(RecuentoCumplimientoInbound.Cero);
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
         var informe = await handler.Handle(new(), default);
         informe!.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, 1));
+        (await pago.Handle(consultaPago, default))!.SinAcreditar.Should().Be(1);
         informe.Centros.Single(c => c.CentroId == centro).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
         var lectura = (await reclamacion.Handle(listado, default))!;
         lectura.Comprobaciones.Should().ContainSingle().Which.Should().Be(

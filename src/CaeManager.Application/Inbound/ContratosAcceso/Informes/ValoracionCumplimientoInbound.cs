@@ -113,7 +113,7 @@ internal static class ValoracionCumplimientoInbound
     /// El informe y la reclamación cuentan una vez por participación vigente, incluso sin evidencias de Empresa.
     /// Como en la aptitud, solo acreditan las evidencias propias de ese Tenant TEC dentro del contrato.
     /// </summary>
-    public static List<ParticipacionValoradaInbound> ValorarPorParticipacion(DatosCentro datos, DateOnly hoy)
+    public static List<ParticipacionValoradaInbound> ValorarPorParticipacion(DatosCentro datos, DateOnly hoy, bool paraPago = false)
     {
         var resultado = new List<ParticipacionValoradaInbound>();
         foreach (var contrato in datos.Contratos)
@@ -126,7 +126,7 @@ internal static class ValoracionCumplimientoInbound
                     continue;
 
                 resultado.Add(new ParticipacionValoradaInbound(
-                    contrato.Id, participacion, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy, participacion)));
+                    contrato.Id, participacion, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy, participacion, paraPago)));
             }
         }
 
@@ -251,10 +251,10 @@ internal static class ValoracionCumplimientoInbound
 
     private static List<RequisitoDeSujetoInbound> ValorarSujetos(
         DatosCentro datos, ContratoAcceso contrato, IEnumerable<EvidenciaInbound> evidencias, DateOnly hoy,
-        ParticipacionContratoAcceso? participacion)
+        ParticipacionContratoAcceso? participacion, bool paraPago = false)
     {
         var requisitos = Valorar(
-            datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
+            datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null, paraPago), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
             SujetoDelRequisitoInbound.EmpresaContratista, null, null, contrato, participacion);
         var porTrabajador = evidencias.Where(e => e.TrabajadorOrigenId is not null).ToLookup(e => e.TrabajadorOrigenId!.Value);
         var trabajadores = datos.AsignadosDelInforme is { } asignados && participacion?.TenantContratistaId is { } tec
@@ -266,7 +266,7 @@ internal static class ValoracionCumplimientoInbound
             var ajenas = datos.NoAptosDelCentro[trabajador].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
             var nombre = propias.MinBy(e => e.Id)?.SujetoNombre;
             requisitos.AddRange(Valorar(
-                datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador), propias.Concat(ajenas).ToList(), hoy,
+                datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador, paraPago), propias.Concat(ajenas).ToList(), hoy,
                 SujetoDelRequisitoInbound.Trabajador, trabajador, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
         }
 

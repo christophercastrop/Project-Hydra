@@ -1044,6 +1044,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ICentrosQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaDocumentalPagoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaDocumentalPagoQueryHandler", "ITiposDocumentoQueryContext"),
         // IN-10. El mismo valorador del informe proyecta los requisitos a la fecha de renovación.
         ("ContratosAcceso.ObtenerPrevisionAccesoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerPrevisionAccesoInboundQueryHandler", "ITiposDocumentoQueryContext"),

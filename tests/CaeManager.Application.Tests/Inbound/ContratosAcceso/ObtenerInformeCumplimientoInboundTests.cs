@@ -676,6 +676,77 @@ public partial class ObtenerInformeCumplimientoInboundTests
         deIvan.Pendientes.Should().BeEmpty();
     }
 
+    [Fact]
+    public void La_revalidacion_de_un_nivel_no_oculta_otro_sin_acreditar_ni_revela_datos_reservados()
+    {
+        var tipo = _seguro.Id;
+        var valor = new RequisitoValorado("Seguro", SujetoDelRequisitoInbound.EmpresaContratista,
+            new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null),
+            false, false)
+        { HayRevalidacionPendiente = true };
+        var pendiente = new RequisitoDeSujetoInbound(tipo, null, null, valor, []);
+        var mixto = pendiente with { Valorado = valor with { TiposPorNivelBloqueado = [new HashSet<Guid> { tipo }] } };
+        var reservado = pendiente with { ReservadoEnPrevision = true };
+        var dia = new DateOnly(2026, 11, 17);
+        ObtenerPreviaDocumentalPagoQueryHandler.Resumir(dia, [pendiente, mixto, reservado])
+            .Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 0, 1, 1, 0));
+    }
+
+    private async Task<PreviaDocumentalPagoDto?> Pago(AlcanceDatosServiceFalso? alcance = null, Guid? participacion = null)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var handler = new ObtenerPreviaDocumentalPagoQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
+            alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+            new UsuarioLecturaInboundFalso(), new MediatorFalso { Respuesta = true },
+            new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        return await handler.Handle(new ObtenerPreviaDocumentalPagoQuery(_centro.Id, _contrato.Id,
+            participacion ?? _contrato.Participaciones.Single(p => p.EmpresaContratistaId == _montajes.Id).Id), CancellationToken.None);
+    }
+
+    private TipoDocumento ExigirParaPago(AmbitoAplicacion ambito)
+    {
+        var tipo = Tipo("Justificante para el pago", ambito, GrupoTipoDocumento.SegurosYMutua);
+        _plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, false, null,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        { BloqueaPago = true });
+        return tipo;
+    }
+
+    [Fact]
+    public async Task El_pago_solo_cuenta_sus_niveles_y_las_evidencias_de_la_participacion_elegida()
+    {
+        var dia = new DateOnly(2026, 11, 17);
+        (await Pago()).Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 0, 0, 0, 0));
+        var tipo = ExigirParaPago(AmbitoAplicacion.Empresa);
+        var otro = Guid.NewGuid();
+        AnadirEmpresaParticipante(otro);
+        Dar(null, "Cinca", tipo, dia.AddDays(-10), venc: dia.AddDays(2), tenantTecId: otro);
+        (await Pago()).Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 0, 1, 0, 0));
+        (await Pago(participacion: _contrato.Participaciones.Single(p => p.TenantContratistaId == otro).Id))
+            .Should().Be(new PreviaDocumentalPagoDto(dia, 1, 0, 0, 0, 0, 0));
+        Dar(null, "Montajes", tipo, dia.AddDays(-10), venc: dia.AddDays(-1));
+        (await Pago()).Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 1, 0, 0, 0));
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 0, 0));
+    }
+
+    [Fact]
+    public async Task La_previa_de_pago_incluye_asignaciones_confirmadas_y_se_descarta_si_cambia_la_cartera()
+    {
+        ExigirParaPago(AmbitoAplicacion.Trabajador);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid());
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        (await Pago())!.SinAcreditar.Should().Be(1);
+        (await Pago(participacion: Guid.NewGuid())).Should().BeNull();
+        var clientes = new List<Guid> { _cliente };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes,
+            centroIdsVisibles: [_centro.Id]);
+        _contratos.AlLeerAsignaciones = _ => clientes.Clear();
+        (await Pago(cartera)).Should().BeNull();
+        clientes.Should().BeEmpty();
+    }
+
     private async Task<EvaluacionAptitudCentro> EvaluarAptitud()
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));

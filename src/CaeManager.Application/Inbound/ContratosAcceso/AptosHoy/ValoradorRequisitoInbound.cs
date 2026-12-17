@@ -111,12 +111,13 @@ internal sealed class ExigenciasDelCentro(
     /// bloquearía. El modelo de contratación del Trabajador no se conoce en el Tenant TCE (vive en el Tenant TEC y la evidencia no
     /// lo trae): se pasa nulo y se pide todo, que falla cerrado. Ordenados por nombre y, a igualdad, por tipo.
     /// </summary>
-    public IReadOnlyList<RequisitoExigido> De(ContratoAcceso contrato, EntidadRequisito entidad, Guid? sujetoId) =>
+    public IReadOnlyList<RequisitoExigido> De(ContratoAcceso contrato, EntidadRequisito entidad, Guid? sujetoId,
+        bool paraPago = false) =>
         Resolver(contrato.Id, contrato.PaisEmpresaContratista, entidad, sujetoId)
-            .Select(r => (Efectivo: r, Bloqueantes: r.Niveles.Where(n => n.BloqueaAcceso).ToList()))
+            .Select(r => (Efectivo: r, Bloqueantes: r.Niveles.Where(n => paraPago ? n.BloqueaPago : n.BloqueaAcceso).ToList()))
             // Sin niveles que bloqueen, sale como «No aplica» si el «No aplica» quitó uno que bloquearía, aunque quede otro que no
             // bloquea: cuenta al día, como cuando solo se leían los que bloquean (B-15a).
-            .Where(r => r.Bloqueantes.Count > 0 || r.Efectivo.NoAplicaQuitaUnBloqueo)
+            .Where(r => r.Bloqueantes.Count > 0 || (!paraPago && r.Efectivo.NoAplicaQuitaUnBloqueo))
             .Select(x =>
             {
                 var r = x.Efectivo;
