@@ -166,7 +166,7 @@ public class LecturaInboundPorParticipacionTests
             .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
             .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
                 .Any(o => Regex.IsMatch(
-                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos|credenciales|ingresos|contratos_vinculados)""?\s*\(",
+                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos(?:_v2)?|credenciales|ingresos|contratos_vinculados)""?\s*\(",
                     RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
@@ -215,15 +215,17 @@ public class LecturaInboundPorParticipacionTests
             .OfType<SqlOperation>().Select(o => o.Sql.ReplaceLineEndings("\n"))
             .Single(s => s.StartsWith("CREATE OR REPLACE FUNCTION " + firma, StringComparison.Ordinal));
         var arriba = SqlDe(migracion.UpOperations).Single();
-        var abajo = SqlDe(migracion.DownOperations).Single(s => s.Contains(firma, StringComparison.Ordinal));
-        abajo.Should().Contain(anterior.Replace("CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ", StringComparison.Ordinal));
-        foreach (var sql in new[] { arriba, abajo })
-        {
-            sql.Should().Contain("pg_get_userbyid(p.proowner)")
-                .And.Contain("ALTER FUNCTION " + firma + " OWNER TO %I")
-                .And.Contain("REVOKE ALL ON FUNCTION " + firma + " FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
-                .And.Contain("GRANT EXECUTE ON FUNCTION " + firma + " TO cae_app_runtime;");
-        }
+        const string nueva = "public.app_inbound_tec_veredictos_v2()";
+        var abajo = SqlDe(migracion.DownOperations);
+        abajo.Single(s => s.Contains(nueva, StringComparison.Ordinal)).Should().Be("DROP FUNCTION " + nueva + ";");
+        abajo.Should().NotContain(s => s.Contains(firma, StringComparison.Ordinal));
+        arriba.Should().Contain("pg_get_userbyid(p.proowner)")
+            .And.Contain("'" + firma + "'::regprocedure")
+            .And.NotContain("FUNCTION " + firma)
+            .And.Contain("CREATE FUNCTION " + nueva)
+            .And.Contain("ALTER FUNCTION " + nueva + " OWNER TO %I")
+            .And.Contain("REVOKE ALL ON FUNCTION " + nueva + " FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT EXECUTE ON FUNCTION " + nueva + " TO cae_app_runtime;");
         var desde = anterior.IndexOf("FROM public.\"EvidenciasInbound\" e", StringComparison.Ordinal);
         arriba.Should().Contain(anterior[desde..]).And.Contain("public.app_inbound_tec_requerimientos()")
             .And.Contain("d.\"Estado\" = 'Materializado'").And.Contain("s.\"TenantOrigenId\" = v_tec")
