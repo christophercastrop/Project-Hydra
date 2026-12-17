@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
@@ -53,20 +54,10 @@ internal sealed class PreparadorFormularioCentroTec(ICompositorFormularioCentroP
             throw new InvalidOperationException("La configuración de campos o de filas del formulario es incoherente.");
 
         var abiertos = campos.Where(c => c.Abierto).Select(c => c.Id).ToHashSet();
-        var claves = new HashSet<CasillaFormularioTec>();
-        foreach (var campo in campos.Where(c => c.Abierto))
-        {
-            if (seleccion.Length == 0 || tabla is not null && comunes.Contains(campo))
-                claves.Add(new(campo.Id, null));
-            else
-                foreach (var id in seleccion)
-                    claves.Add(new(campo.Id, id));
-        }
-
-        var cambios = ediciones.ToDictionary(p => p.Key, p => p.Value);
-        if (cambios.Any(p => !claves.Contains(p.Key) || p.Value is null || p.Value.Length > PlantillaElemento.LongitudMaximaValorConstante
-            || p.Value.Any(char.IsControl)))
+        var editables = new CasillasEditables(plantilla, seleccion);
+        if (ediciones.Count > editables.Maximo || ediciones.Any(p => !editables.Admite(p.Key, p.Value)))
             throw new InvalidOperationException("Solo se pueden editar las casillas abiertas de la selección.");
+        var cambios = ediciones.ToImmutableDictionary();
 
         var copias = tabla is null ? Math.Max(1, seleccion.Length) : 1;
         var repeticiones = tabla is null ? 1 : (seleccion.Length + tabla.FilasPorPagina - 1) / tabla.FilasPorPagina;
@@ -135,4 +126,28 @@ internal sealed class PreparadorFormularioCentroTec(ICompositorFormularioCentroP
             Fuente.Manual or Fuente.Firma => null,
             _ => throw new InvalidOperationException("Fuente no admitida."),
         };
+}
+
+internal sealed class CasillasEditables
+{
+    private readonly HashSet<Guid> _compartidas = [];
+    private readonly HashSet<Guid> _personales = [];
+    private readonly HashSet<Guid> _personas;
+
+    internal CasillasEditables(FormularioCentroTec plantilla, IReadOnlyList<Guid> seleccion)
+    {
+        _personas = seleccion.ToHashSet();
+        var destino = plantilla.Tabla is null && seleccion.Count > 0 ? _personales : _compartidas;
+        destino.UnionWith(plantilla.Campos.Where(c => c.Abierto).Select(c => c.Id));
+        if (plantilla.Tabla is { } tabla)
+            _personales.UnionWith(tabla.Columnas.Where(c => c.Abierto).Select(c => c.Id));
+    }
+
+    internal long Maximo => _compartidas.Count + (long)_personas.Count * _personales.Count;
+
+    internal bool Admite(CasillaFormularioTec clave, string valor) =>
+        valor is { Length: <= PlantillaElemento.LongitudMaximaValorConstante } && !valor.Any(char.IsControl)
+        && (clave.TrabajadorId is { } id
+            ? _personas.Contains(id) && _personales.Contains(clave.CampoId)
+            : _compartidas.Contains(clave.CampoId));
 }

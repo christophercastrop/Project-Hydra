@@ -29,5 +29,5 @@ public interface IAlmacenArchivosDelTenantPropietario
     /// </exception>
     /// <exception cref="PresupuestoMemoriaAgotadoException">Sin hueco en el presupuesto de memoria: transitorio.</exception>
     Task<Stream> AbrirDelTenantPropietarioAsync(
-        string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default);
+        string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default, long? maximoBytes = null);
 }

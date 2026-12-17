@@ -161,6 +161,8 @@ public sealed class AdaptadorAlmacenOriginalesInboundTests : IDisposable
         }
         var disco = Disco(_lector);
 
+        await FluentActions.Awaiting(() => disco.AbrirDelTenantPropietarioAsync($"{_contratista:N}/x.pdf", _contratista, maximoBytes: 0))
+            .Should().ThrowAsync<CaeManager.Application.Common.ArchivoAlmacenadoDemasiadoGrandeException>();
         (await LeerAsync(await disco.AbrirDelTenantPropietarioAsync($"{_contratista:N}/x.pdf", _contratista)))
             .Should().Equal("x"u8.ToArray(), "control: la apertura válida abre el fichero que sí existe");
         foreach (var (tenant, referencia, motivo) in AperturasQueNoSonDeLaCarpetaDelTenant())
@@ -286,7 +288,7 @@ public sealed class AdaptadorAlmacenOriginalesInboundTests : IDisposable
         public List<(string Referencia, Guid Tenant, CancellationToken Cancelacion)> Aperturas { get; } = [];
         public Stream Devuelto { get; } = new MemoryStream([1, 2, 3]);
 
-        public Task<Stream> AbrirDelTenantPropietarioAsync(string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default)
+        public Task<Stream> AbrirDelTenantPropietarioAsync(string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default, long? maximoBytes = null)
         {
             Aperturas.Add((identificador, tenantPropietarioId, cancellationToken));
             return Task.FromResult(Devuelto);

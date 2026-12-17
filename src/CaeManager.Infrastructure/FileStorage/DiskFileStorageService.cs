@@ -412,8 +412,10 @@ public class DiskFileStorageService : IFileStorageService
     /// activo.
     /// </summary>
     internal async Task<Stream> AbrirDelTenantPropietarioAsync(
-        string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default)
+        string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default, long? maximoBytes = null)
     {
+        if (maximoBytes is { } limite)
+            ArgumentOutOfRangeException.ThrowIfNegative(limite);
         if (tenantPropietarioId == Guid.Empty || identificador is null
             || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(identificador, tenantPropietarioId))
             throw new FileNotFoundException("No encontramos el archivo solicitado.", identificador);
@@ -422,7 +424,7 @@ public class DiskFileStorageService : IFileStorageService
         if (rutaCompleta is null || !File.Exists(rutaCompleta))
             throw new FileNotFoundException("No encontramos el archivo solicitado.");
 
-        return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes: null, cancellationToken);
+        return await AbrirReservandoAsync(rutaCompleta, identificador, tenantPropietarioId, maximoBytes, cancellationToken);
     }
 
     /// <summary>

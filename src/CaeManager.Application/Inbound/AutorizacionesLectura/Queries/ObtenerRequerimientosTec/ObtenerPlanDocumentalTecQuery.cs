@@ -78,7 +78,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             var pendiente = grupo.Key.Sujeto == SujetoRequerimientoTec.Trabajador && grupo.Any(f => !f.AsignacionConfirmada);
             var tareas = grupo.Select(f => Tarea(f, !pendiente && lectura == SituacionLecturaTec.Vigente) with
             {
-                Formularios = f.EsAptitudMedica ? [] : f.Niveles.Where(EsDeCentro)
+                Formularios = f.EsAptitudMedica || pendiente ? [] : f.Niveles.Where(EsDeCentro)
                     .SelectMany(n => porNivel[(f.TipoDocumentoId, f.Sujeto.ToString(), n.RequisitoId)])
                     .Where(o => !o.Colectivo || f.Sujeto == SujetoRequerimientoTec.Trabajador)
                     .Distinct().OrderBy(o => o.Idioma, StringComparer.Ordinal).ThenBy(o => o.PublicacionId).ToArray()

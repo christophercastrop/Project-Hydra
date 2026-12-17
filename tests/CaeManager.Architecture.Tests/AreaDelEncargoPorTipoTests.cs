@@ -121,6 +121,7 @@ namespace CaeManager.Architecture.Tests
             "ConfirmarYEnviarPrimerAvisoCommand",
             "CrearLineaWhatsAppCommand",
             // B-29: la descarga del PDF de la Información del Centro del Tenant TEC, AutorizacionesLectura como su lista.
+            "DescargarFormularioCentroTecQuery",
             "DescargarInformacionCentroTecQuery",
             "CrearTarifaClienteCommand",
             // B-09b: el consentimiento único del Tenant TEC y la revocación por Tenant TCE son AutorizacionesLectura, como

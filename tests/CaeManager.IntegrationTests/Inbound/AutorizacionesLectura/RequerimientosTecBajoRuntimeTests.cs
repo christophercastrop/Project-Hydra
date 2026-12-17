@@ -36,7 +36,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// empresarial, así que lo único que separa un contrato que se lee de uno que no es su estado, sus fechas, su vínculo o la
 /// línea Inbound de su Tenant TCE.
 /// </summary>
-public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
+public partial class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
 {
     private const string Funcion = "public.app_inbound_tec_requerimientos()";
 

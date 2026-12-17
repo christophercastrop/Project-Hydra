@@ -615,6 +615,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
             ["app_inbound_tec_idiomas_formulario"] = "p_contrato uuid",
+            ["app_inbound_tec_formulario"] = "p_contrato uuid, p_publicacion uuid, p_idioma text",
             // Lectura inversa X-2 (P0b): los veredictos, con la asignación Confirmada y el Trabajador vivo
             // (LecturaVeredictosTecPorAsignacion); su consumidor es ObtenerRequerimientosTecQuery.
             ["app_inbound_tec_veredictos"] = "",
@@ -808,6 +809,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_idiomas_formulario(uuid)", "SELECT * FROM public.app_inbound_tec_idiomas_formulario(NULL)")]
+    [InlineData("app_inbound_tec_formulario(uuid,uuid,text)", "SELECT * FROM public.app_inbound_tec_formulario(NULL,NULL,NULL)")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]

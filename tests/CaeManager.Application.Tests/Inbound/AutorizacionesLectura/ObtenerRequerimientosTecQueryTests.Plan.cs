@@ -47,6 +47,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var aplicable = fila with { Niveles = [nivel] };
         Para(aplicable).Should().Equal(ca, es);
+        Para(aplicable with { AsignacionConfirmada = false }).Should().BeEmpty();
         Para(fila).Should().BeEmpty();
         Para(aplicable with { EsAptitudMedica = true }).Should().BeEmpty();
         Para(aplicable with { Niveles = [nivel with { AmbitoDocumento = "GeneralTec" }] }).Should().BeEmpty();

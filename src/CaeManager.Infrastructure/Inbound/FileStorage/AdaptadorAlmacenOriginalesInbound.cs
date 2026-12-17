@@ -32,12 +32,15 @@ public sealed class AdaptadorAlmacenOriginalesInbound(IAlmacenArchivosDelTenantP
     Task<Stream> IAlmacenInformacionCentroInbound.AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken) =>
         AbrirDelTenantAsync(archivo.ArchivoUrl, archivo.TenantPropietarioId, cancellationToken);
 
-    private async Task<Stream> AbrirDelTenantAsync(string? referencia, Guid tenantPropietarioId, CancellationToken cancellationToken)
+    internal Task<Stream> AbrirFormularioAsync(Autorizacion.LectorArchivoFormularioCentroTecEnBase.Fila fila, CancellationToken ct) =>
+        AbrirDelTenantAsync(fila.ArchivoUrl, fila.TenantPropietarioId, ct, CaeManager.Application.Common.LimitesArchivoSubido.TamanoMaximoBytes);
+
+    private async Task<Stream> AbrirDelTenantAsync(string? referencia, Guid tenantPropietarioId, CancellationToken cancellationToken, long? maximoBytes = null)
     {
         if (tenantPropietarioId == Guid.Empty || referencia is not { } identificador
             || !OriginalesInbound.EsDelTenant(identificador, tenantPropietarioId))
             throw new FileNotFoundException("No encontramos el archivo solicitado.", referencia);
 
-        return await almacen.AbrirDelTenantPropietarioAsync(identificador, tenantPropietarioId, cancellationToken);
+        return await almacen.AbrirDelTenantPropietarioAsync(identificador, tenantPropietarioId, cancellationToken, maximoBytes);
     }
 }

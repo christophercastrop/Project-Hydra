@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Architecture.Tests.Soporte;
 using FluentAssertions;
@@ -46,6 +47,17 @@ public class ConsumidoresDeLaInformacionCentroTecTests
                 RegistroDi,
             ],
             "otro consumidor leería o acusaría la información de un Tenant TCE sin la capacidad ParticipanteTec ni el rol Administrador");
+    }
+
+    [Fact]
+    public void La_apertura_del_formulario_del_Centro_solo_se_resuelve_desde_su_descarga()
+    {
+        NombranEnIl(typeof(ILectorArchivoFormularioCentroTec)).Should().BeEquivalentTo(
+            [
+                typeof(DescargarFormularioCentroTecQueryHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorArchivoFormularioCentroTecEnBase),
+                RegistroDi,
+            ]);
     }
 
     [Fact]

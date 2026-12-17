@@ -1,0 +1,222 @@
+using System.Security.Cryptography;
+using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.FormulariosCentro;
+using CaeManager.Domain.Contactos;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.FormulariosCentro;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Plantillas;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.FileStorage;
+using CaeManager.Infrastructure.Inbound.FormulariosCentro;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Plantillas;
+using CaeManager.Web.Reportes;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using PdfSharp.Fonts;
+using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+public partial class RequerimientosTecBajoRuntimeTests
+{
+    [Fact]
+    public async Task Descargar_formulario_exige_asignacion_confirmada_y_relee_la_publicacion_despues_de_abrir()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        using var documento = new PdfDocument();
+        documento.AddPage();
+        using var salida = new MemoryStream();
+        documento.Save(salida);
+        var pdf = salida.ToArray();
+        var persona = await CrearTrabajadoraAsignadaAsync();
+        await using (var tec = Contexto(_tec.Id))
+        {
+            tec.ParametrosSistema.Add(new CaeManager.Domain.Configuracion.ParametroSistema(30, 7));
+            var empresaId = await tec.Empresas.Select(e => e.Id).SingleAsync();
+            var ana = ContactoAgenda.DeEmpresa(empresaId, "Ana Martín", "ana@example.invalid");
+            ana.EstablecerRoles([RolContacto.RepresentanteLegal, RolContacto.ResponsablePrl]);
+            var luisa = ContactoAgenda.DeEmpresa(empresaId, "Luisa Gil", "luisa@example.invalid");
+            luisa.EstablecerRoles([RolContacto.ResponsablePrl]);
+            tec.AddRange(ana, luisa);
+            await tec.SaveChangesAsync();
+        }
+        await using var origen = Contexto(_tce.Id);
+        var tipo = new TipoDocumento("Formulario de acceso", null, false, 10, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        origen.Add(tipo);
+        await origen.SaveChangesAsync();
+        var requisitos = await origen.PlantillasRequisitos.Include(p => p.Requisitos)
+            .SingleAsync(p => p.CentroId == _centro && p.Activa);
+        var nivel = requisitos.AnadirRequisito(tipo, null,
+            Basicos with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro });
+        var plantilla = new PlantillaDocumento(OrigenPlantilla.Externa, "Ficha", AmbitoAplicacion.Trabajador,
+            FormatoOrigenPlantilla.PdfVisual, tipo.Id, centroId: _centro, clienteId: _cliente);
+        origen.Add(plantilla);
+        await origen.SaveChangesAsync();
+        var version = new PlantillaDocumentoVersion(plantilla.Id, 1, $"{_tce.Id:N}/ficha.pdf", Convert.ToHexString(SHA256.HashData(pdf)));
+        var nombre = new PlantillaElemento(version.Id, TipoElementoPlantilla.Texto, 1, 15, 15, 200, 15, "Nombre",
+            FuenteDatoPlantilla.TrabajadorNombreCompleto);
+        var representante = new PlantillaElemento(version.Id, TipoElementoPlantilla.Texto, 1, 15, 350, 200, 15,
+            "Representante legal", FuenteDatoPlantilla.EmpresaRepresentanteLegal, obligatorio: true);
+        var responsable = new PlantillaElemento(version.Id, TipoElementoPlantilla.Texto, 1, 15, 380, 200, 15,
+            "Responsable PRL", FuenteDatoPlantilla.EmpresaResponsablePrl, obligatorio: true);
+        version.EstablecerElementos([nombre, representante, responsable]);
+        var ahora = DateTime.UtcNow;
+        version.Confirmar(_usuarioTce, ahora);
+        origen.Add(version);
+        await origen.SaveChangesAsync();
+        plantilla.EstablecerVersionActual(version.Id);
+        await origen.SaveChangesAsync();
+        var publicacion = PublicacionFormularioCentro.Publicar(requisitos, nivel.Id, tipo, plantilla, version,
+            "es", [], [nombre.Id], 10, 25, _usuarioTce, ahora);
+        var individual = PublicacionFormularioCentro.Publicar(requisitos, nivel.Id, tipo, plantilla, version,
+            "ca", [responsable.Id], [], null, null, _usuarioTce, ahora);
+        origen.AddRange(publicacion, individual);
+        await origen.SaveChangesAsync();
+
+        var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
+        var usuario = new CurrentUserServiceFalso(_usuarioTec, Roles.Administrador, _tec.Id, papel: PapelActivo.TenantDeOrigen);
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
+            .AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinSeleccion(), usuario,
+                BaseDatosPostgresDePruebas.FirmanteContextoRls)).Options;
+        await using var db = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+        var puerta = new AutorizacionInbound(usuario);
+        var consulta = new ObtenerRequerimientosTecQueryHandler(new LectorRequerimientosTecEnBase(db),
+            db, db, db, db, db, db, usuario, puerta, new LectorVeredictosTecEnBase(db));
+        var almacen = new AlmacenFormulario(pdf, _tce.Id);
+        var lector = new LectorArchivoFormularioCentroTecEnBase(db, new AdaptadorAlmacenOriginalesInbound(almacen));
+        var memoria = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        var handler = new DescargarFormularioCentroTecQueryHandler(puerta, tenant, usuario, new RequisitosDelPlan(consulta),
+            lector, db, db, new CaeManager.Application.Contactos.NombresDeEmpresaPropia(db, db, tenant),
+            memoria, new CompositorFormularioCentroPdf(new RellenadorPlantillaPdfService()));
+        var peticion = new DescargarFormularioCentroTecQuery(_activo, publicacion.Id, "es", [persona], []);
+        (await handler.Handle(peticion, default)).Should().BeNull("la asignación está pendiente");
+        almacen.Aperturas.Should().Be(0);
+        var asignacion = await db.AsignacionesTrabajadorContratoAcceso.Select(a => a.Id).SingleAsync();
+        await using (var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena)))
+        {
+            await conexion.OpenAsync();
+            await using var tx = await conexion.BeginTransactionAsync();
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tce.Id, tenantOrigenId: _tce.Id,
+                usuarioId: _usuarioTce, local: true, transaccion: tx);
+            await using var decidir = new NpgsqlCommand(
+                "SELECT public.app_inbound_tce_decidir_asignacion(@contrato, @asignacion, true, false)", conexion, tx);
+            decidir.Parameters.AddWithValue("contrato", _activo);
+            decidir.Parameters.AddWithValue("asignacion", asignacion);
+            await decidir.ExecuteScalarAsync();
+            await tx.CommitAsync();
+        }
+
+        await using (var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead))
+        {
+            (await handler.Handle(peticion, default)).Should().BeNull();
+            await tx.RollbackAsync();
+        }
+        (await handler.Handle(peticion with { Trabajadores = [persona, Guid.NewGuid()] }, default)).Should().BeNull();
+        (await handler.Handle(peticion with { Idioma = "fr" }, default)).Should().BeNull();
+        (await handler.Handle(peticion with { PublicacionId = version.Id }, default)).Should().BeNull();
+        almacen.Aperturas.Should().Be(0);
+        using (var descarga = await handler.Handle(peticion, default))
+        {
+            descarga.Should().NotBeNull();
+            descarga!.VersionId.Should().Be(version.Id);
+            var copia = descarga.Copias.Single();
+            copia.Trabajadores.Should().Equal(persona);
+            copia.ObligatoriosVacios.Should().Equal(new CasillaPendienteTec(responsable.Id, null));
+            copia.Pdf.Should().NotEqual(pdf);
+            using var generado = PdfReader.Open(new MemoryStream(copia.Pdf), PdfDocumentOpenMode.Import);
+            generado.PageCount.Should().Be(1);
+            memoria.Reservado.Should().Be(copia.Pdf.Length);
+        }
+        memoria.Reservado.Should().Be(0);
+        (await handler.Handle(peticion with { Ediciones = [new(nombre.Id, persona, "Otro")] }, default)).Should().BeNull();
+        almacen.Contenido = [1, 2, 3];
+        (await handler.Handle(peticion, default)).Should().BeNull();
+        almacen.Contenido = pdf;
+        almacen.AlAbrir = async () =>
+        {
+            publicacion.Retirar(_usuarioTce, DateTime.UtcNow);
+            await origen.SaveChangesAsync();
+        };
+        (await handler.Handle(peticion, default)).Should().BeNull("la publicación se retiró al abrir el archivo");
+        almacen.Aperturas.Should().Be(3);
+        almacen.AlAbrir = null;
+        var personal = peticion with
+        {
+            PublicacionId = individual.Id,
+            Idioma = "ca",
+            Ediciones = [new(responsable.Id, persona, "Ana Martín")]
+        };
+        (await handler.Handle(personal with { Ediciones = [personal.Ediciones[0], personal.Ediciones[0]] }, default)).Should().BeNull();
+        var demasiadoLargo = new string('x', PlantillaElemento.LongitudMaximaValorConstante + 1);
+        (await handler.Handle(personal with { Ediciones = [new(responsable.Id, persona, demasiadoLargo)] }, default)).Should().BeNull();
+        almacen.Aperturas.Should().Be(3);
+        using (var descarga = await handler.Handle(personal, default))
+        {
+            descarga.Should().NotBeNull();
+            descarga!.Copias.Single().ObligatoriosVacios.Should().BeEmpty();
+        }
+        almacen.AlAbrir = async () =>
+        {
+            await using var tec = Contexto(_tec.Id);
+            var vigente = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == asignacion);
+            vigente.Retirar(_usuarioTec, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        };
+        (await handler.Handle(personal, default)).Should().BeNull("la asignación se retiró durante el relleno");
+        (await handler.Handle(personal, default)).Should().BeNull("ya no hay una asignación vigente");
+        almacen.Aperturas.Should().Be(5);
+        memoria.Reservado.Should().Be(0);
+    }
+
+    private sealed class AlmacenFormulario(byte[] pdf, Guid propietario) : IAlmacenArchivosDelTenantPropietario
+    {
+        public int Aperturas { get; private set; }
+        public Func<Task>? AlAbrir { get; set; }
+        public byte[] Contenido { get; set; } = pdf;
+        public async Task<Stream> AbrirDelTenantPropietarioAsync(string identificador, Guid tenantPropietarioId,
+            CancellationToken cancellationToken = default, long? maximoBytes = null)
+        {
+            tenantPropietarioId.Should().Be(propietario);
+            identificador.Should().Be($"{propietario:N}/ficha.pdf");
+            maximoBytes.Should().Be(LimitesArchivoSubido.TamanoMaximoBytes);
+            Aperturas++;
+            if (AlAbrir is not null)
+                await AlAbrir();
+            return new MemoryStream(Contenido, writable: false);
+        }
+    }
+
+    private sealed class RequisitosDelPlan(ObtenerRequerimientosTecQueryHandler consulta) : ISender
+    {
+        public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default) =>
+            request is ObtenerRequerimientosTecQuery q ? (T)(object)await consulta.Handle(q, cancellationToken) : throw new NotSupportedException();
+
+        public Task Send<T>(T request, CancellationToken cancellationToken = default) where T : IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<T> CreateStream<T>(IStreamRequest<T> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class SinSeleccion : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}

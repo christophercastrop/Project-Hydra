@@ -888,6 +888,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.
+        // X-7. El PDF se rellena en el Tenant TEC con su Empresa propia y los Trabajadores con asignación confirmada.
+        ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "IEmpresasQueryContext"),
+        ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IEmpresasQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),

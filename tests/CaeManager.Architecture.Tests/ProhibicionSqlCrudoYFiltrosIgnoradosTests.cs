@@ -274,6 +274,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/TenantTecDeReferenciaElegibleEnBase.cs",
             """.SqlQuery<bool>($"SELECT app_inbound_tenant_tec_elegible_para_contrato({contratoReferenciaId}) AS \"Value\"")""")] = 1,
 
+        // X-7. La referencia y sus cajas proceden de una sola edición activa ya visible en el catálogo del contrato.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorArchivoFormularioCentroTecEnBase.cs",
+            """.SqlQuery<Fila>($"SELECT * FROM public.app_inbound_tec_formulario({contratoId}, {publicacionId}, {idioma})")""")] = 1,
+
         // X-7. Solo idiomas e identificadores de publicaciones vigentes para niveles visibles en X-2.
         // El contrato se parametriza y el Tenant TEC se obtiene de la sesión firmada.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorFormulariosCentroTecEnBase.cs",
