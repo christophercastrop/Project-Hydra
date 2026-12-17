@@ -81,6 +81,8 @@ public sealed class DosTenantsTceFixture : IAsyncLifetime
         new(tenant.Id == X.Id ? AdministradorX : AdministradorY, Roles.Administrador, tenant.Id,
             papel: PapelActivo.TenantDeOrigen);
 
+    internal CaeManagerDbContext ParaComprobarReversion() => Contexto(X, null);
+
     public CaeManagerDbContext Runtime(Tenant tenant, ICurrentUserService? cuenta = null) =>
         Contexto(tenant, cuenta ?? Administrador(tenant));
 

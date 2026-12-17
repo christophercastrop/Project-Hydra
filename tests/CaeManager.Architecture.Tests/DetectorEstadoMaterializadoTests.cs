@@ -122,6 +122,8 @@ public class DetectorEstadoMaterializadoTests
         // B-29: Información del Centro del Tenant TCE y sus versiones. Apuntan al Centro para decir qué Centro entrega la
         // información, y la versión a su documento de Información del Centro (no a un Documento acreditativo); el cálculo del
         // estado documental no las lee. El acuse no bloquea todavía nada (CA-8 e IN-24 quedan fuera de B-29).
+        // IN-25. Configurar el cuestionario no acredita al Trabajador ni modifica su aptitud.
+        "CaeManager.Domain.Inbound.InformacionCentro.CuestionarioInduccionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro",
         "CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound", // B-31: delimita avisos, sin efecto en el estado documental.

@@ -11417,6 +11417,52 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.CuestionarioInduccionCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ConfiguradoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfiguradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("NotaMinimaPorcentaje")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Preguntas")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionInformacionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "VersionInformacionId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CuestionarioInduccion_Revision");
+
+                    b.ToTable("CuestionariosInduccionCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CuestionarioInduccion_Nota", "\"NotaMinimaPorcentaje\" BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_CuestionarioInduccion_Preguntas", "jsonb_typeof(\"Preguntas\") = 'array' AND jsonb_array_length(\"Preguntas\") BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_CuestionarioInduccion_Revision", "\"Revision\" > 0 AND (\"Revision\" = 1) = (\"AnteriorId\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -18001,6 +18047,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "VersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.CuestionarioInduccionCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "VersionInformacionId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
