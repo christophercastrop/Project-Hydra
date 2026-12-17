@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -25,7 +26,7 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         await db.SaveChangesAsync();
         var matrices = new MatricesConcurrenciaCentro(db);
         var plan = new PlanificacionCentro(db);
-        var sucesos = new SucesosPreventivosCentro(db);
+        var sucesos = new SucesosPreventivosCentro(db, new BandejaSalidaEventos(db, TimeProvider.System));
         var usuario = new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: _tce.Id);
         var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
         var puerta = new AutorizacionInboundQuePermite();

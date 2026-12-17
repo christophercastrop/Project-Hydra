@@ -17,12 +17,15 @@ public sealed record ObtenerSucesosCentroQuery(Guid CentroId, DateOnly Dia) : IR
 public sealed record MedidaCorrectoraDto(Guid Id, string Medida, DateTime CreadaEnUtc, string? Evidencia, DateTime? ResueltaEnUtc);
 public sealed record SucesoPreventivoDto(Guid Id, Guid Version, Guid ZonaId, string Zona, TipoSucesoPreventivo Tipo,
     DateTime OcurridoEnUtc, DateTime RegistradoEnUtc, string Descripcion, IReadOnlyList<Guid> EmpresasPresentesCentro,
-    DateTime? ParalizadaEnUtc, DateTime? CerradoEnUtc, IReadOnlyList<MedidaCorrectoraDto> Medidas);
+    DateTime? ParalizadaEnUtc, IReadOnlyList<Guid>? EmpresasAlParalizar, DateTime? CerradoEnUtc, IReadOnlyList<MedidaCorrectoraDto> Medidas);
+public sealed record PropuestaAvisoSucesoDto(Guid SucesoId, MotivoAvisoSuceso Motivo, DateTime PreparadaEnUtc,
+    DateTime CortePresenciasEnUtc, IReadOnlyList<Guid> EmpresasDestinatarias);
 public sealed record SucesosCentroDto(IReadOnlyList<SucesoPreventivoDto> AbiertosUOcurridosElDia,
-    IReadOnlyList<Guid> ZonasConParalizacionAbierta);
+    IReadOnlyList<Guid> ZonasConParalizacionAbierta, IReadOnlyList<PropuestaAvisoSucesoDto> PropuestasDeAviso);
 
 public interface ILectorSucesosCentro
 {
+    Task<List<PropuestaAvisoSucesoDto>> PropuestasVigentesAsync(Guid[] abiertos, CancellationToken ct);
     Task<List<SucesoPreventivoCentro>> AbiertosODelDiaAsync(Guid centro, DateTime desde, DateTime hasta, CancellationToken ct);
 }
 
@@ -64,13 +67,15 @@ public sealed class ObtenerSucesosCentroQueryHandler(ILectorSucesosCentro suceso
             var zonas = (await plan.ZonasAsync(centro, ids, dentro)).ToDictionary(z => z.Id, z => z.Nombre);
             if (ids.Any(id => !zonas.ContainsKey(id)))
                 return null;
+            var abiertos = registros.Where(s => !s.CerradoEnUtc.HasValue).Select(s => s.Id).ToArray();
+            var propuestas = await sucesos.PropuestasVigentesAsync(abiertos, dentro);
 
             return new SucesosCentroDto(registros.Select(s => new SucesoPreventivoDto(s.Id, s.Version,
                 s.ZonaId, zonas[s.ZonaId], s.Tipo, s.OcurridoEnUtc, s.RegistradoEnUtc, s.Descripcion, s.EmpresasPresentesCentro,
-                s.ParalizadaEnUtc, s.CerradoEnUtc, s.Medidas.OrderBy(m => m.CreadaEnUtc).ThenBy(m => m.Id)
+                s.ParalizadaEnUtc, s.EmpresasAlParalizar, s.CerradoEnUtc, s.Medidas.OrderBy(m => m.CreadaEnUtc).ThenBy(m => m.Id)
                     .Select(m => new MedidaCorrectoraDto(m.Id, m.Medida, m.CreadaEnUtc, m.Evidencia, m.ResueltaEnUtc)).ToArray()))
                 .ToArray(), registros.Where(s => s.ParalizadaEnUtc.HasValue && !s.CerradoEnUtc.HasValue)
-                    .Select(s => s.ZonaId).Distinct().Order().ToArray());
+                    .Select(s => s.ZonaId).Distinct().Order().ToArray(), propuestas);
         }, ct);
 
         invalidador.Invalidar();

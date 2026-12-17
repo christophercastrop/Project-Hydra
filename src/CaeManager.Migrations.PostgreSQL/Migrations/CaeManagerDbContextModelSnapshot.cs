@@ -10096,6 +10096,48 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CambioConfiguracionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("PreparadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SucesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EventoId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PropuestaAvisoSuceso_Evento");
+
+                    b.HasIndex("TenantId", "SucesoId", "Motivo")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PropuestaAvisoSuceso_Hecho");
+
+                    b.ToTable("PropuestasAvisoSuceso", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PropuestaAvisoSuceso_Datos", "\"Motivo\" IN ('Accidente', 'Paralizacion') AND isfinite(\"PreparadaEnUtc\")");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10115,6 +10157,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.PrimitiveCollection<Guid[]>("EmpresasAlParalizar")
+                        .HasColumnType("uuid[]");
 
                     b.PrimitiveCollection<Guid[]>("EmpresasPresentesCentro")
                         .IsRequired()
@@ -17284,6 +17329,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", null)
                         .WithMany("Medidas")
+                        .HasForeignKey("TenantId", "SucesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", null)
+                        .WithMany()
                         .HasForeignKey("TenantId", "SucesoId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)

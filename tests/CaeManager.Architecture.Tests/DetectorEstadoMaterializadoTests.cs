@@ -100,6 +100,7 @@ public class DetectorEstadoMaterializadoTests
         // IN-26. La planificación no acredita presencia ni concede acceso.
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaCorrectoraCentro",
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaConcurrenciaCentro",

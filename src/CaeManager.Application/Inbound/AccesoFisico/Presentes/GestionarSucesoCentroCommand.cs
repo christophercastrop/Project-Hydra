@@ -29,6 +29,7 @@ public interface ISucesosPreventivosCentro
     Task<SucesoPreventivoCentro?> ParaEditarAsync(Guid centro, Guid id, CancellationToken ct);
     void Agregar(SucesoPreventivoCentro suceso);
     void Agregar(MedidaCorrectoraCentro medida);
+    Task ProponerAvisoAsync(SucesoPreventivoCentro suceso, MotivoAvisoSuceso motivo, CancellationToken ct);
     Task<bool> GuardarAsync(CancellationToken ct);
 }
 
@@ -93,7 +94,9 @@ public sealed class GestionarSucesoCentroCommandHandler(IAutorizacionInbound aut
                     switch (cambio)
                     {
                         case ParalizarZona:
-                            suceso.Paralizar(actor, ahora);
+                            var alParalizar = await PresentesAhora.EntradasAbiertas(bitacora, centro, ahora)
+                                .Select(r => r.EmpresaContratistaId).Distinct().ToListAsync(ct);
+                            suceso.Paralizar(actor, ahora, alParalizar);
                             break;
                         case AnadirMedidaCorrectora nueva:
                             var medidaId = suceso.AnadirMedida(nueva.Medida, actor, ahora);
@@ -115,6 +118,10 @@ public sealed class GestionarSucesoCentroCommandHandler(IAutorizacionInbound aut
             else
                 return Result.Fallo(NoValida);
             id = suceso.Id;
+            if (request.Operacion is RegistrarSuceso { Tipo: TipoSucesoPreventivo.Accidente })
+                await sucesos.ProponerAvisoAsync(suceso, MotivoAvisoSuceso.Accidente, ct);
+            if (request.Operacion is RegistrarSuceso { Tipo: TipoSucesoPreventivo.Paralizacion } or ParalizarZona)
+                await sucesos.ProponerAvisoAsync(suceso, MotivoAvisoSuceso.Paralizacion, ct);
             if (id == Guid.Empty || !await sucesos.GuardarAsync(ct))
                 return Result.Fallo(Cambio);
             invalidador.Invalidar();

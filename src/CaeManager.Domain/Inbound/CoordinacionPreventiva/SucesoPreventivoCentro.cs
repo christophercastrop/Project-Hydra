@@ -15,6 +15,7 @@ public sealed class SucesoPreventivoCentro : EntidadConTenant, IVersionable, IPr
 {
     private readonly List<MedidaCorrectoraCentro> _medidas = [];
     private Guid[] _empresas = [];
+    private Guid[]? _presentesAlParalizar;
     public Guid CentroId { get; private set; }
     public Guid ZonaId { get; private set; }
     public TipoSucesoPreventivo Tipo { get; private set; }
@@ -26,6 +27,11 @@ public sealed class SucesoPreventivoCentro : EntidadConTenant, IVersionable, IPr
         get => _empresas.ToArray();
         private set => _empresas = value;
     }
+    public Guid[]? EmpresasAlParalizar
+    {
+        get => _presentesAlParalizar?.ToArray();
+        private set => _presentesAlParalizar = value;
+    }
     public string Descripcion { get; private set; } = string.Empty;
     public DateTime? ParalizadaEnUtc { get; private set; }
     public Guid? ParalizadaPorUsuarioId { get; private set; }
@@ -34,7 +40,7 @@ public sealed class SucesoPreventivoCentro : EntidadConTenant, IVersionable, IPr
     public Guid Version { get; private set; }
     public IReadOnlyCollection<MedidaCorrectoraCentro> Medidas => _medidas.AsReadOnly();
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(Descripcion), nameof(EmpresasPresentesCentro)];
+        [nameof(Descripcion), nameof(EmpresasPresentesCentro), nameof(EmpresasAlParalizar)];
 
     private SucesoPreventivoCentro() { }
 
@@ -57,16 +63,20 @@ public sealed class SucesoPreventivoCentro : EntidadConTenant, IVersionable, IPr
         RegistradoEnUtc = ahoraUtc;
         RegistradoPorUsuarioId = actor;
         if (tipo == TipoSucesoPreventivo.Paralizacion)
-            Paralizar(actor, ahoraUtc);
+            Paralizar(actor, ahoraUtc, _empresas);
         else
             Registrar(actor, ahoraUtc);
     }
 
-    public void Paralizar(Guid actor, DateTime ahoraUtc)
+    public void Paralizar(Guid actor, DateTime ahoraUtc, IEnumerable<Guid> empresas)
     {
         if (ParalizadaEnUtc.HasValue)
             throw new InvalidOperationException("Ya se registró la paralización.");
+        var presentes = empresas.Distinct().Order().ToArray();
+        if (presentes.Contains(Guid.Empty))
+            throw new ArgumentException("Falta identificar una Empresa presente al paralizar.");
         Registrar(actor, ahoraUtc);
+        EmpresasAlParalizar = presentes;
         ParalizadaEnUtc = ahoraUtc;
         ParalizadaPorUsuarioId = actor;
     }

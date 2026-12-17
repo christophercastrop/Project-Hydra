@@ -14,6 +14,7 @@ using CaeManager.Domain.Inbound.CoordinacionPreventiva;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Auditing;
+using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -37,7 +38,7 @@ namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
 /// la fila que escribe el comando no la reescribe el runtime; y la portería no registra en un Centro que no tiene asignado, con
 /// el repositorio de asignaciones real bajo RLS.
 /// </summary>
-public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
+public partial class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tceX = new("Tenant TCE X");
@@ -329,7 +330,8 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         using var servicios = new ServiceCollection()
             .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaParaConciliacion()).BuildServiceProvider();
         var comando = new GestionarSucesoCentroCommandHandler(new AutorizacionInbound(usuario),
-            new MatricesConcurrenciaCentro(contexto), new PlanificacionCentro(contexto), new SucesosPreventivosCentro(contexto),
+            new MatricesConcurrenciaCentro(contexto), new PlanificacionCentro(contexto),
+            new SucesosPreventivosCentro(contexto, new BandejaSalidaEventos(contexto, TimeProvider.System)),
             contexto, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tceX.Id },
             usuario, new Mediator(servicios), new TransaccionDeComando(contexto), TimeProvider.System);
 
@@ -560,9 +562,10 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
 
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
-        PerdidaDeRespuestaDelCommit? perdida = null)
+        PerdidaDeRespuestaDelCommit? perdida = null, bool sistema = false)
     {
-        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId)
+            : sistema ? new CurrentUserServiceFalso() : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),

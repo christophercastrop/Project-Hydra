@@ -41,8 +41,29 @@ public class SucesoPreventivoCentroTests
         suceso.EmpresasPresentesCentro[0] = Guid.Empty;
         suceso.EmpresasPresentesCentro.Should().Equal(empresa);
         suceso.ParalizadaEnUtc.Should().BeNull();
-        suceso.Paralizar(_actor, Ahora);
-        FluentActions.Invoking(() => suceso.Paralizar(_actor, Ahora)).Should().Throw<InvalidOperationException>();
+        var otra = Guid.NewGuid();
+        suceso.Paralizar(_actor, Ahora.AddHours(1), [otra, otra]);
+        suceso.EmpresasAlParalizar.Should().Equal(otra);
+        suceso.EmpresasPresentesCentro.Should().Equal(empresa);
+        FluentActions.Invoking(() => suceso.Paralizar(_actor, Ahora, [])).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void La_propuesta_se_determina_por_el_momento_del_aviso_y_se_descarta_tras_el_cierre()
+    {
+        var suceso = new SucesoPreventivoCentro(_zona, TipoSucesoPreventivo.Accidente, Ahora, "Derrame",
+            [], _actor, Ahora);
+        PropuestaAvisoSuceso.Corresponde(suceso, MotivoAvisoSuceso.Accidente).Should().BeFalse();
+        var instante = Ahora.AddMinutes(10);
+        suceso.Paralizar(_actor, instante, [Guid.NewGuid()]);
+        PropuestaAvisoSuceso.Corresponde(suceso, MotivoAvisoSuceso.Accidente).Should().BeFalse();
+        PropuestaAvisoSuceso.Corresponde(suceso, MotivoAvisoSuceso.Paralizacion).Should().BeTrue();
+        FluentActions.Invoking(() => PropuestaAvisoSuceso.Preparar(suceso, MotivoAvisoSuceso.Paralizacion,
+            Guid.NewGuid(), Guid.NewGuid(), Ahora)).Should().Throw<ArgumentException>();
+        var id = suceso.AnadirMedida("Controlar el derrame", _actor, instante);
+        suceso.ResolverMedida(id, "Paso despejado", _actor, instante);
+        suceso.Cerrar(_actor, instante);
+        PropuestaAvisoSuceso.Corresponde(suceso, MotivoAvisoSuceso.Paralizacion).Should().BeFalse();
     }
 
     [Fact]

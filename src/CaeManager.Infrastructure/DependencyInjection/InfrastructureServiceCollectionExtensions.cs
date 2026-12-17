@@ -86,6 +86,12 @@ public static class InfrastructureServiceCollectionExtensions
         return services;
     }
 
+    internal static void AgregarAvisosSucesoInbound(this IServiceCollection services)
+    {
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IPropuestasAvisoSuceso, SucesosPreventivosCentro>();
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Application.Inbound.AccesoFisico.Presentes.SuscriptorAvisosSuceso>();
+    }
+
     internal static void AgregarCumplimientoInbound(this IServiceCollection services)
     {
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
@@ -902,6 +908,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IDevolucionesFormularioCentroTec, DevolucionesFormularioCentroTec>();
         services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IGeneracionesFormularioCentroTec, GeneracionesFormularioCentroTec>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorPlanificacionCentro, PlanificacionCentro>();
+        services.AgregarAvisosSucesoInbound();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ISucesosPreventivosCentro, SucesosPreventivosCentro>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorSucesosCentro, SucesosPreventivosCentro>();
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IPlanificacionCentro, PlanificacionCentro>();
