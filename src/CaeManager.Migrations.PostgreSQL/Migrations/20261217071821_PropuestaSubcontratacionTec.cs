@@ -136,6 +136,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql("""
+                DO $aislamiento$
+                BEGIN
+                    IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                        RAISE EXCEPTION 'La reversión de propuestas requiere READ COMMITTED.';
+                    END IF;
+                END;
+                $aislamiento$;
                 LOCK TABLE public."PropuestasSubcontratacionTec" IN ACCESS EXCLUSIVE MODE;
                 ALTER TABLE ONLY public."PropuestasSubcontratacionTec" NO FORCE ROW LEVEL SECURITY;
                 DO $proteger$
