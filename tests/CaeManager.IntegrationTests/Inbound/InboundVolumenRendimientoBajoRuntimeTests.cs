@@ -527,7 +527,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             }
 
             var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
             var lecturasInforme = Lecturas("informe");

@@ -329,7 +329,7 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // función toma el Tenant TCE del contexto firmado y exige el contrato de acceso en curso, la participación vigente del
         // Tenant TEC y la línea Inbound vigente. Parámetros interpolados (FormattableString), nunca concatenados.
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
-            """return await Database.SqlQuery<AsignacionIndividualConfirmada>(""")] = 1,
+            """var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(consulta);""")] = 1,
 
         // Cerrojo de la pareja contrato de acceso y Trabajador: exclusivo en la retirada de la asignación (Tenant TEC) y
         // compartido en la emisión y la regeneración de la credencial de acceso (Tenant TCE), que no puede bloquear con

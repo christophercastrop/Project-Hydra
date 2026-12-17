@@ -135,14 +135,16 @@ internal static class ValoracionCumplimientoInbound
 
     internal sealed record DatosCentro(
         Guid CentroId, IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, EvidenciaInbound> Evidencias,
-        ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias);
+        ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias,
+        ILookup<(Guid TenantTec, Guid Contrato), Guid>? AsignadosDelInforme = null);
 
     public static async Task<List<DatosCentro>> CargarCentrosAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
         ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null,
-        Guid? soloContrato = null, HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
+        Guid? soloContrato = null, HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null,
+        bool incluirAsignadosSinEvidencia = false)
     {
         if (centroIds.Count == 0)
             return [];
@@ -189,7 +191,21 @@ internal static class ValoracionCumplimientoInbound
             .ToLookup(e => centroPorContrato.TryGetValue(e.ContratoAccesoId, out var centro) ? centro : otros[e.ContratoAccesoId]);
 
         IReadOnlyList<EvidenciaInbound> evidencias;
-        if (confirmadasDeProceso is null)
+        ILookup<(Guid TenantTec, Guid Contrato), Guid>? asignados = null;
+        if (incluirAsignadosSinEvidencia)
+        {
+            if (confirmadasDeProceso is not null || reemisiones is not null)
+                throw new InvalidOperationException("La consulta de asignaciones completas es exclusiva del informe interactivo.");
+            var universo = contratos.SelectMany(c => c.Participaciones
+                .Where(p => p.TenantContratistaId is { } tec && c.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id)
+                .Select(p => (p.TenantContratistaId!.Value, c.Id)));
+            var todas = await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(
+                contratosContext, universo, null, id => centroPorContrato[id], cancellationToken);
+            asignados = todas.ToLookup(a => (a.TenantTec, a.Contrato), a => a.Trabajador);
+            evidencias = delLote.Where(e => e.TrabajadorOrigenId is not { } trabajador
+                || todas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroPorContrato[e.ContratoAccesoId]))).ToList();
+        }
+        else if (confirmadasDeProceso is null)
         {
             evidencias = await ValoradorRequisitoInbound.FiltrarConfirmadosDelLoteAsync(
                 contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken, reemisiones);
@@ -213,7 +229,7 @@ internal static class ValoracionCumplimientoInbound
 
         return centroIds.Where(porCentro.Contains)
             .Select(id => new DatosCentro(id, porCentro[id].ToList(), porContrato,
-                noAptos[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias))
+                noAptos[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias, asignados))
             .ToList();
 
         // Se comprueba antes de descartar los contratos sin ninguna Participación vinculada.
@@ -240,15 +256,18 @@ internal static class ValoracionCumplimientoInbound
         var requisitos = Valorar(
             datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
             SujetoDelRequisitoInbound.EmpresaContratista, null, null, contrato, participacion);
-        foreach (var porTrabajador in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
+        var porTrabajador = evidencias.Where(e => e.TrabajadorOrigenId is not null).ToLookup(e => e.TrabajadorOrigenId!.Value);
+        var trabajadores = datos.AsignadosDelInforme is { } asignados && participacion?.TenantContratistaId is { } tec
+            ? asignados[(tec, contrato.Id)] : porTrabajador.Select(g => g.Key);
+        foreach (var trabajador in trabajadores)
         {
             // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
-            var propias = porTrabajador.ToList();
-            var ajenas = datos.NoAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-            var nombre = propias.OrderBy(e => e.Id).First().SujetoNombre;
+            var propias = porTrabajador[trabajador].ToList();
+            var ajenas = datos.NoAptosDelCentro[trabajador].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+            var nombre = propias.MinBy(e => e.Id)?.SujetoNombre;
             requisitos.AddRange(Valorar(
-                datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
+                datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador), propias.Concat(ajenas).ToList(), hoy,
+                SujetoDelRequisitoInbound.Trabajador, trabajador, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
         }
 
         return requisitos;

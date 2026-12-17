@@ -68,6 +68,34 @@ public partial class ObtenerInformeCumplimientoInboundTests
     }
 
     [Fact]
+    public async Task Si_se_pierde_la_cartera_durante_la_lectura_no_entrega_el_recuento_anterior()
+    {
+        var clientes = new List<Guid> { _cliente };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes,
+            centroIdsVisibles: [_centro.Id]);
+        _contratos.AlLeerAsignaciones = _ => clientes.Clear();
+        (await Consultar(alcance: cartera)).Should().Be(InformeCumplimientoInboundDto.Vacio);
+        clientes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cuenta_a_quien_no_ha_subido_nada_una_vez_por_Empresa_y_sus_requisitos_en_cada_contrato()
+    {
+        var segundo = Contrato(_centro.Id, _montajes.Id);
+        var ana = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, Guid.NewGuid()).Retirar(_usuario, Ahora.UtcDateTime);
+        var lecturas = new List<Guid>();
+        _contratos.AlLeerAsignaciones = lecturas.Add;
+        var informe = await Consultar();
+        informe.Centros.Single().EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 0, 2));
+        lecturas.Should().Equal(_tenantContratista);
+    }
+
+    [Fact]
     public async Task Solo_cuentan_las_asignaciones_confirmadas_vigentes_de_cada_Tenant_TEC_en_un_lote_por_Tenant()
     {
         var otroTec = Guid.NewGuid();
@@ -670,7 +698,7 @@ public partial class ObtenerInformeCumplimientoInboundTests
         new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador);
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
     // El certificado de aptitud es de solo conclusión (Apto / No apto) y entra como requisito del Trabajador en el Centro.
     private TipoDocumento Aptitud()

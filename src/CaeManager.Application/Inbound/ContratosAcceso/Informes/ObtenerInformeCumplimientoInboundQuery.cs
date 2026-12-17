@@ -17,8 +17,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 /// <summary>
 /// Cuántos requisitos están al día y cuántos no, de la Empresa contratista y de sus Trabajadores. La unidad es un requisito
 /// exigido a un sujeto en una participación vigente del contrato de acceso. Un requisito de Empresa cuenta incluso sin
-/// evidencias, y uno de Trabajador cuenta si tiene alguna evidencia de ese Tenant TEC y una asignación confirmada y vigente
-/// en el contrato de acceso.
+/// evidencias. Los de Trabajador cuentan desde la asignación confirmada y vigente, incluso antes de la primera evidencia.
 /// </summary>
 public record RecuentoCumplimientoInbound(
     int RequisitosEmpresaAlDia, int RequisitosEmpresaNoAlDia, int RequisitosTrabajadorAlDia, int RequisitosTrabajadorNoAlDia)
@@ -44,7 +43,11 @@ public record RecuentoCumplimientoInbound(
 }
 
 /// <summary>El cumplimiento de una Empresa contratista en un Centro (sus contratos de acceso que cuentan en él y que el actor ve).</summary>
-public record CumplimientoEmpresaContratistaDto(Guid EmpresaContratistaId, string? EmpresaContratista, RecuentoCumplimientoInbound Recuento);
+public record CumplimientoEmpresaContratistaDto(Guid EmpresaContratistaId, string? EmpresaContratista, RecuentoCumplimientoInbound Recuento)
+{
+    /// <summary>Una vez por Trabajador del Tenant TEC en la Empresa contratista y Centro, aunque tenga varios contratos.</summary>
+    public int TrabajadoresConfirmados { get; init; }
+}
 
 /// <summary>El cumplimiento de un Centro, por Empresa contratista, con su total.</summary>
 public record CumplimientoCentroDto(
@@ -90,8 +93,8 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 ///
 /// <para>
 /// <b>Huecos declarados.</b> (1) Un «No aplica» parcial (solo en algunos niveles de un requisito) no cuenta aparte: el requisito
-/// cuenta una vez, con los niveles que siguen exigidos. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1
-/// de «Aptos hoy»). (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
+/// cuenta una vez, con los niveles que siguen exigidos. (2) La cifra de Trabajadores cuenta asignaciones confirmadas, no aptitud.
+/// (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
 /// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir». Como el gate, no cuenta una Actividad que no vale hoy en el contrato (B15b-5). (4) La unidad es el
 /// requisito por sujeto y participación: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
 /// mismo requisito. Dentro de una participación, un mismo tipo de documento exigido por varias plantillas cuenta
@@ -111,7 +114,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
     ICurrentUserService usuario,
-    ISender mediador)
+    ISender mediador, IInvalidadorAlcance invalidador)
     : IRequestHandler<ObtenerInformeCumplimientoInboundQuery, InformeCumplimientoInboundDto?>
 {
     public async Task<InformeCumplimientoInboundDto?> Handle(
@@ -124,20 +127,21 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return null;
 
+        var usuarioInicial = await usuario.ObtenerUsuarioActualIdAsync();
         var hoy = DiaDeNegocio.Hoy();
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
         var datos = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
-            cancellationToken);
+            cancellationToken, incluirAsignadosSinEvidencia: true);
 
-        var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa)>();
+        var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa, Dictionary<Guid, int> Personas)>();
         foreach (var centro in datos)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var porEmpresa = RecontarCentro(centro, hoy);
+            var porEmpresa = RecontarCentro(centro, hoy, out var personas);
             // Un Centro sin ningún contrato visible para el actor no aparece (ni su nombre).
             if (porEmpresa.Count > 0)
-                porCentro.Add((centro.CentroId, porEmpresa));
+                porCentro.Add((centro.CentroId, porEmpresa, personas));
         }
 
         if (porCentro.Count == 0)
@@ -159,7 +163,10 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             .Select(c =>
             {
                 var filas = c.PorEmpresa
-                    .Select(p => new CumplimientoEmpresaContratistaDto(p.Key, empresas.GetValueOrDefault(p.Key), p.Value))
+                    .Select(p => new CumplimientoEmpresaContratistaDto(p.Key, empresas.GetValueOrDefault(p.Key), p.Value)
+                    {
+                        TrabajadoresConfirmados = c.Personas[p.Key]
+                    })
                     .OrderBy(f => f.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.EmpresaContratistaId)
                     .ToList();
                 return new CumplimientoCentroDto(
@@ -168,6 +175,27 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             })
             .OrderBy(c => c.Centro, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.CentroId)
             .ToList();
+        // Durante la valoración pueden cambiar la cartera o el Producto Contratado.
+        invalidador.Invalidar();
+        if (DiaDeNegocio.Hoy() != hoy || await usuario.ObtenerUsuarioActualIdAsync() != usuarioInicial
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken)
+            || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
+            return InformeCumplimientoInboundDto.Vacio;
+        if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
+            return null;
+        var permitidos = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+        if (permitidos is not null && centros.Any(c => !permitidos.Contains(c.CentroId)))
+            return InformeCumplimientoInboundDto.Vacio;
+        var ids = datos.SelectMany(c => c.Contratos).Select(c => c.Id).Distinct().ToArray();
+        var actuales = await ContratoAccesoAutorizacion.VisiblesAsync(
+            contratosContext.ContratosAcceso.Where(c => ids.Contains(c.Id)), alcanceDatos, cancellationToken);
+        if (await actuales.CountAsync(cancellationToken) != ids.Length)
+            return InformeCumplimientoInboundDto.Vacio;
+        var nombres = empresas.Keys.ToArray();
+        var aunPresentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
+        if (nombres.Length > 0 && await aunPresentables.CountAsync(e => nombres.Contains(e.Id), cancellationToken) != nombres.Length)
+            return InformeCumplimientoInboundDto.Vacio;
         return new InformeCumplimientoInboundDto(
             centros, centros.Aggregate(RecuentoCumplimientoInbound.Cero, (suma, c) => suma.Sumar(c.Total)));
     }
@@ -177,18 +205,25 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     /// valorador (<see cref="ValoracionCumplimientoInbound.AlDia"/>); aquí solo se cuenta.
     /// </summary>
     private static Dictionary<Guid, RecuentoCumplimientoInbound> RecontarCentro(
-        ValoracionCumplimientoInbound.DatosCentro centro, DateOnly hoy)
+        ValoracionCumplimientoInbound.DatosCentro centro, DateOnly hoy, out Dictionary<Guid, int> personas)
     {
         var participaciones = ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
-        foreach (var (_, participacion, requisitos) in participaciones)
+        var porPersona = new Dictionary<Guid, HashSet<(Guid TenantTec, Guid Trabajador)>>();
+        foreach (var (contrato, participacion, requisitos) in participaciones)
         {
             var empresaContratistaId = participacion.EmpresaContratistaId;
+            if (!porPersona.TryGetValue(empresaContratistaId, out var unicos))
+                porPersona[empresaContratistaId] = unicos = [];
+            var tec = participacion.TenantContratistaId!.Value;
+            foreach (var trabajador in centro.AsignadosDelInforme![(tec, contrato)])
+                unicos.Add((tec, trabajador));
             var recuento = RecuentoCumplimientoInbound.De(requisitos);
             porEmpresa[empresaContratistaId] =
                 porEmpresa.TryGetValue(empresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }
 
+        personas = porPersona.ToDictionary(p => p.Key, p => p.Value.Count);
         return porEmpresa;
     }
 }

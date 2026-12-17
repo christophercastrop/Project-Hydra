@@ -334,6 +334,38 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Informe_de_cumplimiento_distingue_asignacion_confirmada_sin_evidencias_de_una_pendiente()
+    {
+        var centro = await CentroDelContratoAsync(_contrato);
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        var tipo = new TipoDocumento("Formación de acceso", null, false, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+        var plantilla = PlantillaRequisitos.ParaCentro(centro);
+        plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        contexto.PlantillasRequisitos.Add(plantilla);
+        await contexto.SaveChangesAsync();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+            .BuildServiceProvider();
+        var handler = new ObtenerInformeCumplimientoInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
+            new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        var previa = await handler.Handle(new(), default);
+        previa!.Total.Should().Be(RecuentoCumplimientoInbound.Cero);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        var informe = await handler.Handle(new(), default);
+        informe!.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, 1));
+        informe.Centros.Single(c => c.CentroId == centro).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Informe_y_reclamacion_siguen_la_asignacion_del_contrato_incluso_tras_la_reincorporacion()
     {
         var centro = await CentroDelContratoAsync(_contrato);
@@ -396,10 +428,12 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
                 .BuildServiceProvider();
             var mediador = new Mediator(servicios);
             var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
             informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, contratosDeLuis.Length));
+            informe.Centros.Single().EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
 
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
                 contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
