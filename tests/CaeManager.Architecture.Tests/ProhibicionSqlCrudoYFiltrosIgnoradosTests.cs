@@ -344,9 +344,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Carné del Trabajador (AF-04): app_inbound_tec_credenciales() de la migración AnadeLecturaCredencialesTec. Las
         // credenciales son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del
         // contexto firmado, exige el gate D10 y no devuelve ninguna identidad de persona del Tenant TCE ni el motivo de la revocación. Sin
-        // parámetros.
+        // parámetros. El predicado exterior excluye transacciones cuyo día de vigencia difiere del día de lectura.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorCredencialesTecEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"SELECT * FROM app_inbound_tec_credenciales()").ToListAsync(cancellationToken);""")] = 1,
+            """"var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"""SELECT * FROM public.app_inbound_tec_credenciales() f WHERE (f."FechaDatosUtc" AT TIME ZONE 'Europe/Madrid')::date = (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date""").ToListAsync(cancellationToken);"""")] = 1,
 
         // Mis ingresos (AF-15): app_inbound_tec_ingresos(p_desde, p_hasta) de la migración AnadeLecturaIngresosTec. La
         // bitácora es del Tenant TCE y RLS la oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto

@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
+using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Common;
@@ -20,7 +21,7 @@ namespace CaeManager.Application.Tests.Inbound.CredencialesAcceso;
 public class ObtenerCarnesTecQueryTests
 {
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
-    private readonly DateTime _fechaDatos = new(2026, 11, 23, 8, 0, 0, DateTimeKind.Utc);
+    private readonly DateTime _fechaDatos = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy()).AddHours(8);
     private readonly Guid _tce = Guid.NewGuid();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
@@ -35,14 +36,15 @@ public class ObtenerCarnesTecQueryTests
         _trabajadores.ListaTrabajadores.Add(_luis);
     }
 
-    private sealed class LectorFalso(IReadOnlyList<CredencialTecDto> filas) : ILectorCredencialesTec
+    private sealed class LectorFalso(IReadOnlyList<CredencialTecDto> filas,
+        Func<IReadOnlyList<CredencialTecDto>>? releer = null) : ILectorCredencialesTec
     {
         public int Llamadas { get; private set; }
 
         public Task<IReadOnlyList<CredencialTecDto>> CredencialesAsync(CancellationToken cancellationToken = default)
         {
             Llamadas++;
-            return Task.FromResult(filas);
+            return Task.FromResult(Llamadas == 1 || releer is null ? filas : releer());
         }
     }
 
@@ -73,7 +75,90 @@ public class ObtenerCarnesTecQueryTests
     private ObtenerCarnesTecQueryHandler Handler(
         LectorFalso lector, string rol = "Administrador", IAutorizacionInbound? puerta = null) =>
         new(lector, _firmante, _trabajadores, _empresas, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
-            puerta ?? new AutorizacionInboundQuePermite());
+            puerta ?? new AutorizacionInboundQuePermite(), new TenantActualFijo(Guid.NewGuid()));
+
+    [Theory]
+    [InlineData("retirada")]
+    [InlineData("serie")]
+    [InlineData("centro")]
+    [InlineData("fin")]
+    [InlineData("revocada")]
+    public async Task Solo_entrega_el_carne_que_sigue_vigente_tras_leer_los_datos_locales(string cambio)
+    {
+        var estable = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var antes = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var ahora = estable with { FechaDatosUtc = _fechaDatos.AddSeconds(1) };
+        var lector = new LectorFalso([antes, estable], () => cambio switch
+        {
+            "retirada" => [ahora],
+            "serie" => [ahora, antes with { Serie = 4 }],
+            "centro" => [ahora, antes with { CentroId = Guid.NewGuid() }],
+            "fin" => [ahora, antes with { VigenteHasta = _hoy }],
+            "revocada" => [ahora, antes with { Disponible = false, Serie = null }],
+            _ => throw new ArgumentOutOfRangeException(nameof(cambio))
+        });
+
+        var carnes = await Handler(lector).Handle(new(), default);
+
+        carnes.Should().ContainSingle().Which.FechaDatosUtc.Should().Be(ahora.FechaDatosUtc);
+        _firmante.Firmadas.Should().ContainSingle().Which.CredencialId.Should().Be(estable.CredencialId);
+    }
+
+    private sealed class PuertaRevocable : IAutorizacionInbound
+    {
+        public bool Permitida { get; set; } = true;
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(Permitida);
+    }
+
+    [Fact]
+    public async Task Si_se_pierde_la_capacidad_en_la_segunda_lectura_no_firma_ni_devuelve_datos()
+    {
+        var fila = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var puerta = new PuertaRevocable();
+        var lector = new LectorFalso([fila], () =>
+        {
+            puerta.Permitida = false;
+            return [fila];
+        });
+
+        (await Handler(lector, puerta: puerta).Handle(new(), default)).Should().BeEmpty();
+        _firmante.Firmadas.Should().BeEmpty();
+    }
+
+    private sealed class RelojMovil(DateTimeOffset ahora) : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; } = ahora;
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
+
+    [Fact]
+    public async Task No_amplia_el_QR_si_cambia_el_dia_en_Madrid_durante_la_lectura()
+    {
+        var reloj = new RelojMovil(new DateTimeOffset(2026, 12, 17, 22, 59, 59, TimeSpan.Zero));
+        using var flujo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
+        var fila = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null) with { FechaDatosUtc = reloj.Ahora.UtcDateTime };
+        var lector = new LectorFalso([fila], () =>
+        {
+            reloj.Ahora = reloj.Ahora.AddSeconds(1);
+            return [fila];
+        });
+
+        (await Handler(lector).Handle(new(), default)).Should().BeEmpty();
+        lector.Llamadas.Should().Be(2);
+        _firmante.Firmadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_PostgreSQL_ya_lee_el_dia_siguiente_no_emite_un_carne_anticipado(bool primera)
+    {
+        var fila = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var futura = fila with { FechaDatosUtc = DiaDeNegocio.InicioEnUtc(_hoy.AddDays(1)) };
+        var lector = new LectorFalso([primera ? futura : fila], () => [futura]);
+        (await Handler(lector).Handle(new(), default)).Should().BeEmpty();
+        _firmante.Firmadas.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Firma_la_serie_y_cada_Centro_hasta_la_ventana_de_descarga_o_el_fin_del_contrato_si_llega_antes()

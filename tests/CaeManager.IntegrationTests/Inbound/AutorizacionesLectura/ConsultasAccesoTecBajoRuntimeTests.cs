@@ -50,7 +50,8 @@ public class ConsultasAccesoTecBajoRuntimeTests : EscenarioAccesoInbound
             var capacidad = new AutorizacionInbound(usuario);
             var credenciales = new LectorCredencialesTecEnBase(contexto);
             var entradas = new LectorIngresosTecEnBase(contexto);
-            var carnes = await new ObtenerCarnesTecQueryHandler(credenciales, firmante, contexto, contexto, usuario, capacidad)
+            var carnes = await new ObtenerCarnesTecQueryHandler(credenciales, firmante, contexto, contexto, usuario, capacidad,
+                    new TenantActualAmbiental { TenantId = origen.Id })
                 .Handle(new(), CancellationToken.None);
             var ingresos = await new ObtenerIngresosTecQueryHandler(entradas, contexto, usuario, capacidad)
                 .Handle(new(dia, dia), CancellationToken.None);
