@@ -125,16 +125,27 @@ public class PlantillasRequisitosBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
         await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
-        static ObtenerQueSeLePediraInboundQueryHandler Consulta(CaeManagerDbContext db) =>
-            new(db, db, db, db, db, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+        static ObtenerQueSeLePediraInboundQueryHandler Consulta(CaeManagerDbContext db, Guid propietario, Guid usuario) =>
+            new(db, db, db, db, db, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+                new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = propietario },
+                new CurrentUserServiceFalso(usuario));
 
         var peticion = ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro);
-        var propio = await Consulta(contexto).Handle(peticion, default);
+        var consulta = Consulta(contexto, _propietario.Id, _administrador);
+        var propio = await consulta.Handle(peticion, default);
         propio.EsExitoso.Should().BeTrue();
         propio.Valor.EmpresaContratista.Should().BeEmpty();
         propio.Valor.Trabajadores.Should().ContainSingle().Which.Nombre.Should().Be("Formación del puesto");
 
-        var consultaAjena = Consulta(ajeno);
+        var comparar = peticion with { CompararPerfiles = new(new(), new()) };
+        var comparacion = (await consulta.Handle(comparar, default)).Valor.Comparacion!.Single();
+        comparacion.Actual!.Nombre.Should().Be("Formación del puesto");
+        comparacion.Propuesto!.Nombre.Should().Be(comparacion.Actual.Nombre);
+        comparacion.NivelesAnadidos.Should().Be(0);
+        comparacion.NivelesRetirados.Should().Be(0);
+
+        var consultaAjena = Consulta(ajeno, _ajeno.Id, _administradorAjeno);
+        (await consultaAjena.Handle(comparar, default)).Error.Codigo.Should().Be("QueSeLePedira.NoEncontrado");
         var invisible = await consultaAjena.Handle(peticion, default);
         var inexistente = await consultaAjena.Handle(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(Guid.NewGuid()), default);
         invisible.EsExitoso.Should().BeFalse();

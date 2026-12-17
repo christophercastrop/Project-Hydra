@@ -173,6 +173,17 @@ internal sealed class ExigenciasDelCentro(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
     {
         var capas = capasPorContrato.GetValueOrDefault(contratoId) ?? [];
+        return ResolverCapas(capas, contratoId, paisEmpresaContratista, entidad, sujetoId);
+    }
+
+    // IN-08. Solo se simulan perfiles sin identidad para un alta hipotética.
+    internal IReadOnlyList<RequisitoEfectivo> PedidosEnHipotesis(
+        IReadOnlyList<RequisitoEnCapa> capas, EntidadRequisito entidad, string? pais) =>
+        ResolverCapas(capas, Guid.Empty, pais, entidad, null).Where(r => r.Niveles.Count > 0).ToList();
+
+    private IReadOnlyList<RequisitoEfectivo> ResolverCapas(
+        IReadOnlyList<RequisitoEnCapa> capas, Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
+    {
         var equivalencias = equivalenciasPorRequisito.Count == 0
             ? []
             : capas.Where(c => c.Requisito.Entidad == entidad).Select(c => c.Requisito.Id).Distinct()
@@ -354,14 +365,25 @@ internal static class ValoradorRequisitoInbound
     /// equivalencias y ajustes que <see cref="ExigidosAsync"/>, con las Actividades y los riesgos que da <paramref name="contrato"/> en
     /// vez de leerlos de un contrato guardado. Un contrato que no existe no tiene «No aplica» ni ajustes propios.
     /// </summary>
-    public static async Task<ExigenciasDelCentro> ExigidosDeUnContratoHipoteticoAsync(
+    public static async Task<(ExigenciasDelCentro Exigencias, Func<ContratoParaCapas, IReadOnlyList<RequisitoEnCapa>> Capas)>
+        ExigidosDeUnContratoHipoteticoAsync(
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, Guid centroId,
-        ContratoParaCapas contrato, DateOnly hoy, CancellationToken cancellationToken)
+        ContratoParaCapas contrato, DateOnly hoy, CancellationToken cancellationToken,
+        IReadOnlyList<ContratoParaCapas> variantes)
     {
-        var requisitosDe = await CapasDeAsync(plantillasContext, _ => centroId, [contrato], cancellationToken);
-        var capas = new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>> { [contrato.Id] = requisitosDe(contrato) };
-        var exigenciasEn = await LeerExigenciasAsync(plantillasContext, tiposContext, capas, [contrato.Id], cancellationToken);
-        return exigenciasEn(hoy);
+        // Las variantes solo amplían la lectura de plantillas y tipos. Cada hipótesis se resuelve por separado.
+        ContratoParaCapas[] lote = [contrato, .. variantes];
+        if (lote.Any(c => c.Id != Guid.Empty || c.ClienteEmpresarialId != contrato.ClienteEmpresarialId))
+            throw new ArgumentException("Todas las hipótesis deben pertenecer al mismo Cliente empresarial.");
+        var requisitosDe = await CapasDeAsync(plantillasContext, _ => centroId, lote, cancellationToken);
+        var capas = new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>
+        {
+            [Guid.Empty] = lote.SelectMany(requisitosDe).DistinctBy(c => c.Requisito.Id).ToList()
+        };
+        var exigenciasEn = await LeerExigenciasAsync(plantillasContext, tiposContext, capas, [Guid.Empty], cancellationToken,
+            capasEn: _ => new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>> { [Guid.Empty] = requisitosDe(contrato) },
+            soloDefinicion: true);
+        return (exigenciasEn(hoy), requisitosDe);
     }
 
     /// <summary>
