@@ -108,6 +108,9 @@ namespace CaeManager.Architecture.Tests
             "AnalizarPlantillaCombinadaQuery",
             "AnalizarPlantillaDocumentosQuery",
             "AnalizarPlantillaMaestraQuery",
+            // Propuestas propias del Tenant TEC, solo con cuenta de Administrador del Tenant propietario.
+            "GestionarPropuestaSubcontratacionTecCommand",
+            "ObtenerPropuestasSubcontratacionTecQuery",
             "AsignarTrabajadorContratoAccesoCommand",
             // Partida 1 de Inbound: la asignación en lote del drawer «Asignar Trabajadores», el área del singular.
             "AsignarTrabajadoresContratoAccesoCommand",

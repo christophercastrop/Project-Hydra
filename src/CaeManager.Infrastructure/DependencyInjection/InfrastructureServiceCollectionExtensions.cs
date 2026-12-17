@@ -526,6 +526,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.ICorreccionPerfilTrabajadorRepository, CorreccionPerfilTrabajadorRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IConsentimientoLecturaRepository, ConsentimientoLecturaRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IDecisionesTenantTecRepository, DecisionesTenantTecRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IPropuestasSubcontratacionTec, PropuestasSubcontratacionTec>();
         services.AddScoped<CaeManager.Domain.Inbound.ControlAcceso.IUsuarioControlAccesoCentroRepository, UsuarioControlAccesoCentroRepository>();
         services.AddScoped<IPlantillaRequisitosEventoRepository, PlantillaRequisitosEventoRepository>();
         services.AddScoped<CaeManager.Domain.Tenants.ITenantRepository, TenantRepository>();

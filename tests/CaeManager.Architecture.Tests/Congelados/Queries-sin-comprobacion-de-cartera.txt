@@ -67,6 +67,8 @@ Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.C
 # ILectorContratosVinculadosTec (DEFINER) y las asignaciones y los Trabajadores son filas del propio Tenant TEC. Solo para la capacidad
 # ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), como ObtenerQuienLeeQuery, cuyo alcance de datos es el Tenant
 # entero. Si la autoridad se abre a otro rol, esta linea sale.
+# Solo las propuestas del Tenant propietario. AutoridadDecisionTenantTec exige la cuenta propia de su Administrador.
+Inbound.ConsentimientoLectura :: ObtenerPropuestasSubcontratacionTecQueryHandler[Inbound.ConsentimientoLectura.ObtenerPropuestasSubcontratacionTecQuery] = 1
 Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesContratoTecQuery] = 1
 Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesSinContratoVisibleTecQuery] = 1
 # Aviso de contrato nuevo del Tenant TEC (B-09b): lee los contratos vinculados por ILectorContratosVinculadosTec (DEFINER) y las

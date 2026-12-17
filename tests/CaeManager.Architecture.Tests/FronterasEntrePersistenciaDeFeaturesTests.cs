@@ -873,6 +873,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ConsentimientoLectura.AsignarTrabajadoresContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "ITrabajadoresQueryContext"),
         // Su Empresa propia única (EP-6), solo la razón social, como ObtenerRequerimientosTecQuery.
+        ("ConsentimientoLectura.GestionarPropuestaSubcontratacionTecCommandHandler", "IEmpresasQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "IEmpresasQueryContext"),
         // Aceptar o rechazar un contrato de acceso (B-09b, PR 2): la base no audita la transición de
         // app_inbound_tec_decidir_contrato, así que el handler escribe la fila de RegistroAuditoria (ContratoAceptado o

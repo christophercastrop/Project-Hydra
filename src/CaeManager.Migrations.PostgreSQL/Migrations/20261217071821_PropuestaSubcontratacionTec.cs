@@ -71,8 +71,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 ALTER TABLE ONLY public."PropuestasSubcontratacionTec" FORCE ROW LEVEL SECURITY;
                 CREATE POLICY aislamiento_tenant ON public."PropuestasSubcontratacionTec"
                     USING ("TenantId" = (SELECT public.app_ctx_tenant_id())
-                        AND (SELECT public.app_ctx_usuario_id()) IS NOT NULL)
+                        AND (SELECT public.app_es_administrador_del_tenant(
+                            public.app_ctx_usuario_id(), public.app_ctx_tenant_id())))
                     WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id())
+                        AND (SELECT public.app_es_administrador_del_tenant(
+                            public.app_ctx_usuario_id(), public.app_ctx_tenant_id()))
                         AND coalesce("RetiradaPorUsuarioId", "PropuestaPorUsuarioId") = (SELECT public.app_ctx_usuario_id()));
                 REVOKE ALL ON TABLE public."PropuestasSubcontratacionTec"
                     FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
@@ -86,6 +89,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 BEGIN
                     IF TG_OP = 'UPDATE' THEN
                         IF OLD."RetiradaEnUtc" IS NOT NULL OR NEW."RetiradaEnUtc" IS NULL
+                            OR NEW."RetiradaEnUtc" > clock_timestamp()
                             OR NEW."RetiradaPorUsuarioId" IS DISTINCT FROM public.app_ctx_usuario_id()
                             OR (to_jsonb(OLD) - 'RetiradaEnUtc' - 'RetiradaPorUsuarioId')
                                 IS DISTINCT FROM (to_jsonb(NEW) - 'RetiradaEnUtc' - 'RetiradaPorUsuarioId') THEN
@@ -95,7 +99,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     END IF;
 
                     IF NEW."RetiradaEnUtc" IS NOT NULL OR NEW."PropuestaPorUsuarioId" IS DISTINCT FROM public.app_ctx_usuario_id()
-                        OR NEW."FechaAltaSolicitada" < hoy
+                        OR NEW."FechaAltaSolicitada" < hoy OR NEW."PropuestaEnUtc" > clock_timestamp()
                         OR NOT EXISTS (SELECT 1 FROM public.app_inbound_tec_participacion_asignable(NEW."ContratoAccesoId")
                                        WHERE "ContratoAccesoId" = NEW."ContratoAccesoId") THEN
                         RAISE EXCEPTION 'La propuesta de subcontratación no está disponible.' USING ERRCODE = '23514';

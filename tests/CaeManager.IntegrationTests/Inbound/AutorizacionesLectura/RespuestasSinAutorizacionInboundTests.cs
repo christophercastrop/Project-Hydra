@@ -659,6 +659,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new SubirDocumentoRequerimientoTecCommand(id, _tipoSubida, SujetoRequerimientoTec.Trabajador,
                 trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
         yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
+            id => new GestionarPropuestaSubcontratacionTecCommand(
+                new OperacionPropuestaTec.Proponer(id, Guid.NewGuid(), _hoy, "Ana", "ana@example.org")));
+        yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
             id => new AsignarTrabajadorContratoAccesoCommand(id, c.CentroId, trabajador));
         yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
             id => new AsignarTrabajadoresContratoAccesoCommand(id, c.CentroId, [trabajador]));

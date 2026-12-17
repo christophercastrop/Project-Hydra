@@ -18,9 +18,9 @@ public partial class LecturaInboundBajoRuntimeTests
         contexto.Empresas.Add(empresa);
         await contexto.SaveChangesAsync();
 
-        PropuestaSubcontratacionTec Nueva(Guid? centro = null, Guid? actor = null, Guid? contrato = null) =>
+        PropuestaSubcontratacionTec Nueva(Guid? centro = null, Guid? actor = null, Guid? contrato = null, DateTime? instante = null) =>
             new(_lector.Id, contrato ?? _vigente.Id, centro ?? _vigente.CentroId, propia, empresa,
-                "Ana", "ana@example.org", _hoy.AddDays(1), actor ?? _usuarioContratista, DateTime.UtcNow);
+                "Ana", "ana@example.org", _hoy.AddDays(1), actor ?? _usuarioContratista, instante ?? DateTime.UtcNow);
 
         async Task Rechaza(PropuestaSubcontratacionTec propuesta, string codigo = "23514")
         {
@@ -33,10 +33,18 @@ public partial class LecturaInboundBajoRuntimeTests
         await Rechaza(Nueva(actor: _usuarioLector));
         await Rechaza(Nueva(centro: Guid.NewGuid()));
         await Rechaza(Nueva(contrato: _sinVinculo.Id));
+        await Rechaza(Nueva(instante: DateTime.UtcNow.AddMinutes(30)));
         var original = Nueva();
         contexto.Add(original);
         await contexto.SaveChangesAsync();
         await Rechaza(Nueva(), "23505");
+        await using (var intento = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var pendiente = await intento.Set<PropuestaSubcontratacionTec>().SingleAsync();
+            pendiente.Retirar(_usuarioContratista, DateTime.UtcNow.AddMinutes(30));
+            var error = await FluentActions.Awaiting(() => intento.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+            error.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be("23514");
+        }
 
         await using var tce = Contexto(_lector.Id, _usuarioLector);
         (await tce.Set<PropuestaSubcontratacionTec>().AnyAsync()).Should().BeFalse();

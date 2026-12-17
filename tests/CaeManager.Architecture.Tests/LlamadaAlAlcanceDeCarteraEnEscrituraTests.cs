@@ -703,6 +703,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "únicamente Administrador: si DN-2 la amplía a un rol con cartera, la característica sale de esta lista. Lo " +
             "ata EscriturasSobreEntidadesConCarteraTests.La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
         ["ConsentimientoLectura"] =
+            "Las propuestas de subcontratación son del Tenant TEC y requieren su Administrador con cuenta propia " +
+            "por AutoridadDecisionTenantTec. No conceden acceso a datos de otro Tenant. También incluye el " +
             "consentimiento único de lectura documental del Tenant TEC y revocación de la lectura de un Tenant TCE (B-09b): " +
             "plano de Propiedad, con la misma autoridad que AutorizacionesLectura (AutorizacionLecturaAutoridad, solo rol " +
             "Administrador, alcance null); escriben ConsentimientosLecturaDocumental y RevocacionesLecturaTenantTce, que no " +
@@ -918,7 +920,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// la añada decida si comprueba la cartera o amplía el motivo, y actualice la lista.
     /// </summary>
     [Fact]
-    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_nueve_escrituras_de_hoy()
+    public void La_exencion_de_ConsentimientoLectura_cubre_solo_las_escrituras_de_cuenta_propia_inventariadas()
     {
         const string carpeta = "CaeManager.Application.Inbound.ConsentimientoLectura";
         var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
@@ -940,12 +942,13 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
                 "DarConsentimientoLecturaCommandHandler",
                 "DecidirContratoAccesoTecCommandHandler",
                 "DecidirTenantTceCommandHandler",
+                "GestionarPropuestaSubcontratacionTecCommandHandler",
                 "RestablecerLecturaTenantTceCommandHandler",
                 "RetirarTrabajadorContratoAccesoCommandHandler",
                 "RevocarConsentimientoLecturaCommandHandler",
                 "RevocarLecturaTenantTceCommandHandler",
             ],
-            "la exención por carpeta de ConsentimientoLectura se justificó para estas nueve escrituras; una nueva tiene " +
+            "la exención por carpeta de ConsentimientoLectura se justificó para estas escrituras; una nueva tiene " +
             "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
     }
 

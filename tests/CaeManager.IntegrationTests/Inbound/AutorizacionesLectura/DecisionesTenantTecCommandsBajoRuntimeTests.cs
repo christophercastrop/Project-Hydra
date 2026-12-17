@@ -160,6 +160,66 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
+    public async Task La_propuesta_local_exige_contrato_activo_y_permite_retirar_tras_perder_la_Participacion()
+    {
+        var empresa = Empresa.CrearComoContraparte("Instalaciones", "B10380210");
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            contexto.Empresas.Add(empresa);
+            await contexto.SaveChangesAsync();
+        }
+
+        var alta = new GestionarPropuestaSubcontratacionTecCommand(
+            new OperacionPropuestaTec.Proponer(_pendiente, empresa.Id, _hoy.AddDays(1), "Ana", "ana@example.org"));
+        alta.ToString().Should().NotContain("ana@example.org");
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(alta, default))).EsExitoso.Should().BeFalse();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Proponer().Handle(alta, default), Roles.GestorCae))
+            .EsExitoso.Should().BeFalse();
+        var creada = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(alta, default));
+        creada.EsExitoso.Should().BeTrue();
+        await using (var sinCuentaPropia = Contexto(_tec.Id, _gestorTec, Roles.GestorCae))
+        {
+            // Mismo Tenant TEC y contexto firmado, sin pasar por la autorización del comando.
+            (await sinCuentaPropia.Set<PropuestaSubcontratacionTec>().AnyAsync()).Should().BeFalse();
+        }
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(alta, default))).Error.Should().Be(PropuestaTecErrores.Cambio);
+
+        var baja = new GestionarPropuestaSubcontratacionTecCommand(new OperacionPropuestaTec.Retirar(creada.Valor));
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Proponer().Handle(baja, default)))
+            .Error.Should().Be(PropuestaTecErrores.NoDisponible);
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Propuestas().Handle(new(), default), Roles.GestorCae)).Should().BeNull();
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Propuestas().Handle(new(), default)))!.Propuestas.Should().BeEmpty();
+
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var otra = Empresa.CrearComoContraparte("Otra Empresa contratista", "B10380236");
+            contexto.Empresas.Add(otra);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
+            contrato.AnadirParticipacion(otra.Id, _hoy.AddDays(-10));
+            await contexto.SaveChangesAsync();
+            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-1), _adminTce, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        var fila = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Propuestas().Handle(new(_pendiente), default)))!
+            .Propuestas.Should().ContainSingle().Which;
+        fila.Id.Should().Be(creada.Valor);
+        fila.TenantTceId.Should().Be(_tce.Id);
+        fila.CentroId.Should().Be(_centro);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Propuestas().Handle(new(DespuesDe: fila.Id), default)))!
+            .Propuestas.Should().BeEmpty();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(baja, default))).EsExitoso.Should().BeTrue();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(baja, default))).Error.Should().Be(PropuestaTecErrores.NoDisponible);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Proponer().Handle(alta, default))).EsExitoso.Should().BeFalse();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Propuestas().Handle(new(), default)))!.Propuestas.Should().BeEmpty();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Propuestas().Handle(new(IncluirRetiradas: true), default)))!
+            .Propuestas.Should().ContainSingle().Which.RetiradaEnUtc.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Retirar_con_el_contrato_oculto_impide_que_la_reincorporacion_reanude_la_lectura_de_Ana()
     {
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
@@ -959,6 +1019,15 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         /// <summary>Si tiene valor, sustituye al predicado real de la cuenta (B9-2) para probar la base como segunda barrera.</summary>
         public IAdministradorDelTenantPropietario? CuentasDeApplication { get; init; }
+
+        public GestionarPropuestaSubcontratacionTecCommandHandler Proponer() =>
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new LectorContratosVinculadosTecEnBase(C), C, new PropuestasSubcontratacionTec(C),
+                new TransaccionDeComando(C), C, C, TimeProvider.System);
+
+        public ObtenerPropuestasSubcontratacionTecQueryHandler Propuestas() =>
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new PropuestasSubcontratacionTec(C));
 
         public DecidirContratoAccesoTecCommandHandler Decidir() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
