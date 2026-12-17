@@ -113,7 +113,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // Acotar antes de obtener los originales. Filtrar al final dejaría trazas de otros Centros en el Tenant TEC.
         if (request.SoloCentroId is { } centroElegido)
             legibles = legibles.Where(c => c.CentroId == centroElegido);
-        var pendientes = RevalidacionesEnCola.Pendientes(plantillasContext);
+        var pendientes = RevalidacionesEnCola.Pendientes(plantillasContext, contratosContext);
         var contratos = await legibles.AsNoTracking()
             .Select(c => new
             {

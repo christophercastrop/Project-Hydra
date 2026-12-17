@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
-public enum AccionRevalidacionInbound { Validar = 1, Rechazar, Deshacer, Confirmar, DescartarObsoleta }
+public enum AccionRevalidacionInbound { Validar = 1, Rechazar, Deshacer, Confirmar, DescartarObsoleta, RecuperarPendiente }
 
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record DecidirRevalidacionInboundCommand(Guid ContratoAccesoId, Guid DocumentoOrigenId,
@@ -55,6 +55,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
 
         var anterior = solicitud.Decisiones.SingleOrDefault(d => d.Id == request.DecisionId);
         if (!Enum.IsDefined(request.Accion)
+            || (request.Accion == AccionRevalidacionInbound.RecuperarPendiente) != (visto?.RecuperarEnParticipacionId is not null)
             || (request.Accion is AccionRevalidacionInbound.Deshacer or AccionRevalidacionInbound.Confirmar
                 or AccionRevalidacionInbound.DescartarObsoleta) != request.DecisionId.HasValue
             || (request.Accion == AccionRevalidacionInbound.Rechazar) != (request.Rechazo is not null)
@@ -98,7 +99,8 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                 await unidad.SaveChangesAsync(cancellationToken);
                 return Result.Exito(anterior.Id);
             }
-            if (anterior is null && solicitud.Decisiones.Any(d => d.Estado is EstadoVeredictoInbound.EnVentana or EstadoVeredictoInbound.Materializado))
+            if (anterior is null && solicitud.Decisiones.Any(d => d.Estado == EstadoVeredictoInbound.Materializado
+                || d.Estado == EstadoVeredictoInbound.EnVentana && request.Accion != AccionRevalidacionInbound.RecuperarPendiente))
                 return Obsoleto();
 
             return await ConOriginalAsync(request, solicitud, usuarioId, anterior, cancellationToken);
@@ -107,7 +109,7 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
             error.InnerException is DbException { SqlState: "23514" } guarda &&
             guarda.Data[VeredictoInboundErrores.ClaveRestriccion] is "TR_DecisionRevalidacion_Cierre" or "TR_Revalidacion_Evidencia" or "TR_Revalidacion_Revision" ||
             error.InnerException is DbException { SqlState: "23505" } unica &&
-            unica.Data[VeredictoInboundErrores.ClaveRestriccion] as string == "IX_DecisionRevalidacion_Unica")
+            unica.Data[VeredictoInboundErrores.ClaveRestriccion] is "IX_DecisionRevalidacion_Unica" or "IX_Revalidacion_Cobertura")
         {
             descarte.DescartarCambiosPendientes();
             if (request.Accion == AccionRevalidacionInbound.Deshacer &&
@@ -172,6 +174,28 @@ public sealed class DecidirRevalidacionInboundCommandHandler(
                     || !await VigenteAsync(request.NivelVisto, s, original, hoy, anterior?.Id, token)
                     || !await AutorizadoAsync(contrato, usuarioId, token) || DiaDeNegocio.Hoy(reloj) != hoy)
                     return Obsoleto();
+                if (request.Accion == AccionRevalidacionInbound.RecuperarPendiente)
+                {
+                    // Nunca trasladar el veredicto ni su ventana a una Participación distinta.
+                    var actual = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
+                        .SingleOrDefaultAsync(c => c.Id == contrato && c.TenantContratistaId == s.TenantOrigenId, token);
+                    var participacion = actual?.ParticipacionVigenteDe(s.TenantOrigenId, hoy);
+                    var evidencia = await evidencias.EvidenciasInbound.AsNoTracking()
+                        .SingleOrDefaultAsync(e => e.Id == s.EvidenciaId && e.Version == s.VersionEvidencia, token);
+                    var tipoActual = await tipos.TiposDocumento.AsNoTracking().SingleOrDefaultAsync(t => t.Id == s.TipoDocumentoId, token);
+                    if (participacion is not { EstaActiva: true } || participacion.Id != request.NivelVisto.RecuperarEnParticipacionId
+                        || participacion.Id == s.ParticipacionId || evidencia is null || tipoActual is not { Archivado: false, RevelaSalud: false }
+                        || !await AutorizadoAsync(contrato, usuarioId, token))
+                        return Obsoleto();
+                    var instante = reloj.GetUtcNow().UtcDateTime;
+                    if (DiaDeNegocio.De(instante) != hoy || instante < s.SolicitadaEnUtc)
+                        return Obsoleto();
+                    var recuperada = RevalidacionRequisitoInbound.Solicitar(s.RequisitoId, s.RevisionId, participacion,
+                        evidencia, tipoActual, usuarioId, instante);
+                    repositorio.Agregar(recuperada);
+                    await unidad.SaveChangesAsync(token);
+                    return Result.Exito(recuperada.Id);
+                }
                 var nivel = request.NivelVisto.HuellaNivel();
                 if (request.Accion == AccionRevalidacionInbound.DescartarObsoleta)
                 {

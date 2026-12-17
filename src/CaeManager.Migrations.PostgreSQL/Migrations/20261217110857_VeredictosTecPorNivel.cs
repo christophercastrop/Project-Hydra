@@ -82,8 +82,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                ORDER BY s."RequisitoId",
                                         (NOT p."EstaEliminado" AND p."Estado" = 'Activa' AND p."FechaAlta" <= v_hoy) DESC,
                                         CASE WHEN s."VersionEvidencia" <> e."Version" THEN 0
-                                             WHEN d."Tipo" = 'Rechazado' THEN 1 WHEN d."Id" IS NULL THEN 2 ELSE 3 END,
-                                        s."SolicitadaEnUtc" DESC, s."Id"
+                                             WHEN d."Tipo" = 'Rechazado' THEN 1 ELSE 2 END,
+                                        s."SolicitadaEnUtc" DESC, s."Id" DESC
                           ) x
                     ) END
                 FROM public."EvidenciasInbound" e

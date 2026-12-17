@@ -14,6 +14,8 @@ public sealed record RevalidacionPendienteInboundDto(Guid RevalidacionId, Guid R
     Guid VersionEvidencia, DateTime SolicitadaEnUtc, string? Criterio, IReadOnlyList<VigenciaNivel> Vigencias,
     int ToleranciaDias, bool BloqueaAcceso, bool BloqueaPago)
 {
+    public Guid? RecuperarEnParticipacionId { get; init; }
+
     // Formato v1 independiente del idioma, de la serialización de transporte y del orden de las vigencias.
     internal string HuellaNivel()
     {
@@ -40,9 +42,13 @@ public sealed record RevalidacionPendienteInboundDto(Guid RevalidacionId, Guid R
 
 internal static class RevalidacionesEnCola
 {
-    internal static IQueryable<RevalidacionRequisitoInbound> Pendientes(IPlantillasRequisitosQueryContext datos) =>
-        datos.RevalidacionesRequisito.Where(s => !s.Decisiones.Any(d =>
-            d.Estado == EstadoVeredictoInbound.EnVentana || d.Estado == EstadoVeredictoInbound.Materializado));
+    internal static IQueryable<RevalidacionRequisitoInbound> Pendientes(IPlantillasRequisitosQueryContext datos,
+        IContratosAccesoQueryContext contratos) =>
+        datos.RevalidacionesRequisito.Where(s => !s.Decisiones.Any(d => d.Estado == EstadoVeredictoInbound.Materializado)
+            && (!s.Decisiones.Any(d => d.Estado == EstadoVeredictoInbound.EnVentana)
+                || contratos.ContratosAcceso.Any(c => c.Id == s.ContratoAccesoId && c.Participaciones.Any(p =>
+                    p.Id != s.ParticipacionId && p.TenantContratistaId == s.TenantOrigenId
+                    && p.Estado == EstadoParticipacionContrato.Activa && p.TratamientoReingreso == TratamientoRequisitosReingreso.Conservar))));
 
     internal static async Task<Dictionary<(Guid Contrato, Guid Documento), List<RevalidacionPendienteInboundDto>>> LeerAsync(
         IQueryable<ContratoAcceso> legibles, Dictionary<Guid, Guid> versiones,
@@ -70,7 +76,7 @@ internal static class RevalidacionesEnCola
         var solicitudes = decisionesEnVentana is { } decisiones
             ? plantillas.RevalidacionesRequisito.Where(s => s.Decisiones.Any(d =>
                 decisiones.Contains(d.Id) && d.Estado == EstadoVeredictoInbound.EnVentana))
-            : Pendientes(plantillas);
+            : Pendientes(plantillas, contratos);
         var filas = await (from s in solicitudes
                            join e in evidencias.EvidenciasInbound on s.EvidenciaId equals e.Id
                            where ids.Contains(s.ContratoAccesoId) && s.TenantId == e.TenantId
@@ -83,6 +89,7 @@ internal static class RevalidacionesEnCola
                            select new
                            {
                                s.Id,
+                               s.EvidenciaId,
                                s.ContratoAccesoId,
                                s.ParticipacionId,
                                s.TenantOrigenId,
@@ -98,6 +105,25 @@ internal static class RevalidacionesEnCola
                                e.SubidoEnUtc
                            }).ToListAsync(ct);
 
+        var heredadas = filas.Where(s => decisionesEnVentana is null
+            && actuales.GetValueOrDefault(s.ContratoAccesoId)?.ParticipacionVigenteDe(s.TenantOrigenId, hoy)
+                is { EstaActiva: true, TratamientoReingreso: TratamientoRequisitosReingreso.Conservar } p
+            && p.Id != s.ParticipacionId).Select(s => s.EvidenciaId).Distinct().ToArray();
+        var antecedentes = heredadas.Length == 0 ? null : (await plantillas.RevalidacionesRequisito
+            .Where(s => heredadas.Contains(s.EvidenciaId) && ids.Contains(s.ContratoAccesoId))
+            .OrderByDescending(s => s.SolicitadaEnUtc).ThenByDescending(s => s.Id)
+            .Select(s => new
+            {
+                s.Id,
+                s.EvidenciaId,
+                s.RequisitoId,
+                s.RevisionId,
+                s.ParticipacionId,
+                s.VersionEvidencia,
+                Materializada = s.Decisiones.Any(d => d.Estado == EstadoVeredictoInbound.Materializado),
+                Rechazada = s.Decisiones.Any(d => d.Estado == EstadoVeredictoInbound.Materializado && d.Tipo == TipoVeredictoInbound.Rechazado)
+            }).ToListAsync(ct)).ToLookup(a => (a.EvidenciaId, a.RequisitoId, a.RevisionId));
+
         foreach (var grupo in filas.GroupBy(s => s.ContratoAccesoId))
         {
             if (!actuales.TryGetValue(grupo.Key, out var contrato) || contrato.TenantContratistaId is not { } tec
@@ -109,7 +135,18 @@ internal static class RevalidacionesEnCola
             foreach (var s in grupo)
             {
                 ct.ThrowIfCancellationRequested();
-                if (tec != s.TenantOrigenId || participacion.Id != s.ParticipacionId
+                var recuperar = participacion.Id != s.ParticipacionId;
+                if (recuperar)
+                {
+                    if (antecedentes is null || decisionesEnVentana is not null || !participacion.EstaActiva
+                        || participacion.TratamientoReingreso != TratamientoRequisitosReingreso.Conservar)
+                        continue;
+                    var historial = antecedentes[(s.EvidenciaId, s.RequisitoId, s.RevisionId)];
+                    if (historial.Any(a => a.ParticipacionId == participacion.Id || a.Rechazada || a.VersionEvidencia != s.VersionEvidencia)
+                        || historial.FirstOrDefault() is not { Materializada: false } ultima || ultima.Id != s.Id)
+                        continue;
+                }
+                if (tec != s.TenantOrigenId
                     || !participacion.AdmiteSubida(s.SubidoEnUtc)
                     || documentos[s.DocumentoOrigenId].ToArray() is not [var original]
                     || original.SoloConclusionAptitud || original.TrabajadorId != s.TrabajadorOrigenId
@@ -136,7 +173,8 @@ internal static class RevalidacionesEnCola
                     && exigencias.Tipo(tipo.Id) is { } aportado && ReglaToleranciaRequisito.AdmiteTolerancia(aportado)
                     ? nivel.ToleranciaDias : 0;
                 lista.Add(new(s.Id, requisito.Id, s.RevisionId, s.VersionEvidencia, s.SolicitadaEnUtc,
-                    requisito.Criterio, nivel.Vigencias, tolerancia, nivel.BloqueaAcceso, nivel.BloqueaPago));
+                    requisito.Criterio, nivel.Vigencias, tolerancia, nivel.BloqueaAcceso, nivel.BloqueaPago)
+                { RecuperarEnParticipacionId = recuperar ? participacion.Id : null });
             }
         }
 

@@ -17,7 +17,8 @@ internal enum RestriccionCobertura
 internal sealed class CoberturasRevalidacionInbound
 {
     internal sealed record Fila(Guid ContratoId, Guid RequisitoId, Guid RevisionId, Guid ParticipacionId,
-        Guid EvidenciaId, Guid VersionEvidencia, TipoVeredictoInbound? Decision);
+        Guid EvidenciaId, Guid VersionEvidencia, TipoVeredictoInbound? Decision,
+        DateTime SolicitadaEnUtc = default, Guid SolicitudId = default);
 
     private readonly ILookup<(Guid Contrato, Guid Requisito, Guid Evidencia), Fila> _porCobertura;
 
@@ -42,7 +43,7 @@ internal sealed class CoberturasRevalidacionInbound
             .Where(s => contratos.Contains(s.ContratoAccesoId) && ids.Contains(s.RevisionId))
             .Select(s => new Fila(s.ContratoAccesoId, s.RequisitoId, s.RevisionId, s.ParticipacionId, s.EvidenciaId, s.VersionEvidencia,
                 s.Decisiones.Where(d => d.Estado == EstadoVeredictoInbound.Materializado)
-                    .Select(d => (TipoVeredictoInbound?)d.Tipo).FirstOrDefault()))
+                    .Select(d => (TipoVeredictoInbound?)d.Tipo).FirstOrDefault(), s.SolicitadaEnUtc, s.Id))
             .ToListAsync(ct);
         return new(filas.Where(r => actuales.GetValueOrDefault(r.RequisitoId) == r.RevisionId));
     }
@@ -56,6 +57,7 @@ internal sealed class CoberturasRevalidacionInbound
         // Conservar un original en un reingreso no puede levantar el bloqueo de la revisión anterior.
         Fila? propia = null;
         var anterior = RestriccionCobertura.Ninguna;
+        Fila? ultima = null;
         foreach (var fila in revisiones)
         {
             if (fila.ParticipacionId == participacionId)
@@ -70,13 +72,15 @@ internal sealed class CoberturasRevalidacionInbound
             {
                 if (fila.Decision == TipoVeredictoInbound.Rechazado)
                     anterior = RestriccionCobertura.Rechazada;
-                else if (fila.Decision is null && anterior == RestriccionCobertura.Ninguna)
-                    anterior = RestriccionCobertura.Pendiente;
+                else if (ultima is null || fila.SolicitadaEnUtc > ultima.SolicitadaEnUtc
+                    || fila.SolicitadaEnUtc == ultima.SolicitadaEnUtc && fila.SolicitudId.CompareTo(ultima.SolicitudId) > 0)
+                    ultima = fila;
             }
         }
 
         return propia switch
         {
+            null when anterior == RestriccionCobertura.Ninguna && ultima is { Decision: null } => RestriccionCobertura.Pendiente,
             null => anterior,
             { Decision: TipoVeredictoInbound.Validado } => RestriccionCobertura.Ninguna,
             { Decision: TipoVeredictoInbound.Rechazado } => RestriccionCobertura.Rechazada,

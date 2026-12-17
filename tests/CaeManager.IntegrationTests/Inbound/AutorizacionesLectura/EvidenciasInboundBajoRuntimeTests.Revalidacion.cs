@@ -93,6 +93,125 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await EnColaAsync(s))!.Revalidaciones.Should().ContainSingle().Which.RequisitoId.Should().Be(requisito.Id);
     }
 
+    private async Task<Result<Guid>> Ejecutar(DecidirRevalidacionInboundCommand orden, ActorAuditoria? actor = null, bool relevo = false)
+    {
+        var id = relevo ? _relevoLector : _usuarioLector;
+        await using var db = Contexto(_lector.Id, id);
+        var servicio = new DecidirRevalidacionInboundCommandHandler(new AutorizacionInboundQuePermite(), db, Alcance(),
+            relevo ? Relevo() : Usuario(), new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(id)),
+            new RevalidacionInboundRepository(db), db, db, db, new LectorDocumentosInboundEnBase(db),
+            new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
+                new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
+            SerializarFechas(db), db, db, TimeProvider.System);
+        return await servicio.Handle(orden, default);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RevalidacionB23_reingreso_conserva_el_bloqueo_y_solo_recupera_pendientes(bool intento, bool rechazo)
+    {
+        var s = await AbrirRevalidacionAsync();
+        var inicial = (await EnColaAsync(s))!.Revalidaciones.Single();
+        var validar = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, inicial, AccionRevalidacionInbound.Validar);
+        if (intento)
+        {
+            var orden = rechazo ? validar with
+            {
+                Accion = AccionRevalidacionInbound.Rechazar,
+                Rechazo = new(CausaRechazoEvidenciaInbound.Incompleto, "Falta el anexo de formación.")
+            } : validar;
+            var decision = await Ejecutar(orden);
+            decision.EsExitoso.Should().BeTrue();
+            if (rechazo)
+            {
+                await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+                (await Ejecutar(validar with { Accion = AccionRevalidacionInbound.Confirmar, DecisionId = decision.Valor }))
+                    .EsExitoso.Should().BeTrue();
+            }
+        }
+
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        var contrato = await db.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato.Id);
+        var otra = CaeManager.Domain.Empresas.Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380228");
+        db.Empresas.Add(otra);
+        contrato.AnadirParticipacion(otra.Id, _hoy.AddDays(-6));
+        await db.SaveChangesAsync();
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-3), _usuarioLector, DateTime.UtcNow.AddDays(-3));
+        await db.SaveChangesAsync();
+        (await EnColaAsync(s)).Should().BeNull();
+        var nueva = contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-2),
+            TratamientoRequisitosReingreso.Conservar, _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        var recuperar = validar with
+        {
+            Accion = AccionRevalidacionInbound.RecuperarPendiente,
+            NivelVisto = inicial with { RecuperarEnParticipacionId = nueva.Id }
+        };
+        (await Ejecutar(validar)).EsFallido.Should().BeTrue();
+        var fila = await EnColaAsync(s);
+        if (rechazo)
+        {
+            fila.Should().BeNull();
+            (await Ejecutar(recuperar)).EsFallido.Should().BeTrue();
+            (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(1);
+            return;
+        }
+        var heredada = fila!.Revalidaciones.Should().ContainSingle().Which;
+        heredada.RecuperarEnParticipacionId.Should().Be(nueva.Id);
+        (await Ejecutar(validar with { NivelVisto = heredada })).EsFallido.Should().BeTrue();
+        var respuestas = await Task.WhenAll(Ejecutar(recuperar), Ejecutar(recuperar, relevo: true));
+        var creada = respuestas.Single(r => r.EsExitoso).Valor;
+        creada.Should().NotBe(s.Id);
+        (await db.Set<RevalidacionRequisitoInbound>().CountAsync()).Should().Be(2);
+        var vigente = (await EnColaAsync(s))!.Revalidaciones.Should().ContainSingle().Which;
+        vigente.RevalidacionId.Should().Be(creada);
+        vigente.RecuperarEnParticipacionId.Should().BeNull();
+        var intentoNuevo = await Ejecutar(validar with { NivelVisto = vigente });
+        intentoNuevo.EsExitoso.Should().BeTrue();
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        (await Ejecutar(validar with
+        {
+            NivelVisto = vigente,
+            Accion = AccionRevalidacionInbound.Confirmar,
+            DecisionId = intentoNuevo.Valor
+        })).EsExitoso.Should().BeTrue();
+        contrato.RetirarParticipacion(contrato.EmpresaContratistaId, _hoy.AddDays(-1), _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        var ultima = contrato.AnadirParticipacion(contrato.EmpresaContratistaId, _hoy,
+            TratamientoRequisitosReingreso.Conservar, _usuarioLector, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        (await EnColaAsync(s)).Should().BeNull();
+        var requisito = (await db.PlantillasRequisitos.Include(p => p.Requisitos)
+            .SingleAsync(p => p.Requisitos.Any(r => r.Id == s.RequisitoId))).Requisitos.Single(r => r.Id == s.RequisitoId);
+        var evidencia = await db.EvidenciasInbound.SingleAsync(e => e.Id == s.EvidenciaId);
+        var cobertura = await CoberturasRevalidacionInbound.LeerAsync(db, [requisito], [_contrato.Id], default);
+        cobertura!.Restriccion(requisito.Id, evidencia, ultima.Id).Should().Be(RestriccionCobertura.Ninguna);
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var veredictos = await new LectorVeredictosTecEnBase(tec).VeredictosAsync();
+        var nivel = veredictos.Single(v => v.DocumentoOrigenId == _formacion && v.ContratoAccesoId == _contrato.Id)
+            .Revisiones.Should().ContainSingle().Which;
+        nivel.Conservada.Should().BeTrue();
+        nivel.Estado.Should().Be(EstadoRevisionNivelTec.Validada);
+    }
+
+    [Fact]
+    public async Task RevalidacionB23_un_archivo_sustituido_con_fechas_intactas_no_admite_veredicto()
+    {
+        var s = await AbrirRevalidacionAsync();
+        var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
+        var orden = new DecidirRevalidacionInboundCommand(_contrato.Id, _formacion, nivel, AccionRevalidacionInbound.Validar);
+        var firmado = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF firmado"u8.ToArray()), "firmado.pdf");
+        await using var origen = Contexto(_contratista.Id, _usuarioContratista);
+        var original = await origen.Documentos.SingleAsync(d => d.Id == _formacion);
+        original.AdjuntarArchivo(firmado);
+        await origen.SaveChangesAsync();
+        (await Ejecutar(orden)).Error.Should().Be(VeredictoInboundErrores.OriginalCambiado);
+        await using var db = Contexto(_lector.Id, _usuarioLector);
+        (await db.Set<DecisionRevalidacionInbound>().AnyAsync()).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -111,19 +230,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 Relevo(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_relevoLector)), db, db, db,
                 new LectorDocumentosInboundEnBase(db), TimeProvider.System, new InvalidadorAlcanceInerte());
             return await consulta.Handle(new(centroId), default);
-        }
-
-        async Task<Result<Guid>> Ejecutar(DecidirRevalidacionInboundCommand orden, ActorAuditoria? actor = null, bool relevo = false)
-        {
-            var id = relevo ? _relevoLector : _usuarioLector;
-            await using var db = Contexto(_lector.Id, id);
-            var servicio = new DecidirRevalidacionInboundCommandHandler(new AutorizacionInboundQuePermite(), db, Alcance(),
-                relevo ? Relevo() : Usuario(), new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(id)),
-                new RevalidacionInboundRepository(db), db, db, db, new LectorDocumentosInboundEnBase(db),
-                new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
-                    new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
-                SerializarFechas(db), db, db, TimeProvider.System);
-            return await servicio.Handle(orden, default);
         }
 
         (await Ejecutar(validar, ActorAuditoria.SinResolver)).Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
