@@ -26,7 +26,7 @@ internal static class RevalidacionesEnCola
         IContratosAccesoQueryContext contratos, IPlantillasRequisitosQueryContext plantillas,
         ITiposDocumentoQueryContext tipos, IEvidenciasInboundQueryContext evidencias,
         CatalogoValidacionInbound catalogo, IEnumerable<(Guid Contrato, Guid Tec, Guid? Sujeto, Guid Tipo)> conclusiones,
-        DateOnly hoy, CancellationToken ct)
+        DateOnly hoy, CancellationToken ct, Guid? decisionEnVentana = null)
     {
         Dictionary<(Guid, Guid), List<RevalidacionPendienteInboundDto>> resultado = [];
         var ids = versiones.Keys.Where(id => originales.TryGetValue(id, out var lista) && lista.Count > 0).ToArray();
@@ -43,7 +43,11 @@ internal static class RevalidacionesEnCola
         var definiciones = await ValoradorRequisitoInbound.PrepararExigenciasAsync(contratos, plantillas, tipos, null,
             actuales.Values.ToList(), hoy, false, ct, soloDefinicion: true);
         var exigencias = definiciones(hoy);
-        var filas = await (from s in Pendientes(plantillas)
+        var solicitudes = decisionEnVentana is { } decision
+            ? plantillas.RevalidacionesRequisito.Where(s => s.Decisiones.Any(d =>
+                d.Id == decision && d.Estado == EstadoVeredictoInbound.EnVentana))
+            : Pendientes(plantillas);
+        var filas = await (from s in solicitudes
                            join e in evidencias.EvidenciasInbound on s.EvidenciaId equals e.Id
                            where ids.Contains(s.ContratoAccesoId) && s.TenantId == e.TenantId
                                && s.ContratoAccesoId == e.ContratoAccesoId && s.TenantOrigenId == e.TenantOrigenId

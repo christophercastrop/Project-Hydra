@@ -148,6 +148,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.EvidenciasInbound.RechazarEvidenciaInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         // B-22: el veredicto previo, su Deshacer y su materialización, con la capacidad del registro de la evidencia.
         ["ContratosAcceso.EvidenciasInbound.RegistrarVeredictoInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
+        ["ContratosAcceso.EvidenciasInbound.DecidirRevalidacionInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.DeshacerVeredictoInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.MaterializarVeredictosInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciasInboundQueryHandler"] = CapacidadInbound.LeerInbound,

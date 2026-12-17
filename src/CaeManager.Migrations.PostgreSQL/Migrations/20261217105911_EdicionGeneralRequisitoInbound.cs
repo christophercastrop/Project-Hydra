@@ -100,7 +100,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                       AND p."Activa" AND NOT p."EstaEliminado"
                     FOR SHARE OF r, p
                 ) THEN
-                    RAISE EXCEPTION 'La revisión general ya no está vigente.' USING ERRCODE = '23514';
+                    RAISE EXCEPTION 'La revisión general ya no está vigente.' USING ERRCODE = '23514', CONSTRAINT = 'TR_Revalidacion_Revision';
                 END IF;
                 IF NOT EXISTS (
                 """.ReplaceLineEndings("\n")));

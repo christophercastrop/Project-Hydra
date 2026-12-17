@@ -108,6 +108,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
         // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // B-23. Solo consulta privilegios del rol actual antes de abrir un original para decidir. Sin datos de Tenant.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "if (!await db.Database.SqlQuery<bool>($\"\"\"")] = 1,
         // Emitir una cartera y su fila heredada bloquea con FOR SHARE las DelegacionesTenant del par antes de decidir por
         // el amparo de origen (ronda 2 de Codex en la PR #2253): EF no expresa el bloqueo. Solo por el par y el propósito;
         // la tabla no lleva filtro global de EF y RLS sigue aplicando.

@@ -164,7 +164,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                 OR (NEW."Estado" = 'Deshecho') IS DISTINCT FROM (ahora <= OLD."EfectivoDesdeUtc")
                                 OR (to_jsonb(OLD) - 'Estado' - 'CerradaEnUtc' - 'CerradaPorUsuarioId')
                                    IS DISTINCT FROM (to_jsonb(NEW) - 'Estado' - 'CerradaEnUtc' - 'CerradaPorUsuarioId') THEN
-                                RAISE EXCEPTION 'El cierre de la decisión es irreversible y respeta la ventana.' USING ERRCODE = '23514';
+                                RAISE EXCEPTION 'El cierre de la decisión es irreversible y respeta la ventana.' USING ERRCODE = '23514', CONSTRAINT = 'TR_DecisionRevalidacion_Cierre';
                             END IF;
                             IF NEW."Estado" IN ('Deshecho', 'Descartado') THEN
                                 RETURN NEW;
@@ -189,7 +189,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                           AND (p."CorteRequisitosEnUtc" IS NULL OR e."SubidoEnUtc" > p."CorteRequisitosEnUtc")
                         FOR SHARE OF e, p, t
                     ) THEN
-                        RAISE EXCEPTION 'La evidencia o la Participación han cambiado.' USING ERRCODE = '23514';
+                        RAISE EXCEPTION 'La evidencia o la Participación han cambiado.' USING ERRCODE = '23514', CONSTRAINT = 'TR_Revalidacion_Evidencia';
                     END IF;
                     IF TG_TABLE_NAME = 'DecisionesRevalidacionInbound' AND TG_OP = 'INSERT' THEN
                         NEW."RegistradoEnUtc" := clock_timestamp();

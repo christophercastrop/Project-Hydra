@@ -1,4 +1,8 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Domain.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -83,6 +87,69 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await EnColaAsync(s))!.Revalidaciones.Should().ContainSingle().Which.RequisitoId.Should().Be(requisito.Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevalidacionB23_decision_manual_recomprueba_el_nivel_deshace_y_confirma_sin_reescribir_la_evidencia(bool sustituir)
+    {
+        var s = await AbrirRevalidacionAsync();
+        var nivel = (await EnColaAsync(s))!.Revalidaciones.Single();
+        var validar = new DecidirRevalidacionInboundCommand(s.ContratoAccesoId, s.DocumentoOrigenId, nivel, AccionRevalidacionInbound.Validar);
+
+        async Task<Result<Guid>> Ejecutar(DecidirRevalidacionInboundCommand orden, ActorAuditoria? actor = null)
+        {
+            await using var db = Contexto(_lector.Id, _usuarioLector);
+            var servicio = new DecidirRevalidacionInboundCommandHandler(new AutorizacionInboundQuePermite(), db, Alcance(),
+                Usuario(), new ActorAuditoriaFijoFalso(actor ?? ActorAuditoria.Normal(_usuarioLector)),
+                new RevalidacionInboundRepository(db), db, db, db, new LectorDocumentosInboundEnBase(db),
+                new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
+                    new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
+                SerializarFechas(db), db, db, TimeProvider.System);
+            return await servicio.Handle(orden, default);
+        }
+
+        (await Ejecutar(validar, ActorAuditoria.SinResolver)).Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
+        (await Ejecutar(validar with { NivelVisto = nivel with { ToleranciaDias = 90 } })).Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        var primera = await Ejecutar(validar);
+        primera.EsExitoso.Should().BeTrue();
+        var confirmar = validar with { Accion = AccionRevalidacionInbound.Confirmar, DecisionId = primera.Valor };
+        (await Ejecutar(confirmar)).Error.Should().Be(VeredictoInboundErrores.EnPlazo);
+        (await Ejecutar(confirmar with { Accion = AccionRevalidacionInbound.Deshacer })).EsExitoso.Should().BeTrue();
+        var segunda = await Ejecutar(validar with
+        {
+            Accion = AccionRevalidacionInbound.Rechazar,
+            Rechazo = new(CausaRechazoEvidenciaInbound.Incompleto, "Falta anexo")
+        });
+        segunda.EsExitoso.Should().BeTrue();
+        (await Ejecutar(confirmar)).EsFallido.Should().BeTrue();
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        var descartar = confirmar with { Accion = AccionRevalidacionInbound.DescartarObsoleta, DecisionId = segunda.Valor };
+        (await Ejecutar(descartar)).Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        if (sustituir)
+        {
+            await using var db = Contexto(_lector.Id, _usuarioLector);
+            var plantilla = await db.PlantillasRequisitos.Include(p => p.Requisitos)
+                .SingleAsync(p => p.Requisitos.Any(r => r.Id == s.RequisitoId));
+            var tipo = await db.TiposDocumento.SingleAsync(t => t.Id == s.TipoDocumentoId);
+            plantilla.EditarRequisitoTambienParaExistentes(s.RequisitoId, tipo, null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 8, null, false, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            await db.SaveChangesAsync();
+            (await Ejecutar(confirmar with { DecisionId = segunda.Valor })).Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+            (await Ejecutar(descartar)).EsExitoso.Should().BeTrue();
+            (await db.Set<DecisionRevalidacionInbound>().SingleAsync(d => d.Id == segunda.Valor)).Estado
+                .Should().Be(EstadoVeredictoInbound.Descartado);
+            return;
+        }
+        (await Ejecutar(confirmar with { DecisionId = segunda.Valor })).EsExitoso.Should().BeTrue();
+        (await CoberturaDeAsync(s)).Should().Be(RestriccionCobertura.Rechazada);
+        (await EnColaAsync(s)).Should().BeNull();
+        await using var control = Contexto(_lector.Id, _usuarioLector);
+        var original = await control.EvidenciasInbound.SingleAsync(e => e.Id == s.EvidenciaId);
+        original.Version.Should().Be(s.VersionEvidencia);
+        original.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
+    }
+
     private async Task<RevalidacionRequisitoInbound> AbrirRevalidacionAsync()
     {
         // El permiso de escritura solo se ensaya en la base aislada hasta conectar la revisión efectiva y D-12.
@@ -159,8 +226,13 @@ public partial class EvidenciasInboundBajoRuntimeTests
             && v.ContratoAccesoId == solicitud.ContratoAccesoId).Revisiones.Should().ContainSingle().Which;
         nivel.RequisitoId.Should().Be(requisito.Id);
         nivel.Conservada.Should().BeFalse();
-        nivel.Estado.Should().Be(cobertura == RestriccionCobertura.Pendiente
-            ? EstadoRevisionNivelTec.Pendiente : EstadoRevisionNivelTec.Validada);
+        nivel.Estado.Should().Be(cobertura switch
+        {
+            RestriccionCobertura.Pendiente => EstadoRevisionNivelTec.Pendiente,
+            RestriccionCobertura.Rechazada => EstadoRevisionNivelTec.Incompleta,
+            RestriccionCobertura.Ninguna => EstadoRevisionNivelTec.Validada,
+            _ => throw new InvalidOperationException("Se esperaba una revisión vigente.")
+        });
         await using var ajeno = Contexto(_otro.Id, _usuarioOtro);
         (await new LectorVeredictosTecEnBase(ajeno).VeredictosAsync())
             .Should().NotContain(v => v.DocumentoOrigenId == solicitud.DocumentoOrigenId);
@@ -189,6 +261,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         solicitud.Decidir(LecturaRevalidacion(s), _usuarioLector, DateTime.UtcNow, TipoVeredictoInbound.Validado);
         var obsoleta = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
         obsoleta.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        obsoleta.Which.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should().Be("TR_Revalidacion_Revision");
 
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();

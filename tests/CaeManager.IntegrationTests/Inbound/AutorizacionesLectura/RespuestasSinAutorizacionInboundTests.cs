@@ -618,6 +618,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new RegistrarEvidenciaInboundCommand(id, _documento.Id, tipo, null, fechas));
         yield return new(c.Id, EvidenciaInboundErrores.NoEncontrada,
             id => new RegistrarVeredictoInboundCommand(id, _documento.Id, tipo, fechas));
+        yield return new(c.Id, VeredictoInboundErrores.NoEncontrado,
+            id => new DecidirRevalidacionInboundCommand(id, _documento.Id,
+                new(tipo, tipo, tipo, tipo, DateTime.UnixEpoch, null, [], 0, true, false), AccionRevalidacionInbound.Validar));
         yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
             id => new DeshacerVeredictoInboundCommand(id));
         yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,

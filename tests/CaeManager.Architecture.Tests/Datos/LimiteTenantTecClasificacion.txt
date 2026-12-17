@@ -152,6 +152,7 @@ DarDeBajaLineaInboundCommand	no-aplica
 DecidirAsignacionTrabajadorCommand	no-aplica
 DecidirContratoAccesoTecCommand	no-aplica
 DecidirIncidenteSeguridadCommand	no-aplica
+DecidirRevalidacionInboundCommand	no-aplica
 DecidirTenantTceCommand	no-aplica
 DeclararPerfilTrabajadorCommand	no-aplica
 DenegarSolicitudDerechoCommand	no-aplica

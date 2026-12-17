@@ -1,0 +1,202 @@
+using System.Data.Common;
+using System.Security.Cryptography;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+
+public enum AccionRevalidacionInbound { Validar = 1, Rechazar, Deshacer, Confirmar, DescartarObsoleta }
+
+[AreaDelEncargo("ContratosAcceso")]
+public sealed record DecidirRevalidacionInboundCommand(Guid ContratoAccesoId, Guid DocumentoOrigenId,
+    RevalidacionPendienteInboundDto NivelVisto, AccionRevalidacionInbound Accion,
+    Guid? DecisionId = null, RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound;
+
+public sealed class DecidirRevalidacionInboundCommandHandler(
+    IAutorizacionInbound autorizacionInbound, IContratosAccesoQueryContext contratos,
+    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUser, IActorAuditoria actorAuditoria,
+    IRevalidacionInboundRepository repositorio, IPlantillasRequisitosQueryContext plantillas,
+    ITiposDocumentoQueryContext tipos, IEvidenciasInboundQueryContext evidencias,
+    ILectorDocumentosInbound lector, IAlmacenOriginalesInbound almacen,
+    ISerializacionFechasDocumentoOriginal serializacion, IUnitOfWork unidad,
+    IDescarteCambiosPendientes descarte, TimeProvider reloj)
+    : IRequestHandler<DecidirRevalidacionInboundCommand, Result<Guid>>
+{
+    private static Result<Guid> Oculto() => Result.Fallo<Guid>(VeredictoInboundErrores.NoEncontrado);
+    private static Result<Guid> Obsoleto() => Result.Fallo<Guid>(VeredictoInboundErrores.NoAplicable);
+
+    public async Task<Result<Guid>> Handle(DecidirRevalidacionInboundCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+            || !await AutorizadoAsync(request.ContratoAccesoId, usuarioId, cancellationToken)
+            || request.NivelVisto is not { } visto)
+            return Oculto();
+
+        var solicitud = await repositorio.ParaDecisionAsync(request.ContratoAccesoId, visto.RevalidacionId, cancellationToken);
+        if (solicitud is null || solicitud.DocumentoOrigenId != request.DocumentoOrigenId
+            || solicitud.RequisitoId != visto.RequisitoId || solicitud.RevisionId != visto.RevisionId
+            || solicitud.VersionEvidencia != visto.VersionEvidencia)
+            return Oculto();
+
+        var anterior = solicitud.Decisiones.SingleOrDefault(d => d.Id == request.DecisionId);
+        if (!Enum.IsDefined(request.Accion)
+            || (request.Accion is AccionRevalidacionInbound.Deshacer or AccionRevalidacionInbound.Confirmar
+                or AccionRevalidacionInbound.DescartarObsoleta) != request.DecisionId.HasValue
+            || (request.Accion == AccionRevalidacionInbound.Rechazar) != (request.Rechazo is not null)
+            || request.Rechazo is { } rechazo && (!Enum.IsDefined(rechazo.Causa) || string.IsNullOrWhiteSpace(rechazo.Motivo)
+                || rechazo.Motivo.Length > VeredictoInbound.LongitudMaximaMotivoRechazo))
+            return Obsoleto();
+        if (request.DecisionId.HasValue && (anterior is null
+            || request.Accion == AccionRevalidacionInbound.Deshacer && anterior.RegistradoPorUsuarioId != usuarioId))
+            return Oculto();
+
+        try
+        {
+            if (request.Accion == AccionRevalidacionInbound.Deshacer)
+            {
+                var ahora = reloj.GetUtcNow().UtcDateTime;
+                if (anterior!.Estado != EstadoVeredictoInbound.EnVentana || ahora < anterior.RegistradoEnUtc || ahora > anterior.EfectivoDesdeUtc)
+                    return Result.Fallo<Guid>(VeredictoInboundErrores.PlazoPasado);
+                anterior.Deshacer(usuarioId, ahora);
+                await unidad.SaveChangesAsync(cancellationToken);
+                return Result.Exito(anterior.Id);
+            }
+
+            if (anterior is not null && anterior.Estado != EstadoVeredictoInbound.EnVentana)
+                return Obsoleto();
+            if (anterior is not null && reloj.GetUtcNow().UtcDateTime <= anterior.EfectivoDesdeUtc)
+                return Result.Fallo<Guid>(VeredictoInboundErrores.EnPlazo);
+            if (request.Accion == AccionRevalidacionInbound.DescartarObsoleta)
+            {
+                // Una pérdida de autorización, una baja temporal o un fallo de lectura nunca prueban obsolescencia.
+                var sustituida = await plantillas.PlantillasRequisitos.SelectMany(p => p.Requisitos)
+                    .AnyAsync(r => r.Id == solicitud.RequisitoId && r.VersionTambienExistentes != null
+                        && r.VersionTambienExistentes != solicitud.RevisionId, cancellationToken)
+                    || await evidencias.EvidenciasInbound.AnyAsync(e => e.Id == solicitud.EvidenciaId
+                        && e.ContratoAccesoId == solicitud.ContratoAccesoId && e.TenantOrigenId == solicitud.TenantOrigenId
+                        && e.Version != solicitud.VersionEvidencia, cancellationToken);
+                if (!sustituida || !await AutorizadoAsync(request.ContratoAccesoId, usuarioId, cancellationToken))
+                    return Obsoleto();
+                anterior!.Descartar(usuarioId, reloj.GetUtcNow().UtcDateTime);
+                await unidad.SaveChangesAsync(cancellationToken);
+                return Result.Exito(anterior.Id);
+            }
+            if (anterior is null && solicitud.Decisiones.Any(d => d.Estado is EstadoVeredictoInbound.EnVentana or EstadoVeredictoInbound.Materializado))
+                return Obsoleto();
+
+            return await ConOriginalAsync(request, solicitud, usuarioId, anterior, cancellationToken);
+        }
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException ||
+            error.InnerException is DbException { SqlState: "23514" } guarda &&
+            guarda.Data[VeredictoInboundErrores.ClaveRestriccion] is "TR_DecisionRevalidacion_Cierre" or "TR_Revalidacion_Evidencia" or "TR_Revalidacion_Revision" ||
+            error.InnerException is DbException { SqlState: "23505" } unica &&
+            unica.Data[VeredictoInboundErrores.ClaveRestriccion] as string == "IX_DecisionRevalidacion_Unica")
+        {
+            descarte.DescartarCambiosPendientes();
+            if (request.Accion == AccionRevalidacionInbound.Deshacer &&
+                error.InnerException?.Data[VeredictoInboundErrores.ClaveRestriccion] is "TR_DecisionRevalidacion_Cierre")
+                return Result.Fallo<Guid>(VeredictoInboundErrores.PlazoPasado);
+            return Obsoleto();
+        }
+    }
+
+    private async Task<bool> AutorizadoAsync(Guid contratoId, Guid usuarioId, CancellationToken ct) =>
+        await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, ct)
+        && await currentUser.ObtenerUsuarioActualIdAsync() == usuarioId
+        && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
+        && (await actorAuditoria.ObtenerAsync()).ActorRealUsuarioId == usuarioId
+        && await LecturaInboundAutoridad.PuedeLeerAsync(contratoId, contratos, alcanceDatos, currentUser, ct);
+
+    private async Task<Result<Guid>> ConOriginalAsync(DecidirRevalidacionInboundCommand request,
+        RevalidacionRequisitoInbound s, Guid usuarioId, DecisionRevalidacionInbound? anterior, CancellationToken ct)
+    {
+        var contrato = s.ContratoAccesoId;
+        var documento = s.DocumentoOrigenId;
+        if (await lector.AutorizacionDelContratoAsync(contrato, ct) is not { VigenteHoy: true })
+            return Oculto();
+        var visibles = await lector.DocumentosAutorizadosAsync(contrato, ct);
+        if (visibles.Where(d => d.DocumentoId == documento).ToArray() is not [var visible] || visible.SoloConclusionAptitud)
+            return Oculto();
+        var aprueba = anterior?.Tipo == TipoVeredictoInbound.Validado || request.Accion == AccionRevalidacionInbound.Validar;
+        if (aprueba && visible.SubidoPorQuienLee)
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidaLoQueSubio);
+        if (!await VigenteAsync(request.NivelVisto, s, visible, DiaDeNegocio.Hoy(reloj), anterior?.Id, ct))
+            return Obsoleto();
+        var archivo = await lector.ArchivoAutorizadoAsync(contrato, documento, ct);
+        if (archivo is null || archivo.SoloConclusionAptitud || !OriginalesInbound.EsDelTenantDelContrato(archivo, s.TenantOrigenId))
+            return Oculto();
+        string huella;
+        try
+        {
+            var bytes = await OriginalesInbound.LeerAsync(almacen, archivo, ct);
+            huella = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        }
+        catch (FileNotFoundException)
+        {
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalSinArchivo);
+        }
+        if (huella != s.HuellaSha256)
+            return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
+
+        return await serializacion.EjecutarAsync<Result<Guid>>(contrato, documento, archivo.ArchivoUrl,
+            async token => await AutorizadoAsync(contrato, usuarioId, token) ? null : Oculto(),
+            async (original, bloqueo, token) =>
+            {
+                if (original is null || bloqueo is not { ArchivoCoincide: true } || !bloqueo.CoincidenCon(original))
+                    return Oculto();
+                if (original.SubidoPorQuienLee && aprueba)
+                    return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidaLoQueSubio);
+
+                var hoy = DiaDeNegocio.Hoy(reloj);
+                if (!await VigenteAsync(request.NivelVisto, s, original, hoy, anterior?.Id, token)
+                    || !await AutorizadoAsync(contrato, usuarioId, token) || DiaDeNegocio.Hoy(reloj) != hoy)
+                    return Obsoleto();
+                var lectura = new RevalidacionRequisitoInbound.Lectura(s.Id, s.RevisionId, s.VersionEvidencia,
+                    new(contrato, s.TenantOrigenId, documento, huella, s.TipoDocumentoId, original.FechaEmision, original.FechaVencimiento),
+                    usuarioId, original.SubidoPorQuienLee);
+                var ahora = reloj.GetUtcNow().UtcDateTime;
+                if (ahora < s.SolicitadaEnUtc || s.Decisiones.Any(d => d.CerradaEnUtc > ahora))
+                    return Obsoleto();
+                if (anterior is null)
+                {
+                    var tipo = request.Rechazo is null ? TipoVeredictoInbound.Validado : TipoVeredictoInbound.Rechazado;
+                    var nueva = s.Decidir(lectura, usuarioId, ahora, tipo, request.Rechazo?.Causa, request.Rechazo?.Motivo);
+                    await unidad.SaveChangesAsync(token);
+                    return Result.Exito(nueva.Id);
+                }
+                s.Materializar(anterior.Id, lectura, usuarioId, ahora);
+                await unidad.SaveChangesAsync(token);
+                return Result.Exito(anterior.Id);
+            }, ct);
+    }
+
+    private async Task<bool> VigenteAsync(RevalidacionPendienteInboundDto visto, RevalidacionRequisitoInbound s,
+        DocumentoInboundDto original, DateOnly hoy, Guid? decisionId, CancellationToken ct)
+    {
+        var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratos.ContratosAcceso
+            .Where(c => c.Id == s.ContratoAccesoId && c.TenantContratistaId == s.TenantOrigenId), alcanceDatos, currentUser, ct);
+        var versiones = await legibles.ToDictionaryAsync(c => c.Id, c => c.Version, ct);
+        var conclusiones = await evidencias.EvidenciasInbound.Where(e => e.ContratoAccesoId == s.ContratoAccesoId
+                && e.TenantOrigenId == s.TenantOrigenId && e.TrabajadorOrigenId == original.TrabajadorId && e.SoloConclusionAptitud)
+            .Select(e => e.TipoDocumentoId).Distinct().ToListAsync(ct);
+        var niveles = await RevalidacionesEnCola.LeerAsync(legibles, versiones,
+            new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>> { [s.ContratoAccesoId] = [original] },
+            contratos, plantillas, tipos, evidencias, await CatalogoValidacionInbound.LeerAsync(tipos, ct),
+            conclusiones.Select(t => (s.ContratoAccesoId, s.TenantOrigenId, original.TrabajadorId, t)), hoy, ct, decisionId);
+        var actual = niveles.GetValueOrDefault((s.ContratoAccesoId, s.DocumentoOrigenId))?
+            .SingleOrDefault(n => n.RevalidacionId == s.Id);
+        return actual is not null && visto.Vigencias is not null && actual.Vigencias.SequenceEqual(visto.Vigencias)
+            && actual == (visto with { Vigencias = actual.Vigencias });
+    }
+}

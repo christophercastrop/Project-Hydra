@@ -282,6 +282,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.ValidarEvidenciaInboundCommandHandler",
         // B-22: el veredicto previo y su Deshacer, con la misma autoridad (LecturaInboundAutoridad) por el contrato del veredicto.
         "ContratosAcceso.RegistrarVeredictoInboundCommandHandler",
+        "ContratosAcceso.DecidirRevalidacionInboundCommandHandler",
         "ContratosAcceso.DeshacerVeredictoInboundCommandHandler",
         "ContratosAcceso.MaterializarVeredictosInboundCommandHandler",
         // Plantillas de requisitos del Tenant TCE (Inbound B-14): PlantillaRequisitosAutorizacion, por el Centro (cartera de
