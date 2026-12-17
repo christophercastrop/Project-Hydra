@@ -334,6 +334,38 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Avisos_de_vigencia_se_descartan_al_renovar_y_el_cierre_solo_propone_la_participacion_vinculada()
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+        contrato.Actualizar(_hoy.AddDays(10), CambioNotasContrato.Conservar, _gestorTce, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+            .BuildServiceProvider();
+        var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
+        var avisos = new ObtenerAvisosVigenciaContratoQueryHandler(contexto, new AlcanceDatosServiceFalso(),
+            new PuertaQuePermite(), new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario);
+        var inicial = new ObtenerAvisosVigenciaContratoQuery(_contrato, contrato.Version);
+        (await avisos.Handle(inicial, default))!.Propuestas.Should().HaveCount(2);
+        var prevision = new ObtenerPrevisionRenovacionInboundQueryHandler(contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new PuertaQuePermite(), new Mediator(servicios),
+            new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario);
+        (await prevision.Handle(new(_contrato, _hoy.AddDays(60)), default))!.Version.Should().Be(contrato.Version);
+
+        contrato.Renovar(_hoy.AddDays(60), _gestorTce, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
+        (await avisos.Handle(inicial, default)).Should().BeNull();
+        (await avisos.Handle(new(_contrato, contrato.Version), default)).Should().BeNull();
+        contrato.Finalizar(_hoy, _hoy);
+        await contexto.SaveChangesAsync();
+        var cierre = await avisos.Handle(new(_contrato, contrato.Version), default);
+        cierre!.Motivo.Should().Be(MotivoAvisoVigenciaContrato.CierreAnticipado);
+        cierre.Propuestas.Should().ContainSingle().Which.Destino.Should().Be(DestinoAvisoVigenciaContrato.EmpresaParticipante);
+    }
+
+    [Fact]
     public async Task Informe_de_cumplimiento_distingue_asignacion_confirmada_sin_evidencias_de_una_pendiente()
     {
         var centro = await CentroDelContratoAsync(_contrato);

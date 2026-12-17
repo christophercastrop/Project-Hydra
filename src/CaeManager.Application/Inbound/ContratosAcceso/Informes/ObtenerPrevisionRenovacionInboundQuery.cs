@@ -29,7 +29,8 @@ public sealed record PrevisionRenovacionInboundDto(
     SituacionRenovacionInboundDto Proyectada)
 {
     public int DiasHastaElFin => FinActual.DayNumber - Actual.Fecha.DayNumber;
-    public bool SugerirRenovacion => DiasHastaElFin is >= 0 and <= 30;
+    public bool SugerirRenovacion => EnPlazo(Actual.Fecha, FinActual);
+    internal static bool EnPlazo(DateOnly hoy, DateOnly fin) => fin.DayNumber - hoy.DayNumber is >= 0 and <= 30;
 }
 
 public sealed class ObtenerPrevisionRenovacionInboundQueryHandler(

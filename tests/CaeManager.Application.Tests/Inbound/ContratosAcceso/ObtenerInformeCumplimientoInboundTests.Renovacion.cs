@@ -26,6 +26,62 @@ public partial class ObtenerInformeCumplimientoInboundTests
         return await handler.Handle(new(_contrato.Id, fin), default);
     }
 
+    private sealed class CambioDeVinculo(Action cambiar) : IInvalidadorAlcance
+    {
+        public void Invalidar() => cambiar();
+    }
+
+    private async Task<PreviaAvisosVigenciaContratoDto?> AvisosDeVigencia(Guid? version = null, Action? alReleer = null)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var handler = new ObtenerAvisosVigenciaContratoQueryHandler(_contratos, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = true },
+            new CambioDeVinculo(alReleer ?? (() => { })), new UsuarioLecturaInboundFalso());
+        return await handler.Handle(new(_contrato.Id, version ?? _contrato.Version), default);
+    }
+
+    [Fact]
+    public async Task La_previa_de_renovacion_distingue_los_destinos_repetibles_y_caduca_al_ampliar_el_contrato()
+    {
+        _contrato.Actualizar(HoyRenovacion.AddDays(30), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), HoyRenovacion);
+        var previa = (await AvisosDeVigencia())!;
+        previa.Motivo.Should().Be(MotivoAvisoVigenciaContrato.Renovacion);
+        previa.ParticipacionesSinDestino.Should().Be(1);
+        previa.Propuestas.Select(p => p.Destino).Should().Equal(
+            DestinoAvisoVigenciaContrato.EquipoDelCentro, DestinoAvisoVigenciaContrato.EmpresaParticipante);
+        previa.Propuestas.Select(p => p.Clave).Should().OnlyHaveUniqueItems();
+        (await AvisosDeVigencia())!.Propuestas.Should().Equal(previa.Propuestas);
+        _contrato.Renovar(HoyRenovacion.AddMonths(6), _usuario, Ahora.UtcDateTime);
+        (await AvisosDeVigencia(previa.Version)).Should().BeNull();
+        (await AvisosDeVigencia()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Se_puede_recordar_el_vencimiento_de_un_contrato_suspendido_sin_reanudarlo()
+    {
+        _contrato.Actualizar(HoyRenovacion.AddDays(7), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+        _contrato.Suspender();
+        (await AvisosDeVigencia())!.Propuestas.Should().HaveCount(2);
+        _contrato.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
+        _contrato.VigenteEn(HoyRenovacion).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_cierre_anticipado_solo_propone_la_Empresa_vinculada_y_descarta_un_cambio_de_vinculo()
+    {
+        _contrato.Actualizar(HoyRenovacion.AddDays(10), CambioNotasContrato.Conservar, _usuario, Ahora.UtcDateTime);
+        var renovacion = (await AvisosDeVigencia())!;
+        _contrato.Finalizar(HoyRenovacion, HoyRenovacion);
+        var cierre = (await AvisosDeVigencia())!;
+        cierre.Motivo.Should().Be(MotivoAvisoVigenciaContrato.CierreAnticipado);
+        cierre.Propuestas.Should().ContainSingle().Which.ParticipacionId.Should().Be(_contrato.Participaciones.Single().Id);
+        renovacion.Propuestas.Select(p => p.Clave).Should().NotContain(cierre.Propuestas.Single().Clave);
+        (await AvisosDeVigencia(alReleer: () =>
+            typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+                .SetValue(_contrato.Participaciones.Single(), Guid.NewGuid()))).Should().BeNull();
+    }
+
     [Fact]
     public async Task La_renovacion_cuenta_las_asignaciones_confirmadas_aun_sin_documentos_y_recomprueba_la_cartera()
     {

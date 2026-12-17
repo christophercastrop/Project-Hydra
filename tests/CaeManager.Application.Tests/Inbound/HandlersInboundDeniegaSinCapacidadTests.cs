@@ -112,6 +112,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Informes.ObtenerColaTrabajoInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Informes.ObtenerInicioInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Informes.ObtenerPrevisionAccesoInboundQueryHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Informes.ObtenerAvisosVigenciaContratoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Informes.ObtenerPrevisionRenovacionInboundQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Informes.ObtenerImpactoRequisitoInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Informes.ObtenerPreviaEdicionGeneralQueryHandler"] = CapacidadInbound.ValidarInbound,
