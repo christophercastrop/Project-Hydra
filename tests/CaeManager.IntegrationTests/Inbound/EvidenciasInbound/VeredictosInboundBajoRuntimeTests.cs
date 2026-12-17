@@ -568,6 +568,17 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
             "el migrador ejecuta el Down en una sola transacción solo si ningún comando la suprime");
         await contexto.Database.OpenConnectionAsync();
         await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+        // B-23 referencia la clave alternativa que retira este Down. En el control positivo
+        // se revierte primero esa dependencia dentro de la misma transacción desechable.
+        // En los demás aislamientos debe fallar la guarda de veredictos, nunca la de B-23.
+        if (aislamiento == System.Data.IsolationLevel.ReadCommitted)
+        {
+            var previos = contexto.GetService<IMigrationsSqlGenerator>()
+                .Generate(new RevalidacionPorRequisitoInbound().DownOperations, contexto.Model);
+            previos.Should().OnlyContain(c => !c.TransactionSuppressed);
+            foreach (var previo in previos)
+                await contexto.Database.ExecuteSqlRawAsync(previo.CommandText);
+        }
         try
         {
             foreach (var comando in comandos)
