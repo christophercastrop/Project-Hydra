@@ -315,9 +315,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             _paso = "Activar la cuenta con el enlace nuevo e iniciar sesión en un navegador independiente";
             var porteria = await contextoPorteria.NewPageAsync();
             await porteria.GotoAsync(enlace);
-            await porteria.Locator("#password-nueva").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
-            await porteria.Locator("#password-confirmar").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
-            await porteria.Locator("button[type=submit]").ClickAsync();
+            await EnviarContrasenaAsync(porteria);
             await Expect(porteria.GetByRole(AriaRole.Heading, new() { Name = "Contraseña actualizada", Exact = true }))
                 .ToBeVisibleAsync(new() { Timeout = EsperaMs });
             await Ayudas.IniciarSesionAsync(porteria, fixture.BaseUrl, correo, Ayudas.ContrasenaUsuariosPrueba);
@@ -383,6 +381,13 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             """, ("correo", correo));
     }
 
+    private static async Task EnviarContrasenaAsync(IPage pagina)
+    {
+        await pagina.Locator("#password-nueva").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+        await pagina.Locator("#password-confirmar").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+        await pagina.Locator("button[type=submit]").ClickAsync();
+    }
+
     private async Task<string> RegenerarYCopiarEnlaceAsync(IPage administracion, string correo)
     {
         var fallo = administracion.GetByRole(AriaRole.Dialog, new() { Name = "No pudimos enviar el correo", Exact = true });
@@ -391,22 +396,44 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await Boton(fallo.Locator(".modal-pie"), "Cerrar").ClickAsync();
         await Expect(fallo).ToBeHiddenAsync();
 
+        // Tras regenerar el enlace, la página ya no ofrece el formulario. Lo abrimos antes para probar también el envío.
+        await using var contextoAnterior = await fixture.Browser.NewContextAsync();
+        var paginaAnterior = await contextoAnterior.NewPageAsync();
+        await paginaAnterior.GotoAsync(anterior);
+        await Expect(paginaAnterior.Locator("#password-nueva")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+
         var fila = await BuscarCuentaAsync(administracion, correo);
         await Expect(fila).ToContainTextAsync("Pendiente de activar", new() { Timeout = EsperaMs });
         await Ayudas.PulsarAccionDeMenuAsync(fila.Locator(".menu-acciones-disparador"), "Editar");
         await Boton(administracion.Locator(".drawer-panel"), "Generar enlace nuevo").ClickAsync();
 
-        _paso = "Copiar el enlace nuevo de portería";
         var entrega = administracion.GetByRole(AriaRole.Dialog, new() { Name = "Enlace de activación", Exact = true });
         await Expect(entrega).ToContainTextAsync("El enlace anterior deja de valer.", new() { Timeout = EsperaMs });
         var nuevo = await LeerEnlaceAsync(entrega);
         Assert.True(nuevo != anterior, "La ficha sigue mostrando el enlace anterior.");
+
+        _paso = "Comprobar que el enlace anterior ya no permite fijar la contraseña";
+        await EnviarContrasenaAsync(paginaAnterior);
+        await ComprobarRechazoAsync();
+        await paginaAnterior.GotoAsync(anterior);
+        await ComprobarRechazoAsync();
+
+        _paso = "Copiar el enlace nuevo de portería";
         await administracion.BringToFrontAsync();
         await Boton(entrega, "Copiar enlace").ClickAsync();
-        await Expect(Boton(entrega, "✓ Copiado")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await administracion.WaitForFunctionAsync(
+            "async enlace => (await navigator.clipboard.readText()) === enlace", nuevo, new() { Timeout = EsperaMs });
         var copiado = await administracion.EvaluateAsync<string>("navigator.clipboard.readText()");
         Assert.True(copiado == nuevo, "El portapapeles no contiene el enlace nuevo.");
         return copiado;
+
+        async Task ComprobarRechazoAsync()
+        {
+            await Expect(paginaAnterior.GetByRole(AriaRole.Heading, new() { Name = "Enlace no válido", Exact = true }))
+                .ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Expect(paginaAnterior.Locator(".acceso-explica")).ToHaveTextAsync(
+                "Este enlace para restablecer la contraseña no es válido o ya caducó. Pide uno nuevo.", new() { Timeout = EsperaMs });
+        }
 
         async Task<string> LeerEnlaceAsync(ILocator dialogo)
         {
