@@ -49,6 +49,7 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
 
 public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
 {
+    public List<PuestoCatalogo> Puestos { get; } = [];
     public List<ActividadCatalogo> Actividades { get; } = [];
     public List<RiesgoCatalogo> Riesgos { get; } = [];
     public List<RequisitoBase> Requisitos { get; } = [];
@@ -61,7 +62,7 @@ public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
     public IQueryable<ReglaRiesgoRequisito> CatalogoReglasRiesgoRequisito =>
         new TestAsyncQueryable<ReglaRiesgoRequisito>(Enumerable.Empty<ReglaRiesgoRequisito>().AsQueryable());
     public IQueryable<PuestoCatalogo> CatalogoPuestos =>
-        new TestAsyncQueryable<PuestoCatalogo>(Enumerable.Empty<PuestoCatalogo>().AsQueryable());
+        new TestAsyncQueryable<PuestoCatalogo>(Puestos.AsQueryable());
     public IQueryable<ReglaPuestoRequisito> CatalogoReglasPuestoRequisito =>
         new TestAsyncQueryable<ReglaPuestoRequisito>(Enumerable.Empty<ReglaPuestoRequisito>().AsQueryable());
 }

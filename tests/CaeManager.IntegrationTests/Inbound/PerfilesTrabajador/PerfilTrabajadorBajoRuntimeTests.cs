@@ -2,6 +2,7 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.PerfilesTrabajador;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -69,6 +70,34 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Simular_perfiles_con_el_catalogo_firmado_resuelve_los_mismos_ids_sin_leer_el_perfil_ajeno()
+    {
+        var puesto = PuestoCatalogo.Nuevo("soldador-prueba", "Soldador");
+        await using (var semilla = Contexto(_tec.Id))
+        {
+            semilla.CatalogoPuestos.Add(puesto);
+            await semilla.SaveChangesAsync();
+        }
+
+        var contrato = Guid.NewGuid();
+        var dia = DiaDeNegocio.Hoy();
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        await using var tce = Contexto(_otro.Id, _usuarioOtro);
+        var declarada = await new PrepararPerfilParaSimulacion(tec).DesdeTecAsync(_otro.Id, contrato, _tec.Id,
+            _trabajador, new(dia, puesto.Codigo, ["soldadura"], ["polvo"], Guid.NewGuid()), dia, default);
+        var preparar = new PrepararPerfilParaSimulacion(tce);
+        var leida = await preparar.DesdeTceAsync(_otro.Id, contrato, _tec.Id, _trabajador,
+            new(_trabajador, puesto.Codigo, ["soldadura"], ["polvo"]), default);
+        leida.Perfil.Should().NotBeNull().And.BeEquivalentTo(declarada.Perfil);
+        leida.Perfil!.PuestoId.Should().Be(puesto.Id);
+        var incompleta = await preparar.DesdeTceAsync(_otro.Id, contrato, _tec.Id, _trabajador,
+            new(_trabajador, "sin-catalogar", ["actividad-retirada"], ["riesgo-retirado"]), default);
+        incompleta.Perfil.Should().BeNull();
+        incompleta.Incidencias.Select(i => i.Problema).Should().Equal(ProblemaReferenciaPerfil.Ausente,
+            ProblemaReferenciaPerfil.Retirada, ProblemaReferenciaPerfil.Retirada);
+    }
 
     [Fact]
     public async Task La_tabla_habilita_y_fuerza_RLS_con_USING_y_WITH_CHECK()
