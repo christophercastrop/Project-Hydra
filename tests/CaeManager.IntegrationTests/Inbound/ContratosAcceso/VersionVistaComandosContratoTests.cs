@@ -272,7 +272,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         async Task<Result> EjecutarAsync(Guid version) => accion switch
         {
             "invitar al alta" => await InvitarAsync(version),
-            "condiciones" => await new FijarCondicionesContratoAccesoCommandHandler(repo, cartera, pantalla, permiso)
+            "condiciones" => await new FijarCondicionesContratoAccesoCommandHandler(repo, cartera, pantalla, permiso,
+                new TransaccionDeComando(pantalla), cartera, pantalla, tenant, usuario)
                 .Handle(new(id, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None),
             "cancelar" => await new CancelarContratoAccesoCommandHandler(repo, pantalla, cartera, pantalla, TimeProvider.System, permiso)
                 .Handle(new(id, version), CancellationToken.None),
@@ -371,8 +372,9 @@ public partial class ContratosAccesoBajoRuntimeTests
                 db, tenant, new TransaccionDeComando(db), alcance)
                 .Handle(new(_contratoVigente, fin, version), ct)
             : new ActualizarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
-                new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new TransaccionDeComando(db))
-                .Handle(new(_contratoVigente, fin, CambioNotasContrato.Fijar("Edición"), version), CancellationToken.None);
+                new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new TransaccionDeComando(db),
+                alcance, db, tenant)
+                .Handle(new(_contratoVigente, fin, CambioNotasContrato.Fijar("Edición"), version), ct);
     }
 
     private sealed class CambiaNotasAlGuardar(Func<CaeManagerDbContext> abrir, Guid contratoId, Guid usuarioId) : SaveChangesInterceptor

@@ -103,6 +103,45 @@ public partial class ContratosAccesoBajoRuntimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Editar_fin_o_cupos_espera_al_Centro_y_respeta_la_baja(bool cambiaFin)
+    {
+        await using var gestion = Contexto(_propietario.Id, _administrador);
+        await using var otra = Contexto(_propietario.Id, _administrador);
+        var contrato = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        await using var tx = await gestion.Database.BeginTransactionAsync();
+        var centro = await gestion.Centros.SingleAsync(c => c.Id == contrato.CentroId);
+        centro.MarcarComoEliminado(_administrador);
+        await new CentroRepository(gestion).GuardarBajasAsync([centro.Id], ct => gestion.SaveChangesAsync(ct), default);
+        var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var alcance = new AlcanceDatosService(otra, usuario, tenant, new SesionPrivilegiadaAusente());
+        var cambio = cambiaFin
+            ? CambiarFinAsync(otra, false, DiaDeNegocio.Hoy().AddDays(40), contrato.Version, plazo.Token)
+            : new FijarCondicionesContratoAccesoCommandHandler(new ContratoAccesoRepository(otra), alcance, otra,
+                new AutorizacionInbound(usuario), new TransaccionDeComando(otra), alcance, otra, tenant, usuario)
+                .Handle(new(_contratoVigente, new(CupoTrabajadores: 5, MotivoCupo: "Aforo"), contrato.Version), plazo.Token);
+        Result resultado;
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, cambio, "la edición espera al Centro");
+        }
+        finally
+        {
+            await tx.CommitAsync();
+            resultado = await cambio;
+        }
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        var actual = await gestion.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == contrato.Id);
+        actual.Version.Should().Be(contrato.Version);
+        actual.FechaFin.Should().Be(contrato.FechaFin);
+        actual.CupoTrabajadores.Should().Be(contrato.CupoTrabajadores);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Renovar_un_contrato_suspendido_espera_al_Centro_y_respeta_la_baja(bool baja)
     {
         await using var gestion = Contexto(_propietario.Id, _administrador);
@@ -210,7 +249,8 @@ public partial class ContratosAccesoBajoRuntimeTests
                 ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
                     db, tenant, new TransaccionDeComando(db), alcance)
                     .Handle(new(_contratoVigente, nuevoFin, version), CancellationToken.None)
-                : new FijarCondicionesContratoAccesoCommandHandler(repositorio, alcance, db, autorizacion)
+                : new FijarCondicionesContratoAccesoCommandHandler(repositorio, alcance, db, autorizacion,
+                    new TransaccionDeComando(db), alcance, db, tenant, usuario)
                     .Handle(new(_contratoVigente, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None);
         }
     }

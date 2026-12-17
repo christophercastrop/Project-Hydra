@@ -192,7 +192,8 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
         var editar = new ActualizarContratoAccesoCommandHandler(new ContratoAccesoRepository(contexto),
             new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(_gestora, Roles.Administrador, _tce.Id),
             TimeProvider.System, new PuertaQuePermite(), PoliticaNotaInternaPruebas.Con(Roles.Administrador),
-            new TransaccionDeComando(contexto));
+            new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte(), contexto,
+            new TenantActualAmbiental { TenantId = _tce.Id });
         (await editar.Handle(new(_contrato, null, CambioNotasContrato.Fijar("Revisión"), version), default))
             .EsExitoso.Should().BeTrue();
     }
