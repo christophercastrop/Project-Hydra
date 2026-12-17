@@ -108,6 +108,8 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro",
         "CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro",
         // Copia sin firma del Tenant TEC. Nunca acredita el cumplimiento de un requisito.
+        // Una propuesta local no da de alta Participaciones ni cambia requisitos o aptitud.
+        "CaeManager.Domain.Inbound.ConsentimientoLectura.PropuestaSubcontratacionTec",
         "CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec",
         // B-21b: índice de documentos por validar del Tenant TCE. Apunta al tipo de documento solo para cruzar el requisito
         // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.

@@ -84,6 +84,7 @@ public class ReferenciasACentroInventariadasTests
         "TrabajoProgramadoCentro", // FK al Centro a través de la zona y el Tenant propietario.
         "ZonaTrabajoCentro",
         "SucesoPreventivoCentro", // FK al Centro por zona.
+        "PropuestaSubcontratacionTec", // El Centro del contrato pertenece al Tenant TCE y la propuesta al Tenant TEC.
         "SolicitudPermisoTrabajoCentro", // FK al Centro por trabajo y zona.
         "MedidaConcurrenciaCentro", // FK al Centro por matriz, zona y ambos trabajos.
         "MatrizConcurrenciaCentro",
