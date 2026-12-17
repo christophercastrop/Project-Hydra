@@ -15,7 +15,7 @@ public sealed class TrabajoProgramadoCentro : EntidadConTenant, IVersionable
     public Guid ActividadId { get; private set; }
     public DateTime DesdeUtc { get; private set; }
     public DateTime HastaUtc { get; private set; }
-    public Guid Version { get; private set; } = Guid.NewGuid();
+    public Guid Version { get; private set; }
     public DateTime? CanceladoEnUtc { get; private set; }
     public Guid ModificadoPorUsuarioId { get; private set; }
     public DateTime ModificadoEnUtc { get; private set; }

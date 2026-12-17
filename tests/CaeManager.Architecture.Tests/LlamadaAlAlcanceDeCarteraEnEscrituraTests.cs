@@ -262,6 +262,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // (SujetoAcreditable.AccionesAsync, R4-01; ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del
         // contrato, en la consulta).
         "AccesoFisico.ConfigurarMatrizConcurrenciaCentroCommandHandler",
+        "AccesoFisico.PlanificarCentroCommandHandler",
         "AccesoFisico.EmitirCredencialCommandHandler",
         "AccesoFisico.RegenerarCredencialCommandHandler",
         "AccesoFisico.RevocarCredencialCommandHandler",

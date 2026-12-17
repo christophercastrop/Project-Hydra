@@ -48,6 +48,11 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
             new AlcanceDatosServiceFalso(centroIds: visibles), new RevocarAlReleer(visibles), tenant, usuario,
             new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
         (await revocar.Handle(inicial, default)).EsExitoso.Should().BeFalse();
+        visibles.Add(centro);
+        var alGuardar = new ConfigurarMatrizConcurrenciaCentroCommandHandler(puerta, matrices,
+            new AlcanceDatosServiceFalso(centroIds: visibles), new RevocarAlReleer(visibles, 3), tenant, usuario,
+            new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
+        (await alGuardar.Handle(inicial, default)).EsExitoso.Should().BeFalse();
         (await matrices.ActualAsync(centro, default)).Should().BeNull();
         var primera = (await Editor().Handle(inicial, default)).Valor;
         var guardada = (await lector.Handle(new(centro), default))!;

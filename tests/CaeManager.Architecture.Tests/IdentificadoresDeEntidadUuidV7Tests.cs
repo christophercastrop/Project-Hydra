@@ -101,6 +101,8 @@ public class IdentificadoresDeEntidadUuidV7Tests
         // Version de la autorización de lectura: el valor inicial y la renovación al cambiar sus Trabajadores.
         ["src/CaeManager.Domain/Inbound/AutorizacionesLectura/AutorizacionLecturaDocumental.cs"] = 2,
         ["src/CaeManager.Domain/Inbound/ContratosAcceso/InvitacionAltaTecInbound.cs"] = 1, // Versión de concurrencia de la invitación.
+        ["src/CaeManager.Domain/Inbound/CoordinacionPreventiva/TrabajoProgramadoCentro.cs"] = 1, // Versión de concurrencia del trabajo programado.
+        ["src/CaeManager.Domain/Inbound/CoordinacionPreventiva/ZonaTrabajoCentro.cs"] = 1, // Versión de concurrencia de la zona.
         ["src/CaeManager.Domain/Inbound/PerfilesTrabajador/PerfilTrabajador.cs"] = 1, // Versión de concurrencia del perfil.
         ["src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs"] = 1, // IN-20a: clave de idempotencia del aviso de recálculo en la bandeja de salida.
         ["src/CaeManager.Domain/Plataforma/ConcesionPrivilegio.cs"] = 1,

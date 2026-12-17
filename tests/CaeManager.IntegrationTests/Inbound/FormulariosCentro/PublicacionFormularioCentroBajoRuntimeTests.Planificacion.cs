@@ -1,8 +1,14 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -12,14 +18,8 @@ namespace CaeManager.IntegrationTests.Inbound.FormulariosCentro;
 
 public partial class PublicacionFormularioCentroBajoRuntimeTests
 {
-    [Fact]
-    public async Task La_zona_no_se_retira_con_trabajos_pendientes_y_la_franja_no_sobrevive_a_un_cambio_de_vigencia()
+    private async Task<(ContratoAcceso Contrato, ActividadContrato Actividad)> PrepararTrabajoAsync(Guid centro, DateOnly dia)
     {
-        var centro = _requisitos.CentroId!.Value;
-        var dia = DiaDeNegocio.Hoy().AddDays(3);
-        var desde = DiaDeNegocio.InicioEnUtc(dia);
-        var hasta = DiaDeNegocio.InicioEnUtc(dia.AddDays(1));
-        var ahora = DateTime.UtcNow;
         ContratoAcceso contrato;
         ActividadContrato actividad;
         await using (var semilla = Contexto(_tce.Id))
@@ -35,6 +35,118 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
             semilla.Add(actividad);
             await semilla.SaveChangesAsync();
         }
+        return (contrato, actividad);
+    }
+
+    [Fact]
+    public async Task Solo_la_cartera_vigente_programa_y_una_version_antigua_no_cancela_la_nueva_franja()
+    {
+        var centro = _requisitos.CentroId!.Value;
+        var dia = DiaDeNegocio.Hoy().AddDays(3);
+        var desde = DiaDeNegocio.InicioEnUtc(dia);
+        var (contrato, actividad) = await PrepararTrabajoAsync(centro, dia);
+        await using var db = Contexto(_tce.Id, _usuario);
+        var matrices = new MatricesConcurrenciaCentro(db);
+        var plan = new PlanificacionCentro(db);
+        var usuario = new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: _tce.Id);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var visibles = new List<Guid> { centro };
+        PlanificarCentroCommandHandler Editor(bool linea = true, bool revocar = false) =>
+            new(new AutorizacionInboundQuePermite(), matrices, plan,
+                revocar ? new AlcanceDatosServiceFalso(centroIds: visibles) : new AlcanceDatosServiceFalso(),
+                revocar ? new RevocarAlReleer(visibles, 3) : new InvalidadorAlcanceInerte(), tenant, usuario,
+                new Linea(linea), new TransaccionDeComando(db), TimeProvider.System);
+
+        var crear = new PlanificarCentroCommand(centro, new CrearZona("Nave"));
+        (await Editor(false).Handle(crear, default)).EsExitoso.Should().BeFalse();
+        (await Editor(revocar: true).Handle(crear, default)).EsExitoso.Should().BeFalse();
+        (await db.Set<ZonaTrabajoCentro>().AnyAsync()).Should().BeFalse();
+        var zona = (await Editor().Handle(crear, default)).Valor;
+        (await Editor().Handle(crear, default)).Error.Should().Be(PlanificarCentroCommandHandler.Cambio);
+        var version = (await plan.ZonaAsync(centro, zona, default))!.Version;
+        var editar = new PlanificarCentroCommand(centro, new RenombrarZona(zona, version, "Nave 2"));
+        (await Editor().Handle(editar, default)).Valor.Should().Be(zona);
+        version = (await plan.ZonaAsync(centro, zona, default))!.Version;
+        var retirar = new PlanificarCentroCommand(centro, new RetirarZona(zona, version));
+        var franja = new FranjaPrevista(zona, desde, desde.AddHours(3));
+        var alta = new ProgramarTrabajo(contrato.Id, contrato.Participaciones.Single().Id, actividad.Id, franja);
+        (await Editor().Handle(new(centro, alta with { ParticipacionId = Guid.NewGuid() }), default)).EsExitoso.Should().BeFalse();
+        var id = (await Editor().Handle(new(centro, alta), default)).Valor;
+        (await Editor().Handle(retirar, default)).Error.Should().Be(PlanificarCentroCommandHandler.Cambio);
+        var previa = (await plan.TrabajoAsync(centro, id, default))!.Version;
+        var mover = new ReprogramarTrabajo(id, previa, franja with { DesdeUtc = desde.AddHours(1) });
+        (await Editor().Handle(new(centro, mover), default)).Valor.Should().Be(id);
+        (await Editor().Handle(new(centro, new CancelarTrabajo(id, previa)), default)).EsExitoso.Should().BeFalse();
+        var actual = (await plan.TrabajoAsync(centro, id, default))!;
+        actual.DesdeUtc.Should().Be(desde.AddHours(1));
+        (await Editor().Handle(new(centro, new CancelarTrabajo(id, actual.Version)), default)).Valor.Should().Be(id);
+        (await Editor().Handle(retirar, default)).Valor.Should().Be(zona);
+    }
+
+    [Fact]
+    public async Task La_planificacion_solo_cruza_franjas_vigentes_del_dia_y_marca_para_revision_tras_suspender()
+    {
+        var centro = _requisitos.CentroId!.Value;
+        var dia = DiaDeNegocio.Hoy().AddDays(3);
+        var desde = DiaDeNegocio.InicioEnUtc(dia);
+        var (contrato, actividad) = await PrepararTrabajoAsync(centro, dia);
+        var pintura = new ActividadCatalogo("pintura", "Pintura");
+        var segunda = ActividadContrato.Anadir(contrato.Id, pintura, _usuario);
+        await using (var semilla = Contexto(_tce.Id))
+        {
+            semilla.Add(pintura);
+            semilla.Add(segunda);
+            await semilla.SaveChangesAsync();
+        }
+
+        await using var db = Contexto(_tce.Id, _usuario);
+        var matrices = new MatricesConcurrenciaCentro(db);
+        var plan = new PlanificacionCentro(db);
+        var usuario = new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: _tce.Id);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var puerta = new AutorizacionInboundQuePermite();
+        var invalidar = new InvalidadorAlcanceInerte();
+        var alcance = new AlcanceDatosServiceFalso();
+        var editar = new PlanificarCentroCommandHandler(puerta, matrices, plan, alcance, invalidar, tenant, usuario,
+            new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
+        var lector = new ObtenerPlanificacionCentroQueryHandler(plan, db, alcance, puerta,
+            new Linea(true), invalidar, tenant, usuario, TimeProvider.System, matrices);
+        var zona = (await editar.Handle(new(centro, new CrearZona("Nave")), default)).Valor;
+        var matriz = new ConfigurarMatrizConcurrenciaCentroCommandHandler(puerta, matrices, alcance, invalidar, tenant,
+            usuario, new Linea(true), new TransaccionDeComando(db), TimeProvider.System);
+        var revision = (await matriz.Handle(new(centro, null, [new(actividad.ActividadId, pintura.Id)]), default)).Valor;
+        foreach (var tarea in new[] { actividad, segunda })
+        {
+            var inicio = tarea == actividad ? desde : desde.AddHours(1);
+            var alta = new ProgramarTrabajo(contrato.Id, contrato.Participaciones.Single().Id, tarea.Id,
+                new(zona, inicio, desde.AddHours(2)));
+            (await editar.Handle(new(centro, alta), default)).EsExitoso.Should().BeTrue();
+        }
+        var hoy = new ObtenerPlanificacionCentroQuery(centro, dia);
+        var prevista = (await lector.Handle(hoy, default))!;
+        prevista.Zonas.Should().ContainSingle().Which.Id.Should().Be(zona);
+        prevista.RevisionMatrizId.Should().Be(revision);
+        prevista.Coincidencias.Should().ContainSingle().Which.DesdeUtc.Should().Be(desde.AddHours(1));
+        (await lector.Handle(new(centro, dia.AddDays(-1)), default))!.Trabajos.Should().BeEmpty();
+        await using (var cambio = Contexto(_tce.Id))
+        {
+            (await cambio.ContratosAcceso.SingleAsync()).Suspender();
+            await cambio.SaveChangesAsync();
+        }
+        var suspendida = (await lector.Handle(hoy, default))!;
+        suspendida.Coincidencias.Should().BeEmpty();
+        suspendida.Trabajos.Should().HaveCount(2).And.OnlyContain(t => t.RequiereRevision);
+    }
+
+    [Fact]
+    public async Task La_zona_no_se_retira_con_trabajos_pendientes_y_la_franja_no_sobrevive_a_un_cambio_de_vigencia()
+    {
+        var centro = _requisitos.CentroId!.Value;
+        var dia = DiaDeNegocio.Hoy().AddDays(3);
+        var desde = DiaDeNegocio.InicioEnUtc(dia);
+        var hasta = DiaDeNegocio.InicioEnUtc(dia.AddDays(1));
+        var ahora = DateTime.UtcNow;
+        var (contrato, actividad) = await PrepararTrabajoAsync(centro, dia);
 
         await using var db = Contexto(_tce.Id, _usuario);
         var zona = new ZonaTrabajoCentro(centro, "Muelle", _usuario, ahora);
@@ -71,6 +183,9 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests
         actual.Retirar(_usuario, DateTime.UtcNow);
         await db.SaveChangesAsync();
         (await db.Set<ZonaTrabajoCentro>().AsNoTracking().SingleAsync()).RetiradaEnUtc.Should().NotBeNull();
+        var plan = new PlanificacionCentro(db);
+        (await plan.ZonasAsync(centro, [], default)).Should().BeEmpty();
+        (await plan.ZonasAsync(centro, [zona.Id], default)).Should().ContainSingle().Which.RetiradaEnUtc.Should().NotBeNull();
         (await db.RegistrosAuditoria.CountAsync(r => r.EntidadId == zona.Id || r.EntidadId == trabajo.Id)).Should().Be(4);
     }
 }

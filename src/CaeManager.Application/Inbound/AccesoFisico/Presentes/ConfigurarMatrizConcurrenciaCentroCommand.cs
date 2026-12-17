@@ -80,6 +80,10 @@ public sealed class ConfigurarMatrizConcurrenciaCentroCommandHandler(IAutorizaci
             if (!await matrices.TodasActivasAsync(nuevas, ct) || !await matrices.GuardarAsync(nueva, ct))
                 return Result.Fallo(Cambio);
             id = nueva.Id;
+            invalidador.Invalidar();
+            if (await matrices.ClienteEmpresarialAsync(centro, ct) != clienteEmpresarial
+                || !await PermitidoAsync(clienteEmpresarial, ct))
+                return Result.Fallo(NoDisponible);
             return Result.Exito();
         }, cancellationToken);
         return resultado.EsExitoso ? Result.Exito(id) : Result.Fallo<Guid>(resultado.Error);

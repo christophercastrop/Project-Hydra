@@ -9,7 +9,7 @@ public sealed class ZonaTrabajoCentro : EntidadConTenant, IVersionable
     public const int LongitudMaxima = 100;
     public Guid CentroId { get; private set; }
     public string Nombre { get; private set; } = string.Empty;
-    public Guid Version { get; private set; } = Guid.NewGuid();
+    public Guid Version { get; private set; }
     public DateTime? RetiradaEnUtc { get; private set; }
     public Guid ModificadaPorUsuarioId { get; private set; }
     public DateTime ModificadaEnUtc { get; private set; }

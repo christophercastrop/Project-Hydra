@@ -1,0 +1,153 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CoordinacionPreventiva;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using MediatR;
+
+namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
+
+[AreaDelEncargo("ContratosAcceso")]
+public sealed record PlanificarCentroCommand(Guid CentroId, OperacionPlanificacion Operacion) : ICommand<Guid>, IComandoInbound;
+
+public abstract record OperacionPlanificacion;
+public sealed record CrearZona(string Nombre) : OperacionPlanificacion;
+public sealed record RenombrarZona(Guid ZonaId, Guid Version, string Nombre) : OperacionPlanificacion;
+public sealed record RetirarZona(Guid ZonaId, Guid Version) : OperacionPlanificacion;
+public sealed record FranjaPrevista(Guid ZonaId, DateTime DesdeUtc, DateTime HastaUtc);
+public sealed record ProgramarTrabajo(Guid ContratoId, Guid ParticipacionId, Guid ActividadContratoId, FranjaPrevista Franja)
+    : OperacionPlanificacion;
+public sealed record ReprogramarTrabajo(Guid TrabajoId, Guid Version, FranjaPrevista Franja) : OperacionPlanificacion;
+public sealed record CancelarTrabajo(Guid TrabajoId, Guid Version) : OperacionPlanificacion;
+
+public interface IPlanificacionCentro
+{
+    Task<ZonaTrabajoCentro?> ZonaAsync(Guid centro, Guid id, CancellationToken ct);
+    Task<TrabajoProgramadoCentro?> TrabajoAsync(Guid centro, Guid id, CancellationToken ct);
+    Task<ContratoAcceso?> ContratoAsync(Guid centro, Guid clienteEmpresarial, Guid id, CancellationToken ct);
+    Task<ActividadContrato?> ActividadAsync(Guid contrato, Guid id, CancellationToken ct);
+    void Agregar(ZonaTrabajoCentro zona);
+    void Agregar(TrabajoProgramadoCentro trabajo);
+    Task<bool> GuardarAsync(CancellationToken ct);
+}
+
+public sealed class PlanificarCentroCommandHandler(IAutorizacionInbound autorizacion,
+    IMatricesConcurrenciaCentro matrices, IPlanificacionCentro plan, IAlcanceDatosService alcance, IInvalidadorAlcance invalidador,
+    ITenantActual tenant, ICurrentUserService usuario, ISender mediador, ITransaccionDeComando transaccion, TimeProvider reloj)
+    : IRequestHandler<PlanificarCentroCommand, Result<Guid>>
+{
+    public static readonly Error NoDisponible = Error.Crear("PlanificacionCentro.NoDisponible",
+        "No se puede configurar la coordinación preventiva de este Centro.");
+    public static readonly Error Cambio = Error.Crear("PlanificacionCentro.Cambio",
+        "Revisa la versión, la vigencia del contrato y los trabajos pendientes de la zona.");
+    public static readonly Error NoValida = Error.Crear("PlanificacionCentro.NoValida",
+        "Revisa el nombre de la zona o el horario del trabajo.");
+
+    public async Task<Result<Guid>> Handle(PlanificarCentroCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+        if (request.CentroId == Guid.Empty || tenant.TenantId is not { } propietario || propietario == Guid.Empty
+            || await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty)
+            return Result.Fallo<Guid>(NoDisponible);
+        var centro = request.CentroId;
+        Guid id = default;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            invalidador.Invalidar();
+            if (await matrices.ClienteEmpresarialAsync(centro, ct) is not { } clienteEmpresarial
+                || !await PermitidoAsync(clienteEmpresarial, ct))
+                return Result.Fallo(NoDisponible);
+            await matrices.BloquearAsync(centro, ct);
+            invalidador.Invalidar();
+            if (await matrices.ClienteEmpresarialAsync(centro, ct) != clienteEmpresarial
+                || !await PermitidoAsync(clienteEmpresarial, ct))
+                return Result.Fallo(NoDisponible);
+            try
+            {
+                var ahora = reloj.GetUtcNow().UtcDateTime;
+                switch (request.Operacion)
+                {
+                    case CrearZona crear:
+                        var nueva = new ZonaTrabajoCentro(centro, crear.Nombre, actor, ahora);
+                        plan.Agregar(nueva);
+                        id = nueva.Id;
+                        break;
+                    case RenombrarZona editar:
+                        var zona = await plan.ZonaAsync(centro, editar.ZonaId, ct);
+                        if (zona is null || zona.Version != editar.Version)
+                            return Result.Fallo(Cambio);
+                        zona.Renombrar(editar.Nombre, actor, ahora);
+                        id = zona.Id;
+                        break;
+                    case RetirarZona retirar:
+                        var antigua = await plan.ZonaAsync(centro, retirar.ZonaId, ct);
+                        if (antigua is null || antigua.Version != retirar.Version)
+                            return Result.Fallo(Cambio);
+                        antigua.Retirar(actor, ahora);
+                        id = antigua.Id;
+                        break;
+                    case CancelarTrabajo cancelar:
+                        var pendiente = await plan.TrabajoAsync(centro, cancelar.TrabajoId, ct);
+                        if (pendiente is null || pendiente.Version != cancelar.Version)
+                            return Result.Fallo(Cambio);
+                        pendiente.Cancelar(actor, ahora);
+                        id = pendiente.Id;
+                        break;
+                    case ProgramarTrabajo alta:
+                        id = await ProgramarAsync(clienteEmpresarial, alta, null, ahora, ct);
+                        break;
+                    case ReprogramarTrabajo mover:
+                        var actual = await plan.TrabajoAsync(centro, mover.TrabajoId, ct);
+                        if (actual is null || actual.Version != mover.Version)
+                            return Result.Fallo(Cambio);
+                        id = await ProgramarAsync(clienteEmpresarial, new(actual.ContratoAccesoId,
+                            actual.ParticipacionContratoAccesoId, actual.ActividadContratoId, mover.Franja), actual, ahora, ct);
+                        break;
+                    default:
+                        return Result.Fallo(NoValida);
+                }
+            }
+            catch (ArgumentException) { return Result.Fallo(NoValida); }
+            catch (InvalidOperationException) { return Result.Fallo(Cambio); }
+
+            if (id == Guid.Empty || !await plan.GuardarAsync(ct))
+                return Result.Fallo(Cambio);
+            invalidador.Invalidar();
+            if (await matrices.ClienteEmpresarialAsync(centro, ct) != clienteEmpresarial
+                || !await PermitidoAsync(clienteEmpresarial, ct))
+                return Result.Fallo(NoDisponible);
+            return Result.Exito();
+        }, cancellationToken);
+        return resultado.EsExitoso ? Result.Exito(id) : Result.Fallo<Guid>(resultado.Error);
+
+        async Task<Guid> ProgramarAsync(Guid clienteEmpresarial, ProgramarTrabajo alta, TrabajoProgramadoCentro? actual,
+            DateTime ahora, CancellationToken ct)
+        {
+            if (alta.Franja is not { } f
+                || await plan.ContratoAsync(centro, clienteEmpresarial, alta.ContratoId, ct) is not { } contrato
+                || contrato.Participaciones.SingleOrDefault(p => p.Id == alta.ParticipacionId) is not { } participacion
+                || await plan.ActividadAsync(contrato.Id, alta.ActividadContratoId, ct) is not { } actividad
+                || await plan.ZonaAsync(centro, f.ZonaId, ct) is not { } zona)
+                return Guid.Empty;
+            if (actual is null)
+            {
+                actual = new(contrato, participacion, actividad, zona, f.DesdeUtc, f.HastaUtc, actor, ahora);
+                plan.Agregar(actual);
+            }
+            else
+                actual.Reprogramar(contrato, participacion, actividad, zona, f.DesdeUtc, f.HastaUtc, actor, ahora);
+            return actual.Id;
+        }
+
+        async Task<bool> PermitidoAsync(Guid clienteEmpresarial, CancellationToken ct) =>
+            tenant.TenantId == propietario && await usuario.ObtenerUsuarioActualIdAsync() == actor
+            && await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
+            && await ContratoAccesoAutorizacion.GestionableAsync(clienteEmpresarial, alcance, ct)
+            && await alcance.CentroVisibleAsync(centro, ct)
+            && await mediador.Send(new LineaInboundVigenteQuery(), ct);
+    }
+}

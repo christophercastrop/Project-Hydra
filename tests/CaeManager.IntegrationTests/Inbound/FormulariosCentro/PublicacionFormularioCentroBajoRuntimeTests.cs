@@ -172,12 +172,12 @@ public partial class PublicacionFormularioCentroBajoRuntimeTests : IAsyncLifetim
         (await contexto.RegistrosAuditoria.CountAsync(r => r.EntidadId == segunda.Valor)).Should().Be(1);
     }
 
-    private sealed class RevocarAlReleer(List<Guid> centros) : IInvalidadorAlcance
+    private sealed class RevocarAlReleer(List<Guid> centros, int lectura = 2) : IInvalidadorAlcance
     {
         private int _lecturas;
         public void Invalidar()
         {
-            if (++_lecturas == 2)
+            if (++_lecturas == lectura)
                 centros.Clear();
         }
     }
