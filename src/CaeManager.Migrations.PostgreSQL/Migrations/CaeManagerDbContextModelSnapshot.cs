@@ -4122,17 +4122,20 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly?>("FechaEmisionDetectada")
+                        .IsConcurrencyToken()
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("FechaVencimientoDetectada")
                         .HasColumnType("date");
 
                     b.Property<string>("Motivo")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
                     b.Property<bool>("Resuelta")
+                        .IsConcurrencyToken()
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("TenantId")
@@ -6933,6 +6936,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<DateOnly?>("FechaEmisionDetectada")
                         .HasColumnType("date");
+
+                    b.Property<string>("HuellaOriginalSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("Motivos")
                         .IsRequired()

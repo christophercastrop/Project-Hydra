@@ -11,6 +11,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Documentos;
@@ -82,6 +83,91 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
             new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
             new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]),
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_aceptacion_individual_exige_la_lectura_mostrada_si_se_envia(bool cambiaFecha)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var hoy = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id,
+            hoy.AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
+        var revision = RevisionIaDocumento.Crear(documento.Id, 92, "Certificado", hoy, null, true, MotivosRevisionIa.TitularCotejado);
+        _dbContext.Documentos.Add(documento);
+        _dbContext.RevisionesIaDocumento.Add(revision);
+        await _dbContext.SaveChangesAsync();
+        var mostrada = new VersionLecturaIa(revision.Motivo, revision.FechaEmisionDetectada);
+        revision.ActualizarLecturaOficial(cambiaFecha ? "Sin incidencias" : MotivosRevisionIa.CertificadoEnNegativo,
+            cambiaFecha ? hoy.AddDays(-1) : hoy);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+
+        var handler = CrearHandler();
+        var rechazo = await handler.Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, VersionMostrada: mostrada), CancellationToken.None);
+        rechazo.Error.Codigo.Should().Be("RevisionIa.LecturaModificada");
+        (await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.Id == revision.Id)).Resuelta.Should().BeFalse();
+        (await _dbContext.Documentos.AsNoTracking().SingleAsync(d => d.Id == documento.Id)).FechaEmision.Should().Be(hoy.AddYears(-1));
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
+
+        var actual = new VersionLecturaIa(revision.Motivo, revision.FechaEmisionDetectada);
+        var aceptacion = await handler.Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, VersionMostrada: actual), CancellationToken.None);
+        aceptacion.EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task La_aceptacion_no_confirma_si_cambia_la_lectura_entre_consulta_y_guardado(bool enBloque, bool soloFecha)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var hoy = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id,
+            hoy.AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
+        _dbContext.Documentos.Add(documento);
+        await _dbContext.SaveChangesAsync();
+        var revision = RevisionIaDocumento.Crear(documento.Id, 92, "Certificado", hoy, hoy.AddMonths(6),
+            true, MotivosRevisionIa.TitularCotejado);
+        _dbContext.RevisionesIaDocumento.Add(revision);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(_cadenaConexion)
+            .AddInterceptors(new TenantSelladoInterceptor(tenant)).Options;
+        await using var reproceso = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+        await using var tx = await reproceso.Database.BeginTransactionAsync();
+        var pendiente = await reproceso.RevisionesIaDocumento.SingleAsync(r => r.Id == revision.Id);
+        if (soloFecha)
+            pendiente.ActualizarLecturaOficial("Sin incidencias", hoy.AddDays(-1));
+        else
+            pendiente.IncorporarAlertaOficial(MotivosRevisionIa.CertificadoEnNegativo);
+        await reproceso.SaveChangesAsync();
+
+        var aceptacion = CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, enBloque, enBloque), CancellationToken.None);
+        await using var observador = new NpgsqlConnection(_cadenaConexion);
+        await observador.OpenAsync();
+        await using var espera = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND @pid = ANY(pg_blocking_pids(pid)))",
+            observador);
+        espera.Parameters.AddWithValue("pid", ((NpgsqlConnection)reproceso.Database.GetDbConnection()).ProcessID);
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!(bool)(await espera.ExecuteScalarAsync(plazo.Token))!)
+        {
+            aceptacion.IsCompleted.Should().BeFalse("la revisión queda bloqueada por el reproceso");
+            await Task.Delay(25, plazo.Token);
+        }
+        await tx.CommitAsync();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => aceptacion);
+        _dbContext.ChangeTracker.Clear();
+        var final = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == revision.Id);
+        final.TieneAlertaDeterminista.Should().Be(!soloFecha);
+        final.FechaEmisionDetectada.Should().Be(soloFecha ? hoy.AddDays(-1) : hoy);
+        final.Resuelta.Should().BeFalse();
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
+        (await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id)).FechaEmision.Should().Be(hoy.AddYears(-1));
+    }
 
     [Fact]
     public async Task Renueva_el_documento_con_la_fecha_detectada_y_recalcula_el_vencimiento_automatico()

@@ -1,4 +1,6 @@
+using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
+using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Xunit;
 
@@ -18,6 +20,61 @@ namespace CaeManager.Application.Tests.Documentos.ValidacionOficial;
 /// </summary>
 public class ParsersDocumentoOficialTests
 {
+    [Theory]
+    [InlineData("a 18 de marzo de 20260")]
+    [InlineData("Fecha: 18/03/20260")]
+    public void Aeat_no_trunca_el_anio_de_emision(string leyenda) =>
+        new ParserCorrienteAeat().Extraer(leyenda).FechaEmision.Should().BeNull();
+
+    [Theory]
+    [InlineData("1 de enero de 0000")]
+    [InlineData("5 de mayo de 20260")]
+    [InlineData("123 de junio de 2026")]
+    public void Una_fecha_literal_imposible_o_parcial_no_es_fecha_de_emision(string fecha) =>
+        ParserDocumentoOficialBase.NormalizarFecha(fecha).Should().BeNull();
+
+    [Theory]
+    [InlineData("00/2026")]
+    [InlineData("13/2026")]
+    [InlineData("2026-13")]
+    [InlineData("0000-01")]
+    [InlineData("١/2026")]
+    public void Un_periodo_invalido_no_puede_originar_una_fecha_de_liquidacion(string periodo) =>
+        ParserDocumentoOficialBase.NormalizarPeriodo(periodo).Should().BeNull();
+
+    [Theory]
+    [InlineData("1/2026")]
+    [InlineData("01 / 2026")]
+    [InlineData("2026-1")]
+    [InlineData("2026-01")]
+    public void Se_conservan_los_formatos_de_periodo_admitidos(string periodo) =>
+        ParserDocumentoOficialBase.NormalizarPeriodo(periodo).Should().Be("2026-01");
+
+    [Theory]
+    [InlineData("Trabajadores en Alta a fecha 10/03/20260")]
+    [InlineData("Trabajadores en Alta a fecha 31/02/2026")]
+    public void Ita_no_recorta_ni_corrige_fechas_no_validas(string leyenda)
+    {
+        var datos = new ParserIta().Extraer($"Código de Empresario: 90B12345678 {leyenda}");
+
+        datos.FechaEmision.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("fecha de emisión"));
+    }
+
+    [Theory]
+    [InlineData("Información obtenida a 1 de enero de 0000")]
+    [InlineData("Información obtenida a 5 de mayo de 20260")]
+    [InlineData("Información obtenida a 05/05/20260")]
+    public void Tgss_envia_a_revision_una_fecha_invalida_aunque_el_resultado_sea_positivo(string leyenda)
+    {
+        var datos = new ParserCorrienteTgss().Extraer(
+            $"Código de Empresario: 90B12345678 {leyenda} El presente certificado tiene carácter POSITIVO");
+
+        datos.ResultadoPositivo.Should().BeTrue();
+        datos.FechaEmision.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("fecha de emisión"));
+    }
+
     private const string PlantillaTgssPositiva =
         "TESORERÍA GENERAL DE LA SEGURIDAD SOCIAL CERTIFICACIÓN Razón social: CONSTRUCCIONES IBERTEC S.A. " +
         "Código de Empresario: 0B12345678 " +
@@ -35,6 +92,76 @@ public class ParsersDocumentoOficialTests
         extraido.Cif.Should().Be("B12345678");
         extraido.CodigoVerificacion.Should().Be("ABC123DEF456GHI7");
         extraido.FechaEmision.Should().Be(new DateOnly(2026, 8, 4));
+    }
+
+    [Fact]
+    public void Dos_empresas_distintas_no_se_atribuyen_a_la_primera_encontrada()
+    {
+        var texto = PlantillaTgssPositiva + " Código de Empresario: 0B87654321";
+        var datos = new ParserCorrienteTgss().Extraer(texto);
+
+        datos.Cif.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("varios identificadores fiscales"));
+    }
+
+    [Fact]
+    public void Sin_firma_el_negativo_y_la_identidad_ambigua_preceden_al_motivo_y_sobreviven_al_recorte()
+    {
+        var texto = PlantillaTgssPositiva.Replace("POSITIVO", "NEGATIVO") + " Código de Empresario: 0B87654321";
+        var datos = new ParserCorrienteTgss().Extraer(texto);
+        var motivoBase = "El archivo es una reimpresión. " + new string('x', RevisionIaDocumento.LongitudMaximaMotivo);
+
+        var motivo = ValidacionDocumentoOficialService.AnteponerAlertasSinFirma(motivoBase, datos, "B12345678");
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 99, null, null, null, false, motivo);
+
+        revision.Motivo.Should().StartWith($"{MotivosRevisionIa.CertificadoEnNegativo} " +
+            "Hay varios identificadores fiscales y se debe comprobar a qué Empresa corresponde el documento. El archivo es una reimpresión.");
+    }
+
+    [Fact]
+    public void Sin_firma_un_cif_distinto_bloquea_el_lote_incluso_si_se_recorta_el_motivo()
+    {
+        var datos = new ParserCorrienteTgss().Extraer(PlantillaTgssPositiva);
+        var motivo = ValidacionDocumentoOficialService.AnteponerAlertasSinFirma(
+            new string('x', RevisionIaDocumento.LongitudMaximaMotivo), datos, "B99999999");
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, datos.FechaEmision, null, false, motivo);
+
+        revision.TieneAlertaDeterminista.Should().BeTrue();
+        revision.Motivo.Should().StartWith(MotivosRevisionIa.CifNoCoincideConElPropietario("B12345678", "B99999999"));
+        ValidacionDocumentoOficialService.AnteponerAlertasSinFirma("Sin firma", datos, "b-12345678").Should().Be("Sin firma");
+    }
+
+    [Theory]
+    [InlineData("Q2827003A")]
+    [InlineData("B87654321")]
+    public void Un_segundo_nif_sin_etiqueta_no_identifica_por_si_solo_al_organismo_o_la_gestoria(string otroNif)
+    {
+        var texto = $"EMPRESA EJEMPLO SL 90B12345678 06/2026 Ordinaria {otroNif}";
+        foreach (var parser in new ParserDocumentoOficialBase[] { new ParserRnt(), new ParserRlc() })
+        {
+            var datos = parser.Extraer(texto);
+            datos.Cif.Should().BeNull();
+            datos.CamposObligatoriosFaltantes.Should().Contain(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista);
+        }
+    }
+
+    [Fact]
+    public void La_repeticion_del_mismo_identificador_no_es_ambigua()
+    {
+        var datos = new ParserCorrienteTgss().Extraer(PlantillaTgssPositiva + " CIF: b12345678");
+        datos.Cif.Should().Be("B12345678");
+        datos.CamposObligatoriosFaltantes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("POSITIVOS")]
+    [InlineData("POSITIVO123")]
+    [InlineData("NEGATIVOpendiente")]
+    public void El_resultado_del_certificado_exige_la_palabra_completa(string valor)
+    {
+        var datos = new ParserCorrienteTgss().Extraer(PlantillaTgssPositiva.Replace("POSITIVO", valor));
+        datos.ResultadoPositivo.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("declaración de resultado"));
     }
 
     [Fact]
@@ -67,6 +194,47 @@ public class ParsersDocumentoOficialTests
         var extraido = new ParserCorrienteTgss().Extraer(texto);
 
         extraido.FechaEmision.Should().Be(new DateOnly(2026, 8, 4));
+    }
+
+    [Theory]
+    [InlineData("ABCDPOSITIVO1234")]
+    [InlineData("ABCD-NEGATIVO-1234")]
+    [InlineData("POSITIVO-1234")]
+    [InlineData("ABCD-NEGATIVO")]
+    public void Aeat_no_confunde_un_resultado_incrustado_en_un_codigo_con_una_declaracion(string codigo)
+    {
+        var datos = new ParserCorrienteAeat().Extraer(
+            $"NIF: A87654321 fecha: 15/07/2026 Código Seguro de Verificación: {codigo}");
+        datos.CodigoVerificacion.Should().Be(codigo);
+        datos.ResultadoPositivo.Should().BeNull();
+        datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("declaración de resultado"));
+    }
+
+    [Theory]
+    [InlineData("POSITIVO CSV: ABCD-NEGATIVO-1234", true)]
+    [InlineData("CSV: ABCD-POSITIVO-1234 NEGATIVO", false)]
+    [InlineData("POSITIVO -NEGATIVO-", false)]
+    public void Aeat_solo_ignora_el_resultado_dentro_del_csv(string texto, bool positivo) =>
+        new ParserCorrienteAeat().Extraer(texto).ResultadoPositivo.Should().Be(positivo);
+
+    [Theory]
+    [InlineData("NIF: A87654321", "A87654321")]
+    [InlineData("", null)]
+    [InlineData("NIF: A87654321 CIF: B99999999", null)]
+    public void Aeat_solo_cuenta_identificadores_fiscales_fuera_del_csv(string texto, string? cif)
+    {
+        var datos = new ParserCorrienteAeat().Extraer($"CSV: ABCD-B12345674-1234 {texto}");
+        datos.CodigoVerificacion.Should().Be("ABCD-B12345674-1234");
+        datos.Cif.Should().Be(cif);
+        datos.CamposObligatoriosFaltantes.Any(c => c.Contains("varios identificadores fiscales"))
+            .Should().Be(texto.Contains("B99999999"));
+    }
+
+    [Fact]
+    public void Aeat_la_declaracion_negativa_tiene_prioridad_sobre_la_frase_positiva()
+    {
+        var datos = new ParserCorrienteAeat().Extraer("La entidad no se encuentra al corriente de sus obligaciones tributarias.");
+        datos.ResultadoPositivo.Should().BeFalse();
     }
 
     [Fact]
@@ -184,6 +352,18 @@ public class ParsersDocumentoOficialTests
         var extraido = new ParserRnt().Extraer(texto);
 
         extraido.MultiplesLiquidacionesDetectadas.Should().BeFalse();
+        extraido.Periodo.Should().BeNull();
+        extraido.FechaEmision.Should().BeNull();
+        extraido.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("periodo de liquidación ambiguo"));
+    }
+
+    [Fact]
+    public void Rnt_con_cabeceras_repetidas_del_mismo_mes_conserva_el_periodo()
+    {
+        var extraido = new ParserRnt().Extraer("CIF: B12345678 Periodo de liquidación 06/2026 Página 2 Periodo de liquidación 6/2026");
+        extraido.Periodo.Should().Be("2026-06");
+        extraido.FechaEmision.Should().Be(new DateOnly(2026, 6, 1));
+        extraido.CamposObligatoriosFaltantes.Should().BeEmpty();
     }
 
     [Fact]

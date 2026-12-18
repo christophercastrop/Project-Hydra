@@ -31,15 +31,15 @@ public class ParserCorrienteAeat : ParserDocumentoOficialBase
     protected override CampoAncla AnclaCif => new(RegexCifComun, Obligatorio: true);
 
     protected override CampoAncla AnclaFechaEmision => new(
-        new Regex(@"(?:a\s+(?<valor>\d{1,2}\s+de\s+\p{L}+\s+de\s+\d{4}))|(?:fecha\s*[:\.]?\s*(?<valor>\d{1,2}[/\-]\d{1,2}[/\-]\d{4}))",
+        new Regex(@"(?:a\s+(?<valor>\d{1,2}\s+de\s+\p{L}+\s+de\s+\d{4})|fecha\s*[:\.]?\s*(?<valor>\d{1,2}[/\-]\d{1,2}[/\-]\d{4}))(?!\d)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled),
         Obligatorio: true);
 
     protected override Regex PatronResultadoPositivo => new(
-        @"se\s+encuentra\s+al\s+corriente\s+de\s+sus\s+obligaciones\s+tributarias|POSITIVO",
+        @"\b(?:se\s+encuentra\s+al\s+corriente\s+de\s+sus\s+obligaciones\s+tributarias|POSITIVO)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     protected override Regex PatronResultadoNegativo => new(
-        @"no\s+se\s+encuentra\s+al\s+corriente|incumplimiento\s+de\s+obligaciones\s+tributarias|NEGATIVO",
+        @"\b(?:no\s+se\s+encuentra\s+al\s+corriente|incumplimiento\s+de\s+obligaciones\s+tributarias|NEGATIVO)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 }

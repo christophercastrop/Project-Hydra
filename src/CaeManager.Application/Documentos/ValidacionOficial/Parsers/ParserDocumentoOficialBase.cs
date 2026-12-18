@@ -114,8 +114,12 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
     {
         var faltantes = new List<string>();
 
-        var codigo = ExtraerCampo(textoNormalizado, AnclaCodigoVerificacion, "código de verificación", faltantes);
-        var cif = ExtraerCampo(textoNormalizado, AnclaCif, "CIF", faltantes);
+        var anclaCodigo = AnclaCodigoVerificacion;
+        var codigo = ExtraerCampo(textoNormalizado, anclaCodigo, "código de verificación", faltantes);
+        // Los guiones delimitan palabras dentro del código etiquetado. Sus segmentos
+        // pueden parecer tanto identificadores fiscales como declaraciones de resultado.
+        var textoSinCodigo = anclaCodigo?.Patron.Replace(textoNormalizado, "#") ?? textoNormalizado;
+        var cif = ExtraerCifUnico(textoSinCodigo, AnclaCif, faltantes);
         var razonSocial = ExtraerCampo(textoNormalizado, AnclaRazonSocial, "razón social", faltantes);
         var fechaTexto = ExtraerCampo(textoNormalizado, AnclaFechaEmision, "fecha de emisión", faltantes);
         var periodoTexto = ExtraerCampo(textoNormalizado, AnclaPeriodo, "periodo de liquidación", faltantes);
@@ -131,6 +135,14 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         // auto-validación igual que si no se hubiera encontrado nada.
         if (periodoTexto is not null && periodoNormalizado is null && AnclaPeriodo!.Obligatorio)
             faltantes.Add("periodo de liquidación (formato no reconocido)");
+        // En el RNT dos periodos distintos impiden deducir la fecha. No prueban por sí solos
+        // que se hayan combinado liquidaciones como en el RLC con justificante bancario.
+        if (Perfil == PerfilDocumentoOficial.Rnt && HayPeriodosDistintos(textoNormalizado))
+        {
+            periodoNormalizado = null;
+            faltantes.Add("periodo de liquidación ambiguo en el RNT");
+        }
+
         if (fecha is null && FechaEmisionEsPrimerDiaDelPeriodo && periodoNormalizado is not null)
         {
             var partes = periodoNormalizado.Split('-');
@@ -140,11 +152,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         // Distintos valores de periodo en el documento (no solo repeticiones
         // del mismo, típicas de cabeceras por página) delatan varias
         // liquidaciones bundladas en un único archivo.
-        var multiplesLiquidaciones = AdvertirSiMultiplesPeriodos
-            && RegexPeriodoPorForma.Matches(textoNormalizado)
-                .Select(m => NormalizarPeriodo(m.Groups["valor"].Value))
-                .Distinct()
-                .Count() > 1;
+        var multiplesLiquidaciones = AdvertirSiMultiplesPeriodos && HayPeriodosDistintos(textoNormalizado);
         if (multiplesLiquidaciones)
             faltantes.Add("el archivo contiene varias liquidaciones (periodos distintos) — sube un documento por periodo");
 
@@ -153,9 +161,9 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         {
             // El negativo se comprueba primero: la redacción negativa contiene
             // a veces la positiva como subcadena ("NO se encuentra al corriente...").
-            positivo = PatronResultadoNegativo?.IsMatch(textoNormalizado) == true
+            positivo = PatronResultadoNegativo?.IsMatch(textoSinCodigo) == true
                 ? false
-                : PatronResultadoPositivo.IsMatch(textoNormalizado)
+                : PatronResultadoPositivo.IsMatch(textoSinCodigo)
                     ? true
                     : null;
             if (positivo is null)
@@ -163,8 +171,27 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         }
 
         return new DatosDocumentoOficialExtraidos(
-            NormalizarCodigo(codigo), NormalizarCif(cif), razonSocial, fecha, periodoNormalizado,
+            NormalizarCodigo(codigo), cif, razonSocial, fecha, periodoNormalizado,
             positivo, faltantes, multiplesLiquidaciones);
+    }
+
+    private static bool HayPeriodosDistintos(string texto) =>
+        RegexPeriodoPorForma.Matches(texto)
+            .Select(m => NormalizarPeriodo(m.Groups["valor"].Value))
+            .Distinct().Skip(1).Any();
+
+    private static string? ExtraerCifUnico(string texto, CampoAncla? ancla, List<string> faltantes)
+    {
+        if (ancla is null) return null;
+        var identificadores = ancla.Patron.Matches(texto)
+            .Select(m => NormalizarCif(m.Groups["valor"].Value))
+            .Where(c => c is not null).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        if (identificadores.Length == 1) return identificadores[0];
+        if (identificadores.Length > 1)
+            faltantes.Add(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista);
+        else if (ancla.Obligatorio)
+            faltantes.Add("CIF");
+        return null;
     }
 
     private static string? ExtraerCampo(string texto, CampoAncla? ancla, string nombre, List<string> faltantes)
@@ -201,7 +228,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha))
             return fecha;
 
-        var literal = Regex.Match(texto, @"(?<dia>\d{1,2})\s+de\s+(?<mes>\p{L}+)\s+de\s+(?<anio>\d{4})",
+        var literal = Regex.Match(texto, @"(?<!\d)(?<dia>\d{1,2})\s+de\s+(?<mes>\p{L}+)\s+de\s+(?<anio>\d{4})(?!\d)",
             RegexOptions.IgnoreCase);
         if (!literal.Success) return null;
 
@@ -214,7 +241,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         // documento no dice, y ese valor puede acabar cotejándose contra la
         // fecha que el usuario introdujo como si fuera un hecho fiable.
         return int.TryParse(literal.Groups["dia"].Value, out var dia) && int.TryParse(literal.Groups["anio"].Value, out var anio)
-            && dia is >= 1 and <= 31 && dia <= DateTime.DaysInMonth(anio, mes)
+            && anio is >= 1 and <= 9999 && dia is >= 1 and <= 31 && dia <= DateTime.DaysInMonth(anio, mes)
             ? new DateOnly(anio, mes, dia)
             : null;
     }
@@ -224,13 +251,13 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
     {
         if (string.IsNullOrWhiteSpace(texto)) return null;
 
-        var mesAnio = Regex.Match(texto, @"^(?<mes>\d{1,2})\s*/\s*(?<anio>\d{4})$");
-        if (mesAnio.Success)
-            return $"{mesAnio.Groups["anio"].Value}-{int.Parse(mesAnio.Groups["mes"].Value):00}";
+        var periodo = Regex.Match(texto,
+            @"^(?:(?<mes>[0-9]{1,2})\s*/\s*(?<anio>[0-9]{4})|(?<anio>[0-9]{4})-(?<mes>[0-9]{1,2}))$");
+        if (!periodo.Success || periodo.Groups["anio"].Value == "0000"
+            || !int.TryParse(periodo.Groups["mes"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var mes)
+            || mes is < 1 or > 12)
+            return null;
 
-        var anioMes = Regex.Match(texto, @"^(?<anio>\d{4})-(?<mes>\d{1,2})$");
-        return anioMes.Success
-            ? $"{anioMes.Groups["anio"].Value}-{int.Parse(anioMes.Groups["mes"].Value):00}"
-            : null;
+        return FormattableString.Invariant($"{periodo.Groups["anio"].Value}-{mes:00}");
     }
 }

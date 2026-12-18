@@ -98,7 +98,7 @@ public class ValidacionDocumentoOficialService(
                 codigoVerificacion: null, cifDetectado: null, razonSocialDetectada: null,
                 fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida,
-                "El archivo no se pudo leer como PDF.");
+                "El archivo no se pudo leer como PDF.", contenido);
         }
         else
         {
@@ -111,9 +111,11 @@ public class ValidacionDocumentoOficialService(
         await ReemplazarResultadosAsync(documentoId, verificacion, firmas, cancellationToken);
 
         // La comprobación oficial también requiere una decisión humana.
-        var yaHayRevisionPendiente = await documentosContext.RevisionesIaDocumento
-            .AnyAsync(r => r.DocumentoId == documentoId && !r.Resuelta, cancellationToken);
-        if (!yaHayRevisionPendiente)
+        var pendientes = await documentosContext.RevisionesIaDocumento.AsTracking()
+            .Where(r => r.DocumentoId == documentoId && !r.Resuelta).ToListAsync(cancellationToken);
+        foreach (var pendiente in pendientes)
+            pendiente.ActualizarLecturaOficial(verificacion.Motivos, verificacion.FechaEmisionDetectada);
+        if (pendientes.Count == 0)
         {
             revisionRepositorio.Agregar(RevisionIaDocumento.Crear(
                 documentoId, confianzaGeneral: 0, tipoDetectado: null,
@@ -177,11 +179,12 @@ public class ValidacionDocumentoOficialService(
                     ? "El archivo es una reimpresión o escaneo (imprimir a PDF destruye la firma digital) — pide el original descargado de la Sede."
                     : "El documento no está firmado digitalmente.",
             };
+            motivo = AnteponerAlertasSinFirma(motivo, extraidoPrevio, cifPropietario);
             return new VerificacionDocumentoOficial(
                 documentoId, perfil, nivel,
                 extraidoPrevio?.CodigoVerificacion, extraidoPrevio?.Cif, extraidoPrevio?.RazonSocial,
                 extraidoPrevio?.FechaEmision, extraidoPrevio?.Periodo,
-                ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida, motivo);
+                ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida, motivo, contenido);
         }
 
         var resultadoTexto = textoPrevio;
@@ -191,7 +194,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel, codigoVerificacion: null, cifDetectado: null,
                 razonSocialDetectada: null, fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.ParserSinDatos, DecisionValidacionOficial.RevisionRequerida,
-                "No se pudo extraer el texto digital del documento.");
+                "No se pudo extraer el texto digital del documento.", contenido);
         }
 
         if (parserDelPerfil is null)
@@ -201,7 +204,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel, codigoVerificacion: null, cifDetectado: null,
                 razonSocialDetectada: null, fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.ParserSinDatos, DecisionValidacionOficial.RevisionRequerida,
-                "El perfil de documento oficial no tiene parser disponible.");
+                "El perfil de documento oficial no tiene parser disponible.", contenido);
         }
 
         if (extraidoPrevio is null)
@@ -212,7 +215,7 @@ public class ValidacionDocumentoOficialService(
                 documentoId, perfil, nivel, codigoVerificacion: null, cifDetectado: null,
                 razonSocialDetectada: null, fechaEmisionDetectada: null, periodoDetectado: null,
                 ResultadoCotejoDocumentoOficial.ParserSinDatos, DecisionValidacionOficial.RevisionRequerida,
-                "El documento firmado no tiene capa de texto que cotejar.");
+                "El documento firmado no tiene capa de texto que cotejar.", contenido);
         }
 
         var extraido = extraidoPrevio;
@@ -221,6 +224,19 @@ public class ValidacionDocumentoOficialService(
         var motivos = new List<string>();
         var cotejo = ResultadoCotejoDocumentoOficial.Coincide;
 
+        if (extraido.ResultadoPositivo == false)
+        {
+            cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
+            motivos.Add(MotivosRevisionIa.CertificadoEnNegativo);
+        }
+
+        // La ausencia de otro campo no debe ocultar un CIF legible de otra Empresa.
+        if (AlertaCif(extraido.Cif, cifPropietario) is { } alerta)
+        {
+            cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
+            motivos.Add(alerta);
+        }
+
         if (extraido.CamposObligatoriosFaltantes.Count > 0)
         {
             cotejo = ResultadoCotejoDocumentoOficial.ParserSinDatos;
@@ -228,12 +244,6 @@ public class ValidacionDocumentoOficialService(
         }
         else
         {
-            if (extraido.ResultadoPositivo == false)
-            {
-                cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
-                motivos.Add(MotivosRevisionIa.CertificadoEnNegativo);
-            }
-
             if (string.IsNullOrWhiteSpace(cifPropietario))
             {
                 // El cotejo de identidad es el corazón de la auto-validación
@@ -250,11 +260,6 @@ public class ValidacionDocumentoOficialService(
                 // exista el cotejo por CCC (pendiente: añadir CCC a Empresa).
                 cotejo = ResultadoCotejoDocumentoOficial.NoAplicable;
                 motivos.Add("El documento no trae un CIF legible con el que cotejar la identidad del propietario.");
-            }
-            else if (!string.Equals(extraido.Cif, ParserDocumentoOficialBase.NormalizarCif(cifPropietario), StringComparison.OrdinalIgnoreCase))
-            {
-                cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
-                motivos.Add(MotivosRevisionIa.CifNoCoincideConElPropietario(extraido.Cif, cifPropietario));
             }
 
             if (extraido.FechaEmision is { } fechaDetectada && fechaDetectada != documento.FechaEmision)
@@ -273,10 +278,27 @@ public class ValidacionDocumentoOficialService(
         return new VerificacionDocumentoOficial(
             documentoId, perfil, nivel, extraido.CodigoVerificacion, extraido.Cif,
             extraido.RazonSocial, extraido.FechaEmision, extraido.Periodo,
-            cotejo, decision, string.Join(" ", motivos));
+            cotejo, decision, string.Join(" ", motivos), contenido);
     }
 
-    /// <summary>Los perfiles oficiales viven en tipos de Ámbito Empresa o Cliente — el CIF sale del propietario correspondiente.</summary>
+    private static string? AlertaCif(string? cif, string? cifPropietario) =>
+        cif is not null && !string.IsNullOrWhiteSpace(cifPropietario)
+            && !string.Equals(cif, ParserDocumentoOficialBase.NormalizarCif(cifPropietario), StringComparison.OrdinalIgnoreCase)
+            ? MotivosRevisionIa.CifNoCoincideConElPropietario(cif, cifPropietario)
+            : null;
+
+    internal static string AnteponerAlertasSinFirma(string motivo, DatosDocumentoOficialExtraidos? extraido, string? cifPropietario)
+    {
+        if (AlertaCif(extraido?.Cif, cifPropietario) is { } alerta)
+            motivo = $"{alerta} {motivo}";
+        if (extraido?.CamposObligatoriosFaltantes.Contains(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista) == true)
+            motivo = $"{MotivosRevisionIa.IdentidadFiscalAmbigua} {motivo}";
+        if (extraido?.ResultadoPositivo == false)
+            motivo = $"{MotivosRevisionIa.CertificadoEnNegativo} {motivo}";
+        return motivo;
+    }
+
+    /// <summary>Los perfiles oficiales viven en tipos de Ámbito Empresa o Cliente empresarial. El CIF sale de la Empresa correspondiente.</summary>
     private async Task<string?> ObtenerCifPropietarioAsync(Documento documento, CancellationToken cancellationToken) =>
         documento.EmpresaId is { } empresaId
             ? await empresasContext.Empresas.Where(e => e.Id == empresaId).Select(e => e.Cif).FirstOrDefaultAsync(cancellationToken)
