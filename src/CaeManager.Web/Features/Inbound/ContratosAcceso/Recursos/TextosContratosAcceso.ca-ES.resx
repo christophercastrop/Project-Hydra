@@ -1366,7 +1366,7 @@
     <value>No s’ha pogut llegir l’informe de compliment.</value>
   </data>
   <data name="InformeReintentar" xml:space="preserve">
-    <value>Tornar a carregar l’informe</value>
+    <value>Tornar-ho a provar</value>
   </data>
   <data name="InformeNoDisponible" xml:space="preserve">
     <value>Informe de compliment no disponible</value>
