@@ -465,8 +465,11 @@
   <data name="QlResultadoIncierto" xml:space="preserve">
     <value>No hem pogut confirmar el resultat. Consulta l’estat de l’autorització abans de tornar-ho a provar.</value>
   </data>
+  <data name="QlContrato" xml:space="preserve">
+    <value>{0} contracte d’accés actiu</value>
+  </data>
   <data name="QlContratos" xml:space="preserve">
-    <value>{0} contractes actius</value>
+    <value>{0} contractes d’accés actius</value>
   </data>
   <data name="QlFiltroDesde" xml:space="preserve">
     <value>Des de</value>
@@ -952,10 +955,10 @@
     <value>pots canviar la decisió</value>
   </data>
   <data name="McConfirmarCliente" xml:space="preserve">
-    <value>Confirmar Client</value>
+    <value>Confirmar</value>
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
-    <value>Acceptar contracte</value>
+    <value>Confirmar</value>
   </data>
   <data name="McConfirmaAntes" xml:space="preserve">
     <value>Confirma abans el Client</value>
@@ -1012,10 +1015,10 @@
     <value>No hem perdut res. Torna-ho a provar d&apos;aquí a uns segons.</value>
   </data>
   <data name="McRecargar" xml:space="preserve">
-    <value>Tornar a carregar contractes</value>
+    <value>Tornar-ho a provar</value>
   </data>
   <data name="McRecargarContrato" xml:space="preserve">
-    <value>Tornar a carregar el contracte</value>
+    <value>Tornar a carregar</value>
   </data>
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tens permís per veure els contractes d&apos;accés</value>
@@ -1030,7 +1033,7 @@
     <value>Només un Administrador amb compte en aquesta Empresa contractista pot confirmar Clients i acceptar contractes d&apos;accés. Qui la gestiona des d&apos;una altra organització veu la llista sense poder decidir.</value>
   </data>
   <data name="McAceptarTitulo" xml:space="preserve">
-    <value>Vols acceptar el contracte de {0}?</value>
+    <value>Vols confirmar el contracte d’accés de {0}?</value>
   </data>
   <data name="McAceptarMensaje" xml:space="preserve">
     <value>El contracte passa a Actiu. Després hi podràs assignar Treballadors.</value>
@@ -1348,7 +1351,7 @@
     <value>Desar el perfil del treballador</value>
   </data>
   <data name="PerfilRecargar" xml:space="preserve">
-    <value>Tornar a carregar el perfil del treballador</value>
+    <value>Tornar-ho a provar</value>
   </data>
   <data name="PerfilSinDeclarar" xml:space="preserve">
     <value>Encara no s’ha declarat el perfil del treballador.</value>

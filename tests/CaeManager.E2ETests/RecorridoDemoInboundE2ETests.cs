@@ -307,7 +307,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await fila.GetByRole(AriaRole.Button, new() { Name = $"Confirmar asignación de {TrabajadoraTeruel}" }).ClickAsync();
         await Expect(fila.Locator(".asig-confirmada")).ToHaveTextAsync("Confirmada", new() { Timeout = EsperaMs });
 
-        await BotonExacto(moncayo, "Volver a cargar el contrato").ClickAsync();
+        await BotonExacto(moncayo, "Volver a cargar").ClickAsync();
         await Expect(filaTec.GetByRole(AriaRole.Cell, new() { Name = "Asignado", Exact = true }))
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }

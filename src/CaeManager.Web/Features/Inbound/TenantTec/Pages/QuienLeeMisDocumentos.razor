@@ -113,7 +113,7 @@
                                 }
                             </td>
                             <td>
-                                @Textos["QlContratos", c.ContratosActivos]
+                                @Textos[c.ContratosActivos == 1 ? "QlContrato" : "QlContratos", c.ContratosActivos]
                                 <div class="req-sub">@string.Join(" · ", c.Centros)</div>
                             </td>
                             <td>
