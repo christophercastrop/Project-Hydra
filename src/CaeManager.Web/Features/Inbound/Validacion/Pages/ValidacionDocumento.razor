@@ -184,12 +184,15 @@
                     {
                         <p class="@(_criterioExpandido ? "" : "vd-recortado")">@doc.Criterio.Texto</p>
                     }
-                    <div class="vd-chips-leidos">
-                        @foreach (var campo in doc.Criterio.CamposLeidos)
-                        {
-                            <Badge Tono="TonoBadge.Info">@campo</Badge>
-                        }
-                    </div>
+                    @if (doc.Criterio.CamposLeidos.Count > 0)
+                    {
+                        <div class="vd-chips-leidos">
+                            @foreach (var campo in doc.Criterio.CamposLeidos)
+                            {
+                                <Badge Tono="TonoBadge.Info">@campo</Badge>
+                            }
+                        </div>
+                    }
                     @if (!sinCriterio)
                     {
                         <button type="button" class="vd-enlace" @onclick="() => _criterioExpandido = !_criterioExpandido">@TextoBotonCriterio</button>

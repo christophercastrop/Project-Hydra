@@ -333,6 +333,7 @@ public class ValidacionInboundTests : BunitContext
 
         cut.Find("[data-criterio-ausente]").TextContent.Should().Contain("El criterio de aceptación de este requerimiento aún no está disponible");
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Ver todo");
+        cut.FindAll(".vd-chips-leidos").Should().BeEmpty("sin campos leídos no queda un contenedor vacío con su margen");
     }
 
     [Fact]
