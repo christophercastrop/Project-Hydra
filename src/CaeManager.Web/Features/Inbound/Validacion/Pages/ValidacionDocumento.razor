@@ -174,14 +174,26 @@
                 <h2 class="vd-h2">@TextosValidacion["DatosAVerificar"]</h2>
                 <div class="vd-criterio">
                     <strong>@TextosValidacion["CriterioAceptacion"]</strong>
-                    <p class="@(_criterioExpandido ? "" : "vd-recortado")">@doc.Criterio.Texto</p>
+                    @{ var sinCriterio = string.IsNullOrWhiteSpace(doc.Criterio.Texto); }
+                    @if (sinCriterio)
+                    {
+                        @* La cola aún no trae el criterio del requerimiento: se dice en vez de enseñar un párrafo vacío con «Ver todo». *@
+                        <p class="vd-criterio-ausente" data-criterio-ausente>@TextosValidacion["CriterioNoDisponible"]</p>
+                    }
+                    else
+                    {
+                        <p class="@(_criterioExpandido ? "" : "vd-recortado")">@doc.Criterio.Texto</p>
+                    }
                     <div class="vd-chips-leidos">
                         @foreach (var campo in doc.Criterio.CamposLeidos)
                         {
                             <Badge Tono="TonoBadge.Info">@campo</Badge>
                         }
                     </div>
-                    <button type="button" class="vd-enlace" @onclick="() => _criterioExpandido = !_criterioExpandido">@TextoBotonCriterio</button>
+                    @if (!sinCriterio)
+                    {
+                        <button type="button" class="vd-enlace" @onclick="() => _criterioExpandido = !_criterioExpandido">@TextoBotonCriterio</button>
+                    }
                 </div>
 
                 @foreach (var dato in doc.DatosAVerificar)
