@@ -226,7 +226,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             MotivoRechazo = fila.RechazoSustituta?.MotivoRechazo,
             MotivoBloqueoSubida = fila.BloqueadoPorVariosOriginales
                 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes
-                : !fila.AdmiteSubida && fila.RechazoSustituta is not null
+                : fila.BloqueadoPorSustitutaRechazada
                     ? MotivoBloqueoSubidaTec.SustitutaRechazadaConOtroOriginal : null
         };
     }

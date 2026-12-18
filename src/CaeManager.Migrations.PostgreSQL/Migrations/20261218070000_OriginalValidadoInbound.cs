@@ -38,36 +38,49 @@ public sealed class OriginalValidadoInbound : Migration
                 "Estado" = 'Aceptada' OR coalesce("RechazadaEnUtc" > "ValidadaEnUtc", false);
             """);
 
+        // Decisión del 2026-12-18: solo la sustitución explícita (SustituirPor, al renovar) enlaza
+        // el documento nuevo con el original. Un alta independiente nunca releva a otra evidencia.
+        // El disparador corre al marcar el original como sustituido: esa fila queda bloqueada y,
+        // en READ COMMITTED, la consulta ve una aceptación confirmada mientras se esperaba.
         migrationBuilder.Sql($$"""
             CREATE FUNCTION public.app_inbound_enlazar_version()
             RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
             SET search_path TO 'pg_catalog', 'pg_temp'
             AS $$
+            DECLARE
+                ambiguos bigint;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
                     RAISE EXCEPTION 'No se puede comprobar la cadena documental.' USING ERRCODE = '42501';
                 END IF;
-                {{Candidatos(historico: false)}}
-                {{InsertarEnlaces}};
+                {{Enlazar("NEW.\"TenantId\"", "NEW.\"Id\"", "NEW.\"SustituidoPorDocumentoId\"", "'infinity'::timestamptz")}}
                 RETURN NEW;
             END;
             $$;
             REVOKE ALL ON FUNCTION public.app_inbound_enlazar_version()
                 FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
-            CREATE TRIGGER enlazar_version AFTER INSERT ON public."Documentos"
-                FOR EACH ROW EXECUTE FUNCTION public.app_inbound_enlazar_version();
+            CREATE TRIGGER enlazar_version AFTER UPDATE OF "SustituidoPorDocumentoId" ON public."Documentos"
+                FOR EACH ROW WHEN (OLD."SustituidoPorDocumentoId" IS NULL AND NEW."SustituidoPorDocumentoId" IS NOT NULL)
+                EXECUTE FUNCTION public.app_inbound_enlazar_version();
 
             DO $historial$
             DECLARE
+                r record;
                 ambiguos bigint;
+                total_ambiguos bigint := 0;
                 sin_origen bigint;
             BEGIN
-                {{Candidatos(historico: true)}}, guardados AS (
-                    {{InsertarEnlaces}}
-                    RETURNING anterior
-                )
-                SELECT count(*) INTO ambiguos FROM elecciones WHERE anterior IS NULL;
+                -- En orden de sustitución, para que cada eslabón herede el enlace del anterior.
+                FOR r IN SELECT a."TenantId" AS origen, a."Id" AS anterior, a."SustituidoPorDocumentoId" AS nuevo,
+                                a."SustituidoEnUtc" AS corte
+                           FROM public."Documentos" a
+                          WHERE a."SustituidoPorDocumentoId" IS NOT NULL
+                          ORDER BY a."SustituidoEnUtc", a."Id" LOOP
+                    {{Enlazar("r.origen", "r.anterior", "r.nuevo", "r.corte")}}
+                    total_ambiguos := total_ambiguos + ambiguos;
+                END LOOP;
+                ambiguos := total_ambiguos;
                 SELECT count(*) INTO sin_origen FROM public."EvidenciasInbound" e
                  WHERE NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
                    AND NOT EXISTS (SELECT 1 FROM public."Documentos" d
@@ -174,50 +187,51 @@ public sealed class OriginalValidadoInbound : Migration
             """);
     }
 
-    // El tipo propio y el sujeto acotan las versiones. Cada contrato y tipo adjudicado conserva
-    // su última aceptación. Ni el vencimiento ni una baja del original cambian ese hecho.
-    private static string Candidatos(bool historico) => $$"""
-        WITH candidatos AS (
-            SELECT d."TenantId" AS origen, d."Id" AS documento, e."TenantId" AS tenant,
-                   e."ContratoAccesoId" AS contrato, e."TipoDocumentoId" AS tipo, e."Id" AS anterior,
-                   {{(historico ? "e.\"ValidadaEnUtc\" = d.\"CreadoEnUtc\"" : "false")}} AS simultanea,
-                   {{(historico ? "rank" : "row_number")}}() OVER (PARTITION BY d."TenantId", d."Id", e."TenantId", e."ContratoAccesoId", e."TipoDocumentoId"
-                                ORDER BY e."ValidadaEnUtc" DESC, a."CreadoEnUtc" DESC, e."EsRevalidacionPorCorte" DESC
-                                         {{(historico ? "" : ", e.\"Id\" DESC")}}) AS puesto
-              FROM public."Documentos" d
-              JOIN public."TiposDocumento" t ON t."TenantId" = d."TenantId" AND t."Id" = d."TipoDocumentoId"
-              JOIN public."Documentos" a ON a."TenantId" = d."TenantId" AND a."TipoDocumentoId" = d."TipoDocumentoId"
-               AND a."TrabajadorId" IS NOT DISTINCT FROM d."TrabajadorId"
-               AND a."EmpresaId" IS NOT DISTINCT FROM d."EmpresaId" AND a."Id" <> d."Id"
-              JOIN public."EvidenciasInbound" e ON e."TenantOrigenId" = a."TenantId" AND e."DocumentoOrigenId" = a."Id"
-               AND e."TrabajadorOrigenId" IS NOT DISTINCT FROM d."TrabajadorId"
-              JOIN public."TiposDocumento" x ON x."TenantId" = e."TenantId" AND x."Id" = e."TipoDocumentoId"
-             WHERE {{(historico ? Historico : Actual)}}
-               AND (d."TrabajadorId" IS NOT NULL OR d."EmpresaId" IS NOT NULL)
-               AND d."AnonimizadoEnUtc" IS NULL AND a."AnonimizadoEnUtc" IS NULL
-               AND NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
+    // Enlaza el sustituto con la aceptación del original sustituido en ese instante, por Tenant
+    // TCE, contrato y tipo adjudicado. Si el original no tenía aceptación para esa clave, el
+    // sustituto hereda el enlace del original (una sustituta pendiente o rechazada que se vuelve a
+    // sustituir conserva el original aceptado). Deja en «ambiguos» las claves que el historial no
+    // permite ordenar. Los tipos de salud y de solo conclusión nunca se enlazan.
+    private static string Enlazar(string origen, string anterior, string nuevo, string corte) => $$"""
+        WITH sustituto AS (
+            SELECT n."TenantId", n."Id" FROM public."Documentos" n
+              JOIN public."TiposDocumento" t ON t."TenantId" = n."TenantId" AND t."Id" = n."TipoDocumentoId"
+             WHERE n."TenantId" = {{origen}} AND n."Id" = {{nuevo}} AND n."AnonimizadoEnUtc" IS NULL
+               AND (n."TrabajadorId" IS NOT NULL OR n."EmpresaId" IS NOT NULL)
                AND NOT t."SoloConclusionAptitud" AND t."Sensibilidad" <> 'CategoriaEspecialSalud'
+        ), candidatos AS (
+            SELECT e."TenantId" AS tenant, e."ContratoAccesoId" AS contrato, e."TipoDocumentoId" AS tipo,
+                   e."Id" AS anterior, e."ValidadaEnUtc" = {{corte}} AS simultanea,
+                   rank() OVER (PARTITION BY e."TenantId", e."ContratoAccesoId", e."TipoDocumentoId"
+                                ORDER BY e."ValidadaEnUtc" DESC, e."EsRevalidacionPorCorte" DESC) AS puesto
+              FROM public."EvidenciasInbound" e
+              JOIN public."TiposDocumento" x ON x."TenantId" = e."TenantId" AND x."Id" = e."TipoDocumentoId"
+             WHERE EXISTS (SELECT 1 FROM sustituto)
+               AND e."TenantOrigenId" = {{origen}} AND e."DocumentoOrigenId" = {{anterior}}
+               AND NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
                AND NOT x."SoloConclusionAptitud" AND x."Sensibilidad" <> 'CategoriaEspecialSalud'
+               AND e."ValidadaEnUtc" <= {{corte}}
+               AND (e."Estado" = 'Aceptada' OR e."RechazadaEnUtc" > {{corte}})
         ), elecciones AS (
-            SELECT origen, documento, tenant, contrato, tipo,
+            SELECT tenant, contrato, tipo,
                    CASE WHEN count(*) = 1 AND NOT bool_or(simultanea) THEN (array_agg(anterior))[1] END AS anterior
               FROM candidatos WHERE puesto = 1
-             GROUP BY origen, documento, tenant, contrato, tipo
+             GROUP BY tenant, contrato, tipo
+        ), directos AS (
+            INSERT INTO public."EnlacesVersionInbound" (origen, documento, tenant, contrato, tipo, anterior)
+            SELECT {{origen}}, {{nuevo}}, tenant, contrato, tipo, anterior FROM elecciones WHERE anterior IS NOT NULL
+            ON CONFLICT DO NOTHING
+        ), heredados AS (
+            INSERT INTO public."EnlacesVersionInbound" (origen, documento, tenant, contrato, tipo, anterior)
+            SELECT v.origen, {{nuevo}}, v.tenant, v.contrato, v.tipo, v.anterior
+              FROM public."EnlacesVersionInbound" v
+             WHERE EXISTS (SELECT 1 FROM sustituto)
+               AND v.origen = {{origen}} AND v.documento = {{anterior}}
+               AND NOT EXISTS (SELECT 1 FROM elecciones el
+                                WHERE el.tenant = v.tenant AND el.contrato = v.contrato AND el.tipo = v.tipo)
+            ON CONFLICT DO NOTHING
         )
-        """;
-
-    private const string InsertarEnlaces = """
-        INSERT INTO public."EnlacesVersionInbound" (origen, documento, tenant, contrato, tipo, anterior)
-        SELECT origen, documento, tenant, contrato, tipo, anterior FROM elecciones WHERE anterior IS NOT NULL
-        """;
-
-    private const string Actual = """
-        d."TenantId" = NEW."TenantId" AND d."Id" = NEW."Id" AND e."Estado" = 'Aceptada'
-        """;
-
-    private const string Historico = """
-        a."CreadoEnUtc" < d."CreadoEnUtc" AND e."ValidadaEnUtc" <= d."CreadoEnUtc"
-        AND (e."Estado" = 'Aceptada' OR e."RechazadaEnUtc" > d."CreadoEnUtc")
+        SELECT count(*) INTO ambiguos FROM elecciones WHERE anterior IS NULL;
         """;
 
     // Proyectar el enlace persistido únicamente entre dos filas que ya devuelve la función.

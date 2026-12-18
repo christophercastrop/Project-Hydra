@@ -113,6 +113,7 @@ public sealed record RequerimientoTecDto(
     /// <summary>Los niveles y el catálogo admiten la subida directa. Con veredictos se exige además que el original sea inequívoco.</summary>
     public bool AdmiteSubida { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
+    internal bool BloqueadoPorSustitutaRechazada { get; init; }
 
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
@@ -711,6 +712,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         {
             AdmiteSubida = admiteSubida,
             BloqueadoPorVariosOriginales = tipoAdmitido && varios,
+            BloqueadoPorSustitutaRechazada = tipoAdmitido && !varios && !admiteSubida && documento?.RechazoSustituta is not null,
             RequiereRenovacion = documento?.RequiereRenovacion == true,
             SubsanacionPago = documento?.SubsanacionPago,
             OriginalParaRenovacion = admiteSubida ? documento?.Renovacion : null,

@@ -977,10 +977,17 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             anterior.MarcarComoEliminado(_usuarioContratista);
             await tec.SaveChangesAsync();
         }
-        // El alta tras una baja o un vencimiento no llama a SustituirPor.
-        var ultima = await Sustituir(anterior, 2, !borrada && caso != "pendiente vencida");
+        // Decisión del 2026-12-18: tras borrar la intermedia, el alta no sustituye a nada y no
+        // releva a la aceptación de A; las dos evidencias se valoran por separado.
+        var ultima = await Sustituir(anterior, 2, !borrada);
         (await Vencimiento()).Should().Be(a.FechaVencimiento);
         var aceptada = await AceptarComoAzul(ultima, _tipoFormacionX, false);
+        if (borrada)
+        {
+            (await tce.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada))
+                .EvidenciaAnteriorId.Should().BeNull();
+            return;
+        }
         tce.EvidenciasInbound.Local.Single(e => e.Id == aceptada).EvidenciaAnteriorId.Should().Be(primera);
         (await tce.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada))
             .EvidenciaAnteriorId.Should().Be(primera);
@@ -1028,9 +1035,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
         if (caso == "simultánea")
         {
-            // Si la precisión guardada no permite ordenar la aceptación y la subida, no inventar un enlace.
-            await propietario.EvidenciasInbound.Where(e => e.Id == primera)
-                .ExecuteUpdateAsync(u => u.SetProperty(e => e.ValidadaEnUtc, ultima.CreadoEnUtc));
+            // Si la precisión guardada no permite ordenar la aceptación y la sustitución, no inventar un enlace.
+            await propietario.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "EvidenciasInbound" SET "ValidadaEnUtc" =
+                    (SELECT "SustituidoEnUtc" FROM "Documentos" WHERE "TenantId" = {_contratista.Id} AND "Id" = {a.Id})
+                 WHERE "Id" = {primera}
+                """);
         }
         await Aplicar(migracion.UpOperations);
         var reconstruida = await propietario.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada);
@@ -1084,14 +1094,18 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_enlace_se_fija_al_subir_y_el_rechazo_posterior_no_permite_purgar_el_original()
+    public async Task El_enlace_se_fija_al_sustituir_y_el_rechazo_posterior_no_permite_purgar_el_original()
     {
         var primera = await RegistrarAsync(_formacion, _tipoFormacionX);
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
         var a = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+        var independiente = Documento.DeTrabajador(_ana, a.TipoDocumentoId, _hoy,
+            VigenciaDocumento.VenceEl(_hoy.AddMonths(3)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
         var c = Documento.DeTrabajador(_ana, a.TipoDocumentoId, _hoy,
             VigenciaDocumento.VenceEl(_hoy.AddMonths(2)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
-        tec.Documentos.Add(c);
+        tec.Documentos.AddRange(independiente, c);
+        await tec.SaveChangesAsync();
+        a.SustituirPor(c, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
         await tec.SaveChangesAsync();
 
         await using var tce = Contexto(_lector.Id, _usuarioLector);
@@ -1105,6 +1119,15 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         tce.EvidenciasInbound.Add(copia);
         await tce.SaveChangesAsync();
         copia.EvidenciaAnteriorId.Should().Be(primera);
+
+        // Un alta independiente del mismo tipo y titular no sustituye a nada: no releva (Q13).
+        var otra = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, independiente.Id, _autorizacion),
+            _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), independiente.FechaEmision, independiente.FechaVencimiento,
+            false, null, new($"{_lector.Id:N}/{independiente.Id:N}.pdf", new string('b', 64)),
+            _usuarioLector, DateTime.UtcNow, independiente.CreadoEnUtc);
+        tce.EvidenciasInbound.Add(otra);
+        await tce.SaveChangesAsync();
+        otra.EvidenciaAnteriorId.Should().BeNull();
 
         await using var propietario = Contexto(_contratista.Id);
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
