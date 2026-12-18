@@ -32,6 +32,9 @@ public class EliminarDocumentoCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("Documento.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
+        if (!DocumentoOperativo.Es(documento))
+            return Result.Fallo(DocumentoEnHistorial.NuevoError());
+
         documento.MarcarComoEliminado(usuarioId.Value);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

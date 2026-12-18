@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.Commands.EliminarDocumento;
 using CaeManager.Application.Documentos.Commands.EliminarDocumentos;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Proyectos;
@@ -9,6 +10,41 @@ namespace CaeManager.Application.Tests.Documentos;
 
 public class EliminarDocumentosCommandHandlerTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_seleccion_anterior_a_la_sustitucion_no_borra_el_historial(bool lote)
+    {
+        var persona = Guid.NewGuid();
+        var tipo = Guid.NewGuid();
+        var anterior = Documento.DeTrabajador(persona, tipo, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
+        var nuevo = Documento.DeTrabajador(persona, tipo, new DateOnly(2026, 2, 1), VigenciaDocumento.NoCaduca);
+        var repositorio = new DocumentoRepositorioFalso();
+        repositorio.Agregar(anterior);
+        repositorio.Agregar(nuevo);
+        var seleccion = anterior.Id;
+        anterior.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
+        var unidad = new UnitOfWorkFalso();
+        var proyectos = new ProyectosQueryContextFalso();
+        var alcance = new AlcanceDatosServiceFalso();
+        if (lote)
+        {
+            var resultado = await new EliminarDocumentosCommandHandler(repositorio, alcance, proyectos, unidad, usuario)
+                .Handle(new([seleccion]), default);
+            resultado.Valor.Eliminados.Should().Be(0);
+            resultado.Valor.Errores.Should().ContainSingle();
+        }
+        else
+        {
+            var resultado = await new EliminarDocumentoCommandHandler(repositorio, alcance, proyectos, unidad, usuario)
+                .Handle(new(seleccion), default);
+            resultado.Error.Codigo.Should().Be("Documento.EnHistorial");
+        }
+        anterior.EstaEliminado.Should().BeFalse();
+        anterior.SustituidoPorDocumentoId.Should().Be(nuevo.Id);
+    }
+
     [Fact]
     public async Task Elimina_todos_los_documentos_existentes()
     {

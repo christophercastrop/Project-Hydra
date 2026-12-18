@@ -3820,6 +3820,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<bool?>("ComprobarCondicionesInbound")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -10893,6 +10896,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("character varying(30)");
 
                     b.Property<Guid?>("EvidenciaAnteriorId")
+                        .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly>("FechaEmision")

@@ -305,9 +305,13 @@ public partial class ObtenerRequerimientosTecQueryTests
             ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [f], Panorama())!.Sujetos.Single().Requerimientos.Single();
         var rechazo = new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, "detalle reservado", Rechazada, Guid.NewGuid());
         Tarea(fila with { Veredicto = rechazo }).Tarea.Should().Be(TareaDocumentalTec.Corregir);
+        Tarea(fila with { Veredicto = rechazo }).MotivoRechazo.Should().BeNull();
         Tarea(fila with { Veredicto = rechazo with { EsIncompleto = true } }).Tarea.Should().Be(TareaDocumentalTec.Completar);
         var aceptada = fila with { Veredicto = new(EstadoVeredictoTec.Aceptada, null, Validada, Guid.NewGuid()) };
         Tarea(aceptada).Tarea.Should().Be(TareaDocumentalTec.Validado);
+        var incompleta = Tarea(aceptada with { RechazoSustituta = rechazo with { EsIncompleto = true } });
+        incompleta.Tarea.Should().Be(TareaDocumentalTec.Completar);
+        incompleta.MotivoRechazo.Should().Be(rechazo.MotivoRechazo);
         Tarea(aceptada).AdmiteSubida.Should().BeTrue();
         Tarea(aceptada with { EstadoDocumento = EstadoDocumento.Vencido }).Tarea.Should().Be(TareaDocumentalTec.Renovar);
         Tarea(fila with { DocumentosVigentes = 2 }).OriginalParaCorreccion.Should().BeNull();

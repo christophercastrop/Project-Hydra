@@ -46,6 +46,12 @@ public class EliminarDocumentosCommandHandler(
                 continue;
             }
 
+            if (!DocumentoOperativo.Es(documento))
+            {
+                errores.Add(DocumentoEnHistorial.NuevoError().Mensaje);
+                continue;
+            }
+
             documento.MarcarComoEliminado(usuarioId.Value);
             eliminados++;
             idsEliminados.Add(documento.Id);

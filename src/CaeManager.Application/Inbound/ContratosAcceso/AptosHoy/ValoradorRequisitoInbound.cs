@@ -717,21 +717,28 @@ internal static class ValoradorRequisitoInbound
             return;
 
         var anteriores = new HashSet<Guid>();
-        foreach (var nueva in evidencias.Where(EvidenciasInboundProyeccion.EstaAceptada))
+        foreach (var grupo in evidencias.Where(e => !e.SoloConclusionAptitud)
+                     .GroupBy(e => (e.TenantId, e.ContratoAccesoId, e.TenantOrigenId, e.TrabajadorOrigenId, e.TipoDocumentoId)))
         {
-            var actual = nueva;
-            while (actual.EvidenciaAnteriorId is { } id && !anteriores.Contains(id))
-            {
-                var anterior = evidencias.FirstOrDefault(e => e.Id == id && e.ContratoAccesoId == nueva.ContratoAccesoId
-                    && e.TenantOrigenId == nueva.TenantOrigenId && e.TrabajadorOrigenId == nueva.TrabajadorOrigenId
-                    && e.TipoDocumentoId == nueva.TipoDocumentoId && !e.SoloConclusionAptitud);
-                if (anterior is null)
-                    break;
-                anteriores.Add(id);
-                actual = anterior;
-            }
+            var porId = grupo.ToDictionary(e => e.Id);
+            anteriores.UnionWith(VersionesRelevadas(grupo.Where(EvidenciasInboundProyeccion.EstaAceptada).Select(e => e.Id),
+                id => porId.GetValueOrDefault(id)?.EvidenciaAnteriorId));
         }
         evidencias.RemoveAll(e => anteriores.Contains(e.Id));
+    }
+
+    // En un mismo contrato, sujeto y tipo adjudicado solo una aceptación releva las versiones
+    // de su propia cadena. Una revisión pendiente o rechazada nunca inicia el recorrido.
+    internal static HashSet<Guid> VersionesRelevadas(IEnumerable<Guid> aceptadas, Func<Guid, Guid?> anterior)
+    {
+        var relevadas = new HashSet<Guid>();
+        foreach (var aceptada in aceptadas)
+        {
+            var actual = aceptada;
+            while (anterior(actual) is { } previa && relevadas.Add(previa))
+                actual = previa;
+        }
+        return relevadas;
     }
 
     /// <summary>La evidencia que mejor cubre un nivel. A igualdad de estado, la que vence más tarde.</summary>

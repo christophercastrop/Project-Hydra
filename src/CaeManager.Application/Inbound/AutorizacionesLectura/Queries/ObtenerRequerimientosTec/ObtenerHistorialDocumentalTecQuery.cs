@@ -20,9 +20,9 @@ public sealed record VersionDocumentalTecDto(Guid DocumentoId, Guid Version, Dat
 
 internal static class HistorialDocumentalTec
 {
-    // Sirve también para identificar la evidencia que conserva el Tenant TCE al sustituir el original.
+    // La renuncia es interna. No altera lo que acreditó el Tenant TCE.
     public static IQueryable<Documento> Versiones(IDocumentosQueryContext documentos) =>
-        documentos.Documentos.AsNoTracking().Where(d => !d.EstaEliminado && d.AnonimizadoEnUtc == null && !d.EsRenuncia);
+        documentos.Documentos.AsNoTracking().Where(d => !d.EstaEliminado && d.AnonimizadoEnUtc == null);
 }
 
 public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbound autorizacion,
@@ -45,7 +45,7 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
 
         // La descarga vuelve a pasar por ObtenerDocumentoPorIdQuery. No exponer claves, comentarios ni enlaces.
         var consulta = HistorialDocumentalTec.Versiones(documentos)
-            .Where(d => d.TenantId == propietario && d.TipoDocumentoId == origen.Tipo
+            .Where(d => !d.EsRenuncia && d.TenantId == propietario && d.TipoDocumentoId == origen.Tipo
                 && d.TrabajadorId == origen.Trabajador && d.EmpresaId == origen.Empresa)
             .OrderByDescending(d => d.CreadoEnUtc).ThenByDescending(d => d.Id)
             .Select(d => new VersionDocumentalTecDto(d.Id, d.Version, d.CreadoEnUtc, d.FechaEmision, d.FechaVencimiento,

@@ -294,6 +294,8 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         documento.AdjuntarArchivo("original.pdf");
         var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave), default);
         resultado.Error.Codigo.Should().Be("Documento.YaValidado");
+        resultado.Error.Mensaje.Should().ContainAny("sube una versión nueva", "puja'n una versió nova");
+        resultado.Error.Mensaje.Should().NotContainAny("Tenant", "TCE");
         documentos.Documentos.Should().ContainSingle();
     }
 

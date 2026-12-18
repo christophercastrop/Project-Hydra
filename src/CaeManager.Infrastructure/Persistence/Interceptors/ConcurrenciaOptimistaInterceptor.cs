@@ -1,4 +1,5 @@
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -59,6 +60,11 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
             var antes = version.CurrentValue;
             var nueva = Guid.NewGuid();
             version.CurrentValue = nueva;
+
+            // En el mismo UPDATE que coteja la versión, pedir la comprobación de condiciones.
+            // UPDATE OF distingue las dos ranuras sin guardar ningún veredicto en el Tenant propietario.
+            if (entrada.Entity is Documento)
+                entrada.Property("ComprobarCondicionesInbound").IsModified = true;
 
             // Una edición con historial lleva la versión que acaba de renovar el agregado.
             // Sellar esa misma edición con el token definitivo sin alterar el original que protege el UPDATE.

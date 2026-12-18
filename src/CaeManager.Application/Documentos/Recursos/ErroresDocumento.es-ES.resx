@@ -4,5 +4,5 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-  <data name="YaValidado" xml:space="preserve"><value>Este documento ya está validado y no se puede editar. Para sustituirlo, sube un archivo nuevo.</value></data>
+  <data name="YaValidado" xml:space="preserve"><value>Este documento ya está validado. Para cambiar las fechas, la vigencia o el archivo, sube una versión nueva.</value></data>
 </root>

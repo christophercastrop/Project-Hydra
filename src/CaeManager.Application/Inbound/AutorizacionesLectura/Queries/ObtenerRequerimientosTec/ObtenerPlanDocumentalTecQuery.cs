@@ -48,6 +48,7 @@ public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDoc
 {
     public IReadOnlyList<OpcionFormularioCentroTec> Formularios { get; init; } = [];
     public MotivoBloqueoSubidaTec? MotivoBloqueoSubida { get; init; }
+    public string? MotivoRechazo { get; init; }
 }
 
 public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound autorizacion, ICurrentUserService usuario,
@@ -199,6 +200,8 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
     {
         var tarea = fila switch
         {
+            { RechazoSustituta.EsIncompleto: true } => TareaDocumentalTec.Completar,
+            { RechazoSustituta: not null } => TareaDocumentalTec.Corregir,
             { DebeRenovar: true } => TareaDocumentalTec.Renovar,
             { Estado: EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso } => TareaDocumentalTec.AportarTrasReingreso,
             { SubsanacionPago.Estado: EstadoRevisionNivelTec.Incompleta } => TareaDocumentalTec.Completar,
@@ -213,11 +216,12 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
         };
         var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.OriginalParaCotejo : null;
         var alta = fila.DocumentosVigentes == 0
-            && (fila.SubsanacionPago is not null
+            && (fila.SubsanacionPago is not null || fila.RechazoSustituta is not null
                 || tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar or TareaDocumentalTec.Validado);
         return new(fila.Id, fila.TipoDocumentoId, fila.TipoDocumentoNombre, tarea, fila.BloqueaAcceso,
             fila.AdmiteSubida && (alta || original is not null), original)
         {
+            MotivoRechazo = fila.RechazoSustituta?.MotivoRechazo,
             MotivoBloqueoSubida = fila.BloqueadoPorVariosOriginales
                 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null
         };

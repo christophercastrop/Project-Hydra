@@ -576,14 +576,28 @@ public partial class ObtenerRequerimientosTecQueryTests
         fila.DocumentosVigentes.Should().Be(1);
         fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(9));
         fila.OriginalParaCotejo!.DocumentoId.Should().Be(documento.Id);
-        Veredicto(requisito, documento, EstadoVeredictoTec.Rechazada, Rechazada);
+        Veredicto(requisito, documento, EstadoVeredictoTec.Rechazada, Rechazada, "Firma ilegible");
         var rechazada = (await Leer()).Single();
         rechazada.Veredicto.Should().Be(fila.Veredicto);
         rechazada.OriginalParaCotejo!.Rechazo.Should().NotBeNull();
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [rechazada], Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(TareaDocumentalTec.Corregir);
+        tarea.MotivoRechazo.Should().Be("Firma ilegible");
+        rechazada.DocumentoVencimiento.Should().Be(fila.DocumentoVencimiento);
+        documento.CorregirVigencia(documento.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var vencida = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, await Leer(), Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+        vencida.Tarea.Should().Be(TareaDocumentalTec.Corregir);
+        vencida.MotivoRechazo.Should().Be("Firma ilegible");
+        vencida.OriginalParaCorreccion.Should().BeNull();
+        vencida.AdmiteSubida.Should().BeTrue();
 
         var ultimo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
         documento.SustituirPor(ultimo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-        (await Leer()).Single().Veredicto.Should().Be(fila.Veredicto);
+        var pendiente = (await Leer()).Single();
+        pendiente.Veredicto.Should().Be(fila.Veredicto);
+        pendiente.RechazoSustituta.Should().BeNull();
         Veredicto(requisito, ultimo, EstadoVeredictoTec.Aceptada, Validada);
         var aceptada = (await Leer()).Single();
         aceptada.Veredicto!.DocumentoOrigenId.Should().Be(ultimo.Id);
