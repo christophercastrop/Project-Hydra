@@ -20,7 +20,8 @@ public static class CerrojosEstadoMaterializado
     /// Cerrojos de transacción, en una sentencia y en orden de su hash: todos los caminos que los toman usan el mismo orden,
     /// así que dos recálculos no se interbloquean entre sí. Una colisión de hash solo serializa de más.
     /// </summary>
-    public static Task BloquearAsync(DbContext dbContext, IReadOnlyCollection<string> claves, bool compartido)
+    public static Task BloquearAsync(DbContext dbContext, IReadOnlyCollection<string> claves, bool compartido,
+        CancellationToken cancellationToken = default)
     {
         if (claves.Count == 0)
             return Task.CompletedTask;
@@ -28,10 +29,10 @@ public static class CerrojosEstadoMaterializado
         return compartido
             ? dbContext.Database.ExecuteSqlAsync($"""
                 SELECT pg_advisory_xact_lock_shared(h) FROM (SELECT DISTINCT hashtextextended(k, 0) AS h FROM unnest({array}) AS k ORDER BY 1 OFFSET 0) AS s
-                """, CancellationToken.None)
+                """, cancellationToken)
             : dbContext.Database.ExecuteSqlAsync($"""
                 SELECT pg_advisory_xact_lock(h) FROM (SELECT DISTINCT hashtextextended(k, 0) AS h FROM unnest({array}) AS k ORDER BY 1 OFFSET 0) AS s
-                """, CancellationToken.None);
+                """, cancellationToken);
     }
 
     /// <summary>

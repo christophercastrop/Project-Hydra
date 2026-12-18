@@ -11,6 +11,8 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
 {
+    public Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken ct) => Task.CompletedTask;
+
     public List<ContratoAcceso> Contratos { get; } = [];
 
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>

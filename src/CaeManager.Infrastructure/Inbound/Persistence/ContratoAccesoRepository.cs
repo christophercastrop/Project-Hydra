@@ -1,6 +1,7 @@
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
@@ -10,6 +11,14 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// </summary>
 public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContratoAccesoRepository
 {
+    public Task BloquearVigenciaDelCentroAsync(Guid centroId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
+            throw new InvalidOperationException("La transición del contrato requiere una transacción READ COMMITTED.");
+        return dbContext.BloquearVigenciaDeCentrosAsync([centroId], paraEntrada: false, ct);
+    }
+
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ContratosAcceso.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 

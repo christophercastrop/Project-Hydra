@@ -162,6 +162,12 @@
   <data name="Accion_Renovado" xml:space="preserve">
     <value>Renovado</value>
   </data>
+  <data name="Accion_Suspendido" xml:space="preserve">
+    <value>Suspendido</value>
+  </data>
+  <data name="Accion_Reanudado" xml:space="preserve">
+    <value>Reanudado</value>
+  </data>
   <data name="Accion_Cancelado" xml:space="preserve">
     <value>Cancelado</value>
   </data>
