@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Domain.Common;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace CaeManager.Infrastructure.AsistenteIa;
 
 /// <summary>Extracción documental y OCR mediante Anthropic; falla de forma controlada sin credencial.</summary>
-public class AnthropicDocumentAIProvider(
+public partial class AnthropicDocumentAIProvider(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
     ILogger<AnthropicDocumentAIProvider> logger) : IDocumentAIProvider
@@ -323,7 +324,8 @@ public class AnthropicDocumentAIProvider(
     /// solo campo no debe tumbar la extracción entera (ya pagada) ni descartar los demás campos válidos. Los números
     /// y booleanos se guardan como su texto JSON invariante («12.5», «true»/«false», que es lo que los consumidores
     /// leen con <c>bool.TryParse</c>); las listas y los objetos se omiten, como si el campo no constara, y solo se
-    /// registra el nombre del campo y su forma, nunca su contenido (puede llevar datos personales del documento).
+    /// registra el nombre del campo (si tiene forma de identificador; la clave también la escribe el modelo) y su forma,
+    /// nunca su contenido (puede llevar datos personales del documento).
     /// </summary>
     private IReadOnlyDictionary<string, string?> LeerCampos(Dictionary<string, JsonElement>? crudos)
     {
@@ -351,15 +353,19 @@ public class AnthropicDocumentAIProvider(
                     campos[nombre] = "false";
                     break;
                 default:
+                    // La clave también la escribe el modelo: solo se registra si tiene forma de nombre de campo.
                     logger.LogWarning(
                         "La extracción estructurada devolvió el campo {Campo} con forma {Forma}; se omite.",
-                        nombre, valor.ValueKind);
+                        ClaveRegistrable().IsMatch(nombre) ? nombre : "(clave no registrable)", valor.ValueKind);
                     break;
             }
         }
 
         return campos;
     }
+
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,63}$")]
+    private static partial Regex ClaveRegistrable();
 
     private sealed record ExtraccionEstructuradaJson(
         string? TipoDetectado, Dictionary<string, JsonElement>? Campos, int ConfianzaGeneral, string? NotasValidacion,
