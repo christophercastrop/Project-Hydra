@@ -1462,6 +1462,7 @@ public sealed class InboundTenantTecTests : BunitContext
         lee.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Revocar");
         var revocado = filas.Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L."));
         revocado.TextContent.Should().Contain("Revocado el 01/10/2026");
+        revocado.TextContent.Should().Contain("1 contrato de acceso activo").And.NotContain("1 contratos");
         revocado.TextContent.Should().Contain("Leía: Documentos de la Empresa, de 3 Trabajadores y de 1 vehículos");
         revocado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Autorizar");
     }
