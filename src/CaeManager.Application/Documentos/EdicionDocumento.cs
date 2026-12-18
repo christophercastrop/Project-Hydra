@@ -20,7 +20,7 @@ internal static class EdicionDocumento
         }
         catch (DocumentoValidadoException)
         {
-            return Error.Crear("Documento.YaValidado", Textos.GetString("YaValidado")!);
+            return Error.Crear("Documento.EnUso", Textos.GetString("EnUso")!);
         }
     }
 }

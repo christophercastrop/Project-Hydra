@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -17,13 +18,6 @@ public sealed record ObtenerHistorialDocumentalTecQuery(Guid ContratoAccesoId, G
 
 public sealed record VersionDocumentalTecDto(Guid DocumentoId, Guid Version, DateTime CreadoEnUtc,
     DateOnly FechaEmision, DateOnly? FechaVencimiento, DateTime? SustituidoEnUtc, bool ConArchivo);
-
-internal static class HistorialDocumentalTec
-{
-    // La renuncia es interna. No altera lo que acreditó el Tenant TCE.
-    public static IQueryable<Documento> Versiones(IDocumentosQueryContext documentos) =>
-        documentos.Documentos.AsNoTracking().Where(d => !d.EstaEliminado && d.AnonimizadoEnUtc == null);
-}
 
 public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbound autorizacion,
     ITenantActual tenant, ICurrentUserService usuario, IActorAuditoria auditoria, ISender mediador,
@@ -44,7 +38,7 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
             return [];
 
         // La descarga vuelve a pasar por ObtenerDocumentoPorIdQuery. No exponer claves, comentarios ni enlaces.
-        var consulta = HistorialDocumentalTec.Versiones(documentos)
+        var consulta = SustitucionesInbound.Versiones(documentos)
             .Where(d => !d.EsRenuncia && d.TenantId == propietario && d.TipoDocumentoId == origen.Tipo
                 && d.TrabajadorId == origen.Trabajador && d.EmpresaId == origen.Empresa)
             .OrderByDescending(d => d.CreadoEnUtc).ThenByDescending(d => d.Id)

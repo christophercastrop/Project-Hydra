@@ -106,11 +106,15 @@ public partial class ObtenerRequerimientosTecQueryTests
     private static readonly DateTime Rechazada = new(2026, 11, 11, 12, 15, 0, DateTimeKind.Utc);
 
     private void Veredicto(RequisitoTecDto requisito, Documento documento, EstadoVeredictoTec estado, DateTime fecha,
-        string? motivo = null, Guid? contrato = null, Guid? tipo = null, bool tipoTceAdmiteTolerancia = false) =>
+        string? motivo = null, Guid? contrato = null, Guid? tipo = null, bool tipoTceAdmiteTolerancia = false,
+        Guid? anterior = null)
+    {
+        _veredictos.Anteriores[documento.Id] = anterior;
         _veredictos.Filas.Add(new VeredictoTecDto(
             contrato ?? requisito.ContratoAccesoId, documento.Id, tipo ?? requisito.TipoDocumentoId, estado,
             estado == EstadoVeredictoTec.Rechazada ? CausaRechazoEvidenciaInbound.Ilegible : null, motivo, fecha,
             documento.FechaEmision, documento.FechaVencimiento, tipoTceAdmiteTolerancia));
+    }
 
     private EvidenciaInbound Aceptar(RequisitoTecDto requisito, Documento documento, bool tipoTceAdmiteTolerancia = false)
     {
@@ -576,7 +580,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         fila.DocumentosVigentes.Should().Be(1);
         fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(9));
         fila.OriginalParaCotejo!.DocumentoId.Should().Be(documento.Id);
-        Veredicto(requisito, documento, EstadoVeredictoTec.Rechazada, Rechazada, "Firma ilegible");
+        Veredicto(requisito, documento, EstadoVeredictoTec.Rechazada, Rechazada, "Firma ilegible", anterior: sustituido.Id);
         var rechazada = (await Leer()).Single();
         rechazada.Veredicto.Should().Be(fila.Veredicto);
         rechazada.OriginalParaCotejo!.Rechazo.Should().NotBeNull();
@@ -590,7 +594,7 @@ public partial class ObtenerRequerimientosTecQueryTests
             .Sujetos.Single().Requerimientos.Single();
         vencida.Tarea.Should().Be(TareaDocumentalTec.Corregir);
         vencida.MotivoRechazo.Should().Be("Firma ilegible");
-        vencida.OriginalParaCorreccion.Should().BeNull();
+        vencida.OriginalParaCorreccion!.DocumentoId.Should().Be(documento.Id);
         vencida.AdmiteSubida.Should().BeTrue();
 
         var ultimo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
@@ -598,10 +602,41 @@ public partial class ObtenerRequerimientosTecQueryTests
         var pendiente = (await Leer()).Single();
         pendiente.Veredicto.Should().Be(fila.Veredicto);
         pendiente.RechazoSustituta.Should().BeNull();
-        Veredicto(requisito, ultimo, EstadoVeredictoTec.Aceptada, Validada);
+        Veredicto(requisito, ultimo, EstadoVeredictoTec.Aceptada, Validada, anterior: sustituido.Id);
         var aceptada = (await Leer()).Single();
         aceptada.Veredicto!.DocumentoOrigenId.Should().Be(ultimo.Id);
         aceptada.DocumentoVencimiento.Should().Be(_hoy.AddMonths(2), "la nueva aceptación sustituye incluso una vigencia más larga");
+
+        // Control de la fuente: las mismas versiones locales no pueden inventar un enlace ausente en la evidencia.
+        _veredictos.Anteriores[ultimo.Id] = null;
+        (await Leer()).Single().Veredicto!.DocumentoOrigenId.Should().Be(sustituido.Id);
+    }
+
+    [Fact]
+    public async Task El_plan_conserva_el_rechazo_de_la_unica_sustituta_sin_sustituir_otro_original()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var a = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+        var b = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
+        a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        Veredicto(requisito, a, EstadoVeredictoTec.Aceptada, Validada);
+        Veredicto(requisito, b, EstadoVeredictoTec.Rechazada, Rechazada, "Falta firma", anterior: a.Id);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        foreach (var vencida in new[] { false, true })
+        {
+            if (vencida)
+                b.CorregirVigencia(b.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+            var fila = (await Leer()).Single();
+            fila.Veredicto!.DocumentoOrigenId.Should().Be(a.Id);
+            var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [fila], Panorama())!
+                .Sujetos.Single().Requerimientos.Single();
+            tarea.Tarea.Should().Be(TareaDocumentalTec.Corregir);
+            tarea.MotivoRechazo.Should().Be("Falta firma");
+            tarea.AdmiteSubida.Should().BeFalse();
+            tarea.OriginalParaCorreccion.Should().BeNull();
+        }
     }
 
     [Fact]

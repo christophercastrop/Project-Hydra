@@ -33,9 +33,8 @@ public class EliminarDocumentosCommandHandler(
             return Result.Fallo<ResultadoEliminacionLoteDto>(
                 Error.Crear("Documento.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
-        var eliminados = 0;
+        var eliminados = new List<Documento>();
         var errores = new List<string>();
-        var idsEliminados = new List<Guid>();
 
         foreach (var id in request.Ids)
         {
@@ -53,12 +52,17 @@ public class EliminarDocumentosCommandHandler(
             }
 
             documento.MarcarComoEliminado(usuarioId.Value);
-            eliminados++;
-            idsEliminados.Add(documento.Id);
+            eliminados.Add(documento);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Si el disparador rechaza una baja, la transacción revierte todo el lote.
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+        {
+            foreach (var documento in eliminados)
+                documento.Restaurar();
+            return Result.Fallo<ResultadoEliminacionLoteDto>(error);
+        }
 
-        return Result.Exito(new ResultadoEliminacionLoteDto(eliminados, errores, idsEliminados));
+        return Result.Exito(new ResultadoEliminacionLoteDto(eliminados.Count, errores, eliminados.Select(d => d.Id).ToList()));
     }
 }

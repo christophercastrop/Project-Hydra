@@ -16725,6 +16725,50 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.LectorVeredictosTecEnBase+FilaEnlazada", b =>
+                {
+                    b.Property<string>("CausaRechazo")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DocumentoAnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("FechaVeredictoUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Revisiones")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("TipoTceAdmiteTolerancia")
+                        .HasColumnType("boolean");
+
+                    b.ToTable((string)null);
+
+                    b.ToFunction("app_inbound_tec_veredictos_v3", f => f.HasSchema("public"));
+                });
+
             modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaAutorizacionContrato", b =>
                 {
                     b.Property<bool>("VigenteHoy")

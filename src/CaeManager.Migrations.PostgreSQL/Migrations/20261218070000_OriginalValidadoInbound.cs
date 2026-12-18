@@ -1,6 +1,8 @@
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using static CaeManager.Migrations.PostgreSQL.Migrations.LecturaInboundPorParticipacion;
 
 namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
@@ -87,6 +89,7 @@ public sealed class OriginalValidadoInbound : Migration
                    AND a."DocumentoOrigenId" = c."Id" AND a."TipoDocumentoId" = NEW."TipoDocumentoId"
                    AND a."TrabajadorOrigenId" IS NOT DISTINCT FROM NEW."TrabajadorOrigenId"
                  WHERE cardinality(c.ruta) > 1 AND NOT a."EstaEliminado" AND NOT a."SoloConclusionAptitud"
+                   AND a."Estado" = 'Aceptada'
                  ORDER BY cardinality(c.ruta), a."EsRevalidacionPorCorte" DESC, a."Id"
                  LIMIT 1;
                 RETURN NEW;
@@ -104,6 +107,8 @@ public sealed class OriginalValidadoInbound : Migration
                 FOR EACH ROW EXECUTE FUNCTION public.app_inbound_enlazar_evidencia();
             """);
 
+        migrationBuilder.Sql(VeredictosConEnlace());
+
         // La ranura azul no sabe compensar el PDF firmado. Solo la nueva solicita el cotejo
         // en el UPDATE. La evidencia ya guarda su propia copia y fechas, incluso si está oculta.
         migrationBuilder.Sql("""
@@ -120,7 +125,7 @@ public sealed class OriginalValidadoInbound : Migration
                     END IF;
                     IF EXISTS (SELECT 1 FROM public.app_inbound_tec_veredictos_v2() v
                                 WHERE v."DocumentoOrigenId" = OLD."Id" AND v."Estado" = 'Aceptada') THEN
-                        RAISE EXCEPTION 'El Tenant TCE ha validado las condiciones del documento.'
+                        RAISE EXCEPTION 'Este documento se está usando en un requerimiento.'
                             USING ERRCODE = '23514', CONSTRAINT = 'CK_Documentos_OriginalValidado';
                     END IF;
                 END IF;
@@ -130,9 +135,10 @@ public sealed class OriginalValidadoInbound : Migration
             REVOKE ALL ON FUNCTION public.app_inbound_impedir_edicion_original_validado()
                 FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
             CREATE TRIGGER impedir_edicion_original_validado
-            BEFORE UPDATE OF "ComprobarCondicionesInbound" ON public."Documentos"
+            BEFORE UPDATE OF "ComprobarCondicionesInbound", "EstaEliminado" ON public."Documentos"
             FOR EACH ROW WHEN (
-                (OLD."FechaEmision", OLD."FechaVencimiento", OLD."EstadoVigencia") IS DISTINCT FROM
+                (NOT OLD."EstaEliminado" AND NEW."EstaEliminado")
+                OR (OLD."FechaEmision", OLD."FechaVencimiento", OLD."EstadoVigencia") IS DISTINCT FROM
                 (NEW."FechaEmision", NEW."FechaVencimiento", NEW."EstadoVigencia")
                 OR (OLD."ArchivoUrl" IS DISTINCT FROM NEW."ArchivoUrl"
                     AND NOT (OLD."AnonimizadoEnUtc" IS NULL AND NEW."AnonimizadoEnUtc" IS NOT NULL
@@ -142,9 +148,42 @@ public sealed class OriginalValidadoInbound : Migration
             """);
     }
 
+    // Proyectar el enlace persistido únicamente entre dos filas que ya devuelve la función.
+    // No exponer los identificadores de evidencia del Tenant TCE ni ampliar los permisos de azul.
+    private static string VeredictosConEnlace()
+    {
+        var sql = new VeredictosTecPorNivel().UpOperations.OfType<SqlOperation>().Single().Sql
+            .Replace("app_inbound_tec_veredictos_v2", "app_inbound_tec_veredictos_v3", StringComparison.Ordinal);
+        sql = UnaSolaVez(sql, "\"Revisiones\" text)", "\"Revisiones\" text, \"DocumentoAnteriorId\" uuid)");
+        sql = UnaSolaVez(sql, "RETURN QUERY", """
+            RETURN QUERY
+            WITH dictamenes(contrato, documento, tipo, estado, causa, motivo, fecha, emision, vencimiento,
+                            tolerancia, revisiones, tenant, trabajador, evidencia, anterior) AS MATERIALIZED (
+            """);
+        sql = UnaSolaVez(sql, "FROM public.\"EvidenciasInbound\" e", """
+            , e."TenantId", e."TrabajadorOrigenId", e."Id", e."EvidenciaAnteriorId"
+            FROM public."EvidenciasInbound" e
+            """);
+        sql = UnaSolaVez(sql, "ORDER BY e.\"ContratoAccesoId\", e.\"DocumentoOrigenId\";", """
+            )
+            SELECT d.contrato, d.documento, d.tipo, d.estado, d.causa, d.motivo, d.fecha, d.emision,
+                   d.vencimiento, d.tolerancia, d.revisiones, p.documento
+              FROM dictamenes d LEFT JOIN dictamenes p
+                ON p.evidencia = d.anterior AND p.tenant = d.tenant AND p.contrato = d.contrato
+               AND p.tipo = d.tipo AND p.trabajador IS NOT DISTINCT FROM d.trabajador
+             ORDER BY d.contrato, d.documento;
+            """);
+        return sql;
+    }
+
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        // La versión anterior elegiría por vencimiento y podría reactivar la aceptación relevada.
+        // El CHECK valida incluso las filas ocultas por RLS y bloquea escrituras hasta el fin del Down.
+        migrationBuilder.AddCheckConstraint("CK_Reversion_SinSustitucionesAceptadas", "EvidenciasInbound",
+            "\"EvidenciaAnteriorId\" IS NULL OR \"Estado\" <> 'Aceptada'");
         migrationBuilder.Sql("""
+            DROP FUNCTION public.app_inbound_tec_veredictos_v3();
             DROP TRIGGER impedir_edicion_original_validado ON public."Documentos";
             DROP FUNCTION public.app_inbound_impedir_edicion_original_validado();
             DROP TRIGGER enlazar_evidencia_anterior ON public."EvidenciasInbound";

@@ -916,6 +916,36 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
+    public async Task Subir_tras_el_rechazo_vencido_renueva_la_misma_cadena_y_coteja_el_rechazo()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        _documentos.ListaDocumentos.Add(a);
+        _documentos.ListaDocumentos.Add(b);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, a.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, a.FechaEmision, null, false));
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, b.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Rechazada, null, "Ilegible", DateTime.UtcNow, b.FechaEmision, b.FechaVencimiento, false));
+        _veredictosCorreccion.Anteriores[b.Id] = a.Id;
+        var (handler, mediador, _) = Montar(referencias: new());
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single();
+        fila.DocumentosVigentes.Should().Be(0);
+        fila.Veredicto!.DocumentoOrigenId.Should().Be(a.Id);
+        (await handler.Handle(Subida(requisito, _asignado.Id), default)).EsExitoso.Should().BeTrue();
+        var renovar = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+        renovar.Id.Should().Be(b.Id);
+        renovar.Version.Should().Be(b.Version);
+        var comprobar = renovar.ComprobarSustitucion!;
+        (await comprobar(default)).Should().BeNull();
+        _veredictosCorreccion.Filas.RemoveAt(1);
+        (await comprobar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+    }
+
+    [Fact]
     public async Task Un_documento_vencido_no_es_vigente_y_se_crea_uno_nuevo()
     {
         var requisito = Requisito("Formación en altura");

@@ -615,7 +615,7 @@ internal static class ValoradorRequisitoInbound
                             && (participacion ?? contrato?.ParticipacionVigenteDe(e.TenantOrigenId, hoy))?.AdmiteSubida(e.SubidoEnUtc) == false);
                         // Solo la sustitución explícita releva una aceptación. Dos evidencias independientes
                         // siguen pudiendo cubrir niveles distintos. No se retira ningún bloqueo de salud.
-                        RetirarVersionesAnteriores(delTipo);
+                        SustitucionesInbound.RetirarAnteriores(delTipo);
                         var pendiente = false;
                         var rechazada = false;
                         if (x.Revalidaciones is not null)
@@ -709,36 +709,6 @@ internal static class ValoradorRequisitoInbound
         }
 
         return MejorEvidencia(lista, e => Valorar(exigido, e, hoy)).Resultado;
-    }
-
-    private static void RetirarVersionesAnteriores(List<EvidenciaInbound> evidencias)
-    {
-        if (!evidencias.Any(e => e.EvidenciaAnteriorId.HasValue))
-            return;
-
-        var anteriores = new HashSet<Guid>();
-        foreach (var grupo in evidencias.Where(e => !e.SoloConclusionAptitud)
-                     .GroupBy(e => (e.TenantId, e.ContratoAccesoId, e.TenantOrigenId, e.TrabajadorOrigenId, e.TipoDocumentoId)))
-        {
-            var porId = grupo.ToDictionary(e => e.Id);
-            anteriores.UnionWith(VersionesRelevadas(grupo.Where(EvidenciasInboundProyeccion.EstaAceptada).Select(e => e.Id),
-                id => porId.GetValueOrDefault(id)?.EvidenciaAnteriorId));
-        }
-        evidencias.RemoveAll(e => anteriores.Contains(e.Id));
-    }
-
-    // En un mismo contrato, sujeto y tipo adjudicado solo una aceptación releva las versiones
-    // de su propia cadena. Una revisión pendiente o rechazada nunca inicia el recorrido.
-    internal static HashSet<Guid> VersionesRelevadas(IEnumerable<Guid> aceptadas, Func<Guid, Guid?> anterior)
-    {
-        var relevadas = new HashSet<Guid>();
-        foreach (var aceptada in aceptadas)
-        {
-            var actual = aceptada;
-            while (anterior(actual) is { } previa && relevadas.Add(previa))
-                actual = previa;
-        }
-        return relevadas;
     }
 
     /// <summary>La evidencia que mejor cubre un nivel. A igualdad de estado, la que vence más tarde.</summary>

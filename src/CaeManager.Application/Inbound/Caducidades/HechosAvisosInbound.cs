@@ -221,6 +221,7 @@ public static class HechosAvisosInbound
         }
 
         propias.RemoveAll(e => !participacion.AdmiteSubida(e.SubidoEnUtc));
+        SustitucionesInbound.RetirarAnteriores(propias);
 
         var hayPendiente = false;
         foreach (var subida in pendientes.Where(p => p.TrabajadorOrigenId is null && p.EstaPendiente

@@ -36,7 +36,11 @@ public class EliminarDocumentoCommandHandler(
             return Result.Fallo(DocumentoEnHistorial.NuevoError());
 
         documento.MarcarComoEliminado(usuarioId.Value);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+        {
+            documento.Restaurar();
+            return Result.Fallo(error);
+        }
 
         return Result.Exito();
     }

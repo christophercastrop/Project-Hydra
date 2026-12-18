@@ -7,7 +7,7 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 
 /// <inheritdoc cref="ILectorVeredictosTec" />
 /// <remarks>
-/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_veredictos_v2()</c> y no por EF: las evidencias viven en los
+/// Las funciones de veredictos v2 y v3 son <c>SECURITY DEFINER</c>. Las evidencias viven en los
 /// Tenants TCE y la RLS <c>aislamiento_tenant</c> las oculta, como debe, a la conexión del Tenant TEC. No pasa ningún
 /// parámetro: el Tenant TEC y el usuario los toma la función del contexto firmado. Mismo patrón que
 /// <see cref="LectorDocumentosInboundEnBase"/>. No deja traza (no lee Documentos ni datos personales del Tenant TCE), así que,
@@ -22,20 +22,29 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
     {
         var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos_v2()").ToListAsync(cancellationToken);
 
-        return filas
-            .Select(f => new VeredictoTecDto(
-                f.ContratoAccesoId, f.DocumentoOrigenId, f.TipoDocumentoId,
-                PorNombre<EstadoVeredictoTec>(f.Estado)
-                    ?? throw new InvalidOperationException($"app_inbound_tec_veredictos_v2 devolvió el estado «{f.Estado}», que no es un veredicto."),
-                // Una causa sin equivalente Inbound se calla en vez de tumbar la lectura entera del Tenant TEC: es menos
-                // información, nunca otra.
-                f.CausaRechazo is null ? null : PorNombre<CausaRechazoEvidenciaInbound>(f.CausaRechazo),
-                f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento, f.TipoTceAdmiteTolerancia)
-            {
-                Revisiones = LeerRevisiones(f.Revisiones)
-            })
-            .ToList();
+        return filas.Select(Convertir).ToList();
     }
+
+    public async Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.Set<FilaEnlazada>().ToListAsync(cancellationToken);
+        return filas.Select(f => new VeredictoConEnlaceTec(Convertir(f), f.DocumentoAnteriorId)).ToList();
+    }
+
+    internal static void Mapear(ModelBuilder builder) =>
+        builder.Entity<FilaEnlazada>().HasNoKey().ToTable((string?)null)
+            .ToFunction("app_inbound_tec_veredictos_v3", f => f.HasSchema("public"));
+
+    private static VeredictoTecDto Convertir(FilaVeredicto f) => new(
+        f.ContratoAccesoId, f.DocumentoOrigenId, f.TipoDocumentoId,
+        PorNombre<EstadoVeredictoTec>(f.Estado)
+            ?? throw new InvalidOperationException($"El estado «{f.Estado}» no es un veredicto."),
+        // Omitir una causa sin equivalente Inbound en vez de invalidar la lectura entera del Tenant TEC.
+        f.CausaRechazo is null ? null : PorNombre<CausaRechazoEvidenciaInbound>(f.CausaRechazo),
+        f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento, f.TipoTceAdmiteTolerancia)
+    {
+        Revisiones = LeerRevisiones(f.Revisiones)
+    };
 
     private static IReadOnlyList<RevisionNivelTecDto>? LeerRevisiones(string? json)
     {
@@ -61,7 +70,12 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
         Enum.GetValues<T>().Where(v => v.ToString() == valor).Select(v => (T?)v).SingleOrDefault();
 
     // La forma de las filas que devuelve la función: los nombres de propiedad son los de sus columnas de salida.
-    private sealed class FilaVeredicto
+    private sealed class FilaEnlazada : FilaVeredicto
+    {
+        public Guid? DocumentoAnteriorId { get; init; }
+    }
+
+    private class FilaVeredicto
     {
         public Guid ContratoAccesoId { get; init; }
         public Guid DocumentoOrigenId { get; init; }

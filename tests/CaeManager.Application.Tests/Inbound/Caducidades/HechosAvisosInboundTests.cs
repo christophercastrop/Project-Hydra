@@ -61,6 +61,19 @@ public class HechosAvisosInboundTests
     }
 
     [Fact]
+    public void La_sustituta_aceptada_fija_el_aviso_de_Empresa_aunque_venza_antes()
+    {
+        var a = Evidencia(Hoy.AddMonths(9), Ahora.AddDays(-2));
+        var b = Evidencia(Hoy.AddMonths(3), Ahora.AddDays(-1), anterior: a.Id);
+        Hechos([a, b]).Should().Equal(Hechos([b]));
+        Hechos([b]).Should().ContainSingle();
+        b.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuario, Ahora);
+        Hechos([b, a]).Should().Contain(Hechos([a]).Single());
+        var c = Evidencia(Hoy.AddMonths(2), Ahora, anterior: b.Id);
+        Hechos([a, b, c]).Should().Equal(Hechos([c]));
+    }
+
+    [Fact]
     public void La_renovacion_cambia_la_clave_incluso_si_coincide_el_vencimiento()
     {
         var primera = Evidencia(Hoy.AddDays(7), Ahora.AddDays(-1));
@@ -411,10 +424,11 @@ public class HechosAvisosInboundTests
         public IQueryable<RegistroAccesoDocumentoSensible> RegistrosAccesoDocumentoSensible => throw new NotSupportedException();
     }
 
-    private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null, DateTime? subida = null) =>
+    private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null, DateTime? subida = null,
+        Guid? anterior = null) =>
         EvidenciaInbound.Registrar(new(_contrato, _origen, Guid.NewGuid(), Guid.NewGuid()), _tipo,
             new(trabajador, "Sujeto de prueba", null), Hoy.AddMonths(-1), vence, false, null,
-            new("copia.pdf", new string('a', 64)), _usuario, validada, subida);
+            new("copia.pdf", new string('a', 64)), _usuario, validada, subida, evidenciaAnteriorId: anterior);
 
     private PendienteValidacionInbound Pendiente(Guid? trabajador) =>
         PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), trabajador, _tipo, Ahora);

@@ -10,6 +10,11 @@ namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 internal sealed class LectorVeredictosTecFalso : ILectorVeredictosTec
 {
     public List<VeredictoTecDto> Filas { get; } = [];
+    public Dictionary<Guid, Guid?> Anteriores { get; } = [];
+
+    public async Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default) =>
+        (await VeredictosAsync(cancellationToken))
+            .Select(v => new VeredictoConEnlaceTec(v, Anteriores.GetValueOrDefault(v.DocumentoOrigenId))).ToList();
 
     public bool Prohibido { get; init; }
 

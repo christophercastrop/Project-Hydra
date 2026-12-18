@@ -214,7 +214,8 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             { Veredicto.Estado: EstadoVeredictoTec.Rechazada } => TareaDocumentalTec.Corregir,
             _ => lectura ? TareaDocumentalTec.PendienteDeValidar : TareaDocumentalTec.GuardadoSinEntrega
         };
-        var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.OriginalParaCotejo : null;
+        var original = fila.AdmiteSubida && (fila.DocumentosVigentes == 1 || fila.RechazoSustituta is not null)
+            ? fila.OriginalParaCotejo : null;
         var alta = fila.DocumentosVigentes == 0
             && (fila.SubsanacionPago is not null || fila.RechazoSustituta is not null
                 || tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar or TareaDocumentalTec.Validado);

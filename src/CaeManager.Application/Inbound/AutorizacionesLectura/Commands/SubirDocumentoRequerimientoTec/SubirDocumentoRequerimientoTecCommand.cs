@@ -299,7 +299,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
         // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Al sustituir un original observado
         // se coteja también el estado que motivó la corrección o la renovación.
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: !request.EsperabaAlta), cancellationToken);
+        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
@@ -321,7 +321,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!tipo.EsExitoso)
             return tipo;
 
-        var vigentes = await DocumentosVigentesAsync(tipo.Valor, request, requerimiento, cancellationToken);
+        var vigentes = await OriginalesParaSubidaAsync(tipo.Valor, request, requerimiento, cancellationToken);
         if (vigentes.Count > 1 || requerimiento.DocumentosVigentes > 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         (Guid Id, Guid Version)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
@@ -418,7 +418,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     /// <summary>
     /// Con dos originales vigentes ya se sabe que la renovación sería ambigua.
     /// </summary>
-    private async Task<List<(Guid Id, Guid Version)>> DocumentosVigentesAsync(
+    private async Task<List<(Guid Id, Guid Version)>> OriginalesParaSubidaAsync(
         Guid tipoId, SubirDocumentoRequerimientoTecCommand request, RequerimientoTecDto requerimiento,
         CancellationToken cancellationToken)
     {
@@ -434,7 +434,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // El corte procede de la consulta del servidor, nunca del formulario.
         return candidatos.Where(d => ParticipacionContratoAcceso.AdmiteSubida(
                 requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
-            .Where(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
+            .Where(d => d.Id == requerimiento.RechazoSustituta?.DocumentoOrigenId
+                || DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
             .Select(d => (d.Id, d.Version)).Take(2).ToList();
     }
 

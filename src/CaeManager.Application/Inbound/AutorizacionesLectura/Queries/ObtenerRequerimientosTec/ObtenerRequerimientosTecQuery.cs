@@ -110,7 +110,7 @@ public sealed record RequerimientoTecDto(
     IReadOnlyList<string>? TiposEquivalentesNombres = null,
     VeredictoRequerimientoTecDto? Veredicto = null)
 {
-    /// <summary>Los niveles y el catálogo admiten la subida directa. Con veredictos se exige además que no haya varios originales vigentes.</summary>
+    /// <summary>Los niveles y el catálogo admiten la subida directa. Con veredictos se exige además que el original sea inequívoco.</summary>
     public bool AdmiteSubida { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
 
@@ -126,7 +126,7 @@ public sealed record RequerimientoTecDto(
         && EstadoDocumento is EstadoVigenciaTec.Vencido or EstadoVigenciaTec.SinConfirmar
             or EstadoVigenciaTec.Faltante or EstadoVigenciaTec.EnTolerancia;
     internal OriginalParaCorreccionTec? OriginalParaRenovacion { get; init; }
-    internal OriginalParaCorreccionTec? OriginalParaSustituir => DebeRenovar
+    internal OriginalParaCorreccionTec? OriginalParaSustituir => DebeRenovar && RechazoSustituta is null
         ? OriginalParaRenovacion
         : OriginalRechazado ?? PendienteDeValidacion;
 
@@ -329,7 +329,7 @@ public class ObtenerRequerimientosTecQueryHandler(
         var sujetoTrabajadorIds = trabajadoresPorId.Keys.ToList();
         var empresaPropiaId = empresaPropia?.Id;
         var operativos = documentosContext.Documentos.Operativos();
-        var versiones = request.ConVeredictos ? HistorialDocumentalTec.Versiones(documentosContext) : operativos;
+        var versiones = request.ConVeredictos ? SustitucionesInbound.Versiones(documentosContext) : operativos;
         var documentos = tipoIds.Count == 0
             ? []
             : await versiones
@@ -340,7 +340,6 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Select(d => new
                 {
                     d.Id,
-                    d.SustituidoPorDocumentoId,
                     Operativo = !request.ConVeredictos || operativos.Any(o => o.Id == d.Id),
                     d.Version,
                     d.TipoDocumentoId,
@@ -357,11 +356,13 @@ public class ObtenerRequerimientosTecQueryHandler(
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
         // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). La función devuelve solo
-        // la revalidación si existe. Un duplicado lanza en vez de elegir.
-        var veredictos = (request.ConVeredictos && documentos.Count > 0
-                ? await lectorVeredictos.VeredictosAsync(cancellationToken)
-                : [])
-            .ToDictionary(v => (v.ContratoAccesoId, v.TipoDocumentoId, v.DocumentoOrigenId));
+        // la revalidación si existe. Con un único documento no hay otra versión a la que relevar.
+        IReadOnlyList<VeredictoConEnlaceTec> filasVisibles = !request.ConVeredictos || documentos.Count == 0 ? []
+            : documentos.Count == 1
+                ? (await lectorVeredictos.VeredictosAsync(cancellationToken)).Select(v => new VeredictoConEnlaceTec(v, null)).ToList()
+                : await lectorVeredictos.VeredictosConEnlacesAsync(cancellationToken);
+        var veredictos = filasVisibles.ToDictionary(f =>
+            (f.Veredicto.ContratoAccesoId, f.Veredicto.TipoDocumentoId, f.Veredicto.DocumentoOrigenId));
 
         Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
         {
@@ -385,26 +386,15 @@ public class ObtenerRequerimientosTecQueryHandler(
                 d => d.EsRenuncia, hoy);
             var contrato = niveles[0].ContratoAccesoId;
             var tipoTce = niveles[0].TipoDocumentoId;
-            var evaluables = ordenados
-                .Select(d => (Documento: d, Veredicto: veredictos.GetValueOrDefault((contrato, tipoTce, d.Id))))
-                .ToList();
+            var evaluables = ordenados.Select(d =>
+            {
+                var fila = veredictos.GetValueOrDefault((contrato, tipoTce, d.Id));
+                return (Documento: d, Veredicto: fila?.Veredicto, Fila: fila);
+            }).ToList();
+            var cadena = SustitucionesInbound.DelRequerimiento(evaluables.Select(d => d.Fila).OfType<VeredictoConEnlaceTec>());
             var vigentes = evaluables.Where(d => d.Documento.Operativo &&
                 DocumentoEfectivo.ValidoHoy(d.Documento.EstadoVigencia, d.Documento.FechaVencimiento, hoy, d.Documento.EsRenuncia)).ToList();
-            // Una versión del historial solo aporta su aceptación. Nunca cuenta para elegir qué PDF sustituir.
-            var aceptados = evaluables
-                .Where(d => d.Veredicto is { Estado: EstadoVeredictoTec.Aceptada, FechaEmision: not null })
-                .ToList();
-            var anteriores = evaluables.ToLookup(d => d.Documento.SustituidoPorDocumentoId, d => d.Documento);
-            var porId = evaluables.ToDictionary(d => d.Documento.Id, d => d.Documento);
-            Guid? Anterior(Guid id)
-            {
-                var actual = porId[id];
-                return anteriores[id].Take(2).ToArray() is [var previa]
-                    && previa.TipoDocumentoId == actual.TipoDocumentoId && previa.EmpresaId == actual.EmpresaId
-                    && previa.TrabajadorId == actual.TrabajadorId ? previa.Id : null;
-            }
-            var relevados = ValoradorRequisitoInbound.VersionesRelevadas(aceptados.Select(a => a.Documento.Id), Anterior);
-            aceptados.RemoveAll(a => relevados.Contains(a.Documento.Id));
+            var aceptados = evaluables.Where(d => cadena.Cuenta(d.Documento.Id)).ToList();
             if (aceptados.Count > 0)
             {
                 var bloqueantes = niveles.Where(nivel => nivel.BloqueaAcceso).ToList();
@@ -445,7 +435,11 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var evidencia = peor.Original;
                 var valoracion = peor.Resultado;
 
-                if (evidencia.Documento.Operativo && (valoracion.Vencimiento < hoy || impedimento.Revision is not null))
+                var sustitutas = evaluables.Where(d => d.Documento.Operativo
+                    && d.Veredicto is { Estado: EstadoVeredictoTec.Rechazada }
+                    && cadena.SustituyeAceptacion(d.Documento.Id)).Take(2).ToArray();
+                if (sustitutas.Length == 0 && evidencia.Documento.Operativo
+                    && (valoracion.Vencimiento < hoy || impedimento.Revision is not null))
                 {
                     var referencia = impedimento.Revision is null ? evidencia.Documento : impedimento.Original.Documento;
                     // La renovación aún sin veredicto no hereda la aceptación vencida. Solo se
@@ -488,16 +482,14 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var rechazoNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is { Estado: EstadoVeredictoTec.Rechazada } rechazo
                     ? ParaSubsanar(vigentes[0].Documento.Id, rechazo.FechaVeredictoUtc,
                         rechazo.CausaRechazo == CausaRechazoEvidenciaInbound.Incompleto, null) : null;
-                // La tarea explica también el rechazo de una sustituta ya vencida, aunque
-                // en ese caso el Tenant TEC solo pueda dar de alta un nuevo original.
-                var sustitutas = evaluables.Where(d => d.Documento.Operativo
-                    && d.Veredicto is { Estado: EstadoVeredictoTec.Rechazada }
-                    && Anterior(d.Documento.Id) is not null).Take(2).ToArray();
-                var rechazoSustituta = sustitutas is [var candidata]
-                    && (vigentes.Count == 0 || rechazoNuevo?.DocumentoId == candidata.Documento.Id)
-                    && ValoradorRequisitoInbound.VersionesRelevadas([candidata.Documento.Id], Anterior)
-                        .Overlaps(aceptados.Select(a => a.Documento.Id))
-                    ? VeredictoDe(candidata.Veredicto) : null;
+                // El motivo sigue visible aunque otro original impida elegir automáticamente.
+                // Si la sustituta venció y no hay otro vigente, la nueva versión continúa esa cadena.
+                var rechazoSustituta = sustitutas is [var candidata] ? VeredictoDe(candidata.Veredicto) : null;
+                if (vigentes.Count == 0 && rechazoSustituta is { } vencida)
+                    rechazoNuevo = new(vencida.DocumentoOrigenId, sustitutas[0].Documento.Version)
+                    {
+                        Rechazo = new(contrato, tipoTce, vencida.FechaVeredictoUtc, vencida.EsIncompleto, null)
+                    };
                 if (impedimento.Revision is { } revision)
                 {
                     // La tolerancia del Tenant TCE no proporciona al Tenant TEC un original vigente que subsanar.
@@ -537,7 +529,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     Revisiones = revisiones,
                     Renovacion = rechazado is null ? paraRenovar : rechazado with { EsRenovacion = true },
                     SubsanacionPago = subsanacion.Revision,
-                    Rechazado = rechazado ?? rechazoNuevo,
+                    Rechazado = rechazoSustituta is not null ? rechazoNuevo : rechazado ?? rechazoNuevo,
                     RechazoSustituta = rechazoSustituta,
                     Pendiente = pendienteNuevo
                 };
@@ -547,7 +539,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (vigentes.Count == 0)
                 return null;
 
-            var (documento, veredicto) = vigentes[0];
+            var (documento, veredicto, _) = vigentes[0];
             return DocumentalDe(VigenciaDocumento.Rehidratar(documento.EstadoVigencia, documento.FechaVencimiento),
                 vigentes.Count, veredicto) with
             {
@@ -663,7 +655,8 @@ public class ObtenerRequerimientosTecQueryHandler(
         var tipoAdmitido = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento))
             && CriterioSubidaRequerimientoTec.ResolverTipoPropio(tiposDelNombre, primero.TipoDocumentoNombre, sujeto).EsExitoso;
         var varios = conVeredictos && documento is { Cuantos: > 1 };
-        var admiteSubida = tipoAdmitido && !varios;
+        var admiteSubida = tipoAdmitido && !varios && (documento?.RechazoSustituta is not { } sustituta
+            || documento.Rechazado?.DocumentoId == sustituta.DocumentoOrigenId);
         var criterios = ordenados.Select(n => n.Criterio).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.Ordinal).ToList();
         var equivalentes = ordenados.Skip(1).Aggregate(
             (IEnumerable<string>)(primero.TiposEquivalentesNombres ?? []),

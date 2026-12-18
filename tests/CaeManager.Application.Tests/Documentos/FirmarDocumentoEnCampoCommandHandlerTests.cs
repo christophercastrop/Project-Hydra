@@ -152,7 +152,7 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         var resultado = await contexto.CrearHandler().Handle(
             new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, "Madrid"), default);
 
-        resultado.Error.Codigo.Should().Be("Documento.YaValidado");
+        resultado.Error.Codigo.Should().Be("Documento.EnUso");
         contexto.Publisher.Publicados.Should().BeEmpty();
         contexto.Almacenamiento.ArchivosGuardados.Should().Be(1);
         await using var conservado = await contexto.Almacenamiento.AbrirAsync(anterior);

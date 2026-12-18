@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
@@ -89,10 +90,15 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         var (handler, documentos, almacen, documento) = PrepararRenovar();
         var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "documento.pdf");
 
-        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave), CancellationToken.None);
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave) with
+        {
+            FechaEmision = documento.FechaEmision
+        }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("control: un PDF con firma %PDF- pasa");
         documentos.Documentos.Should().HaveCount(2, "el vigente pasa al historial y nace el nuevo");
+        documentos.Documentos.Single(d => d.Id == resultado.Valor).FechaVencimiento.Should().Be(
+            documento.FechaEmision.AddMonths(12), "un archivo nuevo sí usa el plazo actual aunque no cambie la emisión");
     }
 
     [Fact]
@@ -128,10 +134,32 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
     {
         var (handler, _, _, documento) = PrepararRenovar();
 
-        var resultado = await handler.Handle(NuevoRenovar(documento.Id, null), CancellationToken.None);
+        var emision = documento.FechaEmision.AddDays(-1);
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, null) with { FechaEmision = emision }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("sin archivo nuevo no hay contenido que validar");
         resultado.Valor.Should().Be(documento.Id, "corregir fechas no cambia el Id");
+        documento.FechaVencimiento.Should().Be(emision.AddMonths(12));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Guardar_solo_comentarios_conserva_el_vencimiento_aunque_haya_cambiado_el_tipo(bool reenviaVencimiento)
+    {
+        var (handler, _, _, documento) = PrepararRenovar();
+        documento.AdjuntarArchivo("original.pdf");
+        var vencimiento = documento.FechaVencimiento;
+        vencimiento.Should().NotBe(documento.FechaEmision.AddMonths(12), "el tipo actual calcula otra fecha");
+
+        // El panel reenvía la fecha guardada y el formulario de edición omite la fecha automática.
+        var resultado = await handler.Handle(new RenovarDocumentoCommand(
+            documento.Id, documento.FechaEmision, reenviaVencimiento ? vencimiento : null,
+            reenviaVencimiento ? null : documento.ArchivoUrl, "Nota interna", documento.Version), default);
+
+        resultado.Valor.Should().Be(documento.Id);
+        documento.Comentarios.Should().Be("Nota interna");
+        documento.FechaVencimiento.Should().Be(vencimiento);
     }
 
     [Theory]
@@ -285,18 +313,30 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         new(trabajadorId, null, null, null, null, tipoId, Hoy, null, clave, null);
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("original.pdf")]
-    public async Task Corregir_sin_archivo_nuevo_traduce_el_bloqueo_del_original_validado(string? clave)
+    [InlineData("es-ES", null, "Este documento no se puede modificar porque se está usando en un requerimiento. Para cambiar las fechas, la vigencia o el archivo, sube una versión nueva.")]
+    [InlineData("ca-ES", "original.pdf", "Aquest document no es pot modificar perquè s'està fent servir en un requeriment. Per canviar les dates, la vigència o el fitxer, puja'n una versió nova.")]
+    public async Task Corregir_sin_archivo_nuevo_solo_revela_el_uso_en_un_requerimiento(
+        string cultura, string? clave, string mensaje)
     {
         var unidad = new UnitOfWorkFalso { ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException()) };
         var (handler, documentos, _, documento) = PrepararRenovar(unidad: unidad);
         documento.AdjuntarArchivo("original.pdf");
-        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave), default);
-        resultado.Error.Codigo.Should().Be("Documento.YaValidado");
-        resultado.Error.Mensaje.Should().ContainAny("sube una versión nueva", "puja'n una versió nova");
-        resultado.Error.Mensaje.Should().NotContainAny("Tenant", "TCE");
-        documentos.Documentos.Should().ContainSingle();
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave) with
+            {
+                FechaEmision = documento.FechaEmision.AddDays(-1)
+            }, default);
+            resultado.Error.Codigo.Should().Be("Documento.EnUso");
+            resultado.Error.Mensaje.Should().Be(mensaje);
+            documentos.Documentos.Should().ContainSingle();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     internal static RenovarDocumentoCommand NuevoRenovar(Guid documentoId, string? clave) =>

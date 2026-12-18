@@ -182,7 +182,7 @@ public class AlertasEnRevisionIaTests
         escenario.UnitOfWork.ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException());
         var resultado = await escenario.Individual().Handle(
             new AplicarDeteccionIaDocumentoCommand(revision.Id, SoloSinAlertaDeterminista: enLote), default);
-        resultado.Error.Codigo.Should().Be("Documento.YaValidado");
+        resultado.Error.Codigo.Should().Be("Documento.EnUso");
     }
 
     [Theory]

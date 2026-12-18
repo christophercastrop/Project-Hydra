@@ -37,6 +37,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 {
     private const string FuncionAnterior = "public.app_inbound_tec_veredictos()";
     private const string Funcion = "public.app_inbound_tec_veredictos_v2()";
+    private const string ConEnlaces = "public.app_inbound_tec_veredictos_v3()";
     private const string HuellaFicticia = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     private static readonly DateTime Validada = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
@@ -377,6 +378,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData(FuncionAnterior)]
     [InlineData(Funcion)]
+    [InlineData(ConEnlaces)]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string firma)
     {
         foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
@@ -406,6 +408,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
             "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia"
         ];
+        (await ColumnasAsync(ConEnlaces)).Should().Equal(columnas.Append("Revisiones").Append("DocumentoAnteriorId"));
         (await ColumnasAsync(Funcion)).Should().Equal(columnas.Append("Revisiones"));
         (await ColumnasAsync(FuncionAnterior)).Should().Equal(columnas);
     }
@@ -413,6 +416,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData(FuncionAnterior)]
     [InlineData(Funcion)]
+    [InlineData(ConEnlaces)]
     public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime(string firma)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -507,6 +511,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         await contexto.Database.UseTransactionAsync(transaccion);
 
         var veredictos = await new LectorVeredictosTecEnBase(contexto).VeredictosAsync();
+        var enlazados = await new LectorVeredictosTecEnBase(contexto).VeredictosConEnlacesAsync();
+        enlazados.Select(f => f.Veredicto).Should().BeEquivalentTo(veredictos);
+        enlazados.Should().OnlyContain(f => f.DocumentoAnteriorId == null);
 
         veredictos.Should().HaveCount(Legibles);
         veredictos.Single(v => v.DocumentoOrigenId == _docRechazado).Should().Be(new VeredictoTecDto(

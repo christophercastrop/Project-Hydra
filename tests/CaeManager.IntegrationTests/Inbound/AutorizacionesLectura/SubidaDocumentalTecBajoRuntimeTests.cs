@@ -446,6 +446,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     private sealed class VeredictoDelOriginal : ILectorVeredictosTec
     {
         public VeredictoTecDto? Fila { get; set; }
+        public async Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default) =>
+            (await VeredictosAsync(cancellationToken)).Select(v => new VeredictoConEnlaceTec(v, null)).ToList();
         public Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<VeredictoTecDto>>(Fila is { } fila ? [fila] : []);
     }

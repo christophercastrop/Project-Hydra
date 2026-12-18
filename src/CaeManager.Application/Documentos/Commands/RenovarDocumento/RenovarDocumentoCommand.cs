@@ -23,7 +23,8 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// documento efectivo): el comando devuelve el Id del Documento que queda en uso, y quien guarde enlaces tiene que
 /// usar ese; un enlace al Id antiguo abre el historial con «sustituido por…». <b>Sin archivo nuevo</b> no hay nada que
 /// sustituir: es una corrección de fechas o comentarios del mismo registro (<see cref="Documento.CorregirVigencia"/>) y
-/// devuelve el mismo Id. Tras la aceptación del Tenant TCE solo se admite la sustitución.
+/// devuelve el mismo Id. Tras la aceptación del Tenant TCE, las condiciones solo se cambian por sustitución.
+/// Los comentarios internos siguen siendo editables.
 /// Un Documento que ya está en el historial no se renueva ni se corrige.
 ///
 /// <paramref name="Version"/> es la del registro tal como lo vio quien
@@ -120,13 +121,17 @@ public class RenovarDocumentoCommandHandler(
                 "Documento.TipoDocumentoArchivado",
                 $"\"{tipoDocumento.Nombre}\" está archivado y ya no admite documentos nuevos: sube el documento con su tipo sustituto."));
 
-        var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
-            tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
-            request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
-
         // Un archivo «nuevo» es uno distinto del que ya tiene el documento: el formulario de edición reenvía el existente
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
+
+        // La vigencia automática depende solo de la emisión. Guardar una nota interna no debe
+        // aplicar retroactivamente los meses que tenga ahora el tipo de documento.
+        var vigencia = !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico && request.FechaEmision == documento.FechaEmision
+            ? documento.Vigencia
+            : CalculadoraEstadoDocumento.ResolverVigencia(
+                tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
+                request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: un archivo nuevo entra como Documento, así que se valida por la firma de su
         // contenido real (no basta el nombre) antes de sustituir al vigente. Si no hay archivo nuevo no hay nada que validar.
@@ -206,8 +211,8 @@ public class RenovarDocumentoCommandHandler(
     }
 
     /// <summary>
-    /// Sin archivo nuevo solo se admite la edición de un original sin aceptación Inbound. Se corrigen sus fechas y comentarios y se
-    /// reinician sus acreditaciones (los datos que se validaron en el portal ya no son estos). El Id no cambia.
+    /// Sin archivo nuevo se corrigen los comentarios y, si no hay aceptación Inbound, también las fechas.
+    /// Se reinician las acreditaciones de plataforma. El Id no cambia.
     /// </summary>
     private async Task<Result<Guid>> CorregirEnElMismoRegistroAsync(
         Documento documento, RenovarDocumentoCommand request, VigenciaDocumento vigencia, CancellationToken cancellationToken)

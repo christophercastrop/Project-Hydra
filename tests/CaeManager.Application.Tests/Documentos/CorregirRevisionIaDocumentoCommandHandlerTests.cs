@@ -63,7 +63,7 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         var unidad = new UnitOfWorkFalso { ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException()) };
         var resultado = await CrearHandler(new RevisionesFalsas(revision), documentos, tipos, unidad).Handle(
             new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), default);
-        resultado.Error.Codigo.Should().Be("Documento.YaValidado");
+        resultado.Error.Codigo.Should().Be("Documento.EnUso");
     }
 
     [Fact]

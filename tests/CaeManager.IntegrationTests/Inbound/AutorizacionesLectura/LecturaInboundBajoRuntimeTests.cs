@@ -623,6 +623,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // (LecturaVeredictosTecPorAsignacion); su consumidor es ObtenerRequerimientosTecQuery.
             ["app_inbound_tec_veredictos"] = "",
             ["app_inbound_tec_veredictos_v2"] = "",
+            ["app_inbound_tec_veredictos_v3"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -696,9 +697,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
         };
-        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla" };
-        // El disparador consulta la aceptación de otro Tenant, pero ningún rol de aplicación puede invocarlo.
-        var disparadoresElevados = new Dictionary<string, string> { ["app_inbound_impedir_edicion_original_validado"] = "" };
+        // El cotejo usa los veredictos ya visibles para quien escribe. Solo enlazar necesita leer la cadena de otro Tenant.
+        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla",
+            "app_inbound_impedir_edicion_original_validado" };
+        var disparadoresElevados = new Dictionary<string, string> { ["app_inbound_enlazar_evidencia"] = "" };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
@@ -839,6 +841,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_formulario(uuid,uuid,text)", "SELECT * FROM public.app_inbound_tec_formulario(NULL,NULL,NULL)")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_veredictos_v2()", "SELECT * FROM public.app_inbound_tec_veredictos_v2()")]
+    [InlineData("app_inbound_tec_veredictos_v3()", "SELECT * FROM public.app_inbound_tec_veredictos_v3()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]
