@@ -613,6 +613,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
+            ["app_inbound_cierre_reserva_sombra"] = "p_observacion uuid",
             ["app_inbound_registrar_sombra"] = "p_contrato uuid, p_documento uuid, p_archivo text, p_origen uuid, p_tipo uuid, p_huella text, p_emision date, p_vencimiento date, p_reglas text, p_motivo text",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
@@ -745,6 +746,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
             f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas"
+                or "app_inbound_cierre_reserva_sombra"
                 or "app_inbound_tce_asignaciones_pendientes"
                 or "app_inbound_evidencias_confirmadas_para_caducidades" ? 's' : 'v', nombre);
         }
@@ -827,6 +829,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
     [InlineData("app_inbound_documentos_autorizados_v2(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v2(NULL)")]
     [InlineData("app_inbound_documentos_autorizados_v3(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v3(NULL)")]
+    [InlineData("app_inbound_cierre_reserva_sombra(uuid)", "SELECT public.app_inbound_cierre_reserva_sombra(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]

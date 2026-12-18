@@ -67,6 +67,8 @@ public sealed record ObservacionValidacionInbound(
     DateTime PropuestaEnUtc, PropuestaValidacionInbound Propuesta, bool OcultaAlGestorCae)
 {
     public MotivoCotejoSombra? Motivo { get; init; }
+    // El cierre de un sucesor puede exponer el PDF anterior, pero nunca decide sobre él.
+    public DateTime? CierreReservaEnUtc { get; init; }
 
     public static ObservacionValidacionInbound Desde(ObservacionSombraInbound fila) =>
         new(fila.TenantId, new(fila.ContratoAccesoId, fila.TenantOrigenId, fila.DocumentoOrigenId,
@@ -292,7 +294,10 @@ public static class MedicionSombraInbound
         var exportables = propias.Where(o => o.OcultaAlGestorCae)
             .SelectMany(o => porDocumento[(o.Original.TenantOrigenId, o.Original.ContratoAccesoId, o.Original.DocumentoOrigenId)]
                 .Where(v => v.RegistradoEnUtc > o.PropuestaEnUtc)
-                .Select(v => new { o.Original, Cierre = v.MaterializadoEnUtc ?? v.DescartadoEnUtc }))
+                .Select(v => v.MaterializadoEnUtc ?? v.DescartadoEnUtc)
+                .Append(o.CierreReservaEnUtc)
+                .Where(c => c > o.PropuestaEnUtc && (corte is null || c <= corte))
+                .Select(c => new { o.Original, Cierre = c }))
             .GroupBy(o => (o.Original.TenantOrigenId, o.Original.HuellaOriginalSha256))
             .ToDictionary(g => g.Key, g => g.Min(o => o.Cierre));
 

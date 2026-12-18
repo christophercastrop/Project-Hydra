@@ -648,6 +648,30 @@ public class MedicionSombraInboundTests
     }
 
     [Fact]
+    public void El_cierre_de_un_sucesor_solo_expone_el_PDF_anterior_del_mismo_Tenant_TEC()
+    {
+        var anterior = Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-3) };
+        var copia = Propuesta();
+        var ajena = Propuesta();
+        ajena = ajena with { Original = ajena.Original with { TenantOrigenId = Guid.NewGuid() } };
+        var sucesor = anterior.Original with
+        {
+            DocumentoOrigenId = Guid.NewGuid(),
+            HuellaOriginalSha256 = new string('b', 64)
+        };
+        var cierre = VeredictoInbound.Validar(sucesor, ViaVeredictoInbound.Manual, Persona, Ahora.AddMinutes(-2));
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(cierre, Tce);
+        cierre.Materializar(Guid.NewGuid(), Ahora);
+        anterior = anterior with { CierreReservaEnUtc = cierre.MaterializadoEnUtc };
+        var resultado = MedicionSombraInbound.Calcular(Tce, [anterior, copia, ajena],
+            [cierre, Decision(copia), Decision(ajena)]).Single();
+
+        resultado.SinVeredictoDefinitivo.Should().Be(1);
+        resultado.NoComparablesPorMotivo[MotivoExclusionSombra.ExposicionPrevia].Should().Be(1);
+        resultado.AprobacionesConfirmadas.Should().Be(1);
+    }
+
+    [Fact]
     public void El_descarte_no_es_un_acierto_ni_permite_reabrir_el_cotejo_ciego()
     {
         var fila = Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-10) };

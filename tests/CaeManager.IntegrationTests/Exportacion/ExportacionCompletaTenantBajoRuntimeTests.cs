@@ -142,10 +142,12 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("descarte")]
-    [InlineData("sustitución")]
-    [InlineData("confirmación tardía")]
-    public async Task La_exportacion_reserva_la_misma_huella_hasta_que_termina_el_ultimo_cotejo_ciego(string caso)
+    [InlineData("descarte", 0)]
+    [InlineData("corrección de fecha", 0)]
+    [InlineData("materialización", 1)]
+    [InlineData("confirmación tardía", 0)]
+    [InlineData("confirmación tardía", 2)]
+    public async Task La_exportacion_reserva_la_misma_huella_hasta_que_termina_el_ultimo_cotejo_ciego(string caso, int renovaciones)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
         var empresa = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
@@ -155,10 +157,23 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         _propietario.AddRange(empresa, centro, tipo);
         await _propietario.SaveChangesAsync();
         var dia = new DateOnly(2026, 1, 1);
+        var tardia = caso == "confirmación tardía";
+        Documento? anterior = null;
+        if (renovaciones > 0)
+        {
+            using var tec = AmbitoTenantExplicito.Establecer(_tenantB);
+            var tipoTec = new TipoDocumento("Informe TEC", null, false, 1, AmbitoAplicacion.Empresa,
+                sensibilidad: SensibilidadDocumental.DatosPersonales);
+            anterior = Documento.DeEmpresa(_empresaB, tipoTec.Id, dia, VigenciaDocumento.NoCaduca, "anterior.pdf");
+            _propietario.AddRange(tipoTec, anterior);
+            await _propietario.SaveChangesAsync();
+        }
+        var anteriorId = anterior?.Id ?? Guid.NewGuid();
         var contrato = ContratoAcceso.Crear(empresa.Id, centro.Id, _empresaA, dia, null, null);
         _propietario.Add(contrato);
         await _propietario.SaveChangesAsync();
-        var original = new VeredictoInbound.Objeto(contrato.Id, _tenantB, Guid.NewGuid(), new string('b', 64), tipo.Id, dia, null);
+        var original = new VeredictoInbound.Objeto(contrato.Id, _tenantB, tardia ? anteriorId : Guid.NewGuid(),
+            new string('b', 64), tipo.Id, dia, null);
         var resuelta = ObservacionSombraInbound.Crear(original, new("version-1"), PropuestaValidacionInbound.Validar,
             MotivoCotejoSombra.Coincidencia, true);
         _propietario.Add(resuelta);
@@ -166,27 +181,54 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         var autor = await _propietario.Users.Where(u => u.Email == _administradorA && u.TenantId == _tenantA)
             .Select(u => u.Id).SingleAsync();
         await using var firmado = CrearRuntime(new CurrentUserServiceFalso(autor, Roles.Administrador, _tenantA));
-        var segundo = original with { DocumentoOrigenId = Guid.NewGuid() };
+        var segundo = original with { DocumentoOrigenId = tardia ? Guid.NewGuid() : anteriorId };
         var copia = ObservacionSombraInbound.Crear(segundo, new("version-1"), PropuestaValidacionInbound.Validar,
             MotivoCotejoSombra.Coincidencia, true);
         await using var otra = CrearPropietario();
         await using var insercion = await otra.Database.BeginTransactionAsync();
         otra.Add(copia);
         await otra.SaveChangesAsync();
-        var decision = VeredictoInbound.Validar(original, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
+        var primero = original;
+        var objeto = caso == "corrección de fecha" ? segundo with { FechaEmision = dia.AddDays(1) } : segundo;
+        if (anterior is not null)
+        {
+            using var tec = AmbitoTenantExplicito.Establecer(_tenantB);
+            var actual = anterior;
+            for (var salto = 1; salto <= renovaciones; salto++)
+            {
+                var nuevo = actual.NuevoDelMismoTitular(dia.AddDays(salto), VigenciaDocumento.NoCaduca,
+                    $"nuevo-{salto}.pdf", null, default);
+                _propietario.Add(nuevo);
+                actual.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                await _propietario.SaveChangesAsync();
+                actual = nuevo;
+            }
+            actual.Id.Should().NotBe(anteriorId);
+            var renovado = original with
+            {
+                DocumentoOrigenId = actual.Id,
+                FechaEmision = actual.FechaEmision,
+                HuellaOriginalSha256 = new string('c', 64)
+            };
+            // Con el COMMIT tardío se renueva la primera copia, la única visible al exportar.
+            if (tardia)
+                primero = renovado;
+            else
+                objeto = renovado;
+        }
+        var decision = VeredictoInbound.Validar(primero, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
         firmado.Add(decision);
-        var objeto = caso == "sustitución" ? segundo with { FechaEmision = dia.AddDays(1) } : segundo;
         var cierre = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
-        if (caso != "confirmación tardía")
+        if (!tardia)
         {
             await insercion.CommitAsync();
             firmado.Add(cierre);
         }
         await firmado.SaveChangesAsync();
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
-        var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, original.DocumentoOrigenId, Guid.NewGuid()),
-            tipo.Id, new(null, "Empresa", null), dia, null, false, null,
-            new($"{_tenantA:N}/informe.pdf", original.HuellaOriginalSha256!), autor, DateTime.UtcNow);
+        var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, primero.DocumentoOrigenId, Guid.NewGuid()),
+            tipo.Id, new(null, "Empresa", null), primero.FechaEmision, null, false, null,
+            new($"{_tenantA:N}/informe.pdf", primero.HuellaOriginalSha256!), autor, DateTime.UtcNow);
         _propietario.Add(evidencia);
         await _propietario.SaveChangesAsync();
         async Task<string> Exportar()
@@ -200,7 +242,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             return json.RootElement.GetRawText();
         }
 
-        if (caso == "confirmación tardía")
+        if (tardia)
         {
             // Retener el COMMIT de B tras el INSERT mientras A se materializa y sale en el ZIP.
             await using var barrera = await _propietario.Database.BeginTransactionAsync();
@@ -235,7 +277,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             cierre.Descartar(DateTime.UtcNow);
         else
         {
-            var nueva = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, segundo.DocumentoOrigenId, Guid.NewGuid()),
+            var nueva = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, objeto.DocumentoOrigenId, Guid.NewGuid()),
                 tipo.Id, new(null, "Empresa", null), objeto.FechaEmision, null, false, null,
                 new($"{_tenantA:N}/otra.pdf", objeto.HuellaOriginalSha256!), autor, DateTime.UtcNow);
             _propietario.Add(nueva);
@@ -244,17 +286,28 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         }
         await firmado.SaveChangesAsync();
         (await Exportar()).Should().Contain(resuelta.Id.ToString()).And.Contain(copia.Id.ToString());
+        if (renovaciones > 0)
+        {
+            var observacionId = tardia ? resuelta.Id : copia.Id;
+            static Task<DateTime?> LeerCierre(CaeManagerDbContext contexto, Guid id) =>
+                contexto.Database.SqlQuery<DateTime?>($"SELECT public.app_inbound_cierre_reserva_sombra({id}) AS \"Value\"").SingleAsync();
+
+            (await LeerCierre(firmado, observacionId)).Should().BeNull("una sesión con usuario no lee la muestra ciega");
+            using var tec = AmbitoTenantExplicito.Establecer(_tenantB);
+            await using var ajeno = CrearRuntime();
+            (await LeerCierre(ajeno, observacionId)).Should().BeNull("el Tenant TEC no lee la reserva del Tenant TCE");
+        }
         using var sistema = AmbitoActorAuditoria.EstablecerSistema();
         await using var db = CrearRuntime();
         var informe = new InformeSombraInbound(db, new TenantActualPorAmbito(), new CurrentUserServiceFalso(),
             new TenantsSombraInbound(new HashSet<Guid> { _tenantA }), TimeProvider.System);
         var corte = DateTime.UtcNow;
         var fila = (await informe.MedirAsync(corte.AddHours(-1), corte, corte, default)).Single();
-        fila.AprobacionesConfirmadas.Should().Be(1);
+        fila.AprobacionesConfirmadas.Should().Be(tardia && renovaciones > 0 ? 0 : 1);
         fila.NoComparablesPorMotivo.GetValueOrDefault(MotivoExclusionSombra.ExposicionPrevia)
-            .Should().Be(caso == "confirmación tardía" ? 1 : 0);
+            .Should().Be(tardia ? 1 : 0);
         var cobertura = (await informe.MedirCapturaAsync(corte.AddHours(-1), corte, corte, default)).Single();
-        cobertura.ConPropuestaOcultaYExposicion.Should().Be(caso == "confirmación tardía" ? 1 : 0);
+        cobertura.ConPropuestaOcultaYExposicion.Should().Be(tardia ? 1 : 0);
     }
 
     [Fact]

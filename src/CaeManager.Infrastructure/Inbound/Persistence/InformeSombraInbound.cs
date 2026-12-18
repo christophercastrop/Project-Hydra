@@ -67,15 +67,9 @@ public sealed class InformeSombraInbound(
         // El denominador nace de B-22 incluso en periodos sin una sola observación. Tanto la emisión
         // como el vencimiento forman parte del original que vio el Gestor CAE.
         var observaciones = db.ObservacionesSombraInbound.AsNoTracking().Where(o => o.TenantId == tenant);
-        var cierres = from o in observaciones
-                      from v in db.VeredictosInbound.AsNoTracking()
-                      where o.OcultaAlGestorCae && v.TenantId == tenant && v.TenantOrigenId == o.TenantOrigenId
-                          && v.ContratoAccesoId == o.ContratoAccesoId && v.DocumentoOrigenId == o.DocumentoOrigenId
-                          && v.RegistradoEnUtc > o.PropuestaEnUtc
-                          && (v.Via == ViaVeredictoInbound.Manual || v.Via == ViaVeredictoInbound.Lote)
-                          && (v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc < fin
-                              || v.Estado == EstadoVeredictoInbound.Descartado && v.DescartadoEnUtc < fin)
-                      select new { o.TenantOrigenId, o.HuellaOriginalSha256, Instante = v.MaterializadoEnUtc ?? v.DescartadoEnUtc };
+        var cierres = observaciones.Where(o => o.OcultaAlGestorCae && o.PropuestaEnUtc < fin)
+            .Select(o => new { o.TenantOrigenId, o.HuellaOriginalSha256, Instante = CaeManagerDbContext.CierreReservaSombra(o.Id) })
+            .Where(c => c.Instante < fin);
         var visibles = observaciones.Where(p => !p.OcultaAlGestorCae && p.Propuesta != PropuestaValidacionInbound.Abstenerse
                 && p.PropuestaEnUtc < fin)
             .Select(p => new { p.TenantOrigenId, p.HuellaOriginalSha256, Instante = (DateTime?)p.PropuestaEnUtc })
@@ -143,7 +137,8 @@ public sealed class InformeSombraInbound(
             // originales con alguna propuesta en el periodo. Un reintento no cambia la fecha de la muestra.
             var muestra = observaciones.Where(o => periodo.Any(p => p.TenantOrigenId == o.TenantOrigenId
                 && p.HuellaOriginalSha256 == o.HuellaOriginalSha256));
-            var filas = await muestra.ToListAsync(dentro);
+            var filas = await muestra.Select(o => new { Fila = o, Cierre = CaeManagerDbContext.CierreReservaSombra(o.Id) })
+                .ToListAsync(dentro);
             if (filas.Count == 0)
                 return [];
 
@@ -154,7 +149,10 @@ public sealed class InformeSombraInbound(
                     && muestra.Any(o => o.TenantOrigenId == v.TenantOrigenId && o.ContratoAccesoId == v.ContratoAccesoId
                         && o.DocumentoOrigenId == v.DocumentoOrigenId))
                 .Select(MedicionSombraInbound.Proyectar).ToListAsync(dentro);
-            return calcular(tenant, filas.Select(ObservacionValidacionInbound.Desde).ToArray(), decisiones);
+            return calcular(tenant, filas.Select(f => ObservacionValidacionInbound.Desde(f.Fila) with
+            {
+                CierreReservaEnUtc = f.Cierre
+            }).ToArray(), decisiones);
         }, ct);
     }
 
