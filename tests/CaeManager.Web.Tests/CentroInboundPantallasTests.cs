@@ -349,11 +349,37 @@ public class CentroInboundPantallasTests : BunitContext
     [Fact]
     public async Task Aptos_hoy_sin_Trabajadores_asignados_lo_dice()
     {
-        Preparar(aptos: [], contratos: Contrato());
+        Preparar(aptos: [], contratos: Contrato(EstadoContratoAcceso.PendienteDeConfirmar));
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
         cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro");
+    }
+
+    [Fact]
+    public async Task Aptos_hoy_vacio_con_un_contrato_activo_explica_que_falta_y_lleva_a_las_Empresas_contratistas()
+    {
+        Preparar(aptos: [], contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Markup.Should().Contain("Todavía no hay Trabajadores con aptitud evaluable")
+            .And.NotContain("Ningún Trabajador asignado a este Centro");
+
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Ver Empresas contratistas")).ClickAsync(new MouseEventArgs());
+
+        cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Aptos_hoy_vacio_con_un_contrato_activo_fuera_de_su_periodo_no_culpa_a_las_asignaciones()
+    {
+        Preparar(aptos: [], contratos: Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false });
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro")
+            .And.NotContain("Todavía no hay Trabajadores con aptitud evaluable");
     }
 
     [Fact]
