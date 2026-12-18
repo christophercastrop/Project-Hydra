@@ -85,6 +85,37 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_aceptacion_individual_exige_la_lectura_mostrada_si_se_envia(bool cambiaFecha)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var hoy = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id,
+            hoy.AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
+        var revision = RevisionIaDocumento.Crear(documento.Id, 92, "Certificado", hoy, null, true, MotivosRevisionIa.TitularCotejado);
+        _dbContext.Documentos.Add(documento);
+        _dbContext.RevisionesIaDocumento.Add(revision);
+        await _dbContext.SaveChangesAsync();
+        var mostrada = new VersionLecturaIa(revision.Motivo, revision.FechaEmisionDetectada);
+        revision.ActualizarLecturaOficial(cambiaFecha ? "Sin incidencias" : MotivosRevisionIa.CertificadoEnNegativo,
+            cambiaFecha ? hoy.AddDays(-1) : hoy);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+
+        var handler = CrearHandler();
+        var rechazo = await handler.Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, VersionMostrada: mostrada), CancellationToken.None);
+        rechazo.Error.Codigo.Should().Be("RevisionIa.LecturaModificada");
+        (await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.Id == revision.Id)).Resuelta.Should().BeFalse();
+        (await _dbContext.Documentos.AsNoTracking().SingleAsync(d => d.Id == documento.Id)).FechaEmision.Should().Be(hoy.AddYears(-1));
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
+
+        var actual = new VersionLecturaIa(revision.Motivo, revision.FechaEmisionDetectada);
+        var aceptacion = await handler.Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, VersionMostrada: actual), CancellationToken.None);
+        aceptacion.EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]

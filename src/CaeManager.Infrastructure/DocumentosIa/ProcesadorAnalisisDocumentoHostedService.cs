@@ -179,7 +179,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
         // null) — el gauge nunca arranca con un valor stale de un despliegue
         // anterior.
         var ahora = DateTime.UtcNow;
-        if (_ultimaMedicionProfundidadUtc is null || ahora - _ultimaMedicionProfundidadUtc >= IntervaloMedicionProfundidad)
+        var mantenimiento = _ultimaMedicionProfundidadUtc is null || ahora - _ultimaMedicionProfundidadUtc >= IntervaloMedicionProfundidad;
+        if (mantenimiento)
         {
             await MedirProfundidadColaAsync(tenantsActivos, stoppingToken);
             _ultimaMedicionProfundidadUtc = ahora;
@@ -200,7 +201,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // s; el fallo cuenta como trabajo y no retrocede) y bloquea a los mismos siguientes indefinidamente.
             try
             {
-                huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
+                huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, mantenimiento, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -285,9 +286,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
     }
 
     /// <summary>Devuelve si reclamó al menos un trabajo de este Tenant.</summary>
-    private async Task<bool> ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
+    private async Task<bool> ProcesarPendientesDelTenantAsync(Guid tenantId, bool mantenimiento, CancellationToken stoppingToken)
     {
-        await RecuperarEstancadosAsync(tenantId, stoppingToken);
+        await RecuperarEstancadosAsync(tenantId, mantenimiento, stoppingToken);
 
         // Aísla en Sentry el historial de reintentos de cada trabajo (D3,
         // decisión del propietario del producto): ver SeguimientoReintentosAnalisisIa
@@ -406,12 +407,17 @@ public class ProcesadorAnalisisDocumentoHostedService(
         return procesadosEnEsteTick > 0;
     }
 
-    private async Task RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)
+    private async Task RecuperarEstancadosAsync(Guid tenantId, bool mantenimiento, CancellationToken stoppingToken)
     {
         using var ambito = ambitoFactory.CreateScope();
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
         var repositorio = ambito.ServiceProvider.GetRequiredService<ITrabajoAnalisisDocumentoRepository>();
+        // La azul puede volver a ganar el siguiente sondeo durante el drenaje.
+        // Se revisa desde el primer ciclo de la verde y después con la cadencia de la medición.
+        if (mantenimiento && repositorio is IRecuperadorRelevoOficial recuperador)
+            await recuperador.RecuperarRelevoAsync(stoppingToken);
+
         var estancados = await repositorio.ObtenerEstancadosAsync(UmbralEstancado, stoppingToken);
         if (estancados.Count == 0) return;
 

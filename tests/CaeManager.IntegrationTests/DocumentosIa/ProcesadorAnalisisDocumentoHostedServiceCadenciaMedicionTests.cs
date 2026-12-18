@@ -111,10 +111,13 @@ public class ProcesadorAnalisisDocumentoHostedServiceCadenciaMedicionTests : IAs
             "la medición de profundidad ya no corre en cada tick — antes de este fix los dos contadores habrían sido iguales");
         repositorio.LlamadasObtener.Should().Be(repositorio.LlamadasContarActivos,
             "misma cadencia que ContarActivosAsync: las dos llamadas de MedirProfundidadColaAsync van siempre juntas");
+        repositorio.LlamadasRecuperar.Should().BePositive().And.BeLessThan(repositorio.LlamadasReclamar,
+            "la verde comprueba el relevo desde el primer ciclo, sin recorrer el historial en cada reclamo");
     }
 
-    private sealed class RepositorioFalsoContador : ITrabajoAnalisisDocumentoRepository
+    private sealed class RepositorioFalsoContador : ITrabajoAnalisisDocumentoRepository, IRecuperadorRelevoOficial
     {
+        private int _llamadasRecuperar;
         private int _llamadasObtener;
         private int _llamadasReclamar;
         private int _llamadasContarActivos;
@@ -122,6 +125,13 @@ public class ProcesadorAnalisisDocumentoHostedServiceCadenciaMedicionTests : IAs
         public int LlamadasObtener => Volatile.Read(ref _llamadasObtener);
         public int LlamadasReclamar => Volatile.Read(ref _llamadasReclamar);
         public int LlamadasContarActivos => Volatile.Read(ref _llamadasContarActivos);
+        public int LlamadasRecuperar => Volatile.Read(ref _llamadasRecuperar);
+
+        public Task RecuperarRelevoAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _llamadasRecuperar);
+            return Task.CompletedTask;
+        }
 
         public void Agregar(TrabajoAnalisisDocumento trabajo)
         {

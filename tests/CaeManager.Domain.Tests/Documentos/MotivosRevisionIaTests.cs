@@ -7,6 +7,43 @@ namespace CaeManager.Domain.Tests.Documentos;
 public class MotivosRevisionIaTests
 {
     [Fact]
+    public void Una_reimpresion_negativa_ambigua_no_oculta_el_cif_ni_la_firma_de_lecturas_anteriores()
+    {
+        var cif = MotivosRevisionIa.CifNoCoincideConElPropietario("B99999999", "B12345674");
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, null, null, null,
+            $"{cif} {MotivosRevisionIa.FirmaNoCuadraConElContenido}");
+        revision.IncorporarAlertaOficial(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista);
+        var reimpresion = $"{MotivosRevisionIa.CertificadoEnNegativo} {MotivosRevisionIa.IdentidadFiscalAmbigua} " +
+            "El archivo es una reimpresión o escaneo (imprimir a PDF destruye la firma digital) — pide el original descargado de la Sede.";
+
+        $"{reimpresion} {revision.Motivo}".Length.Should().Be(575);
+        revision.IncorporarAlertaOficial(reimpresion);
+        var motivo = revision.Motivo;
+        revision.IncorporarAlertaOficial(reimpresion);
+
+        revision.Motivo.Should().Be(motivo).And.Contain(cif).And.Contain(MotivosRevisionIa.FirmaNoCuadraConElContenido)
+            .And.Contain(MotivosRevisionIa.CertificadoEnNegativo).And.Contain(MotivosRevisionIa.IdentidadFiscalAmbigua)
+            .And.Contain(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista);
+        revision.Motivo.Length.Should().BeLessThanOrEqualTo(500);
+    }
+
+    [Fact]
+    public void Si_ni_las_alertas_caben_se_conservan_sus_avisos_breves_incluso_en_el_siguiente_reproceso()
+    {
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, null, null, null,
+            string.Join(" ", MotivosRevisionIa.SinContraste, MotivosRevisionIa.TextoDirigidoAlLector,
+                MotivosRevisionIa.NoAptoORestriccion, MotivosRevisionIa.FechaEmisionNoEscrita, MotivosRevisionIa.TitularNoLeido));
+        revision.IncorporarAlertaOficial($"{MotivosRevisionIa.FirmaNoCuadraConElContenido} {MotivosRevisionIa.CertificadoEnNegativo}");
+        revision.IncorporarAlertaOficial(MotivosRevisionIa.IdentidadFiscalAmbigua);
+
+        revision.TieneAlertaDeterminista.Should().BeTrue();
+        revision.Motivo.Length.Should().BeLessThanOrEqualTo(500);
+        revision.Motivo.Should().Contain("[Sin contraste]").And.Contain("[Texto dirigido al lector]")
+            .And.Contain("[No apto o restricción]").And.Contain("[Fecha no escrita]").And.Contain("[Nombre no leído]")
+            .And.Contain("[Firma alterada]").And.Contain("[Certificado negativo]").And.Contain("varios identificadores fiscales");
+    }
+
+    [Fact]
     public void El_recorte_conserva_la_lectura_parcial_previa_y_el_negativo_nuevo()
     {
         var parcial = MotivosRevisionIa.LecturaParcial(2);

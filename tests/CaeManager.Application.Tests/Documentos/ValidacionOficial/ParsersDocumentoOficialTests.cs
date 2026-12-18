@@ -217,6 +217,19 @@ public class ParsersDocumentoOficialTests
     public void Aeat_solo_ignora_el_resultado_dentro_del_csv(string texto, bool positivo) =>
         new ParserCorrienteAeat().Extraer(texto).ResultadoPositivo.Should().Be(positivo);
 
+    [Theory]
+    [InlineData("NIF: A87654321", "A87654321")]
+    [InlineData("", null)]
+    [InlineData("NIF: A87654321 CIF: B99999999", null)]
+    public void Aeat_solo_cuenta_identificadores_fiscales_fuera_del_csv(string texto, string? cif)
+    {
+        var datos = new ParserCorrienteAeat().Extraer($"CSV: ABCD-B12345674-1234 {texto}");
+        datos.CodigoVerificacion.Should().Be("ABCD-B12345674-1234");
+        datos.Cif.Should().Be(cif);
+        datos.CamposObligatoriosFaltantes.Any(c => c.Contains("varios identificadores fiscales"))
+            .Should().Be(texto.Contains("B99999999"));
+    }
+
     [Fact]
     public void Aeat_la_declaracion_negativa_tiene_prioridad_sobre_la_frase_positiva()
     {

@@ -59,7 +59,7 @@ public class RevisionIaDocumento : EntidadConTenant
         FechaEmisionDetectada = fechaEmisionDetectada;
         FechaVencimientoDetectada = fechaVencimientoDetectada;
         TieneFirmaDetectada = tieneFirmaDetectada;
-        Motivo = motivo.Length > LongitudMaximaMotivo ? motivo[..LongitudMaximaMotivo] : motivo;
+        Motivo = MotivosRevisionIa.Acotar(motivo);
     }
 
     public static RevisionIaDocumento Crear(
@@ -82,16 +82,28 @@ public class RevisionIaDocumento : EntidadConTenant
         var actualizado = $"{motivo} {Motivo}";
         if (actualizado.Length > LongitudMaximaMotivo && TieneAlertaDeterminista)
         {
-            var anteriores = MotivosRevisionIa.ExtraerAlertas(Motivo).Where(a => !motivo.Contains(a, StringComparison.Ordinal));
+            var anteriores = MotivosRevisionIa.ExtraerAlertas(Motivo).Distinct(StringComparer.Ordinal)
+                .Where(a => !motivo.Contains(a, StringComparison.Ordinal));
             actualizado = string.Join(" ", anteriores.Prepend(motivo));
         }
-        Motivo = actualizado.Length > LongitudMaximaMotivo ? actualizado[..LongitudMaximaMotivo] : actualizado;
+        Motivo = MotivosRevisionIa.Acotar(actualizado);
     }
 
     public void Resolver()
     {
         ResolucionConControl = true;
         Resuelta = true;
+    }
+
+    public void ReabrirSiDifiereDeLaVerificacion(string motivos, DateOnly? fechaEmision)
+    {
+        if (!Resuelta || ResolucionConControl || Motivo == motivos) return;
+
+        Resuelta = false;
+        FechaEmisionDetectada = fechaEmision;
+        var anteriores = MotivosRevisionIa.ExtraerAlertas(Motivo)
+            .Where(a => !motivos.Contains(a, StringComparison.Ordinal));
+        Motivo = MotivosRevisionIa.Acotar(string.Join(" ", anteriores.Prepend(motivos)));
     }
 
     public void VincularAuditoriaExtraccionIa(Guid auditoriaId)

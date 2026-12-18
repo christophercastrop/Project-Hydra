@@ -116,7 +116,10 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
 
         var anclaCodigo = AnclaCodigoVerificacion;
         var codigo = ExtraerCampo(textoNormalizado, anclaCodigo, "código de verificación", faltantes);
-        var cif = ExtraerCifUnico(textoNormalizado, AnclaCif, faltantes);
+        // Los guiones delimitan palabras dentro del código etiquetado. Sus segmentos
+        // pueden parecer tanto identificadores fiscales como declaraciones de resultado.
+        var textoSinCodigo = anclaCodigo?.Patron.Replace(textoNormalizado, "#") ?? textoNormalizado;
+        var cif = ExtraerCifUnico(textoSinCodigo, AnclaCif, faltantes);
         var razonSocial = ExtraerCampo(textoNormalizado, AnclaRazonSocial, "razón social", faltantes);
         var fechaTexto = ExtraerCampo(textoNormalizado, AnclaFechaEmision, "fecha de emisión", faltantes);
         var periodoTexto = ExtraerCampo(textoNormalizado, AnclaPeriodo, "periodo de liquidación", faltantes);
@@ -156,14 +159,11 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         bool? positivo = null;
         if (PatronResultadoPositivo is not null)
         {
-            // Los guiones delimitan palabras dentro del CSV. Se excluye solo el código
-            // etiquetado, para seguir reconociendo una declaración como «-NEGATIVO-».
-            var declaracion = anclaCodigo?.Patron.Replace(textoNormalizado, "#") ?? textoNormalizado;
             // El negativo se comprueba primero: la redacción negativa contiene
             // a veces la positiva como subcadena ("NO se encuentra al corriente...").
-            positivo = PatronResultadoNegativo?.IsMatch(declaracion) == true
+            positivo = PatronResultadoNegativo?.IsMatch(textoSinCodigo) == true
                 ? false
-                : PatronResultadoPositivo.IsMatch(declaracion)
+                : PatronResultadoPositivo.IsMatch(textoSinCodigo)
                     ? true
                     : null;
             if (positivo is null)

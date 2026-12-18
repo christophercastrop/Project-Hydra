@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261218100000_ProtegeRelevoVerificacionOficial")]
-    partial class ProtegeRelevoVerificacionOficial
+    [Migration("20261216195900_MarcaResolucionConControl")]
+    partial class MarcaResolucionConControl
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

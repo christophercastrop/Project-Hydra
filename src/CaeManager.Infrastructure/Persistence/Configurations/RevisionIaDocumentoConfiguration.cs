@@ -12,8 +12,8 @@ public class RevisionIaDocumentoConfiguration : IEntityTypeConfiguration<Revisio
         builder.HasKey(r => r.Id);
 
         builder.Property(r => r.TipoDetectado).HasMaxLength(RevisionIaDocumento.LongitudMaximaTipoDetectado);
-        // Se protege el intervalo entre la lectura del comando y su guardado. La aceptación
-        // individual recibe el Id, no la versión que se mostró al abrir la pestaña.
+        // Se protege el intervalo entre la lectura del comando y su guardado,
+        // incluso si la pantalla no envía la versión mostrada.
         builder.Property(r => r.FechaEmisionDetectada).IsConcurrencyToken();
         builder.Property(r => r.Motivo).IsRequired().HasMaxLength(RevisionIaDocumento.LongitudMaximaMotivo)
             .IsConcurrencyToken();
