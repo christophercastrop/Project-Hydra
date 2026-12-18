@@ -61,7 +61,8 @@ public class ImportarEmpresasContratistasCommandTests
         };
         return new ImportarEmpresasContratistasCommandHandler(
                 autorizacion ?? new AutorizacionInboundQuePermite(), _sender, puerta ?? new PuertaAccesoDatos(),
-                efectiva ?? new AutoridadDeCargaMasiva(autoridad))
+                efectiva ?? new AutoridadDeCargaMasiva(autoridad),
+                new CurrentUserServiceFalso(Guid.NewGuid(), "CoordinadorCae", _tenant), new DirectorioUsuariosServiceFalso())
             .Handle(new ImportarEmpresasContratistasCommand(filas), cancelacion);
     }
 
