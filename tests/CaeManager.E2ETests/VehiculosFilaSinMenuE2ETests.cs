@@ -113,7 +113,7 @@ public class VehiculosFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         // La matrícula se copia y NO abre el panel: es un control de dentro de la fila.
         await fila.Locator(".boton-copiar-en-linea").ClickAsync();
         // Se observa el portapapeles y no el aviso: el del alta recién hecha sigue en pantalla.
-        await page.WaitForFunctionAsync("async esperado => (await navigator.clipboard.readText()) === esperado", matricula);
+        Assert.Equal(matricula, await Ayudas.EsperarPortapapelesAsync(page, matricula));
         await Expect(panel).ToHaveCountAsync(0);
 
         // Un punto de la fila que no es ningún control: la celda de estado documental.

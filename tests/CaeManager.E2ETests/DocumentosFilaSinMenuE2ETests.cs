@@ -64,7 +64,7 @@ public class DocumentosFilaSinMenuE2ETests(WebAppFixtureListados fixture)
 
         // Y un clic sin Alt sigue copiando el vencimiento.
         await fecha.ClickAsync();
-        await page.WaitForFunctionAsync("async esperado => (await navigator.clipboard.readText()) === esperado", vencimiento);
+        Assert.Equal(vencimiento, await Ayudas.EsperarPortapapelesAsync(page, vencimiento));
     }
 
     [Fact]
