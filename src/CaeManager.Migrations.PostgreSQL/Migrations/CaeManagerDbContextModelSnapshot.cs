@@ -11141,6 +11141,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CriterioOficial")
+                        .HasColumnType("text");
+
                     b.Property<DateTime?>("DescartadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 

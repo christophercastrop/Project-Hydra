@@ -67,9 +67,8 @@ public static class CotejoOficialSombraInbound
             motivo, ocultaAlGestorCae: true);
     }
 
-    internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo)? ParaEmpresa(
-        Guid tenantTceId, VeredictoInbound.Objeto original, ExigenciasDelCentro exigencias, string? paisEmpresaContratista,
-        LecturaOficialSombra? lectura, DateTime ahoraUtc)
+    private static (TipoDocumento Tipo, RequisitoEfectivo Pedido)? ExigenciaOficial(
+        Guid tenantTceId, VeredictoInbound.Objeto original, ExigenciasDelCentro exigencias, string? paisEmpresaContratista)
     {
         var tipo = exigencias.Tipo(original.TipoDocumentoId);
         if (tipo is null || tipo.Id != original.TipoDocumentoId || tipo.TenantId != tenantTceId || tipo.Archivado
@@ -84,6 +83,27 @@ public static class CotejoOficialSombraInbound
                 || t.TenantId != tenantTceId)))
             return null;
 
+        return (tipo, pedido);
+    }
+
+    internal static string? CriterioAlDecidir(Guid tenantTceId, VeredictoInbound.Objeto original,
+        ExigenciasDelCentro exigencias, string? paisEmpresaContratista, DateTime ahoraUtc)
+    {
+        if (ExigenciaOficial(tenantTceId, original, exigencias, paisEmpresaContratista) is not { } exigencia
+            || exigencia.Tipo.PerfilDocumentoOficial == PerfilDocumentoOficial.Ninguno)
+            return null;
+        var (tipo, pedido) = exigencia;
+        return Clave(tipo.PerfilDocumentoOficial, PeriodoExigido(tipo.PerfilDocumentoOficial, pedido, DiaDeNegocio.De(ahoraUtc)),
+            Version(tipo, pedido));
+    }
+
+    internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo)? ParaEmpresa(
+        Guid tenantTceId, VeredictoInbound.Objeto original, ExigenciasDelCentro exigencias, string? paisEmpresaContratista,
+        LecturaOficialSombra? lectura, DateTime ahoraUtc)
+    {
+        if (ExigenciaOficial(tenantTceId, original, exigencias, paisEmpresaContratista) is not { } exigencia)
+            return null;
+        var (tipo, pedido) = exigencia;
         var hoy = DiaDeNegocio.De(ahoraUtc);
         var acreditados = string.IsNullOrWhiteSpace(tipo.CriteriosValidacion)
             && tipo.DatosAdicionales == DatosAdicionalesDocumento.Ninguno
@@ -149,6 +169,13 @@ public static class CotejoOficialSombraInbound
         })));
     }
 
+    private static string Clave(PerfilDocumentoOficial perfil, DateOnly? periodo, string version)
+    {
+        var mes = perfil is PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc
+            ? periodo?.ToString("yyyy-MM", CultureInfo.InvariantCulture) ?? "sin-mes" : "na";
+        return $"{perfil}/{mes}/{version}";
+    }
+
     internal static (ObservacionValidacionInbound Observacion, MotivoCotejoSombra Motivo) Comparar(
         Guid tenantTceId, VeredictoInbound.Objeto original, PerfilDocumentoOficial perfilExigido,
         LecturaOficialSombra? lectura, DateTime ahoraUtc,
@@ -170,9 +197,7 @@ public static class CotejoOficialSombraInbound
         // a ciegas y separada de cualquier contraste real del código con el organismo.
         var metodo = lectura?.Confianza == NivelConfianzaDocumental.VerificadoOficialmente
             ? "emisor-confirmado-2" : "experimental-sello-2";
-        var mes = perfilExigido is PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc
-            ? periodoExigido?.ToString("yyyy-MM", CultureInfo.InvariantCulture) ?? "sin-mes" : "na";
-        return (new(tenantTceId, original, new($"{metodo}/{perfilExigido}/{mes}/{versionCriterios}"),
+        return (new(tenantTceId, original, new($"{metodo}/{Clave(perfilExigido, periodoExigido, versionCriterios)}"),
             ahoraUtc, propuesta, OcultaAlGestorCae: true)
         { Motivo = motivo }, motivo);
 

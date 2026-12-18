@@ -28,11 +28,11 @@ public class MedicionSombraInboundTests
             new("reglas-1"), Ahora.AddMinutes(-1), valor, true);
 
     private static VeredictoInbound Decision(ObservacionValidacionInbound o, CausaRechazoEvidenciaInbound? causa = null,
-        bool materializar = true, ViaVeredictoInbound via = ViaVeredictoInbound.Manual)
+        bool materializar = true, ViaVeredictoInbound via = ViaVeredictoInbound.Manual, string? criterio = null)
     {
         var v = causa is { } c
-            ? VeredictoInbound.Rechazar(o.Original, via, c, "Falta la firma", Persona, Ahora)
-            : VeredictoInbound.Validar(o.Original, via, Persona, Ahora);
+            ? VeredictoInbound.Rechazar(o.Original, via, c, "Falta la firma", Persona, Ahora, criterio)
+            : VeredictoInbound.Validar(o.Original, via, Persona, Ahora, criterio);
         typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(v, o.TenantTceId);
         if (materializar)
             v.Materializar(Guid.NewGuid(), Ahora.AddMinutes(1));
@@ -57,7 +57,7 @@ public class MedicionSombraInboundTests
         fila.OcultaAlGestorCae.Should().BeTrue();
         fila.Metodo.Modelo.Should().BeNull();
         var r = MedicionSombraInbound.Calcular(Tce, [fila],
-            [Decision(fila, CausaRechazoEvidenciaInbound.Incompleto)]).Single();
+            [Decision(fila, CausaRechazoEvidenciaInbound.Incompleto, criterio: "Rlc/2026-12/v1")]).Single();
         r.AprobacionesIncompletas.Should().Be(1);
         r.PrecisionAprobaciones.Should().Be(0);
     }
@@ -225,7 +225,7 @@ public class MedicionSombraInboundTests
                 actual, temprana, tardia, abstencion],
             [decidir(Decision(anterior)) with { RegistradoEnUtc = anterior.PropuestaEnUtc.AddMinutes(1),
                 MaterializadoEnUtc = anterior.PropuestaEnUtc + plazo },
-                decidir(Decision(actual)), decidir(Decision(temprana)),
+                decidir(Decision(actual)) with { RegistradoEnUtc = Ahora.AddSeconds(-45) }, decidir(Decision(temprana)),
                 decidir(Decision(tardia)) with { MaterializadoEnUtc = limite.AddTicks(1) }],
             Ahora.AddDays(-31), actual.PropuestaEnUtc, Ahora, limite, plazo).Single();
         serie.Anterior!.AprobacionesConfirmadas.Should().Be(1);
@@ -290,7 +290,8 @@ public class MedicionSombraInboundTests
         IReadOnlyList<ComparacionSombraInbound> Comparar(DateOnly? inicio) =>
             MedicionSombraInbound.CompararProyecciones(Tce,
                 [primera, siguiente, distinto, emisor, sinPeriodo, otroMes],
-                [decidir(Decision(primera)), decidir(Decision(siguiente, CausaRechazoEvidenciaInbound.Incompleto))],
+                [decidir(Decision(primera, criterio: $"{perfil}/2026-12/{huella}")),
+                    decidir(Decision(siguiente, CausaRechazoEvidenciaInbound.Incompleto, criterio: $"{perfil}/2027-01/{huella}"))],
                 Ahora.AddDays(-32), Ahora.AddHours(-1), Ahora, Ahora.AddDays(40), TimeSpan.FromDays(32), inicio);
 
         var series = Comparar(mes);
@@ -580,6 +581,15 @@ public class MedicionSombraInboundTests
         resultado.PrecisionAprobaciones.Should().BeNull();
     }
 
+    [Fact]
+    public void Sin_criterio_al_decidir_una_sola_apertura_oficial_no_acredita_el_mes_ni_las_reglas()
+    {
+        var fila = Propuesta() with { Metodo = new($"experimental-sello-2/Rnt/2026-11/{new string('A', 64)}") };
+        var resultado = MedicionSombraInbound.Calcular(Tce, [fila], [Decision(fila)]).Single();
+        resultado.NoComparablesPorMotivo.Should().ContainKey(MotivoExclusionSombra.CriterioOficialAmbiguo);
+        resultado.AprobacionesConfirmadas.Should().Be(0);
+    }
+
     [Theory]
     [InlineData("2026-12", 'A')]
     [InlineData("2026-11", 'B')]
@@ -591,7 +601,7 @@ public class MedicionSombraInboundTests
             Metodo = new($"experimental-sello-2/Rnt/{mes}/{new string(criterio, 64)}"),
             PropuestaEnUtc = a.PropuestaEnUtc.AddSeconds(1)
         };
-        var grupos = MedicionSombraInbound.Calcular(Tce, [a, b], [Decision(a)]);
+        var grupos = MedicionSombraInbound.Calcular(Tce, [a, b], [Decision(a, criterio: $"Rnt/2026-11/{new string('A', 64)}")]);
         grupos.Should().HaveCount(2);
         grupos.Should().OnlyContain(g => g.AprobacionesConfirmadas == 0 && g.NoComparablesPorMotivo.Count == 1);
     }
@@ -637,10 +647,23 @@ public class MedicionSombraInboundTests
         r.AprobacionesConfirmadas.Should().Be(expuesta ? 0 : 1);
     }
 
+    [Fact]
+    public void El_descarte_no_es_un_acierto_ni_permite_reabrir_el_cotejo_ciego()
+    {
+        var fila = Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-10) };
+        var descarte = VeredictoInbound.Validar(fila.Original, ViaVeredictoInbound.Manual, Persona, Ahora.AddMinutes(-5));
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(descarte, Tce);
+        descarte.Descartar(Ahora.AddMinutes(-3));
+        var copia = Propuesta();
+        var resultado = MedicionSombraInbound.Calcular(Tce, [fila, copia], [descarte, Decision(fila), Decision(copia)]).Single();
+        resultado.NoComparablesPorMotivo[MotivoExclusionSombra.ExposicionPrevia].Should().Be(2);
+        resultado.AprobacionesConfirmadas.Should().Be(0);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Una_copia_posterior_solo_es_ciega_si_el_ZIP_seguia_bloqueado(bool solapada)
+    public void Otra_propuesta_fechada_antes_del_cierre_no_demuestra_que_el_ZIP_la_viera(bool solapada)
     {
         var primera = Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-10) };
         var copia = Propuesta();
@@ -651,8 +674,8 @@ public class MedicionSombraInboundTests
         if (solapada)
             pendientes.Add(Propuesta() with { PropuestaEnUtc = Ahora.AddMinutes(-6) });
         var r = MedicionSombraInbound.Calcular(Tce, pendientes, [previa, Decision(copia)]).Single();
-        r.AprobacionesConfirmadas.Should().Be(solapada ? 2 : 1);
-        r.NoComparables.Should().Be(solapada ? 0 : 1);
+        r.AprobacionesConfirmadas.Should().Be(1);
+        r.NoComparablesPorMotivo[MotivoExclusionSombra.ExposicionPrevia].Should().Be(1);
     }
 
     [Fact]

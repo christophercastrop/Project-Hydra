@@ -140,6 +140,27 @@ public class CotejoPorContratoTests
     }
 
     [Theory]
+    [InlineData("mes")]
+    [InlineData("criterio")]
+    [InlineData("sin cambio")]
+    public void Una_sola_apertura_se_coteja_con_el_requisito_efectivo_al_decidir(string caso)
+    {
+        _tipo.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
+        var capa = Capa(4, desfase: 1);
+        var apertura = Medir(capa)!.Value.Observacion;
+        var ahora = caso == "mes" ? _ahora.AddMonths(1) : _ahora.AddMinutes(1);
+        var vigente = caso == "criterio" ? Capa(4, "Revisar el justificante", 1) : capa;
+        var criterio = CotejoOficialSombraInbound.CriterioAlDecidir(_tce, apertura.Original, Exigencias(vigente), "ES", ahora);
+        var decision = VeredictoInbound.Validar(apertura.Original, ViaVeredictoInbound.Manual, Guid.NewGuid(), ahora, criterio);
+        Sellar(decision, _tce);
+        decision.Materializar(Guid.NewGuid(), ahora.AddMinutes(1));
+        var resultado = MedicionSombraInbound.Calcular(_tce, [apertura], [decision]).Single();
+        resultado.NoComparablesPorMotivo.GetValueOrDefault(MotivoExclusionSombra.CriterioOficialAmbiguo)
+            .Should().Be(caso == "sin cambio" ? 0 : 1);
+        resultado.RevisionPorVia.Values.Sum(v => v.Decisiones).Should().Be(caso == "sin cambio" ? 1 : 0);
+    }
+
+    [Theory]
     [InlineData(PerfilDocumentoOficial.Rnt)]
     [InlineData(PerfilDocumentoOficial.Rlc)]
     public void El_mes_lo_fija_el_Tenant_TCE_y_cambia_a_medianoche_en_Madrid(PerfilDocumentoOficial perfil)

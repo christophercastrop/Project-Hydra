@@ -67,10 +67,21 @@ public sealed class InformeSombraInbound(
         // El denominador nace de B-22 incluso en periodos sin una sola observación. Tanto la emisión
         // como el vencimiento forman parte del original que vio el Gestor CAE.
         var observaciones = db.ObservacionesSombraInbound.AsNoTracking().Where(o => o.TenantId == tenant);
+        var cierres = from o in observaciones
+                      from v in db.VeredictosInbound.AsNoTracking()
+                      where o.OcultaAlGestorCae && v.TenantId == tenant && v.TenantOrigenId == o.TenantOrigenId
+                          && v.ContratoAccesoId == o.ContratoAccesoId && v.DocumentoOrigenId == o.DocumentoOrigenId
+                          && v.RegistradoEnUtc > o.PropuestaEnUtc
+                          && (v.Via == ViaVeredictoInbound.Manual || v.Via == ViaVeredictoInbound.Lote)
+                          && (v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc < fin
+                              || v.Estado == EstadoVeredictoInbound.Descartado && v.DescartadoEnUtc < fin)
+                      select new { o.TenantOrigenId, o.HuellaOriginalSha256, Instante = v.MaterializadoEnUtc ?? v.DescartadoEnUtc };
         var visibles = observaciones.Where(p => !p.OcultaAlGestorCae && p.Propuesta != PropuestaValidacionInbound.Abstenerse
                 && p.PropuestaEnUtc < fin)
+            .Select(p => new { p.TenantOrigenId, p.HuellaOriginalSha256, Instante = (DateTime?)p.PropuestaEnUtc })
+            .Concat(cierres)
             .GroupBy(p => new { p.TenantOrigenId, p.HuellaOriginalSha256 })
-            .Select(g => new { g.Key.TenantOrigenId, g.Key.HuellaOriginalSha256, Primera = (DateTime?)g.Min(p => p.PropuestaEnUtc) });
+            .Select(g => new { g.Key.TenantOrigenId, g.Key.HuellaOriginalSha256, Primera = g.Min(p => p.Instante) });
         var cobertura =
             from v in db.VeredictosInbound.AsNoTracking()
             where v.TenantId == tenant && v.Estado == EstadoVeredictoInbound.Materializado
@@ -130,16 +141,18 @@ public sealed class InformeSombraInbound(
 
             // Incluir intentos de otros meses y exposiciones del mismo PDF en otro Centro, solo para
             // originales con alguna propuesta en el periodo. Un reintento no cambia la fecha de la muestra.
-            var filas = await observaciones.Where(o => periodo.Any(p => p.TenantOrigenId == o.TenantOrigenId
-                    && p.HuellaOriginalSha256 == o.HuellaOriginalSha256))
-                .ToListAsync(dentro);
+            var muestra = observaciones.Where(o => periodo.Any(p => p.TenantOrigenId == o.TenantOrigenId
+                && p.HuellaOriginalSha256 == o.HuellaOriginalSha256));
+            var filas = await muestra.ToListAsync(dentro);
             if (filas.Count == 0)
                 return [];
 
             var decisiones = await db.VeredictosInbound.AsNoTracking()
-                .Where(v => v.TenantId == tenant && v.Estado == EstadoVeredictoInbound.Materializado
-                    && v.MaterializadoEnUtc <= corteUtc && periodo.Any(p => p.TenantOrigenId == v.TenantOrigenId
-                        && p.HuellaOriginalSha256 == v.HuellaOriginalSha256))
+                .Where(v => v.TenantId == tenant
+                    && (v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc <= corteUtc
+                        || v.Estado == EstadoVeredictoInbound.Descartado && v.DescartadoEnUtc <= corteUtc)
+                    && muestra.Any(o => o.TenantOrigenId == v.TenantOrigenId && o.ContratoAccesoId == v.ContratoAccesoId
+                        && o.DocumentoOrigenId == v.DocumentoOrigenId))
                 .Select(MedicionSombraInbound.Proyectar).ToListAsync(dentro);
             return calcular(tenant, filas.Select(ObservacionValidacionInbound.Desde).ToArray(), decisiones);
         }, ct);

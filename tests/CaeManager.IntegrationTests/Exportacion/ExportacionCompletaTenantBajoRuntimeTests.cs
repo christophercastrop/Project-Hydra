@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Exportacion;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -13,6 +14,7 @@ using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Exportacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -21,6 +23,7 @@ using ICSharpCode.SharpZipLib.Zip;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Exportacion;
@@ -138,8 +141,11 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
     }
 
-    [Fact]
-    public async Task La_exportacion_reserva_la_misma_huella_hasta_que_termina_el_ultimo_cotejo_ciego()
+    [Theory]
+    [InlineData("descarte")]
+    [InlineData("sustitución")]
+    [InlineData("confirmación tardía")]
+    public async Task La_exportacion_reserva_la_misma_huella_hasta_que_termina_el_ultimo_cotejo_ciego(string caso)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
         var empresa = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
@@ -160,8 +166,22 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         var autor = await _propietario.Users.Where(u => u.Email == _administradorA && u.TenantId == _tenantA)
             .Select(u => u.Id).SingleAsync();
         await using var firmado = CrearRuntime(new CurrentUserServiceFalso(autor, Roles.Administrador, _tenantA));
+        var segundo = original with { DocumentoOrigenId = Guid.NewGuid() };
+        var copia = ObservacionSombraInbound.Crear(segundo, new("version-1"), PropuestaValidacionInbound.Validar,
+            MotivoCotejoSombra.Coincidencia, true);
+        await using var otra = CrearPropietario();
+        await using var insercion = await otra.Database.BeginTransactionAsync();
+        otra.Add(copia);
+        await otra.SaveChangesAsync();
         var decision = VeredictoInbound.Validar(original, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
         firmado.Add(decision);
+        var objeto = caso == "sustitución" ? segundo with { FechaEmision = dia.AddDays(1) } : segundo;
+        var cierre = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
+        if (caso != "confirmación tardía")
+        {
+            await insercion.CommitAsync();
+            firmado.Add(cierre);
+        }
         await firmado.SaveChangesAsync();
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
         var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, original.DocumentoOrigenId, Guid.NewGuid()),
@@ -169,9 +189,6 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             new($"{_tenantA:N}/informe.pdf", original.HuellaOriginalSha256!), autor, DateTime.UtcNow);
         _propietario.Add(evidencia);
         await _propietario.SaveChangesAsync();
-        decision.Materializar(evidencia.Id, DateTime.UtcNow);
-        await firmado.SaveChangesAsync();
-
         async Task<string> Exportar()
         {
             using var destino = new MemoryStream();
@@ -183,12 +200,61 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             return json.RootElement.GetRawText();
         }
 
-        (await Exportar()).Should().Contain(resuelta.Id.ToString());
-        var segundo = original with { DocumentoOrigenId = Guid.NewGuid() };
-        _propietario.Add(ObservacionSombraInbound.Crear(segundo, new("version-1"), PropuestaValidacionInbound.Validar,
-            MotivoCotejoSombra.Coincidencia, true));
-        await _propietario.SaveChangesAsync();
+        if (caso == "confirmación tardía")
+        {
+            // Retener el COMMIT de B tras el INSERT mientras A se materializa y sale en el ZIP.
+            await using var barrera = await _propietario.Database.BeginTransactionAsync();
+            var pid = ((NpgsqlConnection)otra.Database.GetDbConnection()).ProcessID;
+            await _propietario.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({pid})");
+            var espera = otra.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({pid})");
+            using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!await _propietario.Database.SqlQuery<bool>($"""
+                SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS "Value"
+                """).SingleAsync(plazo.Token))
+                await Task.Delay(20, plazo.Token);
+            decision.Materializar(evidencia.Id, DateTime.UtcNow);
+            await firmado.SaveChangesAsync();
+            var exportado = await Exportar();
+            await barrera.CommitAsync();
+            await espera;
+            await insercion.CommitAsync();
+            exportado.Should().Contain(resuelta.Id.ToString()).And.NotContain(copia.Id.ToString());
+            copia.PropuestaEnUtc.Should().BeBefore(decision.MaterializadoEnUtc!.Value);
+            cierre = VeredictoInbound.Validar(segundo, ViaVeredictoInbound.Manual, autor, DateTime.UtcNow);
+            firmado.Add(cierre);
+            await firmado.SaveChangesAsync();
+            await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+        }
+        else
+        {
+            decision.Materializar(evidencia.Id, DateTime.UtcNow);
+            await firmado.SaveChangesAsync();
+        }
         (await Exportar()).Should().Be("[]");
+        if (caso == "descarte")
+            cierre.Descartar(DateTime.UtcNow);
+        else
+        {
+            var nueva = EvidenciaInbound.Registrar(new(contrato.Id, _tenantB, segundo.DocumentoOrigenId, Guid.NewGuid()),
+                tipo.Id, new(null, "Empresa", null), objeto.FechaEmision, null, false, null,
+                new($"{_tenantA:N}/otra.pdf", objeto.HuellaOriginalSha256!), autor, DateTime.UtcNow);
+            _propietario.Add(nueva);
+            await _propietario.SaveChangesAsync();
+            cierre.Materializar(nueva.Id, DateTime.UtcNow);
+        }
+        await firmado.SaveChangesAsync();
+        (await Exportar()).Should().Contain(resuelta.Id.ToString()).And.Contain(copia.Id.ToString());
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        await using var db = CrearRuntime();
+        var informe = new InformeSombraInbound(db, new TenantActualPorAmbito(), new CurrentUserServiceFalso(),
+            new TenantsSombraInbound(new HashSet<Guid> { _tenantA }), TimeProvider.System);
+        var corte = DateTime.UtcNow;
+        var fila = (await informe.MedirAsync(corte.AddHours(-1), corte, corte, default)).Single();
+        fila.AprobacionesConfirmadas.Should().Be(1);
+        fila.NoComparablesPorMotivo.GetValueOrDefault(MotivoExclusionSombra.ExposicionPrevia)
+            .Should().Be(caso == "confirmación tardía" ? 1 : 0);
+        var cobertura = (await informe.MedirCapturaAsync(corte.AddHours(-1), corte, corte, default)).Single();
+        cobertura.ConPropuestaOcultaYExposicion.Should().Be(caso == "confirmación tardía" ? 1 : 0);
     }
 
     [Fact]

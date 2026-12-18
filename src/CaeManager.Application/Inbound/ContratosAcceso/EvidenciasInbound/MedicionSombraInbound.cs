@@ -36,7 +36,7 @@ public sealed record CoberturaCapturaSombraInbound(
     public int ConHuella => Veredictos - SinHuella;
     public int SinObservacionPrevia => ConHuella - ConObservacionPrevia;
     public int SoloAbstenciones => ConObservacionPrevia - ConPropuestaPrevia;
-    /// <summary>Decisiones con propuesta oculta y alguna propuesta visible sobre el mismo PDF antes de decidir o al decidir.</summary>
+    /// <summary>Decisiones con propuesta oculta y exposición directa o posible por el ZIP antes de decidir o al decidir.</summary>
     public int ConPropuestaOcultaYExposicion { get; init; }
     public int ConPropuestaOcultaSinExposicion => ConPropuestaOcultaPrevia - ConPropuestaOcultaYExposicion;
     public decimal? CoberturaSinExposicion => Veredictos == 0 ? null : (decimal)ConPropuestaOcultaSinExposicion / Veredictos;
@@ -163,12 +163,12 @@ public static class MedicionSombraInbound
     // Proyección de servidor. Excluye la identidad del Gestor CAE, el motivo libre y la referencia a la evidencia.
     public sealed record Decision(Guid Id, Guid TenantId, VeredictoInbound.Objeto Original, EstadoVeredictoInbound Estado,
         DateTime RegistradoEnUtc, DateTime? MaterializadoEnUtc, ViaVeredictoInbound Via, TipoVeredictoInbound Tipo,
-        CausaRechazoEvidenciaInbound? CausaRechazo);
+        CausaRechazoEvidenciaInbound? CausaRechazo, DateTime? DescartadoEnUtc = null, string? CriterioOficial = null);
 
     public static Expression<Func<VeredictoInbound, Decision>> Proyectar { get; } = v =>
         new Decision(v.Id, v.TenantId, new VeredictoInbound.Objeto(v.ContratoAccesoId, v.TenantOrigenId, v.DocumentoOrigenId,
             v.HuellaOriginalSha256, v.TipoDocumentoId, v.FechaEmisionVista, v.FechaVencimientoVista),
-            v.Estado, v.RegistradoEnUtc, v.MaterializadoEnUtc, v.Via, v.Tipo, v.CausaRechazo);
+            v.Estado, v.RegistradoEnUtc, v.MaterializadoEnUtc, v.Via, v.Tipo, v.CausaRechazo, v.DescartadoEnUtc, v.CriterioOficial);
 
     private static readonly Func<VeredictoInbound, Decision> DesdeVeredicto = Proyectar.Compile();
 
@@ -276,38 +276,27 @@ public static class MedicionSombraInbound
         if (tenantTceId == Guid.Empty)
             throw new ArgumentException("Falta el Tenant TCE.", nameof(tenantTceId));
 
-        var finales = veredictos
-            .Where(v => v.TenantId == tenantTceId && v.Estado == EstadoVeredictoInbound.Materializado)
-            .Where(v => corte is null || v.MaterializadoEnUtc <= corte)
-            .DistinctBy(v => v.Id)
+        var cierres = veredictos.Where(v => v.TenantId == tenantTceId)
+            .Where(v => v.Estado == EstadoVeredictoInbound.Materializado && (corte is null || v.MaterializadoEnUtc <= corte)
+                || v.Estado == EstadoVeredictoInbound.Descartado && (corte is null || v.DescartadoEnUtc <= corte))
+            .DistinctBy(v => v.Id).ToArray();
+        var finales = cierres.Where(v => v.Estado == EstadoVeredictoInbound.Materializado)
             .ToLookup(v => v.Original);
 
         var propias = observaciones.Where(o => o.TenantTceId == tenantTceId).ToArray();
-        // El ZIP puede haber revelado una propuesta ya resuelta antes de recibir otra copia.
-        // Sin prueba de que no hubo descarga, la nueva decisión no acredita independencia.
+        // PropuestaEnUtc fecha el INSERT, no el COMMIT. Otra copia aparentemente pendiente
+        // pudo ser invisible para el ZIP. Basta el primer cierre posible de cualquier copia
+        // para dejar de acreditar la independencia de las decisiones posteriores.
+        var porDocumento = cierres.Where(v => v.Via is ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote)
+            .ToLookup(v => (v.Original.TenantOrigenId, v.Original.ContratoAccesoId, v.Original.DocumentoOrigenId));
         var exportables = propias.Where(o => o.OcultaAlGestorCae)
+            .SelectMany(o => porDocumento[(o.Original.TenantOrigenId, o.Original.ContratoAccesoId, o.Original.DocumentoOrigenId)]
+                .Where(v => v.RegistradoEnUtc > o.PropuestaEnUtc)
+                .Select(v => new { o.Original, Cierre = v.MaterializadoEnUtc ?? v.DescartadoEnUtc }))
             .GroupBy(o => (o.Original.TenantOrigenId, o.Original.HuellaOriginalSha256))
-            .ToDictionary(g => g.Key, g => PrimeraExportacionPosible(g));
+            .ToDictionary(g => g.Key, g => g.Min(o => o.Cierre));
 
-        DateTime? PrimeraExportacionPosible(IEnumerable<ObservacionValidacionInbound> copias)
-        {
-            DateTime? libre = null;
-            foreach (var copia in copias.OrderBy(o => o.PropuestaEnUtc))
-            {
-                if (libre <= copia.PropuestaEnUtc)
-                    break;
-                var resuelta = finales[copia.Original].Where(v => v.RegistradoEnUtc > copia.PropuestaEnUtc
-                        && v.Via is ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote)
-                    .Min(v => v.MaterializadoEnUtc);
-                if (resuelta is null)
-                    return null;
-                if (libre is null || resuelta > libre)
-                    libre = resuelta;
-            }
-            return libre;
-        }
-        // El veredicto no conserva el mes ni la huella de los criterios. Dos criterios oficiales
-        // observados antes de decidir impiden atribuir el resultado a cualquiera de los dos.
+        // Tampoco se atribuye una decisión tras mostrar el original bajo dos criterios distintos.
         var criterios = propias.Select(o => (o.Original, o.PropuestaEnUtc, Clave: CriterioOficial(o.Metodo)))
             .Where(o => o.Clave is not null).ToLookup(o => o.Original);
         // Si se mostró una propuesta antes de decidir sobre el mismo PDF, incluso en otro Centro
@@ -385,14 +374,14 @@ public static class MedicionSombraInbound
                     var identidadPdf = (original.TenantOrigenId, original.HuellaOriginalSha256);
                     var expuesta = observacion.OcultaAlGestorCae
                         && (visibles.TryGetValue(identidadPdf, out var visibleDesde) && visibleDesde <= decision.RegistradoEnUtc
-                            || exportables.TryGetValue(identidadPdf, out var exportableDesde) && exportableDesde <= observacion.PropuestaEnUtc);
+                            || exportables.TryGetValue(identidadPdf, out var exportableDesde) && exportableDesde <= decision.RegistradoEnUtc);
                     MotivoExclusionSombra? exclusion = decisiones.Length != 1 ? MotivoExclusionSombra.VariosVeredictos
                         : decision.RegistradoEnUtc <= observacion.PropuestaEnUtc ? MotivoExclusionSombra.PropuestaTardia
                         : decision.Via is not (ViaVeredictoInbound.Manual or ViaVeredictoInbound.Lote) ? MotivoExclusionSombra.ViaDesconocida
                         : expuesta ? MotivoExclusionSombra.ExposicionPrevia
-                        : CriterioOficial(observacion.Metodo) is not null && criterios[original]
+                        : CriterioOficial(observacion.Metodo) is { } criterio && (decision.CriterioOficial != criterio || criterios[original]
                             .Where(o => o.PropuestaEnUtc < decision.RegistradoEnUtc)
-                            .Select(o => o.Clave).Distinct().Skip(1).Any() ? MotivoExclusionSombra.CriterioOficialAmbiguo
+                            .Any(o => o.Clave != criterio)) ? MotivoExclusionSombra.CriterioOficialAmbiguo
                         : null;
                     if (exclusion is { } causaExclusion)
                     {

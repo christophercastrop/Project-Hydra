@@ -136,7 +136,7 @@ public static class ExportacionCompletaTenant
         ["PropuestasSubcontratacionTec"] =
             "La consulta de propuestas requiere una sesión del Administrador del Tenant TEC. La exportación se ejecuta sin esa sesión.",
         ["Observaciones en sombra pendientes de decisión humana"] =
-            "Las propuestas ocultas se incluyen al materializarse el veredicto humano del mismo original. La espera preserva la revisión ciega.",
+            "Las propuestas ocultas se incluyen cuando cada copia del PDF tiene un veredicto posterior materializado o descartado para su contrato y documento. La espera preserva la revisión ciega.",
         ["TareaAsistente, TurnoTareaAsistente, PasoTareaAsistente"] =
             "RLS las acota a la persona que las creó; la exportación corre sin sesión de usuario y no las ve.",
         ["Asignaciones de Operación y de Cartera, encargos, solicitudes y propuestas de cartera"] =

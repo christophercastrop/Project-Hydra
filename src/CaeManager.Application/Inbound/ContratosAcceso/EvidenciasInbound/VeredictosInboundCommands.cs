@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -136,7 +137,8 @@ public partial class RegistrarVeredictoInboundCommandHandler(
     : IRequestHandler<RegistrarVeredictoInboundCommand, Result<Guid>>
 {
     private sealed record OriginalPreparado(
-        Guid UsuarioId, Guid TenantOrigen, DocumentoInboundDto Documento, ArchivoInboundDto Archivo, string Huella);
+        Guid UsuarioId, Guid TenantOrigen, DocumentoInboundDto Documento, ArchivoInboundDto Archivo, string Huella,
+        bool OficialDeEmpresa);
 
     private async Task<Result<OriginalPreparado>> PrepararAsync(RegistrarVeredictoInboundCommand request, CancellationToken cancellationToken)
     {
@@ -170,7 +172,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
 
         var tipo = await tiposContext.TiposDocumento
             .Where(t => t.Id == request.TipoDocumentoId && !t.Archivado)
-            .Select(t => new { t.SoloConclusionAptitud, t.AmbitoAplicacion })
+            .Select(t => new { t.SoloConclusionAptitud, t.AmbitoAplicacion, t.PerfilDocumentoOficial })
             .FirstOrDefaultAsync(cancellationToken);
         if (tipo is null)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.TipoNoEncontrado);
@@ -221,7 +223,8 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         {
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.OriginalSinArchivo);
         }
-        return Result.Exito(new OriginalPreparado(usuarioId, tenantOrigen, original, archivo, huella));
+        return Result.Exito(new OriginalPreparado(usuarioId, tenantOrigen, original, archivo, huella,
+            original.TrabajadorId is null && tipo.PerfilDocumentoOficial != PerfilDocumentoOficial.Ninguno));
     }
 
     public async Task<Result<Guid>> Handle(RegistrarVeredictoInboundCommand request, CancellationToken cancellationToken)
@@ -232,7 +235,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         var preparado = await PrepararAsync(request, cancellationToken);
         if (preparado.EsFallido)
             return Result.Fallo<Guid>(preparado.Error);
-        var (usuarioId, tenantOrigen, _, archivo, huella) = preparado.Valor;
+        var (usuarioId, tenantOrigen, _, archivo, huella, oficialDeEmpresa) = preparado.Valor;
 
         return await serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, archivo.ArchivoUrl,
             async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
@@ -248,13 +251,23 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     || !bloqueado.ArchivoCoincide)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
-                // La hora se toma al guardar: la base la compara con su reloj con 5 s de tolerancia.
-                var ahora = reloj.GetUtcNow().UtcDateTime;
                 var objeto = new VeredictoInbound.Objeto(request.ContratoAccesoId, tenantOrigen, request.DocumentoOrigenId, huella,
                     request.TipoDocumentoId, bloqueado.FechaEmision, bloqueado.FechaVencimiento);
+                // Solo la revisión manual de Empresa admite captura oficial. Se vuelve a resolver
+                // el requisito bajo el bloqueo del original, sin consultar la propuesta ciega.
+                var contrato = oficialDeEmpresa ? await contratosContext.ContratosAcceso.AsNoTracking()
+                    .Include(c => c.Participaciones).SingleOrDefaultAsync(c => c.Id == request.ContratoAccesoId, ct) : null;
+                var hoy = DiaDeNegocio.Hoy(reloj);
+                var exigencias = contrato is null ? null : await ValoradorRequisitoInbound.ExigidosAsync(
+                    contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, false, ct);
+                // La hora se toma al guardar: la base la compara con su reloj con 5 s de tolerancia.
+                var ahora = reloj.GetUtcNow().UtcDateTime;
+                var criterio = contrato is not null && exigencias is not null && hoy == DiaDeNegocio.De(ahora)
+                    ? CotejoOficialSombraInbound.CriterioAlDecidir(contrato.TenantId, objeto, exigencias,
+                        contrato.PaisEmpresaContratista, ahora) : null;
                 var veredicto = request.Rechazo is { } rechazo
-                    ? VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, rechazo.Causa, rechazo.Motivo, usuarioId, ahora)
-                    : VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, usuarioId, ahora);
+                    ? VeredictoInbound.Rechazar(objeto, ViaVeredictoInbound.Manual, rechazo.Causa, rechazo.Motivo, usuarioId, ahora, criterio)
+                    : VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, usuarioId, ahora, criterio);
                 await veredictos.AgregarAsync(veredicto, ct);
                 await unitOfWork.SaveChangesAsync(ct);
                 return Result.Exito(veredicto.Id);

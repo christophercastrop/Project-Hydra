@@ -218,6 +218,27 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task El_veredicto_manual_conserva_el_periodo_exigido_al_decidir_sin_otra_apertura()
+    {
+        var tenant = Guid.NewGuid();
+        _tipoEmpresa.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro.Id);
+        var requisito = plantilla.AnadirRequisito(_tipoEmpresa, null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, true, null,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        {
+            PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, 1)
+        });
+        foreach (var entidad in new EntidadConTenant[] { _contrato, _tipoEmpresa, plantilla, requisito })
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenant);
+        _plantillas.Agregar(plantilla);
+        _lector.Documentos[0] = Documento(_documento, soloConclusion: false, deTrabajador: false);
+        var comando = ComandoVeredicto() with { TipoDocumentoId = _tipoEmpresa.Id };
+        (await RegistrarVeredicto().Handle(comando, default)).EsExitoso.Should().BeTrue();
+        _veredictos.Lista.Single().CriterioOficial.Should().MatchRegex("^Rnt/2026-09/[A-F0-9]{64}$");
+    }
+
+    [Fact]
     public async Task Un_Documento_de_Empresa_toma_como_sujeto_la_Empresa_contratista_local_del_contrato()
     {
         var documento = Guid.NewGuid();
