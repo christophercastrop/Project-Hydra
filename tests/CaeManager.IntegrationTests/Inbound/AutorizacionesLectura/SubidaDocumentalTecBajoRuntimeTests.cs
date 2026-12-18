@@ -282,8 +282,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await lectura.Documentos.CountAsync()).Should().Be(conOriginal ? 3 : 2);
     }
 
-    [Fact]
-    public async Task La_pestana_anterior_no_sustituye_la_renovacion_de_una_aceptacion_vencida()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_pestana_anterior_no_sustituye_la_renovacion_de_un_original_aceptado(bool vencidoEnTce)
     {
         var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
         using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
@@ -294,16 +296,16 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
 
         await using var lectura = Runtime(Tec);
         var original = await lectura.Documentos.AsNoTracking().SingleAsync();
-        // Las fechas transcritas por el Tenant TCE ya vencieron. El original del Tenant TEC sigue vigente.
+        // La URL directa también admite abrir la subida con la aceptación todavía vigente.
         lector.Fila = new(fila.ContratoAccesoId, original.Id, fila.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
-            null, null, DateTime.UtcNow.AddDays(-2), Hoy.AddMonths(-2), Hoy.AddDays(-1), false);
+            null, null, DateTime.UtcNow.AddDays(-2), Hoy.AddMonths(-2), vencidoEnTce ? Hoy.AddDays(-1) : Hoy.AddMonths(6), false);
         await using var antigua = proveedor.CreateAsyncScope();
         await using var actual = proveedor.CreateAsyncScope();
         foreach (var servicios in new[] { antigua.ServiceProvider, actual.ServiceProvider })
         {
             var vista = (await servicios.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single();
             vista.DocumentosVigentes.Should().Be(1);
-            vista.EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
+            vista.EstadoDocumento.Should().Be(vencidoEnTce ? EstadoDocumento.Vencido : EstadoDocumento.Vigente);
             vista.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
         }
 
@@ -314,6 +316,60 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         intento.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
         (await lectura.Documentos.CountAsync()).Should().Be(2);
         (await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null)).Id.Should().Be(nuevo.Id);
+    }
+
+    [Theory]
+    [InlineData(2, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
+    [InlineData(2, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    [InlineData(0, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    public async Task El_plan_conserva_la_subsanacion_de_pago_al_corregir_el_vencimiento_en_el_Tenant_TEC(
+        int vigentes, EstadoRevisionNivelTec estado, TareaDocumentalTec esperada)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        Guid pago;
+        await using (var destino = Runtime(Tce))
+        {
+            var contrato = await destino.ContratosAcceso.SingleAsync(c => c.Id == fila.ContratoAccesoId);
+            var tipo = await destino.TiposDocumento.SingleAsync(t => t.Id == fila.TipoDocumentoId);
+            var plantilla = PlantillaRequisitos.ParaExigenciasDe(contrato.ClienteEmpresarialId);
+            pago = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+                OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, null, false, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)).Id;
+            destino.PlantillasRequisitos.Add(plantilla);
+            await destino.SaveChangesAsync();
+        }
+
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var origen = Runtime(Tec);
+        var tipoTec = await origen.TiposDocumento.SingleAsync(t => t.Nombre == fila.TipoDocumentoNombre);
+        var original = Documento.DeTrabajador(fila.SujetoId, tipoTec.Id, Hoy.AddMonths(-2),
+            VigenciaDocumento.VenceEl(Hoy.AddMonths(6)), $"{Tec.Id:N}/original.pdf");
+        origen.Documentos.Add(original);
+        await origen.SaveChangesAsync();
+        var lector = new VeredictoDelOriginal
+        {
+            Fila = new(fila.ContratoAccesoId, original.Id, fila.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+                null, null, DateTime.UtcNow.AddDays(-2), original.FechaEmision, original.FechaVencimiento, false)
+            {
+                Revisiones = [new(pago, estado, DateTime.UtcNow.AddDays(-1), false)]
+            }
+        };
+        original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(Hoy.AddDays(-1)));
+        for (var i = 0; i < vigentes; i++)
+            origen.Documentos.Add(Documento.DeTrabajador(fila.SujetoId, tipoTec.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/{i}.pdf"));
+        await origen.SaveChangesAsync();
+
+        await using var proveedor = Aplicacion(Tec, servicios => servicios.AddSingleton<ILectorVeredictosTec>(lector));
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+        var plan = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
+        var tarea = plan!.Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(esperada);
+        tarea.OriginalParaCorreccion.Should().BeNull();
+        tarea.AdmiteSubida.Should().Be(vigentes == 0);
+        tarea.MotivoBloqueoSubida.Should().Be(vigentes > 1 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null);
+        if (vigentes == 0)
+            (await SubirAsync(ambito.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
     }
 
     [Fact]

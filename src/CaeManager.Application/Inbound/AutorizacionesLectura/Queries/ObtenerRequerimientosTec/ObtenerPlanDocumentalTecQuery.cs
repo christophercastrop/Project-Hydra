@@ -38,10 +38,16 @@ public sealed record DatosContratoPlanTec(Guid CentroId, string? NombreTce, stri
 public sealed record PlanSujetoTecDto(SujetoRequerimientoTec Sujeto, Guid SujetoId, string Nombre,
     bool FaltaConfirmarAsignacion, IReadOnlyList<TareaRequerimientoTecDto> Requerimientos);
 
+public enum MotivoBloqueoSubidaTec
+{
+    VariosOriginalesVigentes
+}
+
 public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDocumentoId, string TipoDocumento, TareaDocumentalTec Tarea,
     bool BloqueaAcceso, bool AdmiteSubida, OriginalParaCorreccionTec? OriginalParaCorreccion)
 {
     public IReadOnlyList<OpcionFormularioCentroTec> Formularios { get; init; } = [];
+    public MotivoBloqueoSubidaTec? MotivoBloqueoSubida { get; init; }
 }
 
 public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound autorizacion, ICurrentUserService usuario,
@@ -207,8 +213,13 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
         };
         var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.OriginalParaSustituir : null;
         var alta = fila.DocumentosVigentes == 0
-            && tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar;
+            && (fila.SubsanacionPago is not null
+                || tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar);
         return new(fila.Id, fila.TipoDocumentoId, fila.TipoDocumentoNombre, tarea, fila.BloqueaAcceso,
-            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (alta || original is not null), original);
+            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (alta || original is not null), original)
+        {
+            MotivoBloqueoSubida = fila.DocumentosVigentes > 1 && tarea != TareaDocumentalTec.Validado
+                ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null
+        };
     }
 }

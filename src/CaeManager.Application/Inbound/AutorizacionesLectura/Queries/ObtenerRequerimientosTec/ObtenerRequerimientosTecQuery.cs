@@ -127,6 +127,12 @@ public sealed record RequerimientoTecDto(
         ? OriginalParaRenovacion
         : OriginalRechazado ?? PendienteDeValidacion;
 
+    // La URL directa también puede abrir un original aceptado que el plan ya da por validado.
+    internal OriginalParaCorreccionTec? OriginalParaCotejo => OriginalParaSustituir
+        ?? (Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && OriginalParaRenovacion is { } original
+            && original.DocumentoId == Veredicto.DocumentoOrigenId
+            ? original with { AceptadoVigente = true } : null);
+
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
     internal bool AsignacionConfirmada { get; init; }
@@ -140,6 +146,7 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
 {
     /// <summary>Si desaparece la aceptación vencida, el mismo PDF pendiente ya no admite esta renovación.</summary>
     public bool EsRenovacion { get; init; }
+    internal bool AceptadoVigente { get; init; }
     public RechazoParaSubsanarTec? Rechazo { get; init; }
     /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
     public RevisionNivelTecDto? RevisionPendiente { get; init; }
@@ -213,7 +220,7 @@ public sealed record VeredictoRequerimientoTecDto(
 /// Documento de origen. Sin evidencias Aceptadas, manda el documento vigente efectivo. Un rechazo con causa visible
 /// Incompleto se distingue del resto. En salud la base oculta tanto la causa como el motivo.
 /// Una aptitud médica de solo conclusión Aceptada no llega (la función la calla: puede ser «No apto»), así que sigue
-/// pendiente de validar. La subida relee los veredictos cuando debe cotejar un original observado.
+/// pendiente de validar. La subida relee los veredictos para detectar aceptaciones incluso sin referencia previa.
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
@@ -480,10 +487,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                                 impedimento.Original.Documento.Id, revision.Estado == EstadoRevisionNivelTec.Incompleta)
                     };
                 }
-                // La tarea de pago persiste aunque haya varios originales y no se pueda sustituir ninguno.
+                // La revisión de pago sigue las fechas del Tenant TCE. Solo ParaSubsanar exige
+                // que el mismo original siga vigente y sea único en el Tenant TEC.
                 var subsanacion = porNivel.Where(n => !n.Nivel.BloqueaAcceso
-                        && n.Revision?.Estado is EstadoRevisionNivelTec.Rechazada or EstadoRevisionNivelTec.Incompleta
-                        && vigentes.Any(v => v.Documento.Id == n.Original.Documento.Id))
+                        && n.Revision?.Estado is EstadoRevisionNivelTec.Rechazada or EstadoRevisionNivelTec.Incompleta)
                     .OrderByDescending(n => n.Revision!.FechaUtc).ThenBy(n => n.Nivel.RequisitoId)
                     .FirstOrDefault();
                 var rechazado = subsanacion.Revision is { } pago

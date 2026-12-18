@@ -15,7 +15,7 @@ public sealed class ReferenciasCorreccionTec
     {
         foreach (var fila in filas)
         {
-            var original = fila.OriginalParaSustituir;
+            var original = fila.OriginalParaCotejo;
             if (original is null && fila.DocumentosVigentes == 1)
             {
                 if (Buscar(fila.Id) is { Recargar: true } obsoleta)

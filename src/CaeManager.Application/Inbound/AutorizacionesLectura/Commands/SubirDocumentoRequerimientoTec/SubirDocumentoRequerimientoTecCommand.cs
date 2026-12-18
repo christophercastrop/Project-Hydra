@@ -48,7 +48,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 ///
 /// <para>
 /// <b>Crear o renovar.</b> Se cuentan los originales vigentes del tipo que admite la Participación. Sin originales
-/// se crea (<see cref="CrearDocumentoCommand"/>), con uno se renueva (<see cref="RenovarDocumentoCommand"/>)
+/// se crea (<see cref="CrearDocumentoCommand"/>), con uno se renueva (<see cref="RenovarDocumentoCommand"/>,
+/// con referencia previa obligatoria si hay aceptación)
 /// y con varios se rechaza la subida. Se mantienen los controles de acceso, firma del archivo, acreditaciones
 /// y Gestión automática del alta normal. <paramref name="ArchivoUrl"/> debe ser la clave de un PDF ya almacenado
 /// que no esté referenciado por ningún Documento visible en el Tenant propietario, ni siquiera el que se renueva.
@@ -298,7 +299,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
         // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Al sustituir un original observado
         // se coteja también el estado que motivó la corrección o la renovación.
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: request.Corregir is not null), cancellationToken);
+        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: !request.EsperabaAlta), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
@@ -326,8 +327,14 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         (Guid Id, Guid Version)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
         if (request.EsperabaAlta && vigente is not null)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
-        if (request.Corregir is { } visto &&
-            (requerimiento.OriginalParaSustituir != visto
+        // Nunca reconstruir al guardar la referencia de una aceptación que la pestaña no observó.
+        // Para una subida directa sin aceptación, cotejar también tras el bloqueo del original.
+        var referencia = request.Corregir ?? requerimiento.OriginalParaCotejo;
+        if (vigente is not null && (referencia is null
+            || request.Corregir is null && requerimiento.Veredicto?.Estado == EstadoVeredictoTec.Aceptada))
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        if (referencia is { } visto &&
+            (requerimiento.OriginalParaCotejo != visto
              || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
@@ -344,10 +351,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         async Task<Error?> ComprobarSustitucionAsync(CancellationToken ct)
         {
-            var referencia = request.Corregir!;
             var actual = (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
                 .SingleOrDefault(f => f.Id == requerimiento.Id);
-            return actual?.OriginalParaSustituir == referencia
+            return referencia is not null && actual?.OriginalParaCotejo == referencia
                 ? null : SubirDocumentoRequerimientoTecErrores.OriginalCambiado;
         }
 
@@ -358,7 +364,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                     DocumentoIdReservado = reservado,
                     DifierePublicacion = true,
                     RegistrarAlta = Registrar,
-                    ComprobarSustitucion = request.Corregir is null ? null : ComprobarSustitucionAsync
+                    ComprobarSustitucion = ComprobarSustitucionAsync
                 }, cancellationToken)
             : await mediator.Send(
                 Alta(tipo.Valor, request) with
