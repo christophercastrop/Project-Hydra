@@ -95,7 +95,7 @@ public class AnthropicRegistroM9Tests
     [InlineData(nameof(AnthropicDeteccionIntencionCaeService), """{"confianza":{}}""", "detección de intención CAE", "DeteccionIntencionCae", typeof(DeteccionConConfianza), "$.confianza")]
     [InlineData(nameof(AnthropicDeteccionRelevanciaCaeService), """{"confianza":{}}""", "detección de relevancia CAE", "DeteccionRelevanciaCae", typeof(DeteccionConConfianza), "$.confianza")]
     [InlineData(nameof(AnthropicDeteccionVisitaCorreoService), """{"confianza":{}}""", "detección de visita en correo", "DeteccionVisitaCorreo", typeof(DeteccionConConfianza), "$.confianza")]
-    [InlineData(nameof(AnthropicDocumentAIProvider), """{"campos":{"persona@ejemplo.test":{}}}""", "extracción estructurada", "DocumentAIProvider", typeof(ExtraccionConCampos), Correo)]
+    [InlineData(nameof(AnthropicDocumentAIProvider), """{"campos":{"persona@ejemplo.test":x}}""", "extracción estructurada", "DocumentAIProvider", typeof(ExtraccionConCampos), Correo)]
     [InlineData(nameof(AnthropicExtraccionTrabajadoresIaService), """[{"nombre":{}}]""", "extracción de trabajadores", "ExtraccionTrabajadores", typeof(List<TrabajadorConNombre>), "$[0].nombre")]
     public async Task Un_json_invalido_conserva_el_codigo_estable_y_excluye_el_error_del_lector(
         string adaptador, string json, string operacion, string prefijo, Type tipo, string fragmentoDelError)
@@ -185,7 +185,9 @@ public class AnthropicRegistroM9Tests
 
     // Estos tipos reproducen la propiedad cuyo convertidor falla en el lector de cada adaptador.
     private sealed record DeteccionConConfianza(int Confianza);
-    private sealed record ExtraccionConCampos(Dictionary<string, string?> Campos);
+    // Misma forma que lee el proveedor: cada campo como JsonElement, para que un valor que no sea texto no falle
+    // (ver AnthropicParadaRespuestaTests); solo un JSON mal formado llega aquí como error del lector.
+    private sealed record ExtraccionConCampos(Dictionary<string, JsonElement> Campos);
     private sealed record TrabajadorConNombre(string? Nombre);
 
     private sealed class TransporteSimulado(Func<HttpResponseMessage> responder) : HttpMessageHandler
