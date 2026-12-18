@@ -19,6 +19,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
@@ -164,7 +165,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
     private (SubirDocumentoRequerimientoTecCommandHandler Handler, MediadorDePrueba Mediador, LectorRequerimientosTecFalso Lector) Montar(
         IAutorizacionInbound? puerta = null, string? rol = Administrador, ICurrentUserService? usuarioActual = null,
-        ILogger<SubirDocumentoRequerimientoTecCommandHandler>? registro = null)
+        ILogger<SubirDocumentoRequerimientoTecCommandHandler>? registro = null, ReferenciasCorreccionTec? referencias = null)
     {
         var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
@@ -172,12 +173,12 @@ public class SubirDocumentoRequerimientoTecCommandTests
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
             _configuracion, usuario, new AutorizacionInboundQuePermite(),
             // La subida pide la Query sin veredictos: solo necesita la aplicabilidad.
-            _veredictosCorreccion ?? new LectorVeredictosTecFalso { Prohibido = true });
+            _veredictosCorreccion ?? new LectorVeredictosTecFalso { Prohibido = true }, referencias);
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
             puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, _bloqueo, mediador,
             new BandejaSalidaFalsa(), _senalizador,
-            registro ?? NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
+            registro ?? NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance, referencias);
         return (handler, mediador, lector);
     }
 
@@ -427,6 +428,54 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     private LectorVeredictosTecFalso? _veredictosCorreccion;
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Varios_originales_no_permiten_renovar_sin_cotejo(bool abrir, bool quedaUno)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        for (var n = 1; n <= 2; n++)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id,
+                _hoy.AddMonths(-n), VigenciaDocumento.NoCaduca));
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar(referencias: new());
+        if (abrir)
+        {
+            var filas = await mediador.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true));
+            filas.Single().DocumentosVigentes.Should().Be(2);
+        }
+        if (quedaUno)
+            _documentos.ListaDocumentos.RemoveAt(0);
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), default);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TratamientoRequisitosReingreso.Limpiar)]
+    [InlineData(TratamientoRequisitosReingreso.Rechazar)]
+    public async Task Tras_el_reingreso_el_original_del_corte_no_impide_el_alta(TratamientoRequisitosReingreso tratamiento)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(anterior);
+        _requisitos[0] = requisito with { TratamientoReingreso = tratamiento, ReingresoEnUtc = anterior.CreadoEnUtc };
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar(referencias: new());
+        var filas = await mediador.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true));
+        filas.Single().DocumentosVigentes.Should().Be(0);
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+    }
 
     [Theory]
     [InlineData(false, false)]

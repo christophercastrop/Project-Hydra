@@ -282,6 +282,44 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await lectura.Documentos.CountAsync()).Should().Be(conOriginal ? 3 : 2);
     }
 
+    [Fact]
+    public async Task Una_pestana_con_dos_originales_no_renueva_el_que_queda_tras_la_espera()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        await using var otra = Runtime(Tec);
+        var anterior = await otra.Documentos.SingleAsync();
+        using var pdf = new MemoryStream(_almacen.Archivos.Values.Single());
+        var clave = await _almacen.GuardarAsync(pdf, "segundo.pdf");
+        var segundo = Documento.DeTrabajador(fila.SujetoId, anterior.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, clave);
+        otra.Documentos.Add(segundo);
+        await otra.SaveChangesAsync();
+
+        await using var pestana = proveedor.CreateAsyncScope();
+        var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
+        var abrir = new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true);
+        (await emisor.Send(abrir)).Single().DocumentosVigentes.Should().Be(2);
+        await using var tx = await otra.Database.BeginTransactionAsync();
+        var asignacion = (await otra.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
+        await otra.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM "AsignacionesTrabajadorContratoAcceso" WHERE "Id" = {asignacion} FOR UPDATE""");
+        anterior.SustituirPor(segundo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        await otra.SaveChangesAsync();
+        var intento = SubirAsync(pestana.ServiceProvider, fila.Id);
+        await EsperarUnaSesionBloqueadaAsync("la subida espera a que se confirme la sustitución");
+        intento.IsCompleted.Should().BeFalse();
+        await tx.CommitAsync();
+
+        var respuesta = await intento.WaitAsync(TimeSpan.FromSeconds(60));
+        respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
+        (await otra.Documentos.CountAsync()).Should().Be(2);
+        (await emisor.Send(abrir)).Single().PendienteDeValidacion!.DocumentoId.Should().Be(segundo.Id);
+        (await SubirAsync(pestana.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+    }
+
     private sealed class RechazoDelOriginal : ILectorVeredictosTec
     {
         public VeredictoTecDto? Fila { get; set; }

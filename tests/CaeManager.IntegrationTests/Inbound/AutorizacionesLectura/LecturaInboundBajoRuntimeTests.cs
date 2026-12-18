@@ -609,6 +609,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_autorizacion_del_contrato"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados_v2"] = "p_contrato uuid",
+            ["app_inbound_documentos_autorizados_v3"] = "p_contrato uuid",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
@@ -825,6 +826,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_autorizacion_del_contrato(uuid)", "SELECT * FROM public.app_inbound_autorizacion_del_contrato(NULL)")]
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
     [InlineData("app_inbound_documentos_autorizados_v2(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v2(NULL)")]
+    [InlineData("app_inbound_documentos_autorizados_v3(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v3(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]

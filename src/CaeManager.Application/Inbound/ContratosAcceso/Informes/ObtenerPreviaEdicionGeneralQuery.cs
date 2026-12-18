@@ -63,18 +63,19 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
         if (plan.Originales.Count > 0)
         {
             var ids = plan.Originales.Select(o => o.Evidencia.ContratoAccesoId).Distinct().ToArray();
-            var docs = await lector.DocumentosAutorizadosAsync(ids, ct);
+            var docs = await lector.DocumentosAutorizadosAsync(ids, conCadenaCompleta: true, ct);
             var activos = await CatalogoValidacionInbound.LeerAsync(tipos, ct);
             foreach (var grupo in plan.Originales.GroupBy(o => o.Evidencia.ContratoAccesoId))
             {
                 if (!docs.TryGetValue(grupo.Key, out var lista))
                     return null;
-                var porId = lista.ToLookup(d => d.DocumentoId);
+                var porId = lista.Where(d => d.EvidenciaAnteriorId is null).ToLookup(d => d.DocumentoId);
+                var porEvidencia = lista.Where(d => d.EvidenciaAnteriorId.HasValue).ToLookup(d => d.EvidenciaAnteriorId!.Value);
                 foreach (var original in grupo)
                 {
                     var e = original.Evidencia;
                     if (!porId.Contains(e.DocumentoOrigenId)
-                        && lista.Where(d => d.EvidenciaAnteriorId == e.Id).ToArray() is [var nuevo]
+                        && porEvidencia[e.Id].ToArray() is [var nuevo]
                         && !nuevo.SoloConclusionAptitud && nuevo.TrabajadorId == e.TrabajadorOrigenId
                         && nuevo.SubidoUtc >= e.ValidadaEnUtc
                         && activos.Resolver(nuevo) is { RevelaSalud: false, SoloConclusionAptitud: false } sucesor

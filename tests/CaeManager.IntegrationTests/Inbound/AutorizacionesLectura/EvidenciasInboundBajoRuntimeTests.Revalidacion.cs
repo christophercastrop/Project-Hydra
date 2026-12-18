@@ -402,8 +402,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData(true, false, true, false)]
     [InlineData(false, false, false, true)]
     [InlineData(false, false, false, false, true)]
+    [InlineData(false, false, false, false, true, true)]
     public async Task RevalidacionB23_edicion_general_confirma_los_originales_o_revierte_los_dos_guardados(
-        bool equivalente, bool exencion, bool enVentana, bool vencidoRenovable, bool sustituido = false)
+        bool equivalente, bool exencion, bool enVentana, bool vencidoRenovable, bool sustituido = false, bool cadena = false)
     {
         var evidencia = enVentana ? Guid.Empty : await RegistrarAsync(_formacion, _tipoFormacionX);
         var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
@@ -447,6 +448,18 @@ public partial class EvidenciasInboundBajoRuntimeTests
         {
             await using var tec = Contexto(_contratista.Id, _usuarioContratista);
             var viejo = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+            var aceptadas = new List<Guid> { evidencia };
+            if (cadena)
+            {
+                var pdf = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF intermedio"u8.ToArray()), "intermedio.pdf");
+                var intermedio = Documento.DeTrabajador(_ana, viejo.TipoDocumentoId, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, pdf);
+                tec.Documentos.Add(intermedio);
+                await tec.SaveChangesAsync();
+                viejo.SustituirPor(intermedio, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                await tec.SaveChangesAsync();
+                aceptadas.Add(await RegistrarAsync(intermedio.Id, _tipoFormacionX));
+                viejo = intermedio;
+            }
             var ruta = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF corregido"u8.ToArray()), "corregido.pdf");
             var nuevo = Documento.DeTrabajador(_ana, viejo.TipoDocumentoId, _hoy, VigenciaDocumento.VenceEl(_hoy.AddYears(1)), ruta);
             tec.Documentos.Add(nuevo);
@@ -455,10 +468,12 @@ public partial class EvidenciasInboundBajoRuntimeTests
             await tec.SaveChangesAsync();
             var conSustitucion = await previa.Handle(consulta, default);
             conSustitucion.Should().NotBeNull();
+            conSustitucion!.OriginalesEnContratos.Should().Be(aceptadas.Count);
             await HabilitarRevalidacionAisladaAsync();
             (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, conSustitucion!), default)).EsExitoso.Should().BeTrue();
-            var reserva = await db.Set<RevalidacionRequisitoInbound>().AsNoTracking().SingleAsync();
-            reserva.EvidenciaId.Should().Be(evidencia);
+            var reservas = await db.Set<RevalidacionRequisitoInbound>().AsNoTracking().ToListAsync();
+            reservas.Select(r => r.EvidenciaId).Should().BeEquivalentTo(aceptadas);
+            var reserva = reservas.Single(r => r.EvidenciaId == evidencia);
             await using var contexto = Contexto(_lector.Id, _usuarioLector);
             var editado = await contexto.Set<RequisitoPlantilla>().SingleAsync(r => r.Id == reserva.RequisitoId);
             var anterior = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia);

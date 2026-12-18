@@ -33,6 +33,7 @@ public class PrivilegiosFuncionesInboundTests : IAsyncLifetime
     [InlineData(typeof(MigracionesPg.IdiomasFormularioCentroTec))]
     [InlineData(typeof(MigracionesPg.ArchivoFormularioCentroTec))]
     [InlineData(typeof(MigracionesPg.SolicitudesExcepcionAcceso))]
+    [InlineData(typeof(MigracionesPg.CadenaVersionesValidadasInbound))]
     public async Task Up_rechaza_al_migrador_sin_autoridad_antes_de_crear_la_funcion(Type tipo)
     {
         var migracion = (Migration)Activator.CreateInstance(tipo)!;

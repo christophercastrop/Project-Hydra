@@ -8,7 +8,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 /// </summary>
 public sealed class ReferenciasCorreccionTec
 {
-    internal sealed record Vista(Guid? Usuario, OriginalParaCorreccionTec? Original, bool Recargar = false);
+    internal sealed record Vista(Guid? Usuario, OriginalParaCorreccionTec? Original, bool Ambigua, bool Recargar = false);
     private readonly ConcurrentDictionary<Guid, Vista> _vistas = new();
 
     internal void Recordar(Guid? usuario, IEnumerable<RequerimientoTecDto> filas)
@@ -16,13 +16,14 @@ public sealed class ReferenciasCorreccionTec
         foreach (var fila in filas)
         {
             var original = fila.OriginalRechazado ?? fila.PendienteDeValidacion;
-            if (original is null && fila.DocumentosVigentes != 0)
+            if (original is null && fila.DocumentosVigentes == 1)
             {
                 if (Buscar(fila.Id) is { Recargar: true } obsoleta)
                     _vistas.TryRemove(new KeyValuePair<Guid, Vista>(fila.Id, obsoleta));
                 continue;
             }
-            var nueva = new Vista(usuario, original);
+            // Una pestaña que vio varios originales no puede elegir el que quede al guardar.
+            var nueva = new Vista(usuario, original, fila.DocumentosVigentes > 1);
             _vistas.AddOrUpdate(fila.Id, nueva, (_, anterior) => anterior.Recargar ? nueva : anterior);
         }
     }
