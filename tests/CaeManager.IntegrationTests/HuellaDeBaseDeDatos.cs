@@ -106,11 +106,11 @@ internal static class HuellaDeBaseDeDatos
         // la columna, así que cambia con cada base creada aunque el esquema sea el
         // mismo, y el servidor no deja fijarla por DDL. El resto de opciones de la
         // columna (n_distinct, …) se sigue comparando tal cual.
-        // attmissingval es el valor por defecto ya evaluado al añadir la columna. Si ese valor por defecto
-        // sale del reloj (PerfilesTrabajador.VigenteDesde es «hoy» en Europe/Madrid), guarda el día en que
-        // corrió la migración: una plantilla migrada antes de medianoche y una base migrada después difieren
-        // con el mismo esquema. Solo en ese caso se compara que exista y no cuánto vale; la expresión
-        // se sigue comparando entera en por_defecto.
+        // attmissingval es el valor por defecto ya evaluado al añadir la columna. El de
+        // PerfilesTrabajador.VigenteDesde es «hoy» en Europe/Madrid, así que guarda el día en que corrió la
+        // migración: una plantilla migrada antes de medianoche y una base migrada después difieren con el
+        // mismo esquema. Solo en esa columna, y solo mientras conserve esa expresión, se compara que exista y
+        // no cuánto vale; en cualquier otra, un valor ausente distinto es una diferencia real.
         ("columna", """
             SELECT format('%I.%I #%s', n.nspname, c.relname, a.attnum),
                    (to_jsonb(a) - ARRAY['attrelid', 'atttypid', 'attcollation', 'attacl', 'attmissingval', 'attcacheoff',
@@ -123,11 +123,14 @@ internal static class HuellaDeBaseDeDatos
                        'intercalacion', (SELECT collname FROM pg_collation WHERE oid = a.attcollation),
                        'por_defecto', (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
                                        WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum),
-                       'valor_ausente', CASE WHEN a.attmissingval IS NOT NULL AND EXISTS (
+                       'valor_ausente', CASE WHEN a.attmissingval IS NOT NULL
+                                                  AND n.nspname = 'public' AND c.relname = 'PerfilesTrabajador'
+                                                  AND a.attname = 'VigenteDesde'
+                                                  AND EXISTS (
                                                    SELECT 1 FROM pg_attrdef d
                                                    WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum
                                                      AND pg_get_expr(d.adbin, d.adrelid)
-                                                         ~* '(\mnow\(\)|_timestamp\(\)|\mCURRENT_(DATE|TIMESTAMP)\M)')
+                                                         = '((now() AT TIME ZONE ''Europe/Madrid''::text))::date')
                                              THEN 'evaluado con el reloj de la migración'
                                              ELSE a.attmissingval::text END,
                        'acl', (SELECT array_agg(x::text ORDER BY x::text) FROM unnest(a.attacl) x)))::text
