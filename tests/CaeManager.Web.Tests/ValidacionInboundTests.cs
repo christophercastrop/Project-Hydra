@@ -312,6 +312,31 @@ public class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public void La_validacion_con_criterio_lo_muestra_recortado_con_Ver_todo()
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+
+        var cut = RenderDetalle(IdA);
+
+        cut.Markup.Should().Contain("Aptitud emitida por un servicio de prevención.");
+        cut.FindAll("[data-criterio-ausente]").Should().BeEmpty();
+        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver todo");
+    }
+
+    [Fact]
+    public void La_validacion_sin_criterio_lo_dice_y_no_ofrece_Ver_todo()
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
+            Documento(IdA) with { Criterio = new CriterioAceptacion(string.Empty, []) });
+
+        var cut = RenderDetalle(IdA);
+
+        cut.Find("[data-criterio-ausente]").TextContent.Should().Contain("El criterio de aceptación de este requerimiento aún no está disponible");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Ver todo");
+        cut.FindAll(".vd-chips-leidos").Should().BeEmpty("sin campos leídos no queda un contenedor vacío con su margen");
+    }
+
+    [Fact]
     public async Task Validar_con_todo_correcto_registra_el_veredicto_y_ofrece_deshacer_diez_segundos()
     {
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));

@@ -107,7 +107,7 @@
     <value>No s&apos;ha pogut carregar la bitàcola. Torna-ho a provar.</value>
   </data>
   <data name="BotonReintentar" xml:space="preserve">
-    <value>Torna a carregar</value>
+    <value>Tornar-ho a provar</value>
   </data>
   <data name="PieHoras" xml:space="preserve">
     <value>Les hores només compten els registres amb entrada i sortida. Una entrada sense sortida no suma hores fins que es registri la sortida a la porteria.</value>

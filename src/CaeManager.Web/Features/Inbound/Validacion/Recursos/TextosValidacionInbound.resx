@@ -222,6 +222,9 @@
   <data name="CriterioAceptacion" xml:space="preserve">
     <value>Criterio de aceptación</value>
   </data>
+  <data name="CriterioNoDisponible" xml:space="preserve">
+    <value>El criterio de aceptación de este requerimiento aún no está disponible en esta pantalla. Compara el documento con lo que pide el requerimiento.</value>
+  </data>
   <data name="VerMenos" xml:space="preserve">
     <value>Ver menos</value>
   </data>

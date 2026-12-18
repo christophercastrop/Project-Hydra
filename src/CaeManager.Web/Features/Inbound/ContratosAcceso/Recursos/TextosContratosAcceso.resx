@@ -1366,7 +1366,7 @@
     <value>No se ha podido leer el informe de cumplimiento.</value>
   </data>
   <data name="InformeReintentar" xml:space="preserve">
-    <value>Volver a cargar el informe</value>
+    <value>Reintentar</value>
   </data>
   <data name="InformeNoDisponible" xml:space="preserve">
     <value>Informe de cumplimiento no disponible</value>

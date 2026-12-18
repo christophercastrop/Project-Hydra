@@ -34,7 +34,7 @@
     {
         <div class="ct-error">
             <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaContratoTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
-            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" OnClick="RecargarAsync">@Textos["McRecargarContrato"]</Boton>
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="RecargaBloqueada" OnClick="RecargarAsync">@Textos["McRecargar"]</Boton>
         </div>
     }
     else if (_detalle is null)

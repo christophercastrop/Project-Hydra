@@ -421,9 +421,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         _paso = "Copiar el enlace nuevo de portería";
         await administracion.BringToFrontAsync();
         await Boton(entrega, "Copiar enlace").ClickAsync();
-        await administracion.WaitForFunctionAsync(
-            "async enlace => (await navigator.clipboard.readText()) === enlace", nuevo, new() { Timeout = EsperaMs });
-        var copiado = await administracion.EvaluateAsync<string>("navigator.clipboard.readText()");
+        var copiado = await Ayudas.EsperarPortapapelesAsync(administracion, nuevo, timeoutMs: EsperaMs);
         Assert.True(copiado == nuevo, "El portapapeles no contiene el enlace nuevo.");
         return copiado;
 

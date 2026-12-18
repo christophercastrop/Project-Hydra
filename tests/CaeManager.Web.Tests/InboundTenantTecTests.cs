@@ -1455,13 +1455,14 @@ public sealed class InboundTenantTecTests : BunitContext
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(2);
         var lee = filas.Single(f => f.TextContent.Contains("Logística Delta Sur S.A."));
-        lee.TextContent.Should().Contain("2 contratos activos");
+        lee.TextContent.Should().Contain("2 contratos de acceso activos");
         lee.TextContent.Should().Contain("Documentos de la Empresa, de 24 Trabajadores y de 6 vehículos");
         lee.TextContent.Should().Contain("Lee");
         lee.QuerySelectorAll(".badge-exito").Should().ContainSingle();
         lee.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Revocar");
         var revocado = filas.Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L."));
         revocado.TextContent.Should().Contain("Revocado el 01/10/2026");
+        revocado.TextContent.Should().Contain("1 contrato de acceso activo").And.NotContain("1 contratos");
         revocado.TextContent.Should().Contain("Leía: Documentos de la Empresa, de 3 Trabajadores y de 1 vehículos");
         revocado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Autorizar");
     }
