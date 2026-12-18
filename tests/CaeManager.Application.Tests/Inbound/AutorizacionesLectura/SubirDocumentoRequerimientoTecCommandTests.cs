@@ -519,6 +519,33 @@ public class SubirDocumentoRequerimientoTecCommandTests
         (await cotejar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
     }
 
+    [Fact]
+    public async Task La_aceptacion_vencida_del_mismo_original_invalida_la_pestana_anterior()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos[0] = requisito with { VigenciaMeses = 1 };
+        Asignar(_asignado);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-3), VigenciaDocumento.NoCaduca);
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        _documentos.ListaDocumentos.Add(a);
+        _documentos.ListaDocumentos.Add(b);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var anterior = new VeredictoTecDto(_contrato, a.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, a.FechaEmision, null, false);
+        _veredictosCorreccion.Filas.Add(anterior);
+        var (handler, mediador, _) = Montar(referencias: new());
+        var vista = (await mediador.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single();
+        vista.OriginalParaCotejo!.DocumentoId.Should().Be(b.Id);
+        _veredictosCorreccion.Anteriores[b.Id] = a.Id;
+        _veredictosCorreccion.Filas.Add(anterior with { DocumentoOrigenId = b.Id, FechaEmision = b.FechaEmision });
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), default);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -14,7 +14,12 @@ internal sealed class LectorVeredictosTecFalso : ILectorVeredictosTec
 
     public async Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default) =>
         (await VeredictosAsync(cancellationToken))
-            .Select(v => new VeredictoConEnlaceTec(v, Anteriores.GetValueOrDefault(v.DocumentoOrigenId))).ToList();
+            .Select(v => new VeredictoConEnlaceTec(v, Anteriores.GetValueOrDefault(v.DocumentoOrigenId))
+            {
+                Baja = Bajas.GetValueOrDefault(v.DocumentoOrigenId)
+            }).ToList();
+
+    public Dictionary<Guid, OriginalDeBajaTec> Bajas { get; } = [];
 
     public bool Prohibido { get; init; }
 

@@ -697,10 +697,14 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
         };
-        // El cotejo usa los veredictos ya visibles para quien escribe. Solo enlazar necesita leer la cadena de otro Tenant.
-        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla",
-            "app_inbound_impedir_edicion_original_validado" };
-        var disparadoresElevados = new Dictionary<string, string> { ["app_inbound_enlazar_evidencia"] = "" };
+        // Solo los disparadores consultan las aceptaciones sin depender de la visibilidad de quien edita.
+        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla" };
+        var disparadoresElevados = new Dictionary<string, string>
+        {
+            ["app_inbound_enlazar_version"] = "",
+            ["app_inbound_enlazar_evidencia"] = "",
+            ["app_inbound_impedir_edicion_original_validado"] = ""
+        };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",

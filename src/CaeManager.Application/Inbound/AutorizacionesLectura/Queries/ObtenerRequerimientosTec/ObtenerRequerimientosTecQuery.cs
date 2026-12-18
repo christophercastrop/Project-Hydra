@@ -131,10 +131,15 @@ public sealed record RequerimientoTecDto(
         : OriginalRechazado ?? PendienteDeValidacion;
 
     // La evidencia aceptada y el único original sustituible pueden ser versiones distintas.
-    internal OriginalParaCorreccionTec? OriginalParaCotejo => !DebeRenovar
-        && Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
+    internal OriginalParaCorreccionTec? OriginalParaCotejo =>
+        Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
         && (OriginalParaSustituir ?? OriginalParaRenovacion) is { } original
-            ? original with { AceptacionVigente = aceptacion.DocumentoOrigenId, SubsanacionPago = this.SubsanacionPago }
+            ? original with
+            {
+                AceptacionObservada = (aceptacion.DocumentoOrigenId, aceptacion.FechaVeredictoUtc),
+                EsRenovacion = DebeRenovar && RechazoSustituta is null,
+                SubsanacionPago = this.SubsanacionPago
+            }
             : OriginalParaSustituir;
 
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
@@ -150,7 +155,7 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
 {
     /// <summary>Si desaparece la aceptación vencida, el mismo PDF pendiente ya no admite esta renovación.</summary>
     public bool EsRenovacion { get; init; }
-    internal Guid? AceptacionVigente { get; init; }
+    internal (Guid DocumentoId, DateTime FechaUtc)? AceptacionObservada { get; init; }
     internal RevisionNivelTecDto? SubsanacionPago { get; init; }
     public RechazoParaSubsanarTec? Rechazo { get; init; }
     /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
@@ -355,12 +360,33 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
-        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). La función devuelve solo
-        // la revalidación si existe. Con un único documento no hay otra versión a la que relevar.
-        IReadOnlyList<VeredictoConEnlaceTec> filasVisibles = !request.ConVeredictos || documentos.Count == 0 ? []
-            : documentos.Count == 1
-                ? (await lectorVeredictos.VeredictosAsync(cancellationToken)).Select(v => new VeredictoConEnlaceTec(v, null)).ToList()
-                : await lectorVeredictos.VeredictosConEnlacesAsync(cancellationToken);
+        // La última aceptación puede ser de un documento de baja que el filtro operativo ya no devuelve.
+        IReadOnlyList<VeredictoConEnlaceTec> filasVisibles = request.ConVeredictos
+            ? await lectorVeredictos.VeredictosConEnlacesAsync(cancellationToken) : [];
+        var conocidos = documentos.Select(d => d.Id).ToHashSet();
+        foreach (var fila in filasVisibles)
+        {
+            var v = fila.Veredicto;
+            if (fila.Baja is not { } baja || v.FechaEmision is not { } emision || !conocidos.Add(v.DocumentoOrigenId))
+                continue;
+
+            // Una baja puede acreditar o unir dos aceptaciones si luego se rechazó. Nunca
+            // figura entre los originales operativos que se pueden editar o sustituir.
+            documentos.Add(new
+            {
+                Id = v.DocumentoOrigenId,
+                Operativo = false,
+                Version = Guid.Empty,
+                baja.TipoDocumentoId,
+                baja.TrabajadorId,
+                baja.EmpresaId,
+                EstadoVigencia = VigenciaDocumento.DesdeFechaOpcional(v.FechaVencimiento).Estado,
+                v.FechaVencimiento,
+                FechaEmision = emision,
+                baja.CreadoEnUtc,
+                EsRenuncia = false
+            });
+        }
         var veredictos = filasVisibles.ToDictionary(f =>
             (f.Veredicto.ContratoAccesoId, f.Veredicto.TipoDocumentoId, f.Veredicto.DocumentoOrigenId));
 
@@ -442,9 +468,9 @@ public class ObtenerRequerimientosTecQueryHandler(
                     && (valoracion.Vencimiento < hoy || impedimento.Revision is not null))
                 {
                     var referencia = impedimento.Revision is null ? evidencia.Documento : impedimento.Original.Documento;
-                    // La renovación aún sin veredicto no hereda la aceptación vencida. Solo se
-                    // ofrece corrección cuando se identifica un único original vigente posterior.
-                    if (vigentes.Count == 1 || impedimento.Revision is not null)
+                    // Una subida pendiente no desplaza la aceptación vencida. La revisión de un
+                    // nivel sí puede exigir subsanar específicamente el original posterior.
+                    if (impedimento.Revision is not null)
                     {
                         var nuevo = vigentes.FirstOrDefault(d => d.Veredicto is null &&
                             (d.Documento.CreadoEnUtc > referencia.CreadoEnUtc
@@ -483,7 +509,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     ? ParaSubsanar(vigentes[0].Documento.Id, rechazo.FechaVeredictoUtc,
                         rechazo.CausaRechazo == CausaRechazoEvidenciaInbound.Incompleto, null) : null;
                 // El motivo sigue visible aunque otro original impida elegir automáticamente.
-                // Si la sustituta venció y no hay otro vigente, la nueva versión continúa esa cadena.
+                // También se puede corregir la sustituta vencida si no compite con otro vigente.
                 var rechazoSustituta = sustitutas is [var candidata] ? VeredictoDe(candidata.Veredicto) : null;
                 if (vigentes.Count == 0 && rechazoSustituta is { } vencida)
                     rechazoNuevo = new(vencida.DocumentoOrigenId, sustitutas[0].Documento.Version)

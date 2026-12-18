@@ -613,6 +613,55 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task La_aceptacion_de_baja_cuenta_sin_ofrecer_el_original_y_respeta_el_corte()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var a = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+        var b = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
+        a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        Veredicto(requisito, a, EstadoVeredictoTec.Aceptada, Validada);
+        Veredicto(requisito, b, EstadoVeredictoTec.Aceptada, Validada.AddDays(1), anterior: a.Id);
+        _documentos.ListaDocumentos.Remove(b);
+        _veredictos.Bajas[b.Id] = new(b.TipoDocumentoId, b.TrabajadorId, null, b.CreadoEnUtc);
+
+        var fila = (await Leer()).Single();
+        fila.DocumentoVencimiento.Should().Be(b.FechaVencimiento);
+        fila.DocumentosVigentes.Should().Be(0);
+        fila.OriginalParaCotejo.Should().BeNull();
+        _documentos.ListaDocumentos.Remove(a);
+        (await Leer()).Single().Veredicto!.DocumentoOrigenId.Should().Be(b.Id);
+
+        _requisitos[0] = requisito with
+        {
+            TratamientoReingreso = TratamientoRequisitosReingreso.Limpiar,
+            ReingresoEnUtc = b.CreadoEnUtc.AddMinutes(1)
+        };
+        (await Leer()).Single().Veredicto.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_renovacion_coteja_la_aceptacion_observada_aunque_ambas_esten_vencidas()
+    {
+        var requisito = Requisito(_formacion.Nombre) with { VigenciaMeses = 1 };
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var a = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        var b = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        Veredicto(requisito, a, EstadoVeredictoTec.Aceptada, Validada);
+        var vista = (await Leer()).Single().OriginalParaCotejo!;
+        Veredicto(requisito, b, EstadoVeredictoTec.Aceptada, Validada.AddDays(1), anterior: a.Id);
+        var actual = (await Leer()).Single().OriginalParaCotejo!;
+        vista.DocumentoId.Should().Be(b.Id);
+        actual.Version.Should().Be(vista.Version);
+        vista.EsRenovacion.Should().BeTrue();
+        actual.EsRenovacion.Should().BeTrue();
+        actual.Should().NotBe(vista);
+    }
+
+    [Fact]
     public async Task El_plan_conserva_el_rechazo_de_la_unica_sustituta_sin_sustituir_otro_original()
     {
         var requisito = Requisito("Formación en altura");
@@ -634,6 +683,9 @@ public partial class ObtenerRequerimientosTecQueryTests
                 .Sujetos.Single().Requerimientos.Single();
             tarea.Tarea.Should().Be(TareaDocumentalTec.Corregir);
             tarea.MotivoRechazo.Should().Be("Falta firma");
+            tarea.MotivoBloqueoSubida.Should().Be(vencida
+                ? MotivoBloqueoSubidaTec.SustitutaRechazadaConOtroOriginal
+                : MotivoBloqueoSubidaTec.VariosOriginalesVigentes);
             tarea.AdmiteSubida.Should().BeFalse();
             tarea.OriginalParaCorreccion.Should().BeNull();
         }

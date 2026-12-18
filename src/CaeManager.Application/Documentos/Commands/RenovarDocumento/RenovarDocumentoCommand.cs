@@ -125,9 +125,12 @@ public class RenovarDocumentoCommandHandler(
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
 
-        // La vigencia automática depende solo de la emisión. Guardar una nota interna no debe
-        // aplicar retroactivamente los meses que tenga ahora el tipo de documento.
-        var vigencia = !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico && request.FechaEmision == documento.FechaEmision
+        // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
+        // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
+        var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
+            && request.Comentarios != documento.Comentarios && !request.NoCaduca
+            && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
+        var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
                 tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,

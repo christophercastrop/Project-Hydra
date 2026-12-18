@@ -15,7 +15,7 @@ public class EliminarDocumentosCommandHandlerTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task Si_la_base_rechaza_la_baja_del_original_o_sustituto_en_uso_no_se_confirma_ninguna_baja(
+    public async Task El_borrado_identifica_el_documento_en_uso_y_conserva_las_demas_bajas(
         bool lote, bool sustituto)
     {
         var persona = Guid.NewGuid();
@@ -39,19 +39,24 @@ public class EliminarDocumentosCommandHandlerTests
         {
             var otro = Documento.DeTrabajador(persona, Guid.NewGuid(), new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
             repositorio.Agregar(otro);
+            unidad.ExcepcionAlGuardar = null;
+            unidad.AlGuardar = () => unidad.ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException());
             var resultado = await new EliminarDocumentosCommandHandler(repositorio, alcance, proyectos, unidad, usuario)
                 .Handle(new([otro.Id, operativo.Id]), default);
-            resultado.Error.Codigo.Should().Be("Documento.EnUso");
-            otro.EstaEliminado.Should().BeFalse();
+            resultado.EsExitoso.Should().BeTrue();
+            resultado.Valor.IdsEliminados.Should().Equal(otro.Id);
+            resultado.Valor.Errores.Should().ContainSingle().Which.Should().Contain(operativo.Id.ToString()).And.Contain("borrar");
+            otro.EstaEliminado.Should().BeTrue();
         }
         else
         {
             var resultado = await new EliminarDocumentoCommandHandler(repositorio, alcance, proyectos, unidad, usuario)
                 .Handle(new(operativo.Id), default);
             resultado.Error.Codigo.Should().Be("Documento.EnUso");
+            resultado.Error.Mensaje.Should().Contain("borrar");
         }
 
-        unidad.TokensDeGuardado.Should().ContainSingle();
+        unidad.TokensDeGuardado.Should().HaveCount(lote ? 2 : 1);
         operativo.EstaEliminado.Should().BeFalse();
         original.EstaEliminado.Should().BeFalse();
     }
@@ -79,7 +84,7 @@ public class EliminarDocumentosCommandHandlerTests
             var resultado = await new EliminarDocumentosCommandHandler(repositorio, alcance, proyectos, unidad, usuario)
                 .Handle(new([seleccion]), default);
             resultado.Valor.Eliminados.Should().Be(0);
-            resultado.Valor.Errores.Should().ContainSingle();
+            resultado.Valor.Errores.Should().ContainSingle().Which.Should().Contain(seleccion.ToString()).And.Contain("historial");
         }
         else
         {

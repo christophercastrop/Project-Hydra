@@ -133,7 +133,7 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Una_renovacion_pendiente_desplaza_la_aceptacion_vencida_y_permite_corregir_solo_el_nuevo_original()
+    public async Task Una_renovacion_pendiente_conserva_la_aceptacion_vencida_y_permite_corregir_solo_el_nuevo_original()
     {
         var requisito = Requisito(_formacion.Nombre);
         _requisitos.Add(requisito);
@@ -147,14 +147,17 @@ public partial class ObtenerRequerimientosTecQueryTests
         var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
         var plan = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!;
         var tarea = plan.Sujetos.Single().Requerimientos.Single();
-        tarea.Tarea.Should().Be(TareaDocumentalTec.PendienteDeValidar);
+        tarea.Tarea.Should().Be(TareaDocumentalTec.Renovar);
+        filas.Single().Veredicto!.DocumentoOrigenId.Should().Be(anterior.Id);
+        filas.Single().DocumentoVencimiento.Should().Be(anterior.FechaVencimiento);
         tarea.TipoDocumentoId.Should().Be(requisito.TipoDocumentoId);
         tarea.BloqueaAcceso.Should().Be(filas.Single().BloqueaAcceso);
         var informativo = filas.Single() with { BloqueaAcceso = false };
         ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [informativo], Panorama())!
             .Sujetos.Single().Requerimientos.Single().BloqueaAcceso.Should().BeFalse();
-        tarea.OriginalParaCorreccion.Should().Be(new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version));
-        (await Leer()).Single().PendienteDeValidacion.Should().Be(tarea.OriginalParaCorreccion);
+        tarea.OriginalParaCorreccion!.DocumentoId.Should().Be(nuevo.Id);
+        tarea.OriginalParaCorreccion.Version.Should().Be(nuevo.Version);
+        (await Leer()).Single().OriginalParaCotejo.Should().Be(tarea.OriginalParaCorreccion);
     }
 
     [Theory]

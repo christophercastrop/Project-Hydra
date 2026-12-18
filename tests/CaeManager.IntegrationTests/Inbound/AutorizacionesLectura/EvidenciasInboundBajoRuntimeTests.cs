@@ -249,7 +249,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                      "TenantId", "TenantOrigenId", "DocumentoOrigenId", "AutorizacionId", "ContratoAccesoId", "TipoDocumentoId",
                      "SujetoNombre", "SujetoDocumentoIdentidad", "ArchivoUrl", "HuellaSha256", "SoloConclusionAptitud",
                      "ConclusionAptitud", "FechaEmision", "FechaVencimiento", "EstaEliminado", "EliminadoEnUtc",
-                     "SubidoEnUtc", "EsRevalidacionPorCorte", "EvidenciaAnteriorId",
+                     "SubidoEnUtc", "EsRevalidacionPorCorte", "EvidenciaAnteriorId", "TuvoAceptacion",
                  })
             (await Columna("cae_app_runtime", columna)).Should().BeFalse($"{columna}: la copia y su procedencia no se reescriben");
 
@@ -265,6 +265,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         foreach (var sentencia in new[]
                  {
                      "DELETE FROM \"EvidenciasInbound\"",
+                     "SELECT * FROM \"EnlacesVersionInbound\"",
+                     "UPDATE \"EvidenciasInbound\" SET \"EvidenciaAnteriorId\" = NULL",
                      "UPDATE \"EvidenciasInbound\" SET \"SujetoNombre\" = 'Otra persona'",
                      "UPDATE \"EvidenciasInbound\" SET \"ArchivoUrl\" = NULL, \"HuellaSha256\" = NULL",
                      "UPDATE \"EvidenciasInbound\" SET \"EsRevalidacionPorCorte\" = true",
@@ -935,19 +937,24 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    public async Task La_aceptacion_de_azul_releva_el_historico_incluso_sin_fecha_o_con_otro_tipo_intermedio(
-        bool sinFecha, bool intermedia, bool rechazoVencido)
+    [InlineData("sin fecha")]
+    [InlineData("simultánea")]
+    [InlineData("directa")]
+    [InlineData("otro tipo")]
+    [InlineData("rechazada vencida")]
+    [InlineData("pendiente vencida")]
+    [InlineData("pendiente borrada")]
+    [InlineData("rechazada borrada")]
+    public async Task La_aceptacion_de_azul_releva_el_historico_aunque_falte_la_intermedia(string caso)
     {
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
         await using var tce = Contexto(_lector.Id, _usuarioLector);
         var a = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
-        var primera = await AceptarComoAzul(a, _tipoFormacionX, sinFecha);
+        var primera = await AceptarComoAzul(a, _tipoFormacionX, caso == "sin fecha");
         var anterior = a;
-        if (rechazoVencido)
+        if (caso is "pendiente vencida" or "pendiente borrada")
+            anterior = await Sustituir(a, -1);
+        if (caso is "rechazada vencida" or "rechazada borrada")
         {
             anterior = await Sustituir(a, -1);
             var rechazada = await AceptarComoAzul(anterior, _tipoFormacionX, false);
@@ -955,7 +962,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuarioLector, DateTime.UtcNow);
             await tce.SaveChangesAsync();
         }
-        if (intermedia)
+        if (caso == "otro tipo")
         {
             var otro = new TipoDocumento("Otro tipo", null, false, 3, AmbitoAplicacion.Trabajador,
                 sensibilidad: SensibilidadDocumental.DatosPersonales);
@@ -964,7 +971,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             anterior = await Sustituir(a, 6);
             await AceptarComoAzul(anterior, otro.Id, false);
         }
-        var ultima = await Sustituir(anterior, 2);
+        var borrada = caso is "pendiente borrada" or "rechazada borrada";
+        if (borrada)
+        {
+            anterior.MarcarComoEliminado(_usuarioContratista);
+            await tec.SaveChangesAsync();
+        }
+        // El alta tras una baja o un vencimiento no llama a SustituirPor.
+        var ultima = await Sustituir(anterior, 2, !borrada && caso != "pendiente vencida");
         (await Vencimiento()).Should().Be(a.FechaVencimiento);
         var aceptada = await AceptarComoAzul(ultima, _tipoFormacionX, false);
         tce.EvidenciasInbound.Local.Single(e => e.Id == aceptada).EvidenciaAnteriorId.Should().Be(primera);
@@ -973,9 +987,20 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await Vencimiento()).Should().Be(ultima.FechaVencimiento);
         var visibles = await new LectorVeredictosTecEnBase(tec).VeredictosConEnlacesAsync();
         visibles.Single(f => f.Veredicto.DocumentoOrigenId == ultima.Id).DocumentoAnteriorId.Should().Be(a.Id);
+        var contrato = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id);
+        contrato.Suspender();
+        await tce.SaveChangesAsync();
+        (await new LectorVeredictosTecEnBase(tec).VeredictosConEnlacesAsync()).Should().BeEmpty();
         ultima.MarcarComoEliminado(_usuarioContratista);
-        await Assert.ThrowsAsync<DocumentoValidadoException>(() => tec.SaveChangesAsync());
-        (await tec.Documentos.AsNoTracking().AnyAsync(d => d.Id == ultima.Id && !d.EstaEliminado)).Should().BeTrue();
+        await tec.SaveChangesAsync();
+        (await tec.Documentos.AsNoTracking().AnyAsync(d => d.Id == ultima.Id)).Should().BeFalse();
+        contrato.Reanudar();
+        await tce.SaveChangesAsync();
+        var baja = (await new LectorVeredictosTecEnBase(tec).VeredictosConEnlacesAsync())
+            .Single(f => f.Veredicto.DocumentoOrigenId == ultima.Id);
+        baja.Baja!.TipoDocumentoId.Should().Be(a.TipoDocumentoId);
+        baja.DocumentoAnteriorId.Should().Be(a.Id);
+        (await Vencimiento()).Should().Be(ultima.FechaVencimiento);
 
         // La reversión debe fallar antes de perder el vínculo. Una vez retirada la aceptación,
         // Down y Up vuelven a reconstruir la cadena sin registrar otra evidencia.
@@ -991,9 +1016,25 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         copia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuarioLector, DateTime.UtcNow);
         await propietario.SaveChangesAsync();
         await Aplicar(migracion.DownOperations);
+        if (borrada)
+        {
+            // Situación anterior al Up: ya no quedan B ni la referencia de A a B.
+            await propietario.Documentos.IgnoreQueryFilters().Where(d => d.TenantId == _contratista.Id && d.Id == a.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.SustituidoPorDocumentoId, (Guid?)null)
+                    .SetProperty(d => d.SustituidoEnUtc, (DateTime?)null)
+                    .SetProperty(d => d.MotivoSustitucion, (MotivoSustitucionDocumento?)null));
+            (await propietario.Documentos.IgnoreQueryFilters()
+                .Where(d => d.TenantId == _contratista.Id && d.Id == anterior.Id).ExecuteDeleteAsync()).Should().Be(1);
+        }
+        if (caso == "simultánea")
+        {
+            // Si la precisión guardada no permite ordenar la aceptación y la subida, no inventar un enlace.
+            await propietario.EvidenciasInbound.Where(e => e.Id == primera)
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.ValidadaEnUtc, ultima.CreadoEnUtc));
+        }
         await Aplicar(migracion.UpOperations);
-        (await propietario.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada))
-            .EvidenciaAnteriorId.Should().Be(primera);
+        var reconstruida = await propietario.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada);
+        reconstruida.EvidenciaAnteriorId.Should().Be(caso == "simultánea" ? null : primera);
         await transaccion.RollbackAsync();
 
         async Task Aplicar(IReadOnlyList<MigrationOperation> operaciones)
@@ -1027,31 +1068,60 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             return evidencia.Id;
         }
 
-        async Task<Documento> Sustituir(Documento original, int meses)
+        async Task<Documento> Sustituir(Documento original, int meses, bool renovar = true)
         {
             var nuevo = Documento.DeTrabajador(_ana, original.TipoDocumentoId, meses < 0 ? _hoy.AddMonths(-2) : _hoy,
                 VigenciaDocumento.VenceEl(_hoy.AddMonths(meses)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
             tec.Documentos.Add(nuevo);
             await tec.SaveChangesAsync();
-            original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-            await tec.SaveChangesAsync();
+            if (renovar)
+            {
+                original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                await tec.SaveChangesAsync();
+            }
             return nuevo;
         }
+    }
+
+    [Fact]
+    public async Task El_enlace_se_fija_al_subir_y_el_rechazo_posterior_no_permite_purgar_el_original()
+    {
+        var primera = await RegistrarAsync(_formacion, _tipoFormacionX);
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var a = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+        var c = Documento.DeTrabajador(_ana, a.TipoDocumentoId, _hoy,
+            VigenciaDocumento.VenceEl(_hoy.AddMonths(2)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+        tec.Documentos.Add(c);
+        await tec.SaveChangesAsync();
+
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        var previa = await tce.EvidenciasInbound.SingleAsync(e => e.Id == primera);
+        previa.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuarioLector, DateTime.UtcNow);
+        await tce.SaveChangesAsync();
+        var copia = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, c.Id, _autorizacion),
+            _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), c.FechaEmision, c.FechaVencimiento,
+            false, null, new($"{_lector.Id:N}/{c.Id:N}.pdf", new string('b', 64)),
+            _usuarioLector, DateTime.UtcNow, c.CreadoEnUtc);
+        tce.EvidenciasInbound.Add(copia);
+        await tce.SaveChangesAsync();
+        copia.EvidenciaAnteriorId.Should().Be(primera);
+
+        await using var propietario = Contexto(_contratista.Id);
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            propietario.Documentos.Where(d => d.Id == a.Id).ExecuteDeleteAsync());
+        error.ConstraintName.Should().Be("CK_Documentos_OriginalValidado");
     }
 
     [Theory]
     [InlineData("emision")]
     [InlineData("sinCaducidad")]
-    [InlineData("borrado")]
     public async Task La_aceptacion_impide_editar_las_condiciones_del_original(string cambio)
     {
         await RegistrarAsync(_formacion, _tipoFormacionX);
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
         var original = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
         var version = original.Version;
-        if (cambio == "borrado")
-            original.MarcarComoEliminado(_usuarioContratista);
-        else if (cambio == "emision")
+        if (cambio == "emision")
             original.CorregirVigencia(original.FechaEmision.AddDays(-1), original.Vigencia);
         else
             original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.NoCaduca);
@@ -1087,7 +1157,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Una_aceptacion_que_deja_de_ser_visible_no_se_revela_al_editar(bool finContrato)
+    public async Task Una_aceptacion_que_deja_de_ser_visible_sigue_impidiendo_editar(bool finContrato)
     {
         await RegistrarAsync(_formacion, _tipoFormacionX);
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
@@ -1107,8 +1177,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await lector.VeredictosAsync()).Should().BeEmpty();
         var original = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
         original.CorregirVigencia(_hoy, VigenciaDocumento.NoCaduca);
-        await tec.SaveChangesAsync();
-        (await tec.Documentos.AsNoTracking().SingleAsync(d => d.Id == _formacion)).FechaEmision.Should().Be(_hoy);
+        await Assert.ThrowsAsync<DocumentoValidadoException>(() => tec.SaveChangesAsync());
+        (await tec.Documentos.AsNoTracking().SingleAsync(d => d.Id == _formacion)).FechaEmision.Should().Be(Vistas(_formacion).Emision);
         var copia = await tce.EvidenciasInbound.AsNoTracking().SingleAsync();
         copia.FechaEmision.Should().Be(Vistas(_formacion).Emision);
         copia.FechaVencimiento.Should().Be(Vistas(_formacion).Vencimiento);
@@ -1142,7 +1212,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task La_correccion_espera_y_solo_se_rechaza_si_la_aceptacion_es_visible(bool revalidar, bool soloConclusion)
+    public async Task La_correccion_espera_y_se_rechaza_aunque_la_aceptacion_no_sea_visible(bool revalidar, bool soloConclusion)
     {
         var documentoId = soloConclusion ? _aptitudMarcada : _formacion;
         var fechasVistas = Vistas(documentoId);
@@ -1172,10 +1242,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         (await veredicto).EsExitoso.Should().BeTrue();
-        if (soloConclusion)
-            await guardado!;
-        else
-            await Assert.ThrowsAsync<DocumentoValidadoException>(() => guardado!);
+        await Assert.ThrowsAsync<DocumentoValidadoException>(() => guardado!);
         var evidencia = await contexto.EvidenciasInbound.AsNoTracking().SingleAsync();
         evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.FechaVencimiento.Should().Be(fechasVistas.Vencimiento);
@@ -1185,7 +1252,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             evidencia.ArchivoUrl.Should().BeNull();
         }
         (await correccion.Documentos.AsNoTracking().SingleAsync(d => d.Id == documentoId)).FechaVencimiento
-            .Should().Be(soloConclusion ? vencimientoNuevo : fechasVistas.Vencimiento);
+            .Should().Be(fechasVistas.Vencimiento);
 
         async Task<Result> DarVeredictoAsync() => vista is not null
             ? await CrearRevalidacion(contexto, contexto).Handle(new(vista.Id, fechasVistas, vista.Version), CancellationToken.None)

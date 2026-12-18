@@ -28,7 +28,11 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
     public async Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default)
     {
         var filas = await dbContext.Set<FilaEnlazada>().ToListAsync(cancellationToken);
-        return filas.Select(f => new VeredictoConEnlaceTec(Convertir(f), f.DocumentoAnteriorId)).ToList();
+        return filas.Select(f => new VeredictoConEnlaceTec(Convertir(f), f.DocumentoAnteriorId)
+        {
+            Baja = f.TipoPropioBajaId is { } tipo && f.CreadoBajaEnUtc is { } alta
+                ? new(tipo, f.TrabajadorBajaId, f.EmpresaBajaId, alta) : null
+        }).ToList();
     }
 
     internal static void Mapear(ModelBuilder builder) =>
@@ -73,6 +77,10 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
     private sealed class FilaEnlazada : FilaVeredicto
     {
         public Guid? DocumentoAnteriorId { get; init; }
+        public Guid? TipoPropioBajaId { get; init; }
+        public Guid? TrabajadorBajaId { get; init; }
+        public Guid? EmpresaBajaId { get; init; }
+        public DateTime? CreadoBajaEnUtc { get; init; }
     }
 
     private class FilaVeredicto

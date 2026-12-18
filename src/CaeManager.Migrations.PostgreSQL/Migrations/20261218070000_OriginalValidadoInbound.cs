@@ -19,126 +19,152 @@ public sealed class OriginalValidadoInbound : Migration
 
         migrationBuilder.AddColumn<bool>("ComprobarCondicionesInbound", "Documentos", type: "boolean", nullable: true);
 
-        // El valorador solo dispone de evidencias del Tenant TCE. La misma función reconstruye las
-        // anteriores y calcula el vínculo al insertar desde cualquiera de las dos ranuras. No acepta
-        // un id aportado por quien escribe ni devuelve identificadores de originales de otro Tenant.
+        // La versión nace antes de que exista su evidencia. Guardar sus enlaces en privado evita
+        // exponer al Tenant TEC los contratos, tipos o identificadores de evidencia de otros Tenants.
+        migrationBuilder.Sql("""
+            CREATE TABLE public."EnlacesVersionInbound" (
+                origen uuid NOT NULL, documento uuid NOT NULL, tenant uuid NOT NULL,
+                contrato uuid NOT NULL, tipo uuid NOT NULL, anterior uuid NOT NULL,
+                PRIMARY KEY (origen, documento, tenant, contrato, tipo),
+                FOREIGN KEY (origen, documento) REFERENCES public."Documentos" ("TenantId", "Id") ON DELETE CASCADE
+            );
+            REVOKE ALL ON public."EnlacesVersionInbound"
+                FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+            ALTER TABLE public."EnlacesVersionInbound" ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE public."EnlacesVersionInbound" FORCE ROW LEVEL SECURITY;
+
+            ALTER TABLE public."EvidenciasInbound" ADD COLUMN "TuvoAceptacion" boolean NOT NULL DEFAULT false;
+            UPDATE public."EvidenciasInbound" SET "TuvoAceptacion" =
+                "Estado" = 'Aceptada' OR coalesce("RechazadaEnUtc" > "ValidadaEnUtc", false);
+            """);
+
+        migrationBuilder.Sql($$"""
+            CREATE FUNCTION public.app_inbound_enlazar_version()
+            RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+            SET search_path TO 'pg_catalog', 'pg_temp'
+            AS $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+                    RAISE EXCEPTION 'No se puede comprobar la cadena documental.' USING ERRCODE = '42501';
+                END IF;
+                {{Candidatos(historico: false)}}
+                {{InsertarEnlaces}};
+                RETURN NEW;
+            END;
+            $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_enlazar_version()
+                FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+            CREATE TRIGGER enlazar_version AFTER INSERT ON public."Documentos"
+                FOR EACH ROW EXECUTE FUNCTION public.app_inbound_enlazar_version();
+
+            DO $historial$
+            DECLARE
+                ambiguos bigint;
+                sin_origen bigint;
+            BEGIN
+                {{Candidatos(historico: true)}}, guardados AS (
+                    {{InsertarEnlaces}}
+                    RETURNING anterior
+                )
+                SELECT count(*) INTO ambiguos FROM elecciones WHERE anterior IS NULL;
+                SELECT count(*) INTO sin_origen FROM public."EvidenciasInbound" e
+                 WHERE NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
+                   AND NOT EXISTS (SELECT 1 FROM public."Documentos" d
+                                    WHERE d."TenantId" = e."TenantOrigenId" AND d."Id" = e."DocumentoOrigenId");
+                RAISE NOTICE 'Histórico Inbound omitido: % enlaces ambiguos, % evidencias sin original.', ambiguos, sin_origen;
+            END
+            $historial$;
+
+            UPDATE public."EvidenciasInbound" e SET "EvidenciaAnteriorId" = v.anterior
+              FROM public."EnlacesVersionInbound" v
+             WHERE v.origen = e."TenantOrigenId" AND v.documento = e."DocumentoOrigenId"
+               AND v.tenant = e."TenantId" AND v.contrato = e."ContratoAccesoId" AND v.tipo = e."TipoDocumentoId"
+               AND NOT e."SoloConclusionAptitud" AND NOT e."EstaEliminado"
+               AND EXISTS (SELECT 1 FROM public."Documentos" d
+                            WHERE d."TenantId" = v.origen AND d."Id" = v.documento
+                              AND d."TrabajadorId" IS NOT DISTINCT FROM e."TrabajadorOrigenId");
+            """);
+
+        // El alta de la evidencia solo copia la decisión de la subida. Tampoco azul puede
+        // aportar un enlace ni alterar el historial al cambiar el estado de la evidencia.
         migrationBuilder.Sql("""
             CREATE FUNCTION public.app_inbound_enlazar_evidencia()
             RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
             SET search_path TO 'pg_catalog', 'pg_temp'
             AS $$
             BEGIN
-                NEW."EvidenciaAnteriorId" := NULL;
-                IF NEW."SoloConclusionAptitud" OR NEW."EstaEliminado" THEN
+                IF TG_OP = 'UPDATE' THEN
+                    NEW."TuvoAceptacion" := OLD."TuvoAceptacion" OR NEW."Estado" = 'Aceptada';
+                    NEW."EvidenciaAnteriorId" := OLD."EvidenciaAnteriorId";
                     RETURN NEW;
                 END IF;
-                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
-                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-                    RAISE EXCEPTION 'No se puede comprobar la cadena documental.' USING ERRCODE = '42501';
+                NEW."TuvoAceptacion" := NEW."Estado" = 'Aceptada';
+                NEW."EvidenciaAnteriorId" := NULL;
+                IF NEW."SoloConclusionAptitud" OR NEW."EstaEliminado"
+                   OR NOT COALESCE(public.app_ctx_valido(), false)
+                   OR public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId"
+                   OR public.app_ctx_usuario_id() IS NULL THEN
+                    RETURN NEW;
                 END IF;
-
-                -- Solo el migrador ejecuta la reconstrucción por UPDATE. En altas, comprobar la misma
-                -- lectura que habilita el listado antes de consultar la cadena del Tenant propietario.
-                IF TG_OP = 'INSERT' THEN
-                    IF NOT COALESCE(public.app_ctx_valido(), false)
-                       OR public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId"
-                       OR public.app_ctx_usuario_id() IS NULL THEN
-                        RETURN NEW;
-                    END IF;
-                    IF NOT EXISTS (
+                SELECT v.anterior INTO NEW."EvidenciaAnteriorId"
+                  FROM public."EnlacesVersionInbound" v
+                  JOIN public."Documentos" d ON d."TenantId" = v.origen AND d."Id" = v.documento
+                 WHERE v.origen = NEW."TenantOrigenId" AND v.documento = NEW."DocumentoOrigenId"
+                   AND v.tenant = NEW."TenantId" AND v.contrato = NEW."ContratoAccesoId" AND v.tipo = NEW."TipoDocumentoId"
+                   AND d."TrabajadorId" IS NOT DISTINCT FROM NEW."TrabajadorOrigenId"
+                   AND NOT d."EstaEliminado" AND d."AnonimizadoEnUtc" IS NULL
+                   AND EXISTS (
                         SELECT 1 FROM public.app_inbound_lectura_del_contrato(
                             NEW."TenantId", NEW."ContratoAccesoId", (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date) l
                          WHERE l.tenant_contratista = NEW."TenantOrigenId"
                            AND NEW."DocumentoOrigenId" IN (SELECT public.app_inbound_documentos_del_contrato(
-                               l.tenant_contratista, NEW."TenantId", NEW."ContratoAccesoId", l.centro_id))
-                    ) THEN
-                        RETURN NEW;
-                    END IF;
-                END IF;
-
-                -- El enlace explícito identifica la versión incluso antes de existir SubidoEnUtc.
-                -- El tipo adjudicado solo interviene al elegir evidencia, nunca al atravesar X → Y → X.
-                WITH RECURSIVE cadena AS (
-                    SELECT d."Id", d."TipoDocumentoId", d."EmpresaId", ARRAY[d."Id"] AS ruta
-                      FROM public."Documentos" d
-                      JOIN public."TiposDocumento" t ON t."TenantId" = d."TenantId" AND t."Id" = d."TipoDocumentoId"
-                      JOIN public."TiposDocumento" x ON x."TenantId" = NEW."TenantId" AND x."Id" = NEW."TipoDocumentoId"
-                     WHERE d."TenantId" = NEW."TenantOrigenId" AND d."Id" = NEW."DocumentoOrigenId"
-                       AND d."TrabajadorId" IS NOT DISTINCT FROM NEW."TrabajadorOrigenId"
-                       AND NOT d."EstaEliminado" AND d."AnonimizadoEnUtc" IS NULL
-                       AND NOT t."SoloConclusionAptitud" AND t."Sensibilidad" <> 'CategoriaEspecialSalud'
-                       AND NOT x."SoloConclusionAptitud" AND x."Sensibilidad" <> 'CategoriaEspecialSalud'
-                    UNION ALL
-                    SELECT p."Id", c."TipoDocumentoId", c."EmpresaId", c.ruta || p."Id"
-                      FROM cadena c
-                      CROSS JOIN LATERAL (
-                          SELECT d."Id", count(*) OVER () AS alternativas
-                            FROM public."Documentos" d
-                           WHERE d."TenantId" = NEW."TenantOrigenId" AND d."SustituidoPorDocumentoId" = c."Id"
-                             AND d."TipoDocumentoId" = c."TipoDocumentoId"
-                             AND d."TrabajadorId" IS NOT DISTINCT FROM NEW."TrabajadorOrigenId"
-                             AND d."EmpresaId" IS NOT DISTINCT FROM c."EmpresaId"
-                             AND NOT d."EstaEliminado" AND d."AnonimizadoEnUtc" IS NULL
-                      ) p
-                     WHERE p.alternativas = 1 AND NOT p."Id" = ANY(c.ruta)
-                )
-                SELECT a."Id" INTO NEW."EvidenciaAnteriorId"
-                  FROM cadena c
-                  JOIN public."EvidenciasInbound" a ON a."TenantId" = NEW."TenantId"
-                   AND a."ContratoAccesoId" = NEW."ContratoAccesoId" AND a."TenantOrigenId" = NEW."TenantOrigenId"
-                   AND a."DocumentoOrigenId" = c."Id" AND a."TipoDocumentoId" = NEW."TipoDocumentoId"
-                   AND a."TrabajadorOrigenId" IS NOT DISTINCT FROM NEW."TrabajadorOrigenId"
-                 WHERE cardinality(c.ruta) > 1 AND NOT a."EstaEliminado" AND NOT a."SoloConclusionAptitud"
-                   AND a."Estado" = 'Aceptada'
-                 ORDER BY cardinality(c.ruta), a."EsRevalidacionPorCorte" DESC, a."Id"
-                 LIMIT 1;
+                               l.tenant_contratista, NEW."TenantId", NEW."ContratoAccesoId", l.centro_id)));
                 RETURN NEW;
             END;
             $$;
             REVOKE ALL ON FUNCTION public.app_inbound_enlazar_evidencia()
                 FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
-            CREATE TRIGGER reconstruir_evidencia_anterior BEFORE UPDATE OF "EvidenciaAnteriorId"
+            CREATE TRIGGER enlazar_evidencia_anterior BEFORE INSERT OR UPDATE OF "Estado", "EvidenciaAnteriorId", "TuvoAceptacion"
                 ON public."EvidenciasInbound" FOR EACH ROW EXECUTE FUNCTION public.app_inbound_enlazar_evidencia();
-            UPDATE public."EvidenciasInbound" e SET "EvidenciaAnteriorId" = NULL
-             WHERE EXISTS (SELECT 1 FROM public."Documentos" p
-                            WHERE p."TenantId" = e."TenantOrigenId" AND p."SustituidoPorDocumentoId" = e."DocumentoOrigenId");
-            DROP TRIGGER reconstruir_evidencia_anterior ON public."EvidenciasInbound";
-            CREATE TRIGGER enlazar_evidencia_anterior BEFORE INSERT ON public."EvidenciasInbound"
-                FOR EACH ROW EXECUTE FUNCTION public.app_inbound_enlazar_evidencia();
             """);
 
         migrationBuilder.Sql(VeredictosConEnlace());
 
-        // La ranura azul no sabe compensar el PDF firmado. Solo la nueva solicita el cotejo
-        // en el UPDATE. La evidencia ya guarda su propia copia y fechas, incluso si está oculta.
+        // La baja lógica no toca la copia ni el enlace. Solo verde solicita el cotejo de las
+        // condiciones porque sabe compensar el PDF firmado. Ambas ranuras protegen la baja física.
         migrationBuilder.Sql("""
             CREATE FUNCTION public.app_inbound_impedir_edicion_original_validado()
-            RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY INVOKER
+            RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER
             SET search_path TO 'pg_catalog', 'pg_temp'
             AS $$
             BEGIN
-                -- Tras esperar el bloqueo del original, leer exactamente los veredictos visibles
-                -- hoy para el Tenant TEC, con el mismo fin de participación, contrato y asignación.
-                IF public.app_ctx_tenant_id() = OLD."TenantId" AND public.app_ctx_usuario_id() IS NOT NULL THEN
-                    IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-                        RAISE EXCEPTION 'El cotejo del original exige READ COMMITTED.' USING ERRCODE = '25000';
-                    END IF;
-                    IF EXISTS (SELECT 1 FROM public.app_inbound_tec_veredictos_v2() v
-                                WHERE v."DocumentoOrigenId" = OLD."Id" AND v."Estado" = 'Aceptada') THEN
-                        RAISE EXCEPTION 'Este documento se está usando en un requerimiento.'
-                            USING ERRCODE = '23514', CONSTRAINT = 'CK_Documentos_OriginalValidado';
-                    END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+                    RAISE EXCEPTION 'No se puede comprobar la cadena documental.' USING ERRCODE = '42501';
                 END IF;
+                IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                    RAISE EXCEPTION 'El cotejo del original exige READ COMMITTED.' USING ERRCODE = '25000';
+                END IF;
+                IF EXISTS (SELECT 1 FROM public."EvidenciasInbound" e
+                            WHERE e."TenantOrigenId" = OLD."TenantId" AND e."DocumentoOrigenId" = OLD."Id"
+                              AND CASE WHEN TG_OP = 'DELETE' THEN e."TuvoAceptacion"
+                                       ELSE e."Estado" = 'Aceptada' AND NOT e."EstaEliminado" END) THEN
+                    RAISE EXCEPTION 'Este documento se está usando en un requerimiento.'
+                        USING ERRCODE = '23514', CONSTRAINT = 'CK_Documentos_OriginalValidado';
+                END IF;
+                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
                 RETURN NEW;
             END;
             $$;
             REVOKE ALL ON FUNCTION public.app_inbound_impedir_edicion_original_validado()
                 FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+            CREATE TRIGGER impedir_borrado_original_validado BEFORE DELETE ON public."Documentos"
+                FOR EACH ROW EXECUTE FUNCTION public.app_inbound_impedir_edicion_original_validado();
             CREATE TRIGGER impedir_edicion_original_validado
-            BEFORE UPDATE OF "ComprobarCondicionesInbound", "EstaEliminado" ON public."Documentos"
+            BEFORE UPDATE OF "ComprobarCondicionesInbound" ON public."Documentos"
             FOR EACH ROW WHEN (
-                (NOT OLD."EstaEliminado" AND NEW."EstaEliminado")
-                OR (OLD."FechaEmision", OLD."FechaVencimiento", OLD."EstadoVigencia") IS DISTINCT FROM
+                (OLD."FechaEmision", OLD."FechaVencimiento", OLD."EstadoVigencia") IS DISTINCT FROM
                 (NEW."FechaEmision", NEW."FechaVencimiento", NEW."EstadoVigencia")
                 OR (OLD."ArchivoUrl" IS DISTINCT FROM NEW."ArchivoUrl"
                     AND NOT (OLD."AnonimizadoEnUtc" IS NULL AND NEW."AnonimizadoEnUtc" IS NOT NULL
@@ -148,13 +174,62 @@ public sealed class OriginalValidadoInbound : Migration
             """);
     }
 
+    // El tipo propio y el sujeto acotan las versiones. Cada contrato y tipo adjudicado conserva
+    // su última aceptación. Ni el vencimiento ni una baja del original cambian ese hecho.
+    private static string Candidatos(bool historico) => $$"""
+        WITH candidatos AS (
+            SELECT d."TenantId" AS origen, d."Id" AS documento, e."TenantId" AS tenant,
+                   e."ContratoAccesoId" AS contrato, e."TipoDocumentoId" AS tipo, e."Id" AS anterior,
+                   {{(historico ? "e.\"ValidadaEnUtc\" = d.\"CreadoEnUtc\"" : "false")}} AS simultanea,
+                   {{(historico ? "rank" : "row_number")}}() OVER (PARTITION BY d."TenantId", d."Id", e."TenantId", e."ContratoAccesoId", e."TipoDocumentoId"
+                                ORDER BY e."ValidadaEnUtc" DESC, a."CreadoEnUtc" DESC, e."EsRevalidacionPorCorte" DESC
+                                         {{(historico ? "" : ", e.\"Id\" DESC")}}) AS puesto
+              FROM public."Documentos" d
+              JOIN public."TiposDocumento" t ON t."TenantId" = d."TenantId" AND t."Id" = d."TipoDocumentoId"
+              JOIN public."Documentos" a ON a."TenantId" = d."TenantId" AND a."TipoDocumentoId" = d."TipoDocumentoId"
+               AND a."TrabajadorId" IS NOT DISTINCT FROM d."TrabajadorId"
+               AND a."EmpresaId" IS NOT DISTINCT FROM d."EmpresaId" AND a."Id" <> d."Id"
+              JOIN public."EvidenciasInbound" e ON e."TenantOrigenId" = a."TenantId" AND e."DocumentoOrigenId" = a."Id"
+               AND e."TrabajadorOrigenId" IS NOT DISTINCT FROM d."TrabajadorId"
+              JOIN public."TiposDocumento" x ON x."TenantId" = e."TenantId" AND x."Id" = e."TipoDocumentoId"
+             WHERE {{(historico ? Historico : Actual)}}
+               AND (d."TrabajadorId" IS NOT NULL OR d."EmpresaId" IS NOT NULL)
+               AND d."AnonimizadoEnUtc" IS NULL AND a."AnonimizadoEnUtc" IS NULL
+               AND NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
+               AND NOT t."SoloConclusionAptitud" AND t."Sensibilidad" <> 'CategoriaEspecialSalud'
+               AND NOT x."SoloConclusionAptitud" AND x."Sensibilidad" <> 'CategoriaEspecialSalud'
+        ), elecciones AS (
+            SELECT origen, documento, tenant, contrato, tipo,
+                   CASE WHEN count(*) = 1 AND NOT bool_or(simultanea) THEN (array_agg(anterior))[1] END AS anterior
+              FROM candidatos WHERE puesto = 1
+             GROUP BY origen, documento, tenant, contrato, tipo
+        )
+        """;
+
+    private const string InsertarEnlaces = """
+        INSERT INTO public."EnlacesVersionInbound" (origen, documento, tenant, contrato, tipo, anterior)
+        SELECT origen, documento, tenant, contrato, tipo, anterior FROM elecciones WHERE anterior IS NOT NULL
+        """;
+
+    private const string Actual = """
+        d."TenantId" = NEW."TenantId" AND d."Id" = NEW."Id" AND e."Estado" = 'Aceptada'
+        """;
+
+    private const string Historico = """
+        a."CreadoEnUtc" < d."CreadoEnUtc" AND e."ValidadaEnUtc" <= d."CreadoEnUtc"
+        AND (e."Estado" = 'Aceptada' OR e."RechazadaEnUtc" > d."CreadoEnUtc")
+        """;
+
     // Proyectar el enlace persistido únicamente entre dos filas que ya devuelve la función.
     // No exponer los identificadores de evidencia del Tenant TCE ni ampliar los permisos de azul.
     private static string VeredictosConEnlace()
     {
         var sql = new VeredictosTecPorNivel().UpOperations.OfType<SqlOperation>().Single().Sql
             .Replace("app_inbound_tec_veredictos_v2", "app_inbound_tec_veredictos_v3", StringComparison.Ordinal);
-        sql = UnaSolaVez(sql, "\"Revisiones\" text)", "\"Revisiones\" text, \"DocumentoAnteriorId\" uuid)");
+        sql = UnaSolaVez(sql, "\"Revisiones\" text)", """
+            "Revisiones" text, "DocumentoAnteriorId" uuid, "TipoPropioBajaId" uuid,
+            "TrabajadorBajaId" uuid, "EmpresaBajaId" uuid, "CreadoBajaEnUtc" timestamptz)
+            """);
         sql = UnaSolaVez(sql, "RETURN QUERY", """
             RETURN QUERY
             WITH dictamenes(contrato, documento, tipo, estado, causa, motivo, fecha, emision, vencimiento,
@@ -167,10 +242,16 @@ public sealed class OriginalValidadoInbound : Migration
         sql = UnaSolaVez(sql, "ORDER BY e.\"ContratoAccesoId\", e.\"DocumentoOrigenId\";", """
             )
             SELECT d.contrato, d.documento, d.tipo, d.estado, d.causa, d.motivo, d.fecha, d.emision,
-                   d.vencimiento, d.tolerancia, d.revisiones, p.documento
+                   d.vencimiento, d.tolerancia, d.revisiones, p.documento,
+                   b."TipoDocumentoId", b."TrabajadorId", b."EmpresaId", b."CreadoEnUtc"
               FROM dictamenes d LEFT JOIN dictamenes p
                 ON p.evidencia = d.anterior AND p.tenant = d.tenant AND p.contrato = d.contrato
                AND p.tipo = d.tipo AND p.trabajador IS NOT DISTINCT FROM d.trabajador
+              LEFT JOIN public."Documentos" b
+                ON b."TenantId" = v_tec AND b."Id" = d.documento AND b."EstaEliminado"
+               AND b."AnonimizadoEnUtc" IS NULL AND d.emision IS NOT NULL
+               AND (d.estado = 'Aceptada' OR p.documento IS NOT NULL)
+               AND b."TrabajadorId" IS NOT DISTINCT FROM d.trabajador
              ORDER BY d.contrato, d.documento;
             """);
         return sql;
@@ -184,10 +265,15 @@ public sealed class OriginalValidadoInbound : Migration
             "\"EvidenciaAnteriorId\" IS NULL OR \"Estado\" <> 'Aceptada'");
         migrationBuilder.Sql("""
             DROP FUNCTION public.app_inbound_tec_veredictos_v3();
+            DROP TRIGGER impedir_borrado_original_validado ON public."Documentos";
             DROP TRIGGER impedir_edicion_original_validado ON public."Documentos";
             DROP FUNCTION public.app_inbound_impedir_edicion_original_validado();
             DROP TRIGGER enlazar_evidencia_anterior ON public."EvidenciasInbound";
             DROP FUNCTION public.app_inbound_enlazar_evidencia();
+            DROP TRIGGER enlazar_version ON public."Documentos";
+            DROP FUNCTION public.app_inbound_enlazar_version();
+            DROP TABLE public."EnlacesVersionInbound";
+            ALTER TABLE public."EvidenciasInbound" DROP COLUMN "TuvoAceptacion";
             """);
         migrationBuilder.DropColumn("ComprobarCondicionesInbound", "Documentos");
         migrationBuilder.DropIndex("IX_EvidenciasInbound_TenantOrigenId_DocumentoOrigenId", "EvidenciasInbound");

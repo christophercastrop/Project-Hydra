@@ -16733,10 +16733,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("CreadoBajaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("DocumentoAnteriorId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EmpresaBajaId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Estado")
@@ -16761,8 +16767,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("TipoDocumentoId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("TipoPropioBajaId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("TipoTceAdmiteTolerancia")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid?>("TrabajadorBajaId")
+                        .HasColumnType("uuid");
 
                     b.ToTable((string)null);
 

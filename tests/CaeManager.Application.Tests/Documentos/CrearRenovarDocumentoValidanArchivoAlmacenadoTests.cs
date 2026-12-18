@@ -142,6 +142,19 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         documento.FechaVencimiento.Should().Be(emision.AddMonths(12));
     }
 
+    [Fact]
+    public async Task Guardar_sin_cambiar_comentarios_recalcula_la_vigencia_automatica_sin_confirmar()
+    {
+        var (handler, _, _, documento) = PrepararRenovar();
+        documento.CorregirVigencia(documento.FechaEmision, VigenciaDocumento.SinConfirmar);
+
+        var resultado = await handler.Handle(new RenovarDocumentoCommand(
+            documento.Id, documento.FechaEmision, null, null, documento.Comentarios, documento.Version), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(documento.FechaEmision.AddMonths(12));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

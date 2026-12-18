@@ -408,7 +408,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
             "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia"
         ];
-        (await ColumnasAsync(ConEnlaces)).Should().Equal(columnas.Append("Revisiones").Append("DocumentoAnteriorId"));
+        (await ColumnasAsync(ConEnlaces)).Should().Equal(columnas.Append("Revisiones").Append("DocumentoAnteriorId")
+            .Append("TipoPropioBajaId").Append("TrabajadorBajaId").Append("EmpresaBajaId").Append("CreadoBajaEnUtc"));
         (await ColumnasAsync(Funcion)).Should().Equal(columnas.Append("Revisiones"));
         (await ColumnasAsync(FuncionAnterior)).Should().Equal(columnas);
     }

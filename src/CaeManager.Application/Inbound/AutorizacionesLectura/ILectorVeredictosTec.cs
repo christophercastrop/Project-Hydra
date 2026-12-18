@@ -18,7 +18,13 @@ public interface ILectorVeredictosTec
 }
 
 /// <summary>Original anterior de la misma cadena, solo si ambos veredictos son visibles.</summary>
-public sealed record VeredictoConEnlaceTec(VeredictoTecDto Veredicto, Guid? DocumentoAnteriorId);
+public sealed record VeredictoConEnlaceTec(VeredictoTecDto Veredicto, Guid? DocumentoAnteriorId)
+{
+    public OriginalDeBajaTec? Baja { get; init; }
+}
+
+/// <summary>Datos mínimos para aplicar el mismo sujeto, tipo propio y corte de reingreso a una aceptación de baja.</summary>
+public sealed record OriginalDeBajaTec(Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId, DateTime CreadoEnUtc);
 
 /// <summary>Los dos veredictos que una evidencia Inbound puede tener.</summary>
 public enum EstadoVeredictoTec
