@@ -1135,6 +1135,19 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         error.ConstraintName.Should().Be("CK_Documentos_OriginalValidado");
     }
 
+    [Fact]
+    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_se_rechaza_y_no_bloquea_nada()
+    {
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        var fabricada = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, Guid.NewGuid(), _autorizacion),
+            _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), _hoy, _hoy.AddMonths(6),
+            false, null, new($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('b', 64)),
+            _usuarioLector, DateTime.UtcNow, DateTime.UtcNow);
+        tce.EvidenciasInbound.Add(fabricada);
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => tce.SaveChangesAsync());
+        error.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be("42501");
+    }
+
     [Theory]
     [InlineData("emision")]
     [InlineData("sinCaducidad")]

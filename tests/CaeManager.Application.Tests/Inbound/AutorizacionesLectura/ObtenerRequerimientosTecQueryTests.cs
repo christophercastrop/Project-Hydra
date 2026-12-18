@@ -257,6 +257,27 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task Un_alta_independiente_pendiente_no_desplaza_la_aceptacion_en_vigor_con_revision_de_nivel()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+        _veredictos.Filas[0] = _veredictos.Filas[0] with
+        {
+            Revisiones = [new(requisito.RequisitoId, EstadoRevisionNivelTec.Rechazada, Rechazada, false)]
+        };
+        var independiente = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+
+        var fila = (await Leer()).Single();
+
+        fila.DocumentoVencimiento.Should().NotBe(independiente.FechaVencimiento,
+            "el alta no sustituye a nada: el Tenant TCE sigue aplicando la aceptación y su revisión de nivel");
+        fila.Niveles.Single().Revision!.Estado.Should().Be(EstadoRevisionNivelTec.Rechazada);
+    }
+
+    [Fact]
     public async Task RevalidacionB23_una_renovacion_posterior_sin_veredicto_conserva_su_propia_correccion()
     {
         var requisito = Requisito("Formación en altura");

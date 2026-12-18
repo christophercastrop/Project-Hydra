@@ -435,6 +435,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         return candidatos.Where(d => ParticipacionContratoAcceso.AdmiteSubida(
                 requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
             .Where(d => d.Id == requerimiento.RechazoSustituta?.DocumentoOrigenId
+                // La renovación de una aceptación vencida sustituye a su original (decisión del 2026-12-18).
+                || d.Id == requerimiento.OriginalParaRenovacion?.DocumentoId
                 || DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
             .Select(d => (d.Id, d.Version)).Take(2).ToList();
     }

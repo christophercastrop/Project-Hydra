@@ -473,7 +473,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                     // nivel sí puede exigir subsanar específicamente el original posterior.
                     if (impedimento.Revision is not null)
                     {
-                        var nuevo = vigentes.FirstOrDefault(d => d.Veredicto is null &&
+                        // Decisión del 2026-12-18: mientras la aceptación siga en vigor, un alta
+                        // independiente no desplaza el veredicto que aplica el Tenant TCE; solo su sustituta.
+                        var nuevo = vigentes.FirstOrDefault(d => d.Veredicto is null
+                            && (valoracion.Vencimiento < hoy || cadena.SustituyeAceptacion(d.Documento.Id)) &&
                             (d.Documento.CreadoEnUtc > referencia.CreadoEnUtc
                             || d.Documento.CreadoEnUtc == referencia.CreadoEnUtc && d.Documento.FechaEmision > referencia.FechaEmision)).Documento;
                         if (nuevo is not null)
@@ -501,9 +504,14 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var vigencia = valoracion.Vencimiento is { } vence
                     ? VigenciaDocumento.VenceEl(vence)
                     : valoracion.Estado == EstadoAptitudInbound.Apto ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar;
+                // Decisión del 2026-12-18: renovar es sustituir. Si la aceptación venció y su original
+                // sigue operativo y sin competidor, se renueva ese original en vez de dar de alta otro.
                 var paraRenovar = vigentes.Count == 1
                     ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version) { EsRenovacion = true }
-                    : null;
+                    : vigentes.Count == 0 && evidencia.Documento.Operativo
+                      && evidencia.Veredicto is { Estado: EstadoVeredictoTec.Aceptada }
+                        ? new OriginalParaCorreccionTec(evidencia.Documento.Id, evidencia.Documento.Version) { EsRenovacion = true }
+                        : null;
                 var pendienteNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is null
                     ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version) : null;
                 var rechazoNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is { Estado: EstadoVeredictoTec.Rechazada } rechazo

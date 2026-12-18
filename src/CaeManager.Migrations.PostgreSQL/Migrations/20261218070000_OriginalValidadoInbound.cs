@@ -71,12 +71,22 @@ public sealed class OriginalValidadoInbound : Migration
                 total_ambiguos bigint := 0;
                 sin_origen bigint;
             BEGIN
-                -- En orden de sustitución, para que cada eslabón herede el enlace del anterior.
-                FOR r IN SELECT a."TenantId" AS origen, a."Id" AS anterior, a."SustituidoPorDocumentoId" AS nuevo,
-                                a."SustituidoEnUtc" AS corte
-                           FROM public."Documentos" a
-                          WHERE a."SustituidoPorDocumentoId" IS NOT NULL
-                          ORDER BY a."SustituidoEnUtc", a."Id" LOOP
+                -- Por profundidad en la cadena, no por la marca de tiempo (puede empatar), para que
+                -- cada eslabón herede el enlace del anterior.
+                FOR r IN WITH RECURSIVE cadena AS (
+                             SELECT a."TenantId" AS origen, a."Id" AS anterior, a."SustituidoPorDocumentoId" AS nuevo,
+                                    a."SustituidoEnUtc" AS corte, 0 AS profundidad
+                               FROM public."Documentos" a
+                              WHERE a."SustituidoPorDocumentoId" IS NOT NULL
+                                AND NOT EXISTS (SELECT 1 FROM public."Documentos" p
+                                                 WHERE p."TenantId" = a."TenantId" AND p."SustituidoPorDocumentoId" = a."Id")
+                             UNION ALL
+                             SELECT s."TenantId", s."Id", s."SustituidoPorDocumentoId", s."SustituidoEnUtc", c.profundidad + 1
+                               FROM cadena c
+                               JOIN public."Documentos" s ON s."TenantId" = c.origen AND s."Id" = c.nuevo
+                              WHERE s."SustituidoPorDocumentoId" IS NOT NULL
+                         )
+                         SELECT origen, anterior, nuevo, corte FROM cadena ORDER BY profundidad, corte, anterior LOOP
                     {{Enlazar("r.origen", "r.anterior", "r.nuevo", "r.corte")}}
                     total_ambiguos := total_ambiguos + ambiguos;
                 END LOOP;
@@ -114,10 +124,32 @@ public sealed class OriginalValidadoInbound : Migration
                 END IF;
                 NEW."TuvoAceptacion" := NEW."Estado" = 'Aceptada';
                 NEW."EvidenciaAnteriorId" := NULL;
-                IF NEW."SoloConclusionAptitud" OR NEW."EstaEliminado"
-                   OR NOT COALESCE(public.app_ctx_valido(), false)
-                   OR public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId"
-                   OR public.app_ctx_usuario_id() IS NULL THEN
+                IF NEW."EstaEliminado" OR NOT COALESCE(public.app_ctx_valido(), false) THEN
+                    RETURN NEW;
+                END IF;
+                -- Serializa con la sustitución del original en los dos órdenes: si la renovación
+                -- ganó, la consulta siguiente ya ve el original sustituido.
+                PERFORM 1 FROM public."Documentos" o
+                 WHERE o."TenantId" = NEW."TenantOrigenId" AND o."Id" = NEW."DocumentoOrigenId" FOR SHARE;
+                -- Una evidencia solo nace de un original que el contrato deja leer: si no, un Tenant
+                -- TCE podría bloquear la edición de documentos ajenos con una fila fabricada.
+                IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" OR public.app_ctx_usuario_id() IS NULL
+                   OR NOT EXISTS (
+                        SELECT 1 FROM public.app_inbound_lectura_del_contrato(
+                            NEW."TenantId", NEW."ContratoAccesoId", (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date) l
+                         WHERE l.tenant_contratista = NEW."TenantOrigenId"
+                           AND NEW."DocumentoOrigenId" IN (SELECT public.app_inbound_documentos_del_contrato(
+                               l.tenant_contratista, NEW."TenantId", NEW."ContratoAccesoId", l.centro_id))) THEN
+                    RAISE EXCEPTION 'El documento de origen no está disponible para este contrato.' USING ERRCODE = '42501';
+                END IF;
+                IF NEW."Estado" = 'Aceptada' AND EXISTS (
+                        SELECT 1 FROM public."Documentos" o
+                         WHERE o."TenantId" = NEW."TenantOrigenId" AND o."Id" = NEW."DocumentoOrigenId"
+                           AND o."SustituidoPorDocumentoId" IS NOT NULL) THEN
+                    RAISE EXCEPTION 'El documento ya se ha sustituido por una versión nueva.'
+                        USING ERRCODE = '23514', CONSTRAINT = 'CK_EvidenciasInbound_OrigenSustituido';
+                END IF;
+                IF NEW."SoloConclusionAptitud" THEN
                     RETURN NEW;
                 END IF;
                 SELECT v.anterior INTO NEW."EvidenciaAnteriorId"
