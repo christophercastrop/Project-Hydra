@@ -221,9 +221,7 @@ public class MigracionesTests : IAsyncLifetime
             "20261214000000_ContrastaIdentidadCredencialAcceso",
             "20261214020000_AnadeConfirmacionParaCaducidadesInbound",
             "20261214040000_SerializaConcesionAdministradorConCartera",
-            "20261216195802_VinculaVerificacionOficialAlOriginal",
-            "20261216195900_MarcaResolucionConControl");
-        aplicadas.Should().NotContain("20261218100000_ProtegeRelevoVerificacionOficial");
+            "20261216195802_VinculaVerificacionOficialAlOriginal");
     }
 
     [Fact]

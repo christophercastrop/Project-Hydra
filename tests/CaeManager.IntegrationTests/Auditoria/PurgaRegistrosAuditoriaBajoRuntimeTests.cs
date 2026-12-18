@@ -101,7 +101,7 @@ public class PurgaRegistrosAuditoriaBajoRuntimeTests
 
         await using (var resolver = new NpgsqlCommand(
             """
-            UPDATE "RevisionesIaDocumento" SET "Resuelta" = true, "ResolucionConControl" = true
+            UPDATE "RevisionesIaDocumento" SET "Resuelta" = true
             WHERE "TenantId" = @tenant AND NOT "Resuelta" AND "Motivo" = 'test';
             """, propietario))
         {

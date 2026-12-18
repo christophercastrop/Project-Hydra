@@ -4134,9 +4134,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<bool>("ResolucionConControl")
-                        .HasColumnType("boolean");
-
                     b.Property<bool>("Resuelta")
                         .IsConcurrencyToken()
                         .HasColumnType("boolean");

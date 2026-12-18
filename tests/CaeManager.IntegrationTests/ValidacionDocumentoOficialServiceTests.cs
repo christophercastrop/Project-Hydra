@@ -207,104 +207,6 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         revision.TieneAlertaDeterminista.Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task La_verde_reencola_una_sola_vez_el_resultado_sin_huella_completado_por_la_azul(bool fallaRecuperacion)
-    {
-        var documento = await CrearDocumentoAsync();
-        var trabajo = new TrabajoAnalisisDocumento(documento.Id, null, TipoAnalisisDocumento.VerificacionFirmaDigital);
-        trabajo.MarcarEnProceso();
-        _dbContext.TrabajosAnalisisDocumento.Add(trabajo);
-        _dbContext.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(
-            documento.Id, PerfilDocumentoOficial.CorrienteTgss, NivelConfianzaDocumental.SoloLectura,
-            null, null, null, null, null, ResultadoCotejoDocumentoOficial.NoAplicable,
-            DecisionValidacionOficial.SinFirmaValida, "Lectura sin huella"));
-        await _dbContext.SaveChangesAsync();
-        var cola = new TrabajoAnalisisDocumentoRepository(_dbContext);
-        await cola.RecuperarRelevoAsync();
-        (await _dbContext.TrabajosAnalisisDocumento.CountAsync(t => t.DocumentoId == documento.Id)).Should().Be(1);
-        trabajo.MarcarCompletado();
-        await _dbContext.SaveChangesAsync();
-
-        await cola.RecuperarRelevoAsync();
-        _dbContext.ChangeTracker.Clear();
-        await cola.RecuperarRelevoAsync();
-        var trabajos = await _dbContext.TrabajosAnalisisDocumento.Where(t => t.DocumentoId == documento.Id).ToListAsync();
-        trabajos.Should().HaveCount(2);
-        var pendiente = trabajos.Single(t => t.Estado == EstadoTrabajoAnalisisDocumento.Pendiente);
-        pendiente.Tipo.Should().Be(TipoAnalisisDocumento.VerificacionFirmaDigital);
-        pendiente.Intentos.Should().Be(0);
-
-        pendiente.MarcarEnProceso();
-        await _dbContext.SaveChangesAsync();
-        if (fallaRecuperacion)
-        {
-            pendiente.RegistrarFalloDefinitivo("El archivo ya no existe.");
-            await _dbContext.SaveChangesAsync();
-            await cola.RecuperarRelevoAsync();
-            (await _dbContext.TrabajosAnalisisDocumento.CountAsync(t => t.DocumentoId == documento.Id)).Should().Be(2);
-            return;
-        }
-
-        await CrearServicio(Result.Exito(FirmaSelloDeOrgano())).ProcesarDocumentoAsync(documento.Id);
-        pendiente.MarcarCompletado();
-        await _dbContext.SaveChangesAsync();
-        await cola.RecuperarRelevoAsync();
-        (await _dbContext.TrabajosAnalisisDocumento.CountAsync(t => t.DocumentoId == documento.Id)).Should().Be(2);
-        (await _dbContext.VerificacionesDocumentoOficial.SingleAsync(v => v.DocumentoId == documento.Id))
-            .HuellaOriginalSha256.Should().NotBeNullOrEmpty();
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task La_verde_reabre_solo_la_resolucion_sin_control_con_motivo_oficial_desfasado(bool reprocesoConcurrente)
-    {
-        var documento = await CrearDocumentoAsync();
-        var coincidente = await CrearDocumentoAsync();
-        var ordinario = await CrearDocumentoAsync();
-        var anterior = RevisionIaDocumento.Crear(documento.Id, 0, null, null, null, null, MotivosRevisionIa.FirmaNoCuadraConElContenido);
-        var ajena = RevisionIaDocumento.Crear(ordinario.Id, 90, null, null, null, null, "Lectura de IA");
-        _dbContext.RevisionesIaDocumento.AddRange(anterior, ajena);
-        await _dbContext.SaveChangesAsync();
-        var servicio = CrearServicio(Result.Exito(FirmaSelloDeOrgano()),
-            Result.Exito<IReadOnlyList<string>>([TextoTgssValido.Replace("POSITIVO", "NEGATIVO")]));
-        await servicio.ProcesarDocumentoAsync(coincidente.Id);
-        if (reprocesoConcurrente)
-            await servicio.ProcesarDocumentoAsync(documento.Id);
-        else
-        {
-            // La azul pudo guardar el nuevo resultado sin actualizar la revisión pendiente.
-            _dbContext.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(
-                documento.Id, PerfilDocumentoOficial.CorrienteTgss, NivelConfianzaDocumental.SoloLectura,
-                null, null, null, new DateOnly(2026, 8, 4), null, ResultadoCotejoDocumentoOficial.NoAplicable,
-                DecisionValidacionOficial.SinFirmaValida, MotivosRevisionIa.CertificadoEnNegativo));
-            await _dbContext.SaveChangesAsync();
-        }
-        _dbContext.ChangeTracker.Clear();
-
-        // La azul solo escribe Resuelta, incluso si leyó la revisión antes del reproceso.
-        await _dbContext.RevisionesIaDocumento
-            .Where(r => r.Id == anterior.Id || r.Id == ajena.Id || r.DocumentoId == coincidente.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Resuelta, true));
-        var cola = new TrabajoAnalisisDocumentoRepository(_dbContext);
-        await cola.RecuperarRelevoAsync();
-        _dbContext.ChangeTracker.Clear();
-        await cola.RecuperarRelevoAsync();
-        var revisiones = await _dbContext.RevisionesIaDocumento
-            .Where(r => r.Id == anterior.Id || r.Id == ajena.Id || r.DocumentoId == coincidente.Id).ToListAsync();
-        revisiones.Should().HaveCount(3);
-        var reabierta = revisiones.Single(r => !r.Resuelta);
-        reabierta.Id.Should().Be(anterior.Id);
-        reabierta.Motivo.Should().Contain(MotivosRevisionIa.CertificadoEnNegativo).And.Contain(MotivosRevisionIa.FirmaNoCuadraConElContenido);
-        reabierta.FechaEmisionDetectada.Should().Be(new DateOnly(2026, 8, 4));
-        reabierta.Resolver();
-        await _dbContext.SaveChangesAsync();
-        await cola.RecuperarRelevoAsync();
-        (await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.Id == anterior.Id)).Resuelta.Should().BeTrue();
-    }
-
     [Fact]
     public async Task Revertir_la_huella_del_original_rechaza_la_perdida_y_permite_una_columna_vacia()
     {
@@ -312,7 +214,6 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), Result.Exito<IReadOnlyList<string>>([TextoTgssValido]))
             .ProcesarDocumentoAsync(documento.Id);
         var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.VinculaVerificacionOficialAlOriginal();
-        var relevo = new global::CaeManager.Migrations.PostgreSQL.Migrations.MarcaResolucionConControl();
         var generador = _dbContext.GetService<IMigrationsSqlGenerator>();
         var comandos = generador.Generate(migracion.DownOperations);
         async Task Revertir(bool vaciar)
@@ -320,8 +221,6 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
             await using var tx = await _dbContext.Database.BeginTransactionAsync();
             await using var orden = _dbContext.Database.GetDbConnection().CreateCommand();
             orden.Transaction = tx.GetDbTransaction();
-            orden.CommandText = string.Join(Environment.NewLine, generador.Generate(relevo.DownOperations).Select(c => c.CommandText));
-            await orden.ExecuteNonQueryAsync();
             if (vaciar)
             {
                 orden.CommandText = """UPDATE "VerificacionesDocumentoOficial" SET "HuellaOriginalSha256" = NULL""";

@@ -34,8 +34,6 @@ public class RevisionIaDocumento : EntidadConTenant
     public bool TieneTitularCotejado => MotivosRevisionIa.ContieneTitularCotejado(Motivo);
 
     public bool Resuelta { get; private set; }
-    // Durante el relevo solo el modelo con los tokens de concurrencia escribe esta marca.
-    public bool ResolucionConControl { get; private set; }
     public DateTime CreadaEnUtc { get; private set; } = DateTime.UtcNow;
 
     private RevisionIaDocumento()
@@ -91,19 +89,7 @@ public class RevisionIaDocumento : EntidadConTenant
 
     public void Resolver()
     {
-        ResolucionConControl = true;
         Resuelta = true;
-    }
-
-    public void ReabrirSiDifiereDeLaVerificacion(string motivos, DateOnly? fechaEmision)
-    {
-        if (!Resuelta || ResolucionConControl || Motivo == motivos) return;
-
-        Resuelta = false;
-        FechaEmisionDetectada = fechaEmision;
-        var anteriores = MotivosRevisionIa.ExtraerAlertas(Motivo)
-            .Where(a => !motivos.Contains(a, StringComparison.Ordinal));
-        Motivo = MotivosRevisionIa.Acotar(string.Join(" ", anteriores.Prepend(motivos)));
     }
 
     public void VincularAuditoriaExtraccionIa(Guid auditoriaId)

@@ -79,7 +79,6 @@ public class MotivosRevisionIaTests
         revision.FechaEmisionDetectada.Should().BeNull();
         revision.Motivo.Should().Be(MotivosRevisionIa.CertificadoEnNegativo);
         revision.Resolver();
-        revision.ResolucionConControl.Should().BeTrue();
         revision.ActualizarLecturaOficial(MotivosRevisionIa.IdentidadFiscalAmbigua, fecha);
         revision.FechaEmisionDetectada.Should().BeNull();
         revision.Motivo.Should().Be(MotivosRevisionIa.CertificadoEnNegativo);
