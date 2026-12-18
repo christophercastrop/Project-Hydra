@@ -4,7 +4,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 
 /// <summary>
 /// Una instancia por circuito. El identificador del requerimiento permanece estable entre versiones.
-/// Las relecturas internas y los refrescos no sustituyen el original observado durante una corrección.
+/// Las relecturas internas y los refrescos no sustituyen el original observado al corregir o renovar.
 /// </summary>
 public sealed class ReferenciasCorreccionTec
 {
@@ -15,7 +15,7 @@ public sealed class ReferenciasCorreccionTec
     {
         foreach (var fila in filas)
         {
-            var original = fila.OriginalRechazado ?? fila.PendienteDeValidacion;
+            var original = fila.OriginalParaSustituir;
             if (original is null && fila.DocumentosVigentes == 1)
             {
                 if (Buscar(fila.Id) is { Recargar: true } obsoleta)

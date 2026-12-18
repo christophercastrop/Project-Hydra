@@ -430,6 +430,52 @@ public class SubirDocumentoRequerimientoTecCommandTests
     private LectorVeredictosTecFalso? _veredictosCorreccion;
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_renovacion_por_plazo_contractual_coteja_el_original_visto_incluso_tras_un_refresco(bool sustituido)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos[0] = requisito with { VigenciaMeses = 1 };
+        Asignar(_asignado);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(original);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, original.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, original.FechaEmision, null, false));
+        var (handler, mediador, _) = Montar(referencias: new());
+        var abrir = new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true);
+        (await mediador.Send(abrir)).Single().EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
+        if (sustituido)
+        {
+            var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+            _documentos.ListaDocumentos.Add(nuevo);
+            original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            (await mediador.Send(abrir)).Single().PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id);
+        }
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), default);
+
+        if (sustituido)
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+            return;
+        }
+        resultado.EsExitoso.Should().BeTrue();
+        var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+        renovacion.Id.Should().Be(original.Id);
+        renovacion.Version.Should().Be(original.Version);
+        renovacion.ComprobarSustitucion.Should().NotBeNull();
+        var cotejar = renovacion.ComprobarSustitucion!;
+        (await cotejar(default)).Should().BeNull();
+        _requisitos[0] = requisito;
+        (await cotejar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        _veredictosCorreccion.Filas.Clear();
+        (await cotejar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado,
+            "el mismo original ahora pendiente de validación tampoco se puede renovar con la vista anterior");
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
