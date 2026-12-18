@@ -496,10 +496,14 @@ public sealed class AnthropicParadaRespuestaTests
         registro.Mensajes.Should().NotContain(m => m.Contains("Ana Pérez") || m.Contains("Luis Gómez"));
     }
 
-    [Fact]
-    public async Task Una_clave_que_no_parece_un_nombre_de_campo_no_llega_al_registro()
+    [Theory]
+    [InlineData("Ana Pérez (DNI 12345678Z)")]
+    [InlineData("campo\\n12345678Z")]
+    [InlineData("campo\\n")]
+    public async Task Una_clave_que_no_parece_un_nombre_de_campo_no_llega_al_registro(string claveJson)
     {
-        var json = """{"tipoDetectado":"RNT","campos":{"Ana Pérez (DNI 12345678Z)":["x"],"cifEmpresa":"B12345674"},"confianzaGeneral":75}""";
+        var json = "{\"tipoDetectado\":\"RNT\",\"campos\":{\"" + claveJson
+            + "\":[\"x\"],\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":75}";
         var manejador = new ManejadorFijo(Respuesta("end_turn", json));
         var registro = new RegistroEnMemoria();
         var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, registro);
@@ -509,7 +513,7 @@ public sealed class AnthropicParadaRespuestaTests
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Campos.Should().ContainKey("cifEmpresa");
         registro.Mensajes.Should().Contain(m => m.Contains("(clave no registrable)"));
-        registro.Mensajes.Should().NotContain(m => m.Contains("Ana Pérez") || m.Contains("12345678Z"));
+        registro.Mensajes.Should().NotContain(m => m.Contains("Ana Pérez") || m.Contains("12345678Z") || m.Contains('\n'));
     }
 
     private sealed class RegistroEnMemoria : ILogger<AnthropicDocumentAIProvider>

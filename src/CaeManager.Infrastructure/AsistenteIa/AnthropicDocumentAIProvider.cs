@@ -364,7 +364,8 @@ public partial class AnthropicDocumentAIProvider(
         return campos;
     }
 
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,63}$")]
+    // \z y no $: en .NET, $ también casa antes de un salto de línea final.
+    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z")]
     private static partial Regex ClaveRegistrable();
 
     private sealed record ExtraccionEstructuradaJson(
