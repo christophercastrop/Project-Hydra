@@ -288,7 +288,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("tampoco el CSV");
 
         mediador.FallaLaBitacora = false;
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Volver a cargar").Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Reintentar").Click();
 
         cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().Be(BitacoraIngresosEndpoints.RutaExcel),
             TimeSpan.FromSeconds(5));
@@ -317,7 +317,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Markup.Should().NotContain("La bitácora no está disponible");
         Pastilla(cut, "Centro").Instance.Opciones.Should().BeEmpty();
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Should().BeEmpty();
-        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Volver a cargar",
+        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Reintentar",
             "el fallo de las opciones se puede reintentar aunque la tabla haya cargado");
     }
 
@@ -329,13 +329,13 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = Cargada();
 
         mediador.Compuerta = null;
-        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Volver a cargar").Which.Click();
+        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Reintentar").Which.Click();
 
         cut.WaitForAssertion(() =>
         {
             Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
             Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
-            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Volver a cargar");
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
         }, TimeSpan.FromSeconds(5));
         cut.Find($"tr[data-ingreso='{ingreso.EntradaId}']").TextContent.Should().Contain("Ana Pérez");
         mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Select(q => q.SoloOpciones).Should().Equal(true, false, true);

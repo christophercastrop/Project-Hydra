@@ -51,7 +51,7 @@ public partial class ContratosAccesoPantallasTests
         await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
         cut.Find(Informe).TextContent.Should().Contain("No se ha podido leer").And.NotContain("detalle interno");
         mediador.LeerInforme = () => null;
-        await cut.FindAll($"{Informe} button").Single(b => b.TextContent.Contains("Volver a cargar")).ClickAsync(new MouseEventArgs());
+        await cut.FindAll($"{Informe} button").Single(b => b.TextContent.Contains("Reintentar")).ClickAsync(new MouseEventArgs());
         cut.Find(Informe).TextContent.Should().Contain("no disponible").And.Contain("Valida vigente").And.NotContain("No hay datos que mostrar");
         cut.FindAll($"{Informe} table").Should().BeEmpty();
 
