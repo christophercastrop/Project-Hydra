@@ -278,7 +278,7 @@ public class AnthropicDocumentAIProvider(
             }
 
             var confianza = Math.Clamp(extraido.ConfianzaGeneral, 0, 100);
-            var campos = (extraido.Campos ?? new Dictionary<string, string?>()) as IReadOnlyDictionary<string, string?>;
+            var campos = LeerCampos(extraido.Campos);
 
             return Result.Exito(new ExtraccionEstructuradaDto(
                 extraido.TipoDetectado, campos, confianza, extraido.NotasValidacion, costeEstimado, modeloExacto, requestId,
@@ -318,8 +318,51 @@ public class AnthropicDocumentAIProvider(
         _ => null,
     };
 
+    /// <summary>
+    /// El prompt pide texto en cada campo, pero nada lo impone: un número, un booleano, una lista o un objeto en un
+    /// solo campo no debe tumbar la extracción entera (ya pagada) ni descartar los demás campos válidos. Los números
+    /// y booleanos se guardan como su texto JSON invariante («12.5», «true»/«false», que es lo que los consumidores
+    /// leen con <c>bool.TryParse</c>); las listas y los objetos se omiten, como si el campo no constara, y solo se
+    /// registra el nombre del campo y su forma, nunca su contenido (puede llevar datos personales del documento).
+    /// </summary>
+    private IReadOnlyDictionary<string, string?> LeerCampos(Dictionary<string, JsonElement>? crudos)
+    {
+        var campos = new Dictionary<string, string?>();
+        if (crudos is null)
+            return campos;
+
+        foreach (var (nombre, valor) in crudos)
+        {
+            switch (valor.ValueKind)
+            {
+                case JsonValueKind.String:
+                    campos[nombre] = valor.GetString();
+                    break;
+                case JsonValueKind.Null:
+                    campos[nombre] = null;
+                    break;
+                case JsonValueKind.Number:
+                    campos[nombre] = valor.GetRawText();
+                    break;
+                case JsonValueKind.True:
+                    campos[nombre] = "true";
+                    break;
+                case JsonValueKind.False:
+                    campos[nombre] = "false";
+                    break;
+                default:
+                    logger.LogWarning(
+                        "La extracción estructurada devolvió el campo {Campo} con forma {Forma}; se omite.",
+                        nombre, valor.ValueKind);
+                    break;
+            }
+        }
+
+        return campos;
+    }
+
     private sealed record ExtraccionEstructuradaJson(
-        string? TipoDetectado, Dictionary<string, string?>? Campos, int ConfianzaGeneral, string? NotasValidacion,
+        string? TipoDetectado, Dictionary<string, JsonElement>? Campos, int ConfianzaGeneral, string? NotasValidacion,
         JsonElement? EsDocumentoCae = null);
 
     private sealed record SolicitudAnthropic(

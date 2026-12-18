@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Infrastructure.AsistenteIa;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -427,6 +428,84 @@ public sealed class AnthropicParadaRespuestaTests
         resultado.Valor.EsDocumentoCae.Should().Be(esperado);
         resultado.Valor.ConfianzaGeneral.Should().Be(88);
         resultado.Valor.Campos.Should().ContainKey("cifEmpresa");
+    }
+
+    /// <summary>
+    /// El prompt pide texto en cada campo, pero el modelo puede devolver otra forma en uno solo (un RNT con varios
+    /// trabajadores invita a una lista). Ese campo no tumba la extracción ni los demás: números y booleanos se leen
+    /// como su texto invariante, y listas y objetos se omiten.
+    /// </summary>
+    [Theory]
+    [InlineData("12.5", "12.5")]
+    [InlineData("3", "3")]
+    [InlineData("true", "true")]
+    [InlineData("false", "false")]
+    [InlineData("null", null)]
+    public async Task Un_campo_numerico_o_booleano_se_lee_como_texto_sin_tumbar_los_demas(string valorJson, string? esperado)
+    {
+        var json = "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"cifEmpresa\":\"B12345674\",\"fechaEmision\":\"2026-01-15\",\"otro\":"
+            + valorJson + "},\"confianzaGeneral\":88,\"esDocumentoCae\":true}";
+        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "Certificado");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().Contain("otro", esperado);
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+        resultado.Valor.Campos.Should().Contain("fechaEmision", "2026-01-15");
+        resultado.Valor.TipoDetectado.Should().Be("Certificado");
+        resultado.Valor.ConfianzaGeneral.Should().Be(88);
+        resultado.Valor.EsDocumentoCae.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("""["Ana Pérez","Luis Gómez"]""")]
+    [InlineData("""{"nombre":"Ana Pérez","dni":"12345678Z"}""")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    public async Task Un_campo_lista_u_objeto_se_omite_sin_tumbar_los_demas(string valorJson)
+    {
+        var json = "{\"tipoDetectado\":\"RNT\",\"campos\":{\"cifEmpresa\":\"B12345674\",\"nombreTrabajador\":"
+            + valorJson + ",\"tieneFirma\":\"true\"},\"confianzaGeneral\":75}";
+        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "RNT");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().NotContainKey("nombreTrabajador");
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+        resultado.Valor.Campos.Should().Contain("tieneFirma", "true");
+        resultado.Valor.TipoDetectado.Should().Be("RNT");
+        resultado.Valor.ConfianzaGeneral.Should().Be(75);
+    }
+
+    [Fact]
+    public async Task Un_campo_lista_no_deja_su_contenido_en_el_registro()
+    {
+        var json = """{"tipoDetectado":"RNT","campos":{"nombreTrabajador":["Ana Pérez","Luis Gómez"]},"confianzaGeneral":75}""";
+        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var registro = new RegistroEnMemoria();
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, registro);
+
+        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "RNT");
+
+        resultado.EsExitoso.Should().BeTrue();
+        registro.Mensajes.Should().Contain(m => m.Contains("nombreTrabajador"));
+        registro.Mensajes.Should().NotContain(m => m.Contains("Ana Pérez") || m.Contains("Luis Gómez"));
+    }
+
+    private sealed class RegistroEnMemoria : ILogger<AnthropicDocumentAIProvider>
+    {
+        public List<string> Mensajes { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Mensajes.Add(formatter(state, exception) + (exception is null ? "" : " " + exception));
     }
 
     private static string Respuesta(string motivoParada, string texto) =>
