@@ -18,8 +18,11 @@ namespace CaeManager.Architecture.Tests;
 /// </summary>
 public class WaitForFunctionSinPromesaE2ETests
 {
+    // Dos formas: el predicado empieza por «async» (también en una cadena raw, con varias comillas y salto de línea), o es
+    // una cadena de una línea con «.then(». El .then( de una cadena raw de varias líneas no cuenta: ahí vive el predicado
+    // síncrono de Ayudas.EsperarPortapapelesAsync, que lanza la lectura sin devolver su Promise.
     private static readonly Regex PredicadoConPromesa = new(
-        """WaitForFunctionAsync\(\s*(?:@|\$)?"(?:\s*async\b|[^"]*\.then\()""",
+        """WaitForFunctionAsync\(\s*(?:@|\$)*(?:"+\s*\(?\s*async\b|"(?!")[^"\n]*\.then\()""",
         RegexOptions.Compiled);
 
     private static IEnumerable<int> Lineas(string texto) =>
@@ -41,6 +44,8 @@ public class WaitForFunctionSinPromesaE2ETests
     [InlineData("await page.WaitForFunctionAsync(\"async e => (await navigator.clipboard.readText()) === e\", x);")]
     [InlineData("await page.WaitForFunctionAsync(\n    \"async enlace => true\", x);")]
     [InlineData("await page.WaitForFunctionAsync(\"navigator.clipboard.readText().then(t => t.startsWith('a'))\");")]
+    [InlineData("await page.WaitForFunctionAsync(\"\"\"\n    async e => (await navigator.clipboard.readText()) === e\n    \"\"\", x);")]
+    [InlineData("await page.WaitForFunctionAsync($\"(async () => {x})()\");")]
     public void Un_predicado_async_o_con_then_se_detecta(string fuente)
     {
         Lineas(fuente).Should().ContainSingle();
@@ -50,6 +55,7 @@ public class WaitForFunctionSinPromesaE2ETests
     [InlineData("await page.WaitForFunctionAsync(\"() => document.readyState === 'complete'\");")]
     [InlineData("await page.WaitForFunctionAsync(\"e => window.__portapapelesE2E === e\", x);")]
     [InlineData("await page.EvaluateAsync<string>(\"navigator.clipboard.readText().then(t => t)\");")]
+    [InlineData("await pagina.WaitForFunctionAsync(\"\"\"\n    ([e]) => {\n        navigator.clipboard.readText().then(t => { window.__x = t; });\n        return window.__x === e;\n    }\n    \"\"\", x);")]
     public void Un_predicado_sincrono_o_otra_llamada_no_se_detectan(string fuente)
     {
         Lineas(fuente).Should().BeEmpty();

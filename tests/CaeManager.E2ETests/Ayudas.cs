@@ -530,6 +530,8 @@ public static class Ayudas
     /// </summary>
     public static async Task<string> EsperarPortapapelesAsync(IPage pagina, string esperado, bool alPrincipio = false, float? timeoutMs = null)
     {
+        // Con un texto vacío el predicado devolvería '', que no cuenta como cumplido, y la espera agotaría el plazo sin decir por qué.
+        ArgumentException.ThrowIfNullOrEmpty(esperado);
         await pagina.EvaluateAsync("() => { delete window.__portapapelesE2E; }");
         var cumplido = await pagina.WaitForFunctionAsync(
             """
