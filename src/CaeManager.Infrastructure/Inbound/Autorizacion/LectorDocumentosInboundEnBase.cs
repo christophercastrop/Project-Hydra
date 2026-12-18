@@ -18,6 +18,20 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
     : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound
 {
     internal int TamanoLote { get; init; } = 4096;
+    private bool ConCadenaCompleta { get; init; }
+
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+        IReadOnlyCollection<Guid> contratoAccesoIds, bool conCadenaCompleta, CancellationToken cancellationToken)
+    {
+        ExigirFueraDeTransaccion();
+        // El modo de lectura pertenece a esta operación, incluidos sus reintentos, nunca al circuito.
+        var lectura = new LectorDocumentosInboundEnBase(dbContext)
+        {
+            TamanoLote = TamanoLote,
+            ConCadenaCompleta = conCadenaCompleta
+        };
+        return lectura.DocumentosAutorizadosAsync(contratoAccesoIds, cancellationToken);
+    }
 
     public async Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
@@ -74,7 +88,8 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
         foreach (var lote in vigentes.Chunk(tamanoLote))
-            filas.AddRange(await dbContext.FromExpression(Originales(lote)).ToListAsync(cancellationToken));
+            filas.AddRange(await dbContext.FromExpression(ConCadenaCompleta ? OriginalesConCadena(lote) : Originales(lote))
+                .ToListAsync(cancellationToken));
         if (transaccion is not null)
             await transaccion.CommitAsync(cancellationToken);
 

@@ -64,6 +64,12 @@ public interface ILectorDocumentosInbound
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
         IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Para la edición general, cada original tiene una fila sin vínculo y otra por cada
+    /// evidencia aceptada del Tenant TCE que lo precede en la cadena de sustitución acreditada.</summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+        IReadOnlyCollection<Guid> contratoAccesoIds, bool conCadenaCompleta, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Esta lectura no acredita la cadena completa de sustituciones.");
+
     /// <summary>
     /// La referencia del archivo de un Documento autorizado. Null si el Documento no está en el alcance de una autorización
     /// aplicable; un <see cref="ArchivoInboundDto"/> con <see cref="ArchivoInboundDto.ArchivoUrl"/> null si lo está pero no

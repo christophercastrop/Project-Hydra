@@ -47,10 +47,10 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// </para>
 ///
 /// <para>
-/// <b>Crear o renovar.</b> Si el sujeto ya tiene un documento vigente hoy propio de ese tipo, se renueva el efectivo
-/// (<see cref="RenovarDocumentoCommand"/>, que lo sustituye y lo saca del alcance); si no, se crea
-/// (<see cref="CrearDocumentoCommand"/>). Los dos pasan por su propio pipeline: alcance, firma del archivo, acreditaciones
-/// y Gestión automática son los del alta normal. <paramref name="ArchivoUrl"/> debe ser la clave de un PDF ya almacenado
+/// <b>Crear o renovar.</b> Se cuentan los originales vigentes del tipo que admite la Participación. Sin originales
+/// se crea (<see cref="CrearDocumentoCommand"/>), con uno se renueva (<see cref="RenovarDocumentoCommand"/>)
+/// y con varios se rechaza la subida. Se mantienen los controles de acceso, firma del archivo, acreditaciones
+/// y Gestión automática del alta normal. <paramref name="ArchivoUrl"/> debe ser la clave de un PDF ya almacenado
 /// que no esté referenciado por ningún Documento visible en el Tenant propietario, ni siquiera el que se renueva.
 /// </para>
 ///
@@ -196,7 +196,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         {
             if (vista.Recargar || vista.Usuario is null || vista.Usuario != await currentUserService.ObtenerUsuarioActualIdAsync())
                 return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
-            request = request with { Corregir = vista.Original, EsperabaAlta = vista.Original is null };
+            request = request with { Corregir = vista.Original, EsperabaAlta = !vista.Ambigua && vista.Original is null };
         }
 
         var reservado = IdentificadorEntidad.Nuevo();
@@ -209,6 +209,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             if (escrito is not null && await ConfirmadoAsync())
                 return escrito;
 
+            if (observada is { Ambigua: true })
+                return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
             var intento = await ComprobarYEscribirSinBloqueoAsync(request, reservado, ct);
             // Una revalidación fallida nunca descarta que un intento anterior haya llegado al COMMIT.
             if (intento.EsExitoso)
@@ -318,7 +320,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!tipo.EsExitoso)
             return tipo;
 
-        var vigente = await DocumentoVigenteAsync(tipo.Valor, request, requerimiento, cancellationToken);
+        var vigentes = await DocumentosVigentesAsync(tipo.Valor, request, requerimiento, cancellationToken);
+        if (vigentes.Count > 1 || requerimiento.DocumentosVigentes > 1)
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        (Guid Id, Guid Version)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
         if (request.EsperabaAlta && vigente is not null)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         if (request.Corregir is { } visto &&
@@ -405,10 +410,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         DiagnosticoExcepcion.EnumerarCausas(ex).Any(causa => causa is TimeoutException or DbException { IsTransient: true });
 
     /// <summary>
-    /// El documento efectivo vigente hoy propio del tipo para el sujeto, con el mismo criterio que la Query
-    /// (<see cref="DocumentoEfectivo.ValidoHoy"/> y <see cref="DocumentoEfectivo.Ordenar{T}"/>), o null.
+    /// Con dos originales vigentes ya se sabe que la renovación sería ambigua.
     /// </summary>
-    private async Task<(Guid Id, Guid Version)?> DocumentoVigenteAsync(
+    private async Task<List<(Guid Id, Guid Version)>> DocumentosVigentesAsync(
         Guid tipoId, SubirDocumentoRequerimientoTecCommand request, RequerimientoTecDto requerimiento,
         CancellationToken cancellationToken)
     {
@@ -420,18 +424,12 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             .ToListAsync(cancellationToken);
 
         var hoy = DiaDeNegocio.Hoy();
-        // Al corregir, la unicidad se comprueba sobre los mismos originales que admite la Participación actual.
+        // Tanto el alta como la corrección consideran solo los originales que admite la Participación actual.
         // El corte procede de la consulta del servidor, nunca del formulario.
-        var vigentes = candidatos.Where(d => request.Corregir is null || ParticipacionContratoAcceso.AdmiteSubida(
+        return candidatos.Where(d => ParticipacionContratoAcceso.AdmiteSubida(
                 requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
-            .Where(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia)).ToList();
-        if (vigentes.Count == 0 || (request.Corregir is not null && vigentes.Count != 1))
-            return null;
-
-        var efectivo = DocumentoEfectivo.Ordenar(
-            vigentes, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id,
-            d => d.EsRenuncia, hoy).First();
-        return (efectivo.Id, efectivo.Version);
+            .Where(d => DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
+            .Select(d => (d.Id, d.Version)).Take(2).ToList();
     }
 
     // D-12: el autor de la versión no se pasa aquí. Lo resuelven CrearDocumentoCommandHandler y
