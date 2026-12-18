@@ -44,7 +44,7 @@ public record RegenerarCredencialCommand(Guid CredencialId, Guid VersionEsperada
 public record RevocarCredencialCommand(Guid CredencialId, MotivoRevocacionCredencial Motivo, Guid VersionEsperada)
     : ICommand, IComandoInbound
 {
-    /// <summary>Revisión manual desde el cierre. La revocación ordinaria por pérdida o uso indebido sigue disponible.</summary>
+    /// <summary>Contrato del cierre. Si se omite al revocar por fin de la relación, se busca uno finalizado y visible.</summary>
     public Guid? ContratoFinalizadoId { get; init; }
 }
 
@@ -248,12 +248,15 @@ public class RevocarCredencialCommandHandler(
             credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (!acciones.Revocar)
             return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
-        if (request.ContratoFinalizadoId is { } origen
-            && (request.Motivo != MotivoRevocacionCredencial.FinDeLaRelacion || !acciones.PermiteRevisarFin(origen)))
+        if (request.ContratoFinalizadoId.HasValue && request.Motivo != MotivoRevocacionCredencial.FinDeLaRelacion)
             return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
 
-        if (request.ContratoFinalizadoId is { } contratoId)
+        if (request.Motivo == MotivoRevocacionCredencial.FinDeLaRelacion)
         {
+            var contratoId = request.ContratoFinalizadoId ?? acciones.FinalizadosVisibles.FirstOrDefault();
+            if (!acciones.PermiteRevisarFin(contratoId))
+                return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+
             return await repositorio.ConVigenciaBloqueadaAsync<bool>(
                 contratoId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, async (vigente, otros, ct) =>
                 {

@@ -104,7 +104,9 @@ public class CredencialesAccesoTests
 
         (await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         credencial.Serie.Should().Be(1);
-        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version), CancellationToken.None))
+        (await Revocar(new AlcanceDatosServiceFalso()).Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version), default))
+            .Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "retirar la asignación no finaliza el contrato");
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, credencial.Version), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -503,13 +505,33 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task El_fin_sin_identificador_exige_un_contrato_finalizado_visible_y_comprueba_los_demas_bajo_bloqueo()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version);
+        var handler = Revocar(new AlcanceDatosServiceFalso());
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
+
+        _repositorio.OtrosContratosAsignados = [Guid.NewGuid()];
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (credencial.Estado, _unidad.Guardados).Should().Be((EstadoCredencialAcceso.Emitida, 1));
+
+        _repositorio.OtrosContratosAsignados = [];
+        (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    [Fact]
     public async Task Regenerar_exige_un_contrato_Activo_pero_revocar_no()
     {
         var credencial = await EmitidaAsync();
         _contrato.Finalizar(new DateOnly(2026, 11, 1));
 
         var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
-        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         revocar.EsExitoso.Should().BeTrue("el carné sigue en el bolsillo del Trabajador cuando el contrato acaba");
@@ -651,7 +673,7 @@ public class CredencialesAccesoTests
 
         var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
         var revocar = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         revocar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "ver al Trabajador por otro contrato no basta");
@@ -660,7 +682,7 @@ public class CredencialesAccesoTests
         _descarte.Descartes.Should().Be(0);
 
         var control = await Revocar(Alcance(clienteY)).Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
         control.EsExitoso.Should().BeTrue("control: la cartera que la sostiene sí revoca");
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
     }
@@ -716,7 +738,7 @@ public class CredencialesAccesoTests
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         (credencial.Serie, _unidad.Guardados).Should().Be((1, 1));
-        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None))
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -784,7 +806,7 @@ public class CredencialesAccesoTests
         (credencial.Estado, _unidad.Guardados).Should().Be((EstadoCredencialAcceso.Emitida, guardadosAntes));
 
         var conAceptada = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
         conAceptada.EsExitoso.Should().BeTrue();
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
     }

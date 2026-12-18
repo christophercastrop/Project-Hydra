@@ -1,4 +1,6 @@
+using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
+using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Xunit;
 
@@ -100,6 +102,20 @@ public class ParsersDocumentoOficialTests
 
         datos.Cif.Should().BeNull();
         datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("varios identificadores fiscales"));
+    }
+
+    [Fact]
+    public void Sin_firma_el_negativo_y_la_identidad_ambigua_preceden_al_motivo_y_sobreviven_al_recorte()
+    {
+        var texto = PlantillaTgssPositiva.Replace("POSITIVO", "NEGATIVO") + " Código de Empresario: 0B87654321";
+        var datos = new ParserCorrienteTgss().Extraer(texto);
+        var motivoBase = "El archivo es una reimpresión. " + new string('x', RevisionIaDocumento.LongitudMaximaMotivo);
+
+        var motivo = ValidacionDocumentoOficialService.AnteponerAlertasSinFirma(motivoBase, datos);
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 99, null, null, null, false, motivo);
+
+        revision.Motivo.Should().StartWith($"{MotivosRevisionIa.CertificadoEnNegativo} " +
+            "Hay varios identificadores fiscales y se debe comprobar a qué Empresa corresponde el documento. El archivo es una reimpresión.");
     }
 
     [Fact]
