@@ -51,6 +51,8 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
         builder.HasIndex(e => new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId, e.EsRevalidacionPorCorte }).IsUnique()
             .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
         builder.HasIndex(e => new { e.TenantId, e.DocumentoOrigenId });
+        // El bloqueo de edición parte del Tenant propietario del original, no del que conserva la copia.
+        builder.HasIndex(e => new { e.TenantOrigenId, e.DocumentoOrigenId });
 
         builder.HasOne<ContratoAcceso>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.ContratoAccesoId })

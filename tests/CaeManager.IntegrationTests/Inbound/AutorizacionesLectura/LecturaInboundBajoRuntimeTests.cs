@@ -697,6 +697,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
         };
         var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla" };
+        // El disparador consulta la aceptación de otro Tenant, pero ningún rol de aplicación puede invocarlo.
+        var disparadoresElevados = new Dictionary<string, string> { ["app_inbound_impedir_edicion_original_validado"] = "" };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
@@ -711,7 +713,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         };
         funciones.Keys.Should().BeEquivalentTo(
             publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares)
-                .Concat(invocablesSinElevacion.Keys).Concat(disparadores),
+                .Concat(invocablesSinElevacion.Keys).Concat(disparadores).Concat(disparadoresElevados.Keys),
             "toda función app_inbound_* se clasifica aquí según sus privilegios y su modo de ejecución, " +
             "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
             "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
@@ -722,7 +724,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
             .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
 
-        foreach (var (nombre, argumentos) in sinConsumidor)
+        foreach (var (nombre, argumentos) in sinConsumidor.Concat(disparadoresElevados))
         {
             var f = funciones[nombre];
             f.Definer.Should().BeTrue($"{nombre}: SECURITY DEFINER");
@@ -730,7 +732,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
             f.Argumentos.Should().Be(argumentos, nombre);
             (f.Runtime || f.Soporte || f.Aprovisionamiento || f.Public).Should().BeFalse(
-                $"{nombre}: sin consumidor, ningún rol de aplicación tiene EXECUTE");
+                $"{nombre}: ningún rol de aplicación tiene EXECUTE");
             f.Volatilidad.Should().Be('v', nombre);
         }
 

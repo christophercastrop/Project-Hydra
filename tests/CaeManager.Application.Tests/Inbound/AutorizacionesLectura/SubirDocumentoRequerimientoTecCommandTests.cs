@@ -436,6 +436,42 @@ public class SubirDocumentoRequerimientoTecCommandTests
     private LectorVeredictosTecFalso? _veredictosCorreccion;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_URL_directa_coteja_el_unico_vigente_aunque_otro_original_acredite_el_requerimiento(bool obsoleta)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(a);
+        _documentos.ListaDocumentos.Add(b);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, a.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, a.FechaEmision, _hoy.AddMonths(1), false));
+        var (handler, mediador, _) = Montar(referencias: new());
+        var vista = (await mediador.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single();
+        vista.Veredicto!.DocumentoOrigenId.Should().Be(a.Id);
+        if (obsoleta)
+        {
+            _veredictosCorreccion.Filas[0] = _veredictosCorreccion.Filas[0] with { FechaVencimiento = _hoy.AddDays(-1) };
+            var c = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+            b.SustituirPor(c, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            _documentos.ListaDocumentos.Add(c);
+        }
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), default);
+        if (obsoleta)
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+            return;
+        }
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Single().Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(b.Id);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

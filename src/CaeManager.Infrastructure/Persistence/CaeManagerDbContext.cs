@@ -981,6 +981,14 @@ public partial class CaeManagerDbContext(
             throw new DbUpdateConcurrencyException(
                 "La versión vigente de la Información del Centro ya la sustituyó otra publicación.", ex);
         }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.CheckViolation, ConstraintName: "CK_Documentos_OriginalValidado"
+        })
+        {
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new DocumentoValidadoException(ex);
+        }
         catch (DbUpdateException ex) when (RechazoDelPerfilTrabajador(ex) is { } motivo)
         {
             // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.

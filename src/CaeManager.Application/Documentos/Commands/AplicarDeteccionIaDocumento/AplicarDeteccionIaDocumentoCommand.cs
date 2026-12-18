@@ -161,7 +161,8 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         // También en la aceptación en bloque, el UPDATE de EF retiene el bloqueo de fila del Documento hasta
         // confirmar la revisión. Es la misma fila que bloquean los veredictos Inbound.
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+            return Result.Fallo(error);
 
         await publisher.Publish(new DocumentacionCambiadaEvent(revision.DocumentoId), cancellationToken);
 

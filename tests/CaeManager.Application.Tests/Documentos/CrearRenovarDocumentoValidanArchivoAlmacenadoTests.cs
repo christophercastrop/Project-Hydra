@@ -284,6 +284,19 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
     internal static CrearDocumentoCommand NuevoCrear(Guid trabajadorId, Guid tipoId, string? clave) =>
         new(trabajadorId, null, null, null, null, tipoId, Hoy, null, clave, null);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("original.pdf")]
+    public async Task Corregir_sin_archivo_nuevo_traduce_el_bloqueo_del_original_validado(string? clave)
+    {
+        var unidad = new UnitOfWorkFalso { ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException()) };
+        var (handler, documentos, _, documento) = PrepararRenovar(unidad: unidad);
+        documento.AdjuntarArchivo("original.pdf");
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave), default);
+        resultado.Error.Codigo.Should().Be("Documento.YaValidado");
+        documentos.Documentos.Should().ContainSingle();
+    }
+
     internal static RenovarDocumentoCommand NuevoRenovar(Guid documentoId, string? clave) =>
         new(documentoId, Hoy, null, clave, null, NoCaduca: true);
 
@@ -306,7 +319,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
     }
 
     internal static (RenovarDocumentoCommandHandler Handler, DocumentoRepositorioFalso Documentos, FileStorageServiceFalso Almacen,
-        Documento Documento) PrepararRenovar(ActorAuditoria? actor = null)
+        Documento Documento) PrepararRenovar(ActorAuditoria? actor = null, UnitOfWorkFalso? unidad = null)
     {
         var mundo = new MundoAcreditaciones();
         var tipo = mundo.Tipo(RequisitoDocumental.No, AmbitoAplicacion.Empresa, "Certificado");
@@ -317,7 +330,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         var handler = new RenovarDocumentoCommandHandler(
             documentos, mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Acreditaciones,
-            mundo.Servicio(), new SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(), new UnitOfWorkFalso(),
+            mundo.Servicio(), new SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(), unidad ?? new UnitOfWorkFalso(),
             new VerificadorArchivoAlmacenado(almacen), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(actor));
         return (handler, documentos, almacen, documento);
     }

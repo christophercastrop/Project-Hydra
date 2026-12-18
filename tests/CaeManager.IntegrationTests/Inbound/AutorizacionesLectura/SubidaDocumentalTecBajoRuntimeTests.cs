@@ -312,6 +312,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await SubirAsync(actual.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
         var nuevo = await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null);
         nuevo.Id.Should().NotBe(original.Id);
+        var trasSubir = (await actual.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery())).Single();
+        trasSubir.Veredicto!.DocumentoOrigenId.Should().Be(original.Id);
+        trasSubir.EstadoDocumento.Should().Be(vencidoEnTce ? EstadoDocumento.Vencido : EstadoDocumento.Vigente);
+        trasSubir.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id);
         var intento = await SubirAsync(antigua.ServiceProvider, fila.Id);
         intento.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
         (await lectura.Documentos.CountAsync()).Should().Be(2);
@@ -321,8 +325,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     [Theory]
     [InlineData(2, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
     [InlineData(2, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    [InlineData(1, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
+    [InlineData(1, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
     [InlineData(0, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
-    public async Task El_plan_conserva_la_subsanacion_de_pago_al_corregir_el_vencimiento_en_el_Tenant_TEC(
+    public async Task El_plan_conserva_la_subsanacion_de_pago_con_vigencias_historicas_distintas(
         int vigentes, EstadoRevisionNivelTec estado, TareaDocumentalTec esperada)
     {
         var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
@@ -365,11 +371,34 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var plan = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
         var tarea = plan!.Sujetos.Single().Requerimientos.Single();
         tarea.Tarea.Should().Be(esperada);
-        tarea.OriginalParaCorreccion.Should().BeNull();
-        tarea.AdmiteSubida.Should().Be(vigentes == 0);
+        (tarea.OriginalParaCorreccion is not null).Should().Be(vigentes == 1);
+        tarea.AdmiteSubida.Should().Be(vigentes <= 1);
         tarea.MotivoBloqueoSubida.Should().Be(vigentes > 1 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null);
-        if (vigentes == 0)
+        if (vigentes == 1)
+        {
+            using var pdf = new PdfDocument();
+            pdf.AddPage();
+            using var contenido = new MemoryStream();
+            pdf.Save(contenido, false);
+            contenido.Position = 0;
+            var clave = await _almacen.GuardarAsync(contenido, "correccion.pdf");
+            var resultado = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+                fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+                Hoy, Hoy.AddYears(1), clave, null)
+            { Corregir = tarea.OriginalParaCorreccion });
+            resultado.EsExitoso.Should().BeTrue();
+        }
+        else if (vigentes == 0)
             (await SubirAsync(ambito.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        if (vigentes <= 1)
+        {
+            var despues = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
+            var actual = despues!.Sujetos.Single().Requerimientos.Single();
+            actual.Tarea.Should().Be(esperada);
+            actual.AdmiteSubida.Should().BeTrue();
+            actual.OriginalParaCorreccion!.DocumentoId.Should().NotBe(original.Id);
+            actual.OriginalParaCorreccion.DocumentoId.Should().NotBe(tarea.OriginalParaCorreccion?.DocumentoId ?? Guid.Empty);
+        }
     }
 
     [Fact]

@@ -197,6 +197,8 @@ public partial class ObtenerRequerimientosTecQueryTests
     [InlineData(true, 2, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
     [InlineData(true, 2, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
     [InlineData(true, 0, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    [InlineData(true, 1, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
+    [InlineData(true, 1, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
     public async Task Plan_mantiene_la_subsanacion_de_pago_con_el_nivel_de_acceso_aceptado(
         bool caducadoEnTec, int adicionales, EstadoRevisionNivelTec estado, TareaDocumentalTec esperada)
     {
@@ -210,8 +212,9 @@ public partial class ObtenerRequerimientosTecQueryTests
         Veredicto(acceso, original, EstadoVeredictoTec.Aceptada, Validada);
         if (caducadoEnTec)
             original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var vigente = original;
         for (var i = 0; i < adicionales; i++)
-            DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+            vigente = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
         var revision = new RevisionNivelTecDto(pago.RequisitoId, estado, Rechazada, false);
         _veredictos.Filas[0] = _veredictos.Filas[0] with { Revisiones = [revision] };
         var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
@@ -226,7 +229,12 @@ public partial class ObtenerRequerimientosTecQueryTests
         if (vigentes != 1)
             tarea.OriginalParaCorreccion.Should().BeNull();
         else
-            tarea.OriginalParaCorreccion!.Rechazo!.Revision.Should().Be(revision);
+        {
+            tarea.OriginalParaCorreccion!.DocumentoId.Should().Be(vigente.Id);
+            tarea.OriginalParaCorreccion.Version.Should().Be(vigente.Version);
+            if (!caducadoEnTec)
+                tarea.OriginalParaCorreccion.Rechazo!.Revision.Should().Be(revision);
+        }
         filas.Single().Niveles.Single(n => n.RequisitoId == pago.RequisitoId).Revision.Should().Be(revision);
         filas.Single().Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
         filas.Single().Veredicto!.DocumentoOrigenId.Should().Be(original.Id);
@@ -300,7 +308,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         Tarea(fila with { Veredicto = rechazo with { EsIncompleto = true } }).Tarea.Should().Be(TareaDocumentalTec.Completar);
         var aceptada = fila with { Veredicto = new(EstadoVeredictoTec.Aceptada, null, Validada, Guid.NewGuid()) };
         Tarea(aceptada).Tarea.Should().Be(TareaDocumentalTec.Validado);
-        Tarea(aceptada).AdmiteSubida.Should().BeFalse();
+        Tarea(aceptada).AdmiteSubida.Should().BeTrue();
         Tarea(aceptada with { EstadoDocumento = EstadoDocumento.Vencido }).Tarea.Should().Be(TareaDocumentalTec.Renovar);
         Tarea(fila with { DocumentosVigentes = 2 }).OriginalParaCorreccion.Should().BeNull();
     }

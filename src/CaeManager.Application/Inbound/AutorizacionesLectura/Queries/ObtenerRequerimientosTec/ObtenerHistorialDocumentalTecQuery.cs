@@ -18,6 +18,13 @@ public sealed record ObtenerHistorialDocumentalTecQuery(Guid ContratoAccesoId, G
 public sealed record VersionDocumentalTecDto(Guid DocumentoId, Guid Version, DateTime CreadoEnUtc,
     DateOnly FechaEmision, DateOnly? FechaVencimiento, DateTime? SustituidoEnUtc, bool ConArchivo);
 
+internal static class HistorialDocumentalTec
+{
+    // Sirve también para identificar la evidencia que conserva el Tenant TCE al sustituir el original.
+    public static IQueryable<Documento> Versiones(IDocumentosQueryContext documentos) =>
+        documentos.Documentos.AsNoTracking().Where(d => !d.EstaEliminado && d.AnonimizadoEnUtc == null && !d.EsRenuncia);
+}
+
 public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbound autorizacion,
     ITenantActual tenant, ICurrentUserService usuario, IActorAuditoria auditoria, ISender mediador,
     ITiposDocumentoQueryContext tipos, IDocumentosQueryContext documentos,
@@ -37,10 +44,9 @@ public sealed class ObtenerHistorialDocumentalTecQueryHandler(IAutorizacionInbou
             return [];
 
         // La descarga vuelve a pasar por ObtenerDocumentoPorIdQuery. No exponer claves, comentarios ni enlaces.
-        var consulta = documentos.Documentos.AsNoTracking()
-            .Where(d => d.TenantId == propietario && !d.EstaEliminado && d.AnonimizadoEnUtc == null
-                && d.TipoDocumentoId == origen.Tipo && d.TrabajadorId == origen.Trabajador && d.EmpresaId == origen.Empresa
-                && !d.EsRenuncia)
+        var consulta = HistorialDocumentalTec.Versiones(documentos)
+            .Where(d => d.TenantId == propietario && d.TipoDocumentoId == origen.Tipo
+                && d.TrabajadorId == origen.Trabajador && d.EmpresaId == origen.Empresa)
             .OrderByDescending(d => d.CreadoEnUtc).ThenByDescending(d => d.Id)
             .Select(d => new VersionDocumentalTecDto(d.Id, d.Version, d.CreadoEnUtc, d.FechaEmision, d.FechaVencimiento,
                 d.SustituidoEnUtc, d.ArchivoUrl != null));

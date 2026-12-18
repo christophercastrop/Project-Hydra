@@ -211,14 +211,14 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             { Veredicto.Estado: EstadoVeredictoTec.Rechazada } => TareaDocumentalTec.Corregir,
             _ => lectura ? TareaDocumentalTec.PendienteDeValidar : TareaDocumentalTec.GuardadoSinEntrega
         };
-        var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.OriginalParaSustituir : null;
+        var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.OriginalParaCotejo : null;
         var alta = fila.DocumentosVigentes == 0
             && (fila.SubsanacionPago is not null
-                || tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar);
+                || tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar or TareaDocumentalTec.Validado);
         return new(fila.Id, fila.TipoDocumentoId, fila.TipoDocumentoNombre, tarea, fila.BloqueaAcceso,
-            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (alta || original is not null), original)
+            fila.AdmiteSubida && (alta || original is not null), original)
         {
-            MotivoBloqueoSubida = fila.DocumentosVigentes > 1 && tarea != TareaDocumentalTec.Validado
+            MotivoBloqueoSubida = fila.BloqueadoPorVariosOriginales
                 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null
         };
     }

@@ -23,7 +23,8 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// documento efectivo): el comando devuelve el Id del Documento que queda en uso, y quien guarde enlaces tiene que
 /// usar ese; un enlace al Id antiguo abre el historial con «sustituido por…». <b>Sin archivo nuevo</b> no hay nada que
 /// sustituir: es una corrección de fechas o comentarios del mismo registro (<see cref="Documento.CorregirVigencia"/>) y
-/// devuelve el mismo Id. Un Documento que ya está en el historial no se renueva ni se corrige.
+/// devuelve el mismo Id. Tras la aceptación del Tenant TCE solo se admite la sustitución.
+/// Un Documento que ya está en el historial no se renueva ni se corrige.
 ///
 /// <paramref name="Version"/> es la del registro tal como lo vio quien
 /// renueva (llega en <c>DocumentoDetalleDto</c>) — mismo patrón que
@@ -205,7 +206,7 @@ public class RenovarDocumentoCommandHandler(
     }
 
     /// <summary>
-    /// Sin archivo nuevo no hay nada que sustituir: se corrigen las fechas y los comentarios del mismo registro y se
+    /// Sin archivo nuevo solo se admite la edición de un original sin aceptación Inbound. Se corrigen sus fechas y comentarios y se
     /// reinician sus acreditaciones (los datos que se validaron en el portal ya no son estos). El Id no cambia.
     /// </summary>
     private async Task<Result<Guid>> CorregirEnElMismoRegistroAsync(
@@ -224,9 +225,9 @@ public class RenovarDocumentoCommandHandler(
         foreach (var acreditacion in acreditaciones)
             acreditacion.ReiniciarPorRenovacionDocumento();
 
-        // El UPDATE de EF toma el bloqueo de la fila del Documento en el Tenant propietario y lo retiene hasta confirmar
-        // el reinicio de acreditaciones. Ese bloqueo serializa los cambios de fechas con los veredictos Inbound.
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // El rechazo de la edición revierte también el reinicio de las acreditaciones.
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+            return Result.Fallo<Guid>(error);
 
         if (!request.DifierePublicacion)
             await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);

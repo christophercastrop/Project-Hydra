@@ -51,6 +51,22 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
     }
 
     [Fact]
+    public async Task La_correccion_manual_no_puede_cambiar_la_emision_ya_validada()
+    {
+        var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+        var documento = Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
+        var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");
+        var documentos = new DocumentoRepositorioFalso();
+        documentos.Agregar(documento);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        tipos.ListaTiposDocumento.Add(tipo);
+        var unidad = new UnitOfWorkFalso { ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException()) };
+        var resultado = await CrearHandler(new RevisionesFalsas(revision), documentos, tipos, unidad).Handle(
+            new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), default);
+        resultado.Error.Codigo.Should().Be("Documento.YaValidado");
+    }
+
+    [Fact]
     public async Task No_modifica_ni_resuelve_sin_usuario_identificado()
     {
         var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);

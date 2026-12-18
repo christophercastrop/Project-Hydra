@@ -929,10 +929,31 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("emision")]
+    [InlineData("sinCaducidad")]
+    [InlineData("comentarios")]
+    public async Task La_aceptacion_impide_editar_las_condiciones_del_original(string cambio)
+    {
+        await RegistrarAsync(_formacion, _tipoFormacionX);
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var original = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+        var version = original.Version;
+        if (cambio == "emision")
+            original.CorregirVigencia(original.FechaEmision.AddDays(-1), original.Vigencia);
+        else if (cambio == "sinCaducidad")
+            original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.NoCaduca);
+        else
+            original.ActualizarComentarios("Cambio posterior");
+
+        await Assert.ThrowsAsync<DocumentoValidadoException>(() => tec.SaveChangesAsync());
+        (await tec.Documentos.AsNoTracking().SingleAsync(d => d.Id == _formacion)).Version.Should().Be(version);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task La_correccion_del_Tenant_propietario_espera_a_que_confirme_el_veredicto(bool revalidar, bool soloConclusion)
+    public async Task La_correccion_del_Tenant_propietario_espera_y_se_rechaza_si_confirma_la_aceptacion(bool revalidar, bool soloConclusion)
     {
         var documentoId = soloConclusion ? _aptitudMarcada : _formacion;
         var fechasVistas = Vistas(documentoId);
@@ -962,7 +983,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         (await veredicto).EsExitoso.Should().BeTrue();
-        (await guardado!).Should().BeGreaterThan(0);
+        await Assert.ThrowsAsync<DocumentoValidadoException>(() => guardado!);
         var evidencia = await contexto.EvidenciasInbound.AsNoTracking().SingleAsync();
         evidencia.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         evidencia.FechaVencimiento.Should().Be(fechasVistas.Vencimiento);
@@ -971,7 +992,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             evidencia.ConclusionAptitud.Should().Be(ConclusionAptitud.Apto);
             evidencia.ArchivoUrl.Should().BeNull();
         }
-        (await correccion.Documentos.AsNoTracking().SingleAsync(d => d.Id == documentoId)).FechaVencimiento.Should().Be(vencimientoNuevo);
+        (await correccion.Documentos.AsNoTracking().SingleAsync(d => d.Id == documentoId)).FechaVencimiento.Should().Be(fechasVistas.Vencimiento);
 
         async Task<Result> DarVeredictoAsync() => vista is not null
             ? await CrearRevalidacion(contexto, contexto).Handle(new(vista.Id, fechasVistas, vista.Version), CancellationToken.None)

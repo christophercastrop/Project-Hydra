@@ -10892,6 +10892,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<Guid?>("EvidenciaAnteriorId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly>("FechaEmision")
                         .HasColumnType("date");
 
@@ -10955,6 +10958,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "DocumentoOrigenId");
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
+
+                    b.HasIndex("TenantOrigenId", "DocumentoOrigenId");
 
                     b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte")
                         .IsUnique()

@@ -267,6 +267,13 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var requisito = await tce.Set<RequisitoPlantilla>().SingleAsync(r => r.Id == s.RequisitoId);
         var cobertura = await CoberturasRevalidacionInbound.LeerAsync(tce, [requisito], [_contrato.Id], default);
         cobertura!.Restriccion(requisito.Id, evidencia, s.ParticipacionId).Should().Be(RestriccionCobertura.Pendiente);
+
+        await using var registro = Contexto(_lector.Id, _usuarioLector);
+        var aceptada = await CrearRegistro(registro, registro).Handle(new(_contrato.Id, nuevo.Id, _tipoFormacionX, null,
+            new(nuevo.FechaEmision, nuevo.FechaVencimiento)), default);
+        aceptada.EsExitoso.Should().BeTrue();
+        (await tce.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == aceptada.Valor))
+            .EvidenciaAnteriorId.Should().Be(s.EvidenciaId);
     }
 
     [Fact]
@@ -279,7 +286,10 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var origen = Contexto(_contratista.Id, _usuarioContratista);
         var original = await origen.Documentos.SingleAsync(d => d.Id == _formacion);
         original.AdjuntarArchivo(firmado);
-        await origen.SaveChangesAsync();
+        await Assert.ThrowsAsync<DocumentoValidadoException>(() => origen.SaveChangesAsync());
+        (await origen.Documentos.AsNoTracking().SingleAsync(d => d.Id == _formacion)).ArchivoUrl.Should().Be(_referenciaOriginal);
+        // El cotejo de huella sigue detectando un cambio de contenido en el almacén, sin editar el registro.
+        await File.WriteAllBytesAsync(Path.Combine(_rutaArchivos, _referenciaOriginal), "%PDF distinto"u8.ToArray());
         (await Ejecutar(orden)).Error.Should().Be(VeredictoInboundErrores.OriginalCambiado);
         await using var db = Contexto(_lector.Id, _usuarioLector);
         (await db.Set<DecisionRevalidacionInbound>().AnyAsync()).Should().BeFalse();

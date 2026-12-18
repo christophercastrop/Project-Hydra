@@ -613,6 +613,9 @@ internal static class ValoradorRequisitoInbound
                         // Al valorar el contrato completo, cada evidencia tiene el corte de su Participación vigente.
                         delTipo.RemoveAll(e => !EsNoApto(e)
                             && (participacion ?? contrato?.ParticipacionVigenteDe(e.TenantOrigenId, hoy))?.AdmiteSubida(e.SubidoEnUtc) == false);
+                        // Solo la sustitución explícita releva una aceptación. Dos evidencias independientes
+                        // siguen pudiendo cubrir niveles distintos. No se retira ningún bloqueo de salud.
+                        RetirarVersionesAnteriores(delTipo);
                         var pendiente = false;
                         var rechazada = false;
                         if (x.Revalidaciones is not null)
@@ -706,6 +709,29 @@ internal static class ValoradorRequisitoInbound
         }
 
         return MejorEvidencia(lista, e => Valorar(exigido, e, hoy)).Resultado;
+    }
+
+    private static void RetirarVersionesAnteriores(List<EvidenciaInbound> evidencias)
+    {
+        if (!evidencias.Any(e => e.EvidenciaAnteriorId.HasValue))
+            return;
+
+        var anteriores = new HashSet<Guid>();
+        foreach (var nueva in evidencias.Where(EvidenciasInboundProyeccion.EstaAceptada))
+        {
+            var actual = nueva;
+            while (actual.EvidenciaAnteriorId is { } id && !anteriores.Contains(id))
+            {
+                var anterior = evidencias.FirstOrDefault(e => e.Id == id && e.ContratoAccesoId == nueva.ContratoAccesoId
+                    && e.TenantOrigenId == nueva.TenantOrigenId && e.TrabajadorOrigenId == nueva.TrabajadorOrigenId
+                    && e.TipoDocumentoId == nueva.TipoDocumentoId && !e.SoloConclusionAptitud);
+                if (anterior is null)
+                    break;
+                anteriores.Add(id);
+                actual = anterior;
+            }
+        }
+        evidencias.RemoveAll(e => anteriores.Contains(e.Id));
     }
 
     /// <summary>La evidencia que mejor cubre un nivel. A igualdad de estado, la que vence más tarde.</summary>

@@ -384,7 +384,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
                         soloConclusion, request.Conclusion, archivoCopiado, autor, ahora,
-                        listado.SubidoUtc, vigente.Corte, veredictoPrevio: veredicto);
+                        listado.SubidoUtc, vigente.Corte, veredictoPrevio: veredicto, evidenciaAnteriorId: listado.EvidenciaAnteriorId);
                     if (veredicto is null && request.Rechazo is { } rechazo)
                         evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, autor, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);
