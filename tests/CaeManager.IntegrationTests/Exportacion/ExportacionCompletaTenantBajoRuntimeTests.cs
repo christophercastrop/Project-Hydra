@@ -145,6 +145,9 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     [InlineData("descarte", 0)]
     [InlineData("corrección de fecha", 0)]
     [InlineData("materialización", 1)]
+    [InlineData("otro tipo", 1)]
+    [InlineData("otra empresa", 1)]
+    [InlineData("ciclo", 1)]
     [InlineData("confirmación tardía", 0)]
     [InlineData("confirmación tardía", 2)]
     public async Task La_exportacion_reserva_la_misma_huella_hasta_que_termina_el_ultimo_cotejo_ciego(string caso, int renovaciones)
@@ -204,6 +207,28 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
                 actual = nuevo;
             }
             actual.Id.Should().NotBe(anteriorId);
+            // Simulamos enlaces que SustituirPor rechazaría. Solo cambia el dato que se quiere comprobar.
+            var sucesor = _propietario.Documentos.Where(d => d.TenantId == _tenantB && d.Id == actual.Id);
+            if (caso == "otro tipo")
+            {
+                var otroTipo = new TipoDocumento("Otro informe TEC", null, false, 1, AmbitoAplicacion.Empresa,
+                    sensibilidad: SensibilidadDocumental.DatosPersonales);
+                _propietario.Add(otroTipo);
+                await _propietario.SaveChangesAsync();
+                (await sucesor.ExecuteUpdateAsync(s => s.SetProperty(d => d.TipoDocumentoId, otroTipo.Id))).Should().Be(1);
+            }
+            else if (caso == "otra empresa")
+            {
+                var otraEmpresa = await SembrarAsync(_tenantB, "Otra empresa del mismo Tenant", "B10380186");
+                (await sucesor.ExecuteUpdateAsync(s => s.SetProperty(d => d.EmpresaId, otraEmpresa))).Should().Be(1);
+            }
+            else if (caso == "ciclo")
+            {
+                (await sucesor.ExecuteUpdateAsync(s => s
+                    .SetProperty(d => d.SustituidoPorDocumentoId, anteriorId)
+                    .SetProperty(d => d.SustituidoEnUtc, DateTime.UtcNow)
+                    .SetProperty(d => d.MotivoSustitucion, MotivoSustitucionDocumento.Renovacion))).Should().Be(1);
+            }
             var renovado = original with
             {
                 DocumentoOrigenId = actual.Id,
@@ -235,6 +260,8 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         {
             using var destino = new MemoryStream();
             await using var runtime = CrearRuntime();
+            if (caso == "ciclo")
+                runtime.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
             await ExportacionCompletaTenant.ExportarAsync(runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
             destino.Position = 0;
             using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
@@ -285,6 +312,11 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             cierre.Materializar(nueva.Id, DateTime.UtcNow);
         }
         await firmado.SaveChangesAsync();
+        if (caso is "otro tipo" or "otra empresa")
+        {
+            (await Exportar()).Should().Be("[]", "el veredicto de un documento de otro tipo o empresa no libera la reserva");
+            return;
+        }
         (await Exportar()).Should().Contain(resuelta.Id.ToString()).And.Contain(copia.Id.ToString());
         if (renovaciones > 0)
         {
@@ -417,6 +449,9 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
                                             r.DatosDespues.Contains("\"usuarioSimuladoId\":null") &&
                                             !r.DatosDespues.Contains(ContrasenaZip));
         manifiesto.RootElement.GetProperty("noIncluido").EnumerateObject().Should().NotBeEmpty();
+        manifiesto.RootElement.GetProperty("noIncluido").GetProperty("Observaciones en sombra pendientes de decisión humana")
+            .GetString().Should().Contain("En el mismo contrato, cuenta el veredicto del documento original")
+            .And.Contain("o de cualquiera de los que lo hayan sustituido");
         zip.GetEntry("datos/PropuestaSubcontratacionTec.json").Should().BeNull();
         manifiesto.RootElement.GetProperty("noIncluido").GetProperty("PropuestasSubcontratacionTec")
             .GetString().Should().NotBeNullOrWhiteSpace();
