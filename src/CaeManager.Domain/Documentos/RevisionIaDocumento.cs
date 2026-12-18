@@ -87,10 +87,7 @@ public class RevisionIaDocumento : EntidadConTenant
         Motivo = MotivosRevisionIa.Acotar(actualizado);
     }
 
-    public void Resolver()
-    {
-        Resuelta = true;
-    }
+    public void Resolver() => Resuelta = true;
 
     public void VincularAuditoriaExtraccionIa(Guid auditoriaId)
     {

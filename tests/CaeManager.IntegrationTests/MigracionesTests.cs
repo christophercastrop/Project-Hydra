@@ -161,12 +161,13 @@ public class MigracionesTests : IAsyncLifetime
     // --- Descubrimiento de migraciones ---
 
     [Fact]
-    public void El_modelo_de_la_migracion_de_huella_conserva_los_dos_tokens_de_revision()
+    public void El_modelo_de_la_migracion_de_huella_conserva_los_tres_tokens_de_revision()
     {
         var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.VinculaVerificacionOficialAlOriginal();
         var revision = migracion.TargetModel.FindEntityType(typeof(RevisionIaDocumento).FullName!)!;
         revision.FindProperty(nameof(RevisionIaDocumento.Motivo))!.IsConcurrencyToken.Should().BeTrue();
         revision.FindProperty(nameof(RevisionIaDocumento.Resuelta))!.IsConcurrencyToken.Should().BeTrue();
+        revision.FindProperty(nameof(RevisionIaDocumento.FechaEmisionDetectada))!.IsConcurrencyToken.Should().BeTrue();
     }
 
     [Fact]
