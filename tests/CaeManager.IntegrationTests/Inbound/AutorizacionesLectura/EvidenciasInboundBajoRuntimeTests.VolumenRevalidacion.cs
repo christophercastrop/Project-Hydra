@@ -50,9 +50,10 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         await MedirAsync(1);
         var altas = new List<EvidenciaInbound>();
+        var originales = await CrearOriginalesLegiblesAsync(249);
         for (var i = 1; i < 250; i++)
         {
-            var documento = Guid.NewGuid();
+            var documento = originales[i - 1];
             documentos.Add(documento);
             altas.Add(EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, documento, inicial.AutorizacionId),
                 tipo.Id, new(_ana, "Ana", null), inicial.FechaEmision, inicial.FechaVencimiento, false, null,

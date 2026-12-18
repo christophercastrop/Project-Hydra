@@ -112,42 +112,67 @@ public sealed class OriginalValidadoInbound : Migration
         // El alta de la evidencia solo copia la decisión de la subida. Tampoco azul puede
         // aportar un enlace ni alterar el historial al cambiar el estado de la evidencia.
         migrationBuilder.Sql("""
+            CREATE FUNCTION public.app_inbound_exigir_origen_evidencia(
+                p_tenant uuid, p_contrato uuid, p_origen uuid, p_documento uuid, p_aceptada boolean, p_exigir_usuario boolean)
+            RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+            SET search_path TO 'pg_catalog', 'pg_temp'
+            AS $$
+            BEGIN
+                -- Serializa con la sustitución del original en los dos órdenes: si la renovación
+                -- ganó, la consulta siguiente ya ve el original sustituido.
+                PERFORM 1 FROM public."Documentos" o
+                 WHERE o."TenantId" = p_origen AND o."Id" = p_documento FOR SHARE;
+                -- Una evidencia solo nace o se acepta sobre un original que el contrato deja leer: si no, un
+                -- Tenant TCE podría bloquear la edición o la purga de documentos ajenos con una fila fabricada.
+                IF public.app_ctx_tenant_id() IS DISTINCT FROM p_tenant
+                   OR p_exigir_usuario AND public.app_ctx_usuario_id() IS NULL
+                   OR NOT EXISTS (
+                        SELECT 1 FROM public.app_inbound_lectura_del_contrato(
+                            p_tenant, p_contrato, (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date) l
+                         WHERE l.tenant_contratista = p_origen
+                           AND p_documento IN (SELECT public.app_inbound_documentos_del_contrato(
+                               l.tenant_contratista, p_tenant, p_contrato, l.centro_id))) THEN
+                    RAISE EXCEPTION 'El documento de origen no está disponible para este contrato.' USING ERRCODE = '42501';
+                END IF;
+                IF p_aceptada AND EXISTS (
+                        SELECT 1 FROM public."Documentos" o
+                         WHERE o."TenantId" = p_origen AND o."Id" = p_documento
+                           AND o."SustituidoPorDocumentoId" IS NOT NULL) THEN
+                    RAISE EXCEPTION 'El documento ya se ha sustituido por una versión nueva.'
+                        USING ERRCODE = '23514', CONSTRAINT = 'CK_EvidenciasInbound_OrigenSustituido';
+                END IF;
+            END;
+            $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_exigir_origen_evidencia(uuid, uuid, uuid, uuid, boolean, boolean)
+                FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+
             CREATE FUNCTION public.app_inbound_enlazar_evidencia()
             RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
             SET search_path TO 'pg_catalog', 'pg_temp'
             AS $$
             BEGIN
                 IF TG_OP = 'UPDATE' THEN
-                    NEW."TuvoAceptacion" := OLD."TuvoAceptacion" OR NEW."Estado" = 'Aceptada';
                     NEW."EvidenciaAnteriorId" := OLD."EvidenciaAnteriorId";
+                    -- Pasar a aceptada (o reactivar una aceptada) exige lo mismo que el alta aceptada.
+                    IF NEW."Estado" = 'Aceptada' AND NOT NEW."EstaEliminado"
+                       AND (OLD."Estado" IS DISTINCT FROM 'Aceptada' OR OLD."EstaEliminado")
+                       AND COALESCE(public.app_ctx_valido(), false) THEN
+                        PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
+                            NEW."TenantOrigenId", NEW."DocumentoOrigenId", true, false);
+                    END IF;
+                    NEW."TuvoAceptacion" := OLD."TuvoAceptacion" OR NEW."Estado" = 'Aceptada';
                     RETURN NEW;
                 END IF;
                 NEW."TuvoAceptacion" := NEW."Estado" = 'Aceptada';
                 NEW."EvidenciaAnteriorId" := NULL;
-                IF NEW."EstaEliminado" OR NOT COALESCE(public.app_ctx_valido(), false) THEN
+                IF NOT COALESCE(public.app_ctx_valido(), false) THEN
                     RETURN NEW;
                 END IF;
-                -- Serializa con la sustitución del original en los dos órdenes: si la renovación
-                -- ganó, la consulta siguiente ya ve el original sustituido.
-                PERFORM 1 FROM public."Documentos" o
-                 WHERE o."TenantId" = NEW."TenantOrigenId" AND o."Id" = NEW."DocumentoOrigenId" FOR SHARE;
-                -- Una evidencia solo nace de un original que el contrato deja leer: si no, un Tenant
-                -- TCE podría bloquear la edición de documentos ajenos con una fila fabricada.
-                IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" OR public.app_ctx_usuario_id() IS NULL
-                   OR NOT EXISTS (
-                        SELECT 1 FROM public.app_inbound_lectura_del_contrato(
-                            NEW."TenantId", NEW."ContratoAccesoId", (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date) l
-                         WHERE l.tenant_contratista = NEW."TenantOrigenId"
-                           AND NEW."DocumentoOrigenId" IN (SELECT public.app_inbound_documentos_del_contrato(
-                               l.tenant_contratista, NEW."TenantId", NEW."ContratoAccesoId", l.centro_id))) THEN
-                    RAISE EXCEPTION 'El documento de origen no está disponible para este contrato.' USING ERRCODE = '42501';
-                END IF;
-                IF NEW."Estado" = 'Aceptada' AND EXISTS (
-                        SELECT 1 FROM public."Documentos" o
-                         WHERE o."TenantId" = NEW."TenantOrigenId" AND o."Id" = NEW."DocumentoOrigenId"
-                           AND o."SustituidoPorDocumentoId" IS NOT NULL) THEN
-                    RAISE EXCEPTION 'El documento ya se ha sustituido por una versión nueva.'
-                        USING ERRCODE = '23514', CONSTRAINT = 'CK_EvidenciasInbound_OrigenSustituido';
+                -- También una fila que nace de baja: su TuvoAceptacion bloquearía la purga del original.
+                PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
+                    NEW."TenantOrigenId", NEW."DocumentoOrigenId", NEW."Estado" = 'Aceptada', true);
+                IF NEW."EstaEliminado" THEN
+                    RETURN NEW;
                 END IF;
                 IF NEW."SoloConclusionAptitud" THEN
                     RETURN NEW;
@@ -170,7 +195,7 @@ public sealed class OriginalValidadoInbound : Migration
             $$;
             REVOKE ALL ON FUNCTION public.app_inbound_enlazar_evidencia()
                 FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
-            CREATE TRIGGER enlazar_evidencia_anterior BEFORE INSERT OR UPDATE OF "Estado", "EvidenciaAnteriorId", "TuvoAceptacion"
+            CREATE TRIGGER enlazar_evidencia_anterior BEFORE INSERT OR UPDATE OF "Estado", "EstaEliminado", "EvidenciaAnteriorId", "TuvoAceptacion"
                 ON public."EvidenciasInbound" FOR EACH ROW EXECUTE FUNCTION public.app_inbound_enlazar_evidencia();
             """);
 
@@ -316,6 +341,7 @@ public sealed class OriginalValidadoInbound : Migration
             DROP FUNCTION public.app_inbound_impedir_edicion_original_validado();
             DROP TRIGGER enlazar_evidencia_anterior ON public."EvidenciasInbound";
             DROP FUNCTION public.app_inbound_enlazar_evidencia();
+            DROP FUNCTION public.app_inbound_exigir_origen_evidencia(uuid, uuid, uuid, uuid, boolean, boolean);
             DROP TRIGGER enlazar_version ON public."Documentos";
             DROP FUNCTION public.app_inbound_enlazar_version();
             DROP TABLE public."EnlacesVersionInbound";

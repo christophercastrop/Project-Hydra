@@ -62,9 +62,10 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using var contexto = AbrirContexto();
         var pendientes = new List<(VeredictoInbound Veredicto, int? Segundos)>();
         var huella = new string('a', 64);
+        var originales = new Queue<Guid>(await CrearOriginalesLegiblesAsync(3));
         foreach (var segundos in new int?[] { null, 60, 180 })
         {
-            var documento = Guid.NewGuid();
+            var documento = originales.Dequeue();
             var objeto = new VeredictoInbound.Objeto(_contrato.Id, _contratista.Id, documento, huella,
                 _tipoFormacionX, _hoy, null);
             var veredicto = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _usuarioLector, DateTime.UtcNow);

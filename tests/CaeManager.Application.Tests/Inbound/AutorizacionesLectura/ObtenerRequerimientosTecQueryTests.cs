@@ -272,9 +272,52 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         var fila = (await Leer()).Single();
 
-        fila.DocumentoVencimiento.Should().NotBe(independiente.FechaVencimiento,
+        fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(3),
             "el alta no sustituye a nada: el Tenant TCE sigue aplicando la aceptación y su revisión de nivel");
+        fila.PendienteDeValidacion.Should().BeNull();
+        _ = independiente;
         fila.Niveles.Single().Revision!.Estado.Should().Be(EstadoRevisionNivelTec.Rechazada);
+    }
+
+    [Fact]
+    public async Task Un_alta_independiente_rechazada_no_desplaza_la_aceptacion_en_vigor_con_revision_de_nivel()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+        _veredictos.Filas[0] = _veredictos.Filas[0] with
+        {
+            Revisiones = [new(requisito.RequisitoId, EstadoRevisionNivelTec.Rechazada, Rechazada, false)]
+        };
+        var independiente = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+        Veredicto(requisito, independiente, EstadoVeredictoTec.Rechazada, Rechazada, "Falta el sello");
+
+        var fila = (await Leer()).Single();
+
+        fila.Veredicto!.DocumentoOrigenId.Should().Be(anterior.Id,
+            "el alta no sustituye a nada: el Tenant TCE sigue aplicando la aceptación y su revisión de nivel");
+        fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(3));
+    }
+
+    [Fact]
+    public async Task Renovar_desde_el_plan_una_aceptacion_vencida_sustituye_a_su_original()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        anterior.CorregirVigencia(_hoy.AddMonths(-3), anterior.Vigencia);
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+
+        var fila = (await Leer()).Single();
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [fila], Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+
+        tarea.Tarea.Should().Be(TareaDocumentalTec.Renovar);
+        tarea.AdmiteSubida.Should().BeTrue();
+        tarea.OriginalParaCorreccion!.DocumentoId.Should().Be(anterior.Id, "renovar es sustituir el original aceptado");
     }
 
     [Fact]

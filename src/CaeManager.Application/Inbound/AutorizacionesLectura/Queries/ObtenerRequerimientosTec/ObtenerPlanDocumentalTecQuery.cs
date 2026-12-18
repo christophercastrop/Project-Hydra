@@ -215,9 +215,11 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             { Veredicto.Estado: EstadoVeredictoTec.Rechazada } => TareaDocumentalTec.Corregir,
             _ => lectura ? TareaDocumentalTec.PendienteDeValidar : TareaDocumentalTec.GuardadoSinEntrega
         };
-        var original = fila.AdmiteSubida && (fila.DocumentosVigentes == 1 || fila.RechazoSustituta is not null)
+        // Renovar una aceptación vencida sustituye a su original (decisión del 2026-12-18), aunque no quede ninguno vigente.
+        var renovacionVencida = fila.DebeRenovar && fila.DocumentosVigentes == 0 && fila.OriginalParaRenovacion is not null;
+        var original = fila.AdmiteSubida && (fila.DocumentosVigentes == 1 || fila.RechazoSustituta is not null || renovacionVencida)
             ? fila.OriginalParaCotejo : null;
-        var alta = fila.DocumentosVigentes == 0
+        var alta = fila.DocumentosVigentes == 0 && !renovacionVencida
             && (fila.SubsanacionPago is not null || fila.RechazoSustituta is not null
                 || tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar or TareaDocumentalTec.Validado);
         return new(fila.Id, fila.TipoDocumentoId, fila.TipoDocumentoNombre, tarea, fila.BloqueaAcceso,

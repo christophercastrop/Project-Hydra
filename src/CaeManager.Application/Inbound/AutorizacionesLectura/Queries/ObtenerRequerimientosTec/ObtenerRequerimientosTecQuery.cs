@@ -356,6 +356,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     d.FechaEmision,
                     d.CreadoEnUtc,
                     d.EsRenuncia,
+                    Sucesor = d.SustituidoPorDocumentoId,
                 })
                 .ToListAsync(cancellationToken);
 
@@ -385,11 +386,25 @@ public class ObtenerRequerimientosTecQueryHandler(
                 v.FechaVencimiento,
                 FechaEmision = emision,
                 baja.CreadoEnUtc,
-                EsRenuncia = false
+                EsRenuncia = false,
+                Sucesor = (Guid?)null
             });
         }
         var veredictos = filasVisibles.ToDictionary(f =>
             (f.Veredicto.ContratoAccesoId, f.Veredicto.TipoDocumentoId, f.Veredicto.DocumentoOrigenId));
+
+        // Decisión del 2026-12-18: solo la cadena explícita de sustituciones enlaza un documento
+        // nuevo con el original aceptado; un alta independiente nunca lo releva.
+        var sucesores = documentos.Where(d => d.Sucesor is { })
+            .ToDictionary(d => d.Id, d => d.Sucesor!.Value);
+        bool SucedeA(Guid origen, Guid id)
+        {
+            var vistos = new HashSet<Guid> { origen };
+            for (var actual = origen; sucesores.TryGetValue(actual, out var siguiente) && vistos.Add(siguiente); actual = siguiente)
+                if (siguiente == id)
+                    return true;
+            return false;
+        }
 
         Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
         {
@@ -476,7 +491,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                         // Decisión del 2026-12-18: mientras la aceptación siga en vigor, un alta
                         // independiente no desplaza el veredicto que aplica el Tenant TCE; solo su sustituta.
                         var nuevo = vigentes.FirstOrDefault(d => d.Veredicto is null
-                            && (valoracion.Vencimiento < hoy || cadena.SustituyeAceptacion(d.Documento.Id)) &&
+                            && (valoracion.Vencimiento < hoy || SucedeA(referencia.Id, d.Documento.Id)) &&
                             (d.Documento.CreadoEnUtc > referencia.CreadoEnUtc
                             || d.Documento.CreadoEnUtc == referencia.CreadoEnUtc && d.Documento.FechaEmision > referencia.FechaEmision)).Documento;
                         if (nuevo is not null)
@@ -488,6 +503,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     }
                     var posterior = vigentes.FirstOrDefault(d =>
                         d.Veredicto is { Estado: EstadoVeredictoTec.Rechazada }
+                        && (valoracion.Vencimiento < hoy || SucedeA(referencia.Id, d.Documento.Id))
                         && (d.Documento.CreadoEnUtc > referencia.CreadoEnUtc
                             || d.Documento.CreadoEnUtc == referencia.CreadoEnUtc
                             && d.Documento.FechaEmision > referencia.FechaEmision));

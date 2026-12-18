@@ -1135,11 +1135,15 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         error.ConstraintName.Should().Be("CK_Documentos_OriginalValidado");
     }
 
-    [Fact]
-    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_se_rechaza_y_no_bloquea_nada()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_se_rechaza_y_no_bloquea_nada(bool existe)
     {
         await using var tce = Contexto(_lector.Id, _usuarioLector);
-        var fabricada = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, Guid.NewGuid(), _autorizacion),
+        // Un id inventado y un original real de Ana cuyo tipo no autoriza el contrato.
+        var origen = existe ? _informeSinMarca : Guid.NewGuid();
+        var fabricada = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, origen, _autorizacion),
             _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), _hoy, _hoy.AddMonths(6),
             false, null, new($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('b', 64)),
             _usuarioLector, DateTime.UtcNow, DateTime.UtcNow);
@@ -1508,6 +1512,19 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             comando.Parameters.AddWithValue("firma", firma);
             return (string?)await comando.ExecuteScalarAsync();
         }
+    }
+
+    // Una evidencia solo nace de un original que el contrato deja leer: las pruebas de volumen
+    // crean originales reales de Ana, del mismo tipo que la formación autorizada.
+    private async Task<Guid[]> CrearOriginalesLegiblesAsync(int cantidad)
+    {
+        await using var y = Contexto(_contratista.Id);
+        var tipo = await y.Documentos.Where(d => d.Id == _formacion).Select(d => d.TipoDocumentoId).SingleAsync();
+        var originales = Enumerable.Range(0, cantidad).Select(_ => Documento.DeTrabajador(_ana, tipo, _hoy.AddMonths(-2),
+            VigenciaDocumento.VenceEl(_hoy.AddYears(1)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf")).ToArray();
+        y.Documentos.AddRange(originales);
+        await y.SaveChangesAsync();
+        return originales.Select(d => d.Id).ToArray();
     }
 
     private async Task ComprobarQueElDocumentoNoSigueBloqueadoAsync()

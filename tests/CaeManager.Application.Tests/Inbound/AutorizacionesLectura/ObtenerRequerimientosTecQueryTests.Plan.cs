@@ -296,7 +296,10 @@ public partial class ObtenerRequerimientosTecQueryTests
             .Sujetos.Single().Requerimientos.Single();
         filas.Single().DocumentosVigentes.Should().Be(0);
         tarea.Tarea.Should().Be(TareaDocumentalTec.Renovar);
-        tarea.OriginalParaCorreccion.Should().BeNull();
+        // Decisión del 2026-12-18: renovar es sustituir el original aceptado, también vencido.
+        tarea.OriginalParaCorreccion.Should().NotBeNull();
+        tarea.OriginalParaCorreccion!.EsRenovacion.Should().BeTrue();
+        _documentos.ListaDocumentos.Select(d => d.Id).Should().Contain(tarea.OriginalParaCorreccion.DocumentoId);
         tarea.AdmiteSubida.Should().BeTrue();
     }
 
