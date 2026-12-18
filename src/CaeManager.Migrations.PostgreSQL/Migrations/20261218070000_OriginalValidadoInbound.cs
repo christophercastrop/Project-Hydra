@@ -85,8 +85,10 @@ public sealed class OriginalValidadoInbound : Migration
                                FROM cadena c
                                JOIN public."Documentos" s ON s."TenantId" = c.origen AND s."Id" = c.nuevo
                               WHERE s."SustituidoPorDocumentoId" IS NOT NULL
-                         )
-                         SELECT origen, anterior, nuevo, corte FROM cadena ORDER BY profundidad, corte, anterior LOOP
+                         ) CYCLE anterior SET en_ciclo USING ruta
+                         -- Una cadena malformada que vuelve sobre sí misma se corta en el primer eslabón repetido.
+                         SELECT origen, anterior, nuevo, corte FROM cadena WHERE NOT en_ciclo
+                          ORDER BY profundidad, corte, anterior LOOP
                     {{Enlazar("r.origen", "r.anterior", "r.nuevo", "r.corte")}}
                     total_ambiguos := total_ambiguos + ambiguos;
                 END LOOP;
@@ -128,7 +130,7 @@ public sealed class OriginalValidadoInbound : Migration
                    OR p_exigir_usuario AND public.app_ctx_usuario_id() IS NULL
                    OR NOT EXISTS (
                         SELECT 1 FROM public.app_inbound_lectura_del_contrato(
-                            p_tenant, p_contrato, (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date) l
+                            p_tenant, p_contrato, (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l
                          WHERE l.tenant_contratista = p_origen
                            AND p_documento IN (SELECT public.app_inbound_documentos_del_contrato(
                                l.tenant_contratista, p_tenant, p_contrato, l.centro_id))) THEN
@@ -153,9 +155,10 @@ public sealed class OriginalValidadoInbound : Migration
             BEGIN
                 IF TG_OP = 'UPDATE' THEN
                     NEW."EvidenciaAnteriorId" := OLD."EvidenciaAnteriorId";
-                    -- Pasar a aceptada (o reactivar una aceptada) exige lo mismo que el alta aceptada.
-                    IF NEW."Estado" = 'Aceptada' AND NOT NEW."EstaEliminado"
-                       AND (OLD."Estado" IS DISTINCT FROM 'Aceptada' OR OLD."EstaEliminado")
+                    -- Toda entrada en aceptada, también la de una fila de baja (su TuvoAceptacion bloquearía la
+                    -- purga del original), y la reactivación de una aceptada exigen lo mismo que el alta aceptada.
+                    IF NEW."Estado" = 'Aceptada'
+                       AND (OLD."Estado" IS DISTINCT FROM 'Aceptada' OR OLD."EstaEliminado" AND NOT NEW."EstaEliminado")
                        AND COALESCE(public.app_ctx_valido(), false) THEN
                         PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
                             NEW."TenantOrigenId", NEW."DocumentoOrigenId", true, false);
@@ -168,9 +171,14 @@ public sealed class OriginalValidadoInbound : Migration
                 IF NOT COALESCE(public.app_ctx_valido(), false) THEN
                     RETURN NEW;
                 END IF;
-                -- También una fila que nace de baja: su TuvoAceptacion bloquearía la purga del original.
-                PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
-                    NEW."TenantOrigenId", NEW."DocumentoOrigenId", NEW."Estado" = 'Aceptada', true);
+                -- Solo la que nace aceptada, también de baja (su TuvoAceptacion bloquearía la purga del original).
+                -- Una rechazada no bloquea nada: queda exenta hasta que se acepte, y entonces se exige arriba.
+                -- La única vía de un Tenant TCE es RegistrarEvidenciaInboundCommand, siempre con usuario firmado; sin
+                -- usuario solo registran las siembras de la demo, que citan originales propios de su siembra.
+                IF NEW."Estado" = 'Aceptada' AND public.app_ctx_usuario_id() IS NOT NULL THEN
+                    PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
+                        NEW."TenantOrigenId", NEW."DocumentoOrigenId", true, true);
+                END IF;
                 IF NEW."EstaEliminado" THEN
                     RETURN NEW;
                 END IF;
@@ -186,7 +194,7 @@ public sealed class OriginalValidadoInbound : Migration
                    AND NOT d."EstaEliminado" AND d."AnonimizadoEnUtc" IS NULL
                    AND EXISTS (
                         SELECT 1 FROM public.app_inbound_lectura_del_contrato(
-                            NEW."TenantId", NEW."ContratoAccesoId", (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date) l
+                            NEW."TenantId", NEW."ContratoAccesoId", (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l
                          WHERE l.tenant_contratista = NEW."TenantOrigenId"
                            AND NEW."DocumentoOrigenId" IN (SELECT public.app_inbound_documentos_del_contrato(
                                l.tenant_contratista, NEW."TenantId", NEW."ContratoAccesoId", l.centro_id)));

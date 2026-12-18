@@ -434,9 +434,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // El corte procede de la consulta del servidor, nunca del formulario.
         return candidatos.Where(d => ParticipacionContratoAcceso.AdmiteSubida(
                 requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
-            .Where(d => d.Id == requerimiento.RechazoSustituta?.DocumentoOrigenId
-                // La renovación de una aceptación vencida sustituye a su original (decisión del 2026-12-18).
-                || d.Id == requerimiento.OriginalParaRenovacion?.DocumentoId
+            // Solo el original de la acción que ofrece el plan (corregir la sustituta o renovar la aceptación vencida,
+            // decisión del 2026-12-18), nunca los dos: contarlos juntos daría un falso «original cambiado».
+            .Where(d => d.Id == requerimiento.OriginalDeLaAccion
                 || DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
             .Select(d => (d.Id, d.Version)).Take(2).ToList();
     }

@@ -229,6 +229,12 @@ public partial class ObtenerRequerimientosTecQueryTests
         filas.Single().SubsanacionPago.Should().Be(revision);
         tarea.AdmiteSubida.Should().Be(vigentes <= 1);
         tarea.MotivoBloqueoSubida.Should().Be(vigentes > 1 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null);
+        if (vigentes == 0)
+        {
+            // El plan ofrece un alta: el comando no debe exigir después la sustitución del original vencido.
+            filas.Single().OriginalDeLaAccion.Should().BeNull();
+            filas.Single().OriginalParaCotejo.Should().BeNull();
+        }
         if (vigentes != 1)
             tarea.OriginalParaCorreccion.Should().BeNull();
         else
@@ -299,7 +305,8 @@ public partial class ObtenerRequerimientosTecQueryTests
         // Decisión del 2026-12-18: renovar es sustituir el original aceptado, también vencido.
         tarea.OriginalParaCorreccion.Should().NotBeNull();
         tarea.OriginalParaCorreccion!.EsRenovacion.Should().BeTrue();
-        _documentos.ListaDocumentos.Select(d => d.Id).Should().Contain(tarea.OriginalParaCorreccion.DocumentoId);
+        // El que vence ayer, dentro de la tolerancia: no el vencido hace treinta días.
+        tarea.OriginalParaCorreccion.DocumentoId.Should().Be(_documentos.ListaDocumentos[1].Id);
         tarea.AdmiteSubida.Should().BeTrue();
     }
 

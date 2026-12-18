@@ -307,9 +307,14 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                     break;
                 case "renovacion":
                     _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(1);
-                    var evidencia = await escritura.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
-                    escritura.EvidenciasInbound.Add(EvidenciaParaAviso(evidencia.ContratoAccesoId,
-                        evidencia.TenantOrigenId, evidencia.TipoDocumentoId, _usuarioX, DiaDeNegocio.Hoy(_relojAvisos).AddDays(90)));
+                    // Un dato de partida, no el registro del Tenant TCE: sin usuario no se exige el original legible.
+                    await using (var siembra = Contexto(_tceX.Id))
+                    {
+                        var evidencia = await siembra.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
+                        siembra.EvidenciasInbound.Add(EvidenciaParaAviso(evidencia.ContratoAccesoId,
+                            evidencia.TenantOrigenId, evidencia.TipoDocumentoId, _usuarioX, DiaDeNegocio.Hoy(_relojAvisos).AddDays(90)));
+                        await siembra.SaveChangesAsync();
+                    }
                     break;
                 case "revision":
                     (await escritura.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie)).CambiarEstado(false, DiaDeNegocio.Hoy(_relojAvisos));
@@ -490,7 +495,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Apagada, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
 
         _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(1);
-        await using (var escritura = Contexto(_tceX.Id, _usuarioX))
+        // Un dato de partida, no el registro del Tenant TCE: sin usuario no se exige el original legible.
+        await using (var escritura = Contexto(_tceX.Id))
         {
             var anterior = await escritura.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
             escritura.EvidenciasInbound.Add(EvidenciaParaAviso(anterior.ContratoAccesoId,

@@ -19,12 +19,12 @@ public partial class VinculoVersionValidadaInbound : Migration
         const string expresion = """
             , CASE WHEN NOT td."SoloConclusionAptitud" AND td."Sensibilidad" <> 'CategoriaEspecialSalud' THEN (
                 WITH RECURSIVE cadena AS (
-                    SELECT d."Id" AS id, d."CreadoEnUtc" AS alta, ARRAY[d."Id"] AS ruta
+                    SELECT d."Id" AS id, d."CreadoEnUtc" AS alta, NULL::timestamptz AS corte, ARRAY[d."Id"] AS ruta
                     UNION ALL
-                    SELECT a."Id", a."CreadoEnUtc", c.ruta || a."Id"
+                    SELECT a."Id", a."CreadoEnUtc", a."SustituidoEnUtc", c.ruta || a."Id"
                       FROM cadena c
                       CROSS JOIN LATERAL (
-                          SELECT p."Id", p."CreadoEnUtc", pg_catalog.count(*) OVER () AS alternativas
+                          SELECT p."Id", p."CreadoEnUtc", p."SustituidoEnUtc", pg_catalog.count(*) OVER () AS alternativas
                             FROM public."Documentos" p
                            WHERE p."TenantId" = d."TenantId"
                              AND p."SustituidoPorDocumentoId" = c.id
@@ -40,12 +40,12 @@ public partial class VinculoVersionValidadaInbound : Migration
                   FROM cadena c
                   JOIN public."EvidenciasInbound" e ON e."TenantId" = v_lector
                    AND e."ContratoAccesoId" = p_contrato AND e."TenantOrigenId" = d."TenantId"
-                   AND e."DocumentoOrigenId" = c.id AND e."SubidoEnUtc" = c.alta
+                   AND e."DocumentoOrigenId" = c.id AND (e."SubidoEnUtc" = c.alta OR e."SubidoEnUtc" IS NULL)
                    AND e."TrabajadorOrigenId" IS NOT DISTINCT FROM d."TrabajadorId"
                   JOIN public."TiposDocumento" tce ON tce."TenantId" = v_lector AND tce."Id" = e."TipoDocumentoId"
                  WHERE c.id <> d."Id" AND e."Estado" = 'Aceptada' AND NOT e."SoloConclusionAptitud"
                    AND NOT tce."SoloConclusionAptitud" AND tce."Sensibilidad" <> 'CategoriaEspecialSalud'
-                   AND e."ValidadaEnUtc" <= d."CreadoEnUtc"
+                   -- El corte es la sustitución explícita del original aceptado, no la creación de la sustituta:
                    AND (SELECT pg_catalog.count(*) = 1 AND pg_catalog.bool_and(
                                    pa."CorteRequisitosEnUtc" IS NULL OR c.alta > pa."CorteRequisitosEnUtc")
                           FROM public."ParticipacionesContratoAcceso" pa

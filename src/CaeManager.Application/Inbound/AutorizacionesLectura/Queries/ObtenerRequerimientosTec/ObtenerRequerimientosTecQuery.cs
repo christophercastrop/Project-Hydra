@@ -127,14 +127,23 @@ public sealed record RequerimientoTecDto(
         && EstadoDocumento is EstadoVigenciaTec.Vencido or EstadoVigenciaTec.SinConfirmar
             or EstadoVigenciaTec.Faltante or EstadoVigenciaTec.EnTolerancia;
     internal OriginalParaCorreccionTec? OriginalParaRenovacion { get; init; }
+
+    // Sin originales vigentes, el original de una aceptación vencida solo se ofrece cuando toca renovar: plan,
+    // cotejo y comando leen este mismo valor para no ofrecer un alta y exigir después una sustitución.
+    internal OriginalParaCorreccionTec? RenovacionOfrecida =>
+        DocumentosVigentes == 0 && !DebeRenovar ? null : OriginalParaRenovacion;
+
+    // La referencia de la acción que ofrece el plan: corregir la sustituta rechazada o renovar.
+    internal Guid? OriginalDeLaAccion => RechazoSustituta?.DocumentoOrigenId ?? RenovacionOfrecida?.DocumentoId;
+
     internal OriginalParaCorreccionTec? OriginalParaSustituir => DebeRenovar && RechazoSustituta is null
-        ? OriginalParaRenovacion
+        ? RenovacionOfrecida
         : OriginalRechazado ?? PendienteDeValidacion;
 
     // La evidencia aceptada y el único original sustituible pueden ser versiones distintas.
     internal OriginalParaCorreccionTec? OriginalParaCotejo =>
         Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
-        && (OriginalParaSustituir ?? OriginalParaRenovacion) is { } original
+        && (OriginalParaSustituir ?? RenovacionOfrecida) is { } original
             ? original with
             {
                 AceptacionObservada = (aceptacion.DocumentoOrigenId, aceptacion.FechaVeredictoUtc),

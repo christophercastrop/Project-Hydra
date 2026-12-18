@@ -881,7 +881,9 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 var vigente = await otroContexto.EvidenciasInbound.SingleAsync(e => e.Id == vista.Id);
                 vigente.Validar(_usuarioLector, DateTime.UtcNow);
                 await otroContexto.SaveChangesAsync();
-            });
+            },
+            // Aceptar exige la procedencia con FOR SHARE sobre el original: el bloqueo de la prueba no debe impedirlo.
+            bloqueoDeLaPrueba: ModoBloqueoPrueba.KeyShare);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
     }
@@ -2198,16 +2200,24 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         new(contexto, new TransaccionDeComando(contexto, invalidador), invalidador ?? new InvalidadorAlcanceInerte(),
             new LectorDocumentosInboundEnBase(contexto));
 
-    private async Task<T> CambiarMientrasEsperaElBloqueoAsync<T>(Func<Task<T>> comando, Func<CaeManagerDbContext, Task> cambiar)
+    private enum ModoBloqueoPrueba { Update, KeyShare }
+
+    // FOR KEY SHARE también hace esperar al FOR UPDATE del comando, pero deja pasar un FOR SHARE de otra conexión.
+    private async Task<T> CambiarMientrasEsperaElBloqueoAsync<T>(Func<Task<T>> comando, Func<CaeManagerDbContext, Task> cambiar,
+        ModoBloqueoPrueba bloqueoDeLaPrueba = ModoBloqueoPrueba.Update)
     {
         await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
         Task<T>? veredicto = null;
         try
         {
             await using var transaccion = await contexto.Database.BeginTransactionAsync();
-            var bloqueadas = await contexto.Database.SqlQuery<Guid>($"""
-                SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR UPDATE
-                """).ToListAsync();
+            var bloqueadas = bloqueoDeLaPrueba == ModoBloqueoPrueba.KeyShare
+                ? await contexto.Database.SqlQuery<Guid>($"""
+                    SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR KEY SHARE
+                    """).ToListAsync()
+                : await contexto.Database.SqlQuery<Guid>($"""
+                    SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR UPDATE
+                    """).ToListAsync();
             bloqueadas.Should().Equal(_formacion);
             veredicto = comando();
             (await EsperaAlBloqueanteAsync(Pid(contexto))).Should().BeTrue("la operación espera por la fila del Documento original");
