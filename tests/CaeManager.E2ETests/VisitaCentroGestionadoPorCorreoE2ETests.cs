@@ -227,8 +227,7 @@ public class VisitaCentroGestionadoPorCorreoE2ETests(WebAppFixture fixture)
 
         await drawer.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Copiar solicitud" }).ClickAsync();
         // La escritura por JSInterop es asíncrona: se espera, sin sondeo fijo, a que el portapapeles ya tenga la solicitud.
-        await page.WaitForFunctionAsync("navigator.clipboard.readText().then(texto => texto.startsWith('Solicitud de acceso'))");
-        var copiado = await page.EvaluateAsync<string>("navigator.clipboard.readText()");
+        var copiado = await Ayudas.EsperarPortapapelesAsync(page, "Solicitud de acceso", alPrincipio: true);
         // El portapapeles de Windows devuelve los saltos como \r\n; que el texto sale
         // sin \r lo fija SolicitudAccesoCorreoComposicionTests, no este instrumento.
         copiado = copiado.Replace("\r\n", "\n");

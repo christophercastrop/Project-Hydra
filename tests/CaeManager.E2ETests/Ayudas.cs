@@ -519,6 +519,34 @@ public static class Ayudas
     private const int IntentosPulsarAccionDeMenu = 3;
 
     /// <summary>
+    /// Espera a que el portapapeles de <paramref name="pagina"/> contenga <paramref name="esperado"/> (o empiece por él, con
+    /// <paramref name="alPrincipio"/>) y devuelve el texto leído; si no llega a tiempo, lanza la <c>TimeoutException</c> de Playwright.
+    /// <para>
+    /// <c>WaitForFunctionAsync</c> no espera una Promise: un predicado <c>async</c> devuelve una, que es verdadera, y la espera
+    /// termina al primer intento aunque vaya a resolverse a <c>false</c> (medido con Playwright 1.63: unos 50 ms; issue #724).
+    /// Por eso el predicado es síncrono: cada sondeo lanza una lectura y compara la última que terminó. La lectura anterior
+    /// se borra antes de empezar, para que un valor copiado antes no cuente. Lo fija <c>WaitForFunctionSinPromesaE2ETests</c>.
+    /// </para>
+    /// </summary>
+    public static async Task<string> EsperarPortapapelesAsync(IPage pagina, string esperado, bool alPrincipio = false, float? timeoutMs = null)
+    {
+        // Con un texto vacío el predicado devolvería '', que no cuenta como cumplido, y la espera agotaría el plazo sin decir por qué.
+        ArgumentException.ThrowIfNullOrEmpty(esperado);
+        await pagina.EvaluateAsync("() => { delete window.__portapapelesE2E; }");
+        var cumplido = await pagina.WaitForFunctionAsync(
+            """
+            ([esperado, alPrincipio]) => {
+                navigator.clipboard.readText().then(t => { window.__portapapelesE2E = t; }, () => {});
+                const t = window.__portapapelesE2E;
+                return typeof t === 'string' && (alPrincipio ? t.startsWith(esperado) : t === esperado) ? t : false;
+            }
+            """,
+            new object[] { esperado, alPrincipio },
+            new() { PollingInterval = 100, Timeout = timeoutMs });
+        return await cumplido.JsonValueAsync<string>();
+    }
+
+    /// <summary>
     /// Abre el menú "⋯" de <see cref="AbrirMenuAccionesAsync"/> y pulsa uno de
     /// sus ítems por su texto, reabriendo el menú desde cero y reintentando si
     /// el clic llega a un elemento que se desprende (o nunca se estabiliza) a
