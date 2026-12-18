@@ -12,7 +12,9 @@ public class RevisionIaDocumentoConfiguration : IEntityTypeConfiguration<Revisio
         builder.HasKey(r => r.Id);
 
         builder.Property(r => r.TipoDetectado).HasMaxLength(RevisionIaDocumento.LongitudMaximaTipoDetectado);
-        // Una alerta sobrevenida invalida la aceptación leída y resolver impide un reproceso obsoleto.
+        // Se protege el intervalo entre la lectura del comando y su guardado. La aceptación
+        // individual recibe el Id, no la versión que se mostró al abrir la pestaña.
+        builder.Property(r => r.FechaEmisionDetectada).IsConcurrencyToken();
         builder.Property(r => r.Motivo).IsRequired().HasMaxLength(RevisionIaDocumento.LongitudMaximaMotivo)
             .IsConcurrencyToken();
         builder.Property(r => r.Resuelta).IsConcurrencyToken();

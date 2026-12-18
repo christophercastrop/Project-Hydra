@@ -114,7 +114,7 @@ public class ValidacionDocumentoOficialService(
         var pendientes = await documentosContext.RevisionesIaDocumento.AsTracking()
             .Where(r => r.DocumentoId == documentoId && !r.Resuelta).ToListAsync(cancellationToken);
         foreach (var pendiente in pendientes)
-            pendiente.IncorporarAlertaOficial(verificacion.Motivos);
+            pendiente.ActualizarLecturaOficial(verificacion.Motivos, verificacion.FechaEmisionDetectada);
         if (pendientes.Count == 0)
         {
             revisionRepositorio.Agregar(RevisionIaDocumento.Crear(
@@ -179,7 +179,7 @@ public class ValidacionDocumentoOficialService(
                     ? "El archivo es una reimpresión o escaneo (imprimir a PDF destruye la firma digital) — pide el original descargado de la Sede."
                     : "El documento no está firmado digitalmente.",
             };
-            motivo = AnteponerAlertasSinFirma(motivo, extraidoPrevio);
+            motivo = AnteponerAlertasSinFirma(motivo, extraidoPrevio, cifPropietario);
             return new VerificacionDocumentoOficial(
                 documentoId, perfil, nivel,
                 extraidoPrevio?.CodigoVerificacion, extraidoPrevio?.Cif, extraidoPrevio?.RazonSocial,
@@ -230,6 +230,13 @@ public class ValidacionDocumentoOficialService(
             motivos.Add(MotivosRevisionIa.CertificadoEnNegativo);
         }
 
+        // La ausencia de otro campo no debe ocultar un CIF legible de otra Empresa.
+        if (AlertaCif(extraido.Cif, cifPropietario) is { } alerta)
+        {
+            cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
+            motivos.Add(alerta);
+        }
+
         if (extraido.CamposObligatoriosFaltantes.Count > 0)
         {
             cotejo = ResultadoCotejoDocumentoOficial.ParserSinDatos;
@@ -254,11 +261,6 @@ public class ValidacionDocumentoOficialService(
                 cotejo = ResultadoCotejoDocumentoOficial.NoAplicable;
                 motivos.Add("El documento no trae un CIF legible con el que cotejar la identidad del propietario.");
             }
-            else if (!string.Equals(extraido.Cif, ParserDocumentoOficialBase.NormalizarCif(cifPropietario), StringComparison.OrdinalIgnoreCase))
-            {
-                cotejo = ResultadoCotejoDocumentoOficial.Discrepancia;
-                motivos.Add(MotivosRevisionIa.CifNoCoincideConElPropietario(extraido.Cif, cifPropietario));
-            }
 
             if (extraido.FechaEmision is { } fechaDetectada && fechaDetectada != documento.FechaEmision)
             {
@@ -279,8 +281,16 @@ public class ValidacionDocumentoOficialService(
             cotejo, decision, string.Join(" ", motivos), contenido);
     }
 
-    internal static string AnteponerAlertasSinFirma(string motivo, DatosDocumentoOficialExtraidos? extraido)
+    private static string? AlertaCif(string? cif, string? cifPropietario) =>
+        cif is not null && !string.IsNullOrWhiteSpace(cifPropietario)
+            && !string.Equals(cif, ParserDocumentoOficialBase.NormalizarCif(cifPropietario), StringComparison.OrdinalIgnoreCase)
+            ? MotivosRevisionIa.CifNoCoincideConElPropietario(cif, cifPropietario)
+            : null;
+
+    internal static string AnteponerAlertasSinFirma(string motivo, DatosDocumentoOficialExtraidos? extraido, string? cifPropietario)
     {
+        if (AlertaCif(extraido?.Cif, cifPropietario) is { } alerta)
+            motivo = $"{alerta} {motivo}";
         if (extraido?.CamposObligatoriosFaltantes.Contains(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista) == true)
             motivo = $"{MotivosRevisionIa.IdentidadFiscalAmbigua} {motivo}";
         if (extraido?.ResultadoPositivo == false)

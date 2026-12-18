@@ -1,8 +1,11 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.ValidacionOficial.Parsers;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -69,7 +72,8 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
     }
 
     private ValidacionDocumentoOficialService CrearServicio(
-        Result<ResultadoVerificacionFirmasPdf> firmas, Result<IReadOnlyList<string>>? texto = null, IFileStorageService? almacenamiento = null) =>
+        Result<ResultadoVerificacionFirmasPdf> firmas, Result<IReadOnlyList<string>>? texto = null,
+        IFileStorageService? almacenamiento = null, IUnitOfWork? guardado = null) =>
         new(_dbContext, _dbContext, _dbContext,
             almacenamiento ?? new AlmacenamientoFalso(),
             new VerificadorFirmaFalso(firmas),
@@ -79,7 +83,7 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
             new FirmaDigitalDocumentoRepository(_dbContext),
             new VerificacionDocumentoOficialRepository(_dbContext),
             new RevisionIaDocumentoRepository(_dbContext),
-            _dbContext,
+            guardado ?? _dbContext,
             NullLogger<ValidacionDocumentoOficialService>.Instance);
 
     private async Task<Documento> CrearDocumentoAsync(DateOnly? fechaEmision = null)
@@ -204,18 +208,50 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Durante_el_relevo_la_ranura_antigua_no_inserta_sin_huella_ni_resuelve_sin_control()
+    {
+        var documento = await CrearDocumentoAsync();
+        _dbContext.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(
+            documento.Id, PerfilDocumentoOficial.CorrienteTgss, NivelConfianzaDocumental.SoloLectura,
+            null, null, null, null, null, ResultadoCotejoDocumentoOficial.NoAplicable,
+            DecisionValidacionOficial.SinFirmaValida, "Lectura sin huella"));
+        var insercion = await Assert.ThrowsAsync<DbUpdateException>(() => _dbContext.SaveChangesAsync());
+        Assert.IsType<PostgresException>(insercion.InnerException).ConstraintName.Should().Be("CK_VerificacionOficial_ExigeHuella");
+        _dbContext.ChangeTracker.Clear();
+
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano())).ProcesarDocumentoAsync(documento.Id);
+        var revision = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
+        revision.IncorporarAlertaOficial(MotivosRevisionIa.CertificadoEnNegativo);
+        await _dbContext.SaveChangesAsync();
+
+        // El modelo anterior solo cambia Resuelta por Id, sin enviar los valores leídos.
+        var antigua = _dbContext.RevisionesIaDocumento.Where(r => r.Id == revision.Id);
+        var rechazo = await Assert.ThrowsAsync<PostgresException>(() =>
+            antigua.ExecuteUpdateAsync(s => s.SetProperty(r => r.Resuelta, true)));
+        rechazo.ConstraintName.Should().Be("CK_RevisionIa_ResolucionConControl");
+        (await antigua.AsNoTracking().SingleAsync()).Resuelta.Should().BeFalse();
+        revision.Resolver();
+        await _dbContext.SaveChangesAsync();
+        (await antigua.AsNoTracking().SingleAsync()).Resuelta.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Revertir_la_huella_del_original_rechaza_la_perdida_y_permite_una_columna_vacia()
     {
         var documento = await CrearDocumentoAsync();
         await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), Result.Exito<IReadOnlyList<string>>([TextoTgssValido]))
             .ProcesarDocumentoAsync(documento.Id);
         var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.VinculaVerificacionOficialAlOriginal();
-        var comandos = _dbContext.GetService<IMigrationsSqlGenerator>().Generate(migracion.DownOperations);
+        var relevo = new global::CaeManager.Migrations.PostgreSQL.Migrations.ProtegeRelevoVerificacionOficial();
+        var generador = _dbContext.GetService<IMigrationsSqlGenerator>();
+        var comandos = generador.Generate(migracion.DownOperations);
         async Task Revertir(bool vaciar)
         {
             await using var tx = await _dbContext.Database.BeginTransactionAsync();
             await using var orden = _dbContext.Database.GetDbConnection().CreateCommand();
             orden.Transaction = tx.GetDbTransaction();
+            orden.CommandText = string.Join(Environment.NewLine, generador.Generate(relevo.DownOperations).Select(c => c.CommandText));
+            await orden.ExecuteNonQueryAsync();
             if (vaciar)
             {
                 orden.CommandText = """UPDATE "VerificacionesDocumentoOficial" SET "HuellaOriginalSha256" = NULL""";
@@ -376,6 +412,24 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         verificacion.CodigoVerificacion.Should().Be("ABC123DEF456GHI7");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_positivo_de_otra_empresa_exige_revision_individual_aun_sin_firma_o_sin_codigo(bool reimpresion)
+    {
+        var documento = await CrearDocumentoAsync();
+        var texto = TextoTgssValido.Replace(CifEmpresa, "B99999999");
+        if (!reimpresion) texto = texto.Replace("ABC123DEF456GHI7", "");
+        var firmas = reimpresion
+            ? new ResultadoVerificacionFirmasPdf(NivelConfianzaDocumental.SoloLectura, [], AparentaReimpresion: true)
+            : FirmaSelloDeOrgano();
+        await CrearServicio(Result.Exito(firmas), Result.Exito<IReadOnlyList<string>>([texto])).ProcesarDocumentoAsync(documento.Id);
+
+        var revision = await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.DocumentoId == documento.Id);
+        revision.Motivo.Should().StartWith(MotivosRevisionIa.CifNoCoincideConElPropietario("B99999999", CifEmpresa));
+        revision.TieneAlertaDeterminista.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Una_reimpresion_recibe_un_motivo_accionable()
     {
@@ -403,6 +457,86 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         var revision = await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.DocumentoId == documento.Id && !r.Resuelta);
         revision.TieneAlertaDeterminista.Should().BeTrue();
         revision.Motivo.Should().Contain(MotivosRevisionIa.CertificadoEnNegativo).And.Contain("hay varios identificadores fiscales");
+    }
+
+    [Fact]
+    public async Task Si_gana_el_lote_el_reproceso_falla_y_el_reintento_crea_una_pendiente_con_el_negativo()
+    {
+        var documento = await CrearDocumentoAsync();
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano())).ProcesarDocumentoAsync(documento.Id);
+        var anterior = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
+        var cola = new TrabajoAnalisisDocumentoRepository(_dbContext);
+        cola.Agregar(new TrabajoAnalisisDocumento(documento.Id, null, TipoAnalisisDocumento.VerificacionFirmaDigital));
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+        var trabajo = (await cola.ReclamarSiguientePendienteAsync())!;
+
+        // El comando confirma justo después de que el servicio lea la pendiente. Solo
+        // cambia Resuelta de los valores comparados por el reproceso.
+        var tenant = new TenantActualAmbiental { TenantId = TenantSeedData.IdPorDefecto };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(_cadenaConexion)
+            .AddInterceptors(new TenantSelladoInterceptor(tenant)).Options;
+        await using var lote = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+        var handler = new AplicarDeteccionIaDocumentoCommandHandler(new RevisionIaDocumentoRepository(lote),
+            new DocumentoRepository(lote), new AprobacionDocumentoRepository(lote), new AuditoriaExtraccionIaRepository(lote),
+            lote, new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(usuarioId: Guid.NewGuid()),
+            new AlmacenamientoConPdfMinimoFalso(), new PublisherFalso(), lote);
+        var guardado = new GuardadoTrasLote(_dbContext, async ct =>
+        {
+            var resultado = await handler.Handle(new AplicarDeteccionIaDocumentoCommand(anterior.Id, true, true), ct);
+            resultado.EsExitoso.Should().BeTrue();
+        });
+        var texto = Result.Exito<IReadOnlyList<string>>([TextoTgssValido.Replace("POSITIVO", "NEGATIVO")]);
+        var servicio = CrearServicio(Result.Exito(FirmaSelloDeOrgano()), texto, guardado: guardado);
+        var conflicto = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => servicio.ProcesarDocumentoAsync(documento.Id));
+        using var seguimiento = new SeguimientoReintentosAnalisisIa(new AlertaOperativaInerte());
+        seguimiento.AlEmpezarIntento(trabajo.Id);
+        seguimiento.RegistrarFallo(trabajo, conflicto);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+        var pendiente = await cola.ObtenerSiguientePendienteAsync();
+        pendiente!.Id.Should().Be(trabajo.Id);
+        pendiente.Intentos.Should().Be(1);
+        pendiente.SiguienteIntentoEnUtc.Should().NotBeNull();
+        // Adelantar solo la fecha de reintento para no dormir durante el retroceso aleatorio.
+        await _dbContext.TrabajosAnalisisDocumento.Where(t => t.Id == trabajo.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.SiguienteIntentoEnUtc, (DateTime?)null));
+        _dbContext.ChangeTracker.Clear();
+        var reintento = (await cola.ReclamarSiguientePendienteAsync())!;
+        reintento.Id.Should().Be(trabajo.Id);
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), texto).ProcesarDocumentoAsync(reintento.DocumentoId);
+        reintento.MarcarCompletado();
+        await _dbContext.SaveChangesAsync();
+
+        var revisiones = await _dbContext.RevisionesIaDocumento.AsNoTracking().Where(r => r.DocumentoId == documento.Id).ToListAsync();
+        revisiones.Should().HaveCount(2);
+        revisiones.Single(r => r.Resuelta).Id.Should().Be(anterior.Id);
+        revisiones.Single(r => r.Resuelta).Motivo.Should().Be(anterior.Motivo);
+        revisiones.Single(r => !r.Resuelta).Motivo.Should().Contain(MotivosRevisionIa.CertificadoEnNegativo);
+    }
+
+    private sealed class GuardadoTrasLote(IUnitOfWork guardado, Func<CancellationToken, Task> confirmar) : IUnitOfWork
+    {
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            await confirmar(cancellationToken);
+            return await guardado.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Una_lectura_nueva_sin_alerta_sustituye_la_fecha_de_la_pendiente()
+    {
+        var documento = await CrearDocumentoAsync();
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano())).ProcesarDocumentoAsync(documento.Id);
+        _dbContext.ChangeTracker.Clear();
+        var texto = TextoTgssValido.Replace("4 de agosto", "5 de agosto");
+        await CrearServicio(Result.Exito(FirmaSelloDeOrgano()), Result.Exito<IReadOnlyList<string>>([texto]),
+            new AlmacenamientoFalso([4, 5, 6])).ProcesarDocumentoAsync(documento.Id);
+
+        var revision = await _dbContext.RevisionesIaDocumento.AsNoTracking().SingleAsync(r => r.DocumentoId == documento.Id);
+        revision.FechaEmisionDetectada.Should().Be(new DateOnly(2026, 8, 5));
+        revision.TieneAlertaDeterminista.Should().BeFalse();
     }
 
     [Fact]

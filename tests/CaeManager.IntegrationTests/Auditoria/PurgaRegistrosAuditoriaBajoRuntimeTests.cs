@@ -99,10 +99,14 @@ public class PurgaRegistrosAuditoriaBajoRuntimeTests
         await EjecutarAsync(arnes, activa: true);
         (await ContarComoPropietarioAsync(arnes, "AuditoriasExtraccionIa", tenant)).Should().Be(1, "aún debe recibir la decisión humana");
 
-        await using (var resolver = new NpgsqlCommand("""UPDATE "RevisionesIaDocumento" SET "Resuelta" = true WHERE "TenantId" = @tenant;""", propietario))
+        await using (var resolver = new NpgsqlCommand(
+            """
+            UPDATE "RevisionesIaDocumento" SET "Resuelta" = true, "ResolucionConControl" = true
+            WHERE "TenantId" = @tenant AND NOT "Resuelta" AND "Motivo" = 'test';
+            """, propietario))
         {
             resolver.Parameters.AddWithValue("tenant", tenant);
-            await resolver.ExecuteNonQueryAsync();
+            (await resolver.ExecuteNonQueryAsync()).Should().Be(1);
         }
 
         await EjecutarAsync(arnes, activa: true);

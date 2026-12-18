@@ -339,7 +339,7 @@ public static class CicloDocumentalDatosPruebaSeeder
         dbContext.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(
             autoValidado.Documento.Id, autoValidado.PerfilDocumentoOficial, NivelConfianzaDocumental.FirmaValida,
             "CEA-DEMO-0001", "B00000123", "Limpiezas Acme Demo S.L.", hoy.AddDays(-12), "2026-07",
-            ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.AutoValidado, string.Empty));
+            ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.AutoValidado, string.Empty, "original de prueba 1"u8.ToArray()));
         dbContext.FirmasDigitalesDocumento.Add(new FirmaDigitalDocumento(
             autoValidado.Documento.Id, 0, EstadoFirmaPdf.Valida, cadenaConfiable: true,
             ComprobacionRevocacion.EmbebidaLtv, "AC Sector Público de Springfield", "SN-DEMO-0001",
@@ -352,7 +352,7 @@ public static class CicloDocumentalDatosPruebaSeeder
             revisionRequerida.Documento.Id, revisionRequerida.PerfilDocumentoOficial, NivelConfianzaDocumental.FirmaValidaSinRevocacion,
             "CSV-DEMO-0002", "B00000456", "Mantenimiento MomCorp Demo S.A.", hoy.AddDays(-30), "2026-06",
             ResultadoCotejoDocumentoOficial.Discrepancia, DecisionValidacionOficial.RevisionRequerida,
-            "El CIF detectado no coincide con el de la empresa del documento."));
+            "El CIF detectado no coincide con el de la empresa del documento.", "original de prueba 2"u8.ToArray()));
         dbContext.FirmasDigitalesDocumento.Add(new FirmaDigitalDocumento(
             revisionRequerida.Documento.Id, 0, EstadoFirmaPdf.Valida, cadenaConfiable: true,
             ComprobacionRevocacion.NoDisponible, "AC Sector Público de Springfield", "SN-DEMO-0002",
@@ -365,7 +365,7 @@ public static class CicloDocumentalDatosPruebaSeeder
             sinFirma.Documento.Id, sinFirma.PerfilDocumentoOficial, NivelConfianzaDocumental.SoloLectura,
             null, null, null, null, null,
             ResultadoCotejoDocumentoOficial.NoAplicable, DecisionValidacionOficial.SinFirmaValida,
-            "El PDF no contiene ninguna firma digital válida."));
+            "El PDF no contiene ninguna firma digital válida.", "original de prueba 3"u8.ToArray()));
         dbContext.FirmasDigitalesDocumento.Add(new FirmaDigitalDocumento(
             sinFirma.Documento.Id, 0, EstadoFirmaPdf.Invalida, cadenaConfiable: false,
             ComprobacionRevocacion.NoDisponible, "AC Desconocida", "SN-DEMO-0003",

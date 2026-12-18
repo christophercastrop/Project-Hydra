@@ -3,8 +3,8 @@ namespace CaeManager.Domain.Documentos;
 /// <summary>
 /// Catálogo de las alertas deterministas que pueden figurar en <see cref="RevisionIaDocumento.Motivo"/>: lo que una
 /// regla, sin el modelo, afirma contra el documento. Una revisión con alerta no se acepta en bloque (el servidor la
-/// rechaza, ver <c>AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista</c>): la tiene que abrir una persona,
-/// ver el motivo y aceptarla de una en una.
+/// rechaza, ver <c>AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista</c>). La aceptación individual conserva
+/// el control de concurrencia desde la lectura del comando, pero no acredita qué motivo vio la persona en pantalla.
 ///
 /// <b>Alerta de titular y motivos que sacan del bloque</b> (decisión de Chris, 2026-12-06, paso 2). El nombre leído que
 /// no es el del Trabajador (<see cref="TitularNoCoincide"/>) o que no se leyó (<see cref="TitularNoLeido"/>; ver
@@ -64,6 +64,7 @@ public static class MotivosRevisionIa
     public const string TitularCotejado = "El nombre leído en el documento es el del Trabajador";
 
     private const string MarcaLecturaParcial = "Lectura parcial:";
+    private const string InicioCif = "El CIF del documento (";
     private const string MarcaCifNoCoincide = ") no coincide con el del propietario (";
 
     /// <summary>Los textos cuya presencia en el motivo hace de la revisión una con alerta determinista.</summary>
@@ -91,7 +92,7 @@ public static class MotivosRevisionIa
 
     /// <summary>El documento oficial identifica a otra empresa: la marca es la parte fija del texto, sin los dos CIF.</summary>
     public static string CifNoCoincideConElPropietario(string cifDocumento, string cifPropietario) =>
-        $"El CIF del documento ({cifDocumento}{MarcaCifNoCoincide}{cifPropietario}).";
+        $"{InicioCif}{cifDocumento}{MarcaCifNoCoincide}{cifPropietario}).";
 
     /// <summary>La lectura no llegó a todas las páginas: el contraste tampoco, porque solo mira el texto leído.</summary>
     public static string LecturaParcial(int paginasSinLeer) =>
@@ -99,4 +100,30 @@ public static class MotivosRevisionIa
 
     public static bool ContieneAlerta(string motivo) =>
         Alertas.Any(alerta => motivo.Contains(alerta, StringComparison.Ordinal));
+
+    // Al combinar lecturas, conservar las alertas antes de gastar espacio en el resto del motivo.
+    internal static IEnumerable<string> ExtraerAlertas(string motivo)
+    {
+        foreach (var alerta in Alertas)
+        {
+            var inicio = motivo.IndexOf(alerta, StringComparison.Ordinal);
+            if (inicio < 0) continue;
+
+            if (alerta == MarcaLecturaParcial)
+            {
+                var fin = motivo.IndexOf("; ", inicio + alerta.Length, StringComparison.Ordinal);
+                // La explicación de la lectura parcial contiene su propio punto y coma.
+                if (fin >= 0) fin = motivo.IndexOf("; ", fin + 2, StringComparison.Ordinal);
+                yield return motivo[inicio..(fin < 0 ? motivo.Length : fin)];
+            }
+            else if (alerta == MarcaCifNoCoincide)
+            {
+                var desde = motivo.LastIndexOf(InicioCif, inicio, StringComparison.Ordinal);
+                var hasta = motivo.IndexOf(").", inicio + alerta.Length, StringComparison.Ordinal);
+                yield return motivo[(desde < 0 ? inicio : desde)..(hasta < 0 ? motivo.Length : hasta + 2)];
+            }
+            else
+                yield return alerta;
+        }
+    }
 }

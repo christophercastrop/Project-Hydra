@@ -114,7 +114,8 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
     {
         var faltantes = new List<string>();
 
-        var codigo = ExtraerCampo(textoNormalizado, AnclaCodigoVerificacion, "código de verificación", faltantes);
+        var anclaCodigo = AnclaCodigoVerificacion;
+        var codigo = ExtraerCampo(textoNormalizado, anclaCodigo, "código de verificación", faltantes);
         var cif = ExtraerCifUnico(textoNormalizado, AnclaCif, faltantes);
         var razonSocial = ExtraerCampo(textoNormalizado, AnclaRazonSocial, "razón social", faltantes);
         var fechaTexto = ExtraerCampo(textoNormalizado, AnclaFechaEmision, "fecha de emisión", faltantes);
@@ -155,11 +156,14 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         bool? positivo = null;
         if (PatronResultadoPositivo is not null)
         {
+            // Los guiones delimitan palabras dentro del CSV. Se excluye solo el código
+            // etiquetado, para seguir reconociendo una declaración como «-NEGATIVO-».
+            var declaracion = anclaCodigo?.Patron.Replace(textoNormalizado, "#") ?? textoNormalizado;
             // El negativo se comprueba primero: la redacción negativa contiene
             // a veces la positiva como subcadena ("NO se encuentra al corriente...").
-            positivo = PatronResultadoNegativo?.IsMatch(textoNormalizado) == true
+            positivo = PatronResultadoNegativo?.IsMatch(declaracion) == true
                 ? false
-                : PatronResultadoPositivo.IsMatch(textoNormalizado)
+                : PatronResultadoPositivo.IsMatch(declaracion)
                     ? true
                     : null;
             if (positivo is null)

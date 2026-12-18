@@ -34,6 +34,8 @@ public class RevisionIaDocumento : EntidadConTenant
     public bool TieneTitularCotejado => MotivosRevisionIa.ContieneTitularCotejado(Motivo);
 
     public bool Resuelta { get; private set; }
+    // Durante el relevo solo el modelo con los tokens de concurrencia escribe esta marca.
+    public bool ResolucionConControl { get; private set; }
     public DateTime CreadaEnUtc { get; private set; } = DateTime.UtcNow;
 
     private RevisionIaDocumento()
@@ -65,16 +67,32 @@ public class RevisionIaDocumento : EntidadConTenant
         DateOnly? fechaVencimientoDetectada, bool? tieneFirmaDetectada, string motivo) =>
         new(documentoId, confianzaGeneral, tipoDetectado, fechaEmisionDetectada, fechaVencimientoDetectada, tieneFirmaDetectada, motivo);
 
+    public void ActualizarLecturaOficial(string motivo, DateOnly? fechaEmision)
+    {
+        if (Resuelta) return;
+        // Si el nuevo archivo no aporta fecha, tampoco se puede aceptar la del anterior.
+        FechaEmisionDetectada = fechaEmision;
+        IncorporarAlertaOficial(motivo);
+    }
+
     public void IncorporarAlertaOficial(string motivo)
     {
         if (Resuelta || !MotivosRevisionIa.ContieneAlerta(motivo) || Motivo.StartsWith(motivo, StringComparison.Ordinal))
             return;
-        // Priorizar la alerta nueva sin borrar una alerta previa al recibir una lectura sin incidencias.
         var actualizado = $"{motivo} {Motivo}";
+        if (actualizado.Length > LongitudMaximaMotivo && TieneAlertaDeterminista)
+        {
+            var anteriores = MotivosRevisionIa.ExtraerAlertas(Motivo).Where(a => !motivo.Contains(a, StringComparison.Ordinal));
+            actualizado = string.Join(" ", anteriores.Prepend(motivo));
+        }
         Motivo = actualizado.Length > LongitudMaximaMotivo ? actualizado[..LongitudMaximaMotivo] : actualizado;
     }
 
-    public void Resolver() => Resuelta = true;
+    public void Resolver()
+    {
+        ResolucionConControl = true;
+        Resuelta = true;
+    }
 
     public void VincularAuditoriaExtraccionIa(Guid auditoriaId)
     {

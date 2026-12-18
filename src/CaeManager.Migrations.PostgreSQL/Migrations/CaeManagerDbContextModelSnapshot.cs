@@ -4122,6 +4122,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly?>("FechaEmisionDetectada")
+                        .IsConcurrencyToken()
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("FechaVencimientoDetectada")
@@ -4132,6 +4133,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("ResolucionConControl")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("Resuelta")
                         .IsConcurrencyToken()

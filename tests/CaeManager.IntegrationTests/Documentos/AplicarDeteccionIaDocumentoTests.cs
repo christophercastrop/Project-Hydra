@@ -84,8 +84,11 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
             new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]),
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext);
 
-    [Fact]
-    public async Task El_lote_no_acepta_una_revision_si_el_reproceso_incorpora_una_alerta_mientras_espera()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task La_aceptacion_no_confirma_si_cambia_la_lectura_entre_consulta_y_guardado(bool enBloque, bool soloFecha)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         var hoy = DiaDeNegocio.Hoy();
@@ -105,10 +108,13 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         await using var reproceso = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
         await using var tx = await reproceso.Database.BeginTransactionAsync();
         var pendiente = await reproceso.RevisionesIaDocumento.SingleAsync(r => r.Id == revision.Id);
-        pendiente.IncorporarAlertaOficial(MotivosRevisionIa.CertificadoEnNegativo);
+        if (soloFecha)
+            pendiente.ActualizarLecturaOficial("Sin incidencias", hoy.AddDays(-1));
+        else
+            pendiente.IncorporarAlertaOficial(MotivosRevisionIa.CertificadoEnNegativo);
         await reproceso.SaveChangesAsync();
 
-        var lote = CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, true, true), CancellationToken.None);
+        var aceptacion = CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id, enBloque, enBloque), CancellationToken.None);
         await using var observador = new NpgsqlConnection(_cadenaConexion);
         await observador.OpenAsync();
         await using var espera = new NpgsqlCommand(
@@ -118,14 +124,15 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!(bool)(await espera.ExecuteScalarAsync(plazo.Token))!)
         {
-            lote.IsCompleted.Should().BeFalse("la revisión queda bloqueada por el reproceso");
+            aceptacion.IsCompleted.Should().BeFalse("la revisión queda bloqueada por el reproceso");
             await Task.Delay(25, plazo.Token);
         }
         await tx.CommitAsync();
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => lote);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => aceptacion);
         _dbContext.ChangeTracker.Clear();
         var final = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == revision.Id);
-        final.TieneAlertaDeterminista.Should().BeTrue();
+        final.TieneAlertaDeterminista.Should().Be(!soloFecha);
+        final.FechaEmisionDetectada.Should().Be(soloFecha ? hoy.AddDays(-1) : hoy);
         final.Resuelta.Should().BeFalse();
         (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
         (await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id)).FechaEmision.Should().Be(hoy.AddYears(-1));

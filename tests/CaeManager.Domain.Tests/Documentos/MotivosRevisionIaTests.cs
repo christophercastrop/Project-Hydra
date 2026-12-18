@@ -6,6 +6,48 @@ namespace CaeManager.Domain.Tests.Documentos;
 
 public class MotivosRevisionIaTests
 {
+    [Fact]
+    public void El_recorte_conserva_la_lectura_parcial_previa_y_el_negativo_nuevo()
+    {
+        var parcial = MotivosRevisionIa.LecturaParcial(2);
+        var previo = MotivosRevisionIa.SinContraste.PadRight(350, 'x') + parcial;
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 90, null, null, null, null, previo);
+        var oficial = MotivosRevisionIa.CertificadoEnNegativo + new string('y', 170);
+
+        revision.IncorporarAlertaOficial(oficial);
+        var motivo = revision.Motivo;
+        revision.IncorporarAlertaOficial(oficial);
+
+        revision.Motivo.Should().Be(motivo).And.StartWith(oficial).And.Contain(MotivosRevisionIa.SinContraste).And.Contain(parcial);
+        revision.Motivo.Length.Should().BeLessThanOrEqualTo(RevisionIaDocumento.LongitudMaximaMotivo);
+    }
+
+    [Fact]
+    public void El_recorte_conserva_los_dos_cif_del_cotejo_previo()
+    {
+        var discrepancia = MotivosRevisionIa.CifNoCoincideConElPropietario("B99999999", "B12345674");
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, null, null, null, new string('x', 400) + discrepancia);
+        revision.IncorporarAlertaOficial(MotivosRevisionIa.CertificadoEnNegativo);
+        revision.Motivo.Should().StartWith(MotivosRevisionIa.CertificadoEnNegativo).And.Contain(discrepancia);
+    }
+
+    [Fact]
+    public void Un_reproceso_sin_alerta_sustituye_o_retira_la_fecha_y_respeta_la_revision_resuelta()
+    {
+        var fecha = new DateOnly(2026, 8, 4);
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, fecha, null, null, MotivosRevisionIa.CertificadoEnNegativo);
+        revision.ActualizarLecturaOficial("Sin firma", fecha.AddDays(1));
+        revision.FechaEmisionDetectada.Should().Be(fecha.AddDays(1));
+        revision.ActualizarLecturaOficial("Sin fecha", null);
+        revision.FechaEmisionDetectada.Should().BeNull();
+        revision.Motivo.Should().Be(MotivosRevisionIa.CertificadoEnNegativo);
+        revision.Resolver();
+        revision.ResolucionConControl.Should().BeTrue();
+        revision.ActualizarLecturaOficial(MotivosRevisionIa.IdentidadFiscalAmbigua, fecha);
+        revision.FechaEmisionDetectada.Should().BeNull();
+        revision.Motivo.Should().Be(MotivosRevisionIa.CertificadoEnNegativo);
+    }
+
     [Theory]
     [InlineData(MotivosRevisionIa.SinContraste)]
     [InlineData(MotivosRevisionIa.TextoDirigidoAlLector)]
