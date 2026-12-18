@@ -71,12 +71,6 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
         VersionDocumentoEncolada = versionDocumentoEncolada;
     }
 
-    // La clave primaria limita la recuperación a un trabajo por resultado, incluso
-    // si se pierde el liderazgo o si el reintento agota sus intentos. Un resultado
-    // nuevo de la ranura azul tendrá otro Id y podrá volver a recuperarse.
-    public static TrabajoAnalisisDocumento ParaRecuperarVerificacion(Guid documentoId, Guid verificacionId) =>
-        new(documentoId, null, TipoAnalisisDocumento.VerificacionFirmaDigital) { Id = verificacionId };
-
     public void MarcarEnProceso()
     {
         Estado = EstadoTrabajoAnalisisDocumento.Procesando;
