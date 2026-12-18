@@ -179,10 +179,7 @@ public class ValidacionDocumentoOficialService(
                     ? "El archivo es una reimpresión o escaneo (imprimir a PDF destruye la firma digital) — pide el original descargado de la Sede."
                     : "El documento no está firmado digitalmente.",
             };
-            if (extraidoPrevio?.ResultadoPositivo == false)
-                motivo += " " + MotivosRevisionIa.CertificadoEnNegativo;
-            if (extraidoPrevio?.CamposObligatoriosFaltantes.Contains(MotivosRevisionIa.IdentidadFiscalAmbigua) == true)
-                motivo += " " + MotivosRevisionIa.IdentidadFiscalAmbigua;
+            motivo = AnteponerAlertasSinFirma(motivo, extraidoPrevio);
             return new VerificacionDocumentoOficial(
                 documentoId, perfil, nivel,
                 extraidoPrevio?.CodigoVerificacion, extraidoPrevio?.Cif, extraidoPrevio?.RazonSocial,
@@ -282,7 +279,16 @@ public class ValidacionDocumentoOficialService(
             cotejo, decision, string.Join(" ", motivos), contenido);
     }
 
-    /// <summary>Los perfiles oficiales viven en tipos de Ámbito Empresa o Cliente — el CIF sale del propietario correspondiente.</summary>
+    internal static string AnteponerAlertasSinFirma(string motivo, DatosDocumentoOficialExtraidos? extraido)
+    {
+        if (extraido?.CamposObligatoriosFaltantes.Contains(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista) == true)
+            motivo = $"{MotivosRevisionIa.IdentidadFiscalAmbigua} {motivo}";
+        if (extraido?.ResultadoPositivo == false)
+            motivo = $"{MotivosRevisionIa.CertificadoEnNegativo} {motivo}";
+        return motivo;
+    }
+
+    /// <summary>Los perfiles oficiales viven en tipos de Ámbito Empresa o Cliente empresarial. El CIF sale de la Empresa correspondiente.</summary>
     private async Task<string?> ObtenerCifPropietarioAsync(Documento documento, CancellationToken cancellationToken) =>
         documento.EmpresaId is { } empresaId
             ? await empresasContext.Empresas.Where(e => e.Id == empresaId).Select(e => e.Cif).FirstOrDefaultAsync(cancellationToken)

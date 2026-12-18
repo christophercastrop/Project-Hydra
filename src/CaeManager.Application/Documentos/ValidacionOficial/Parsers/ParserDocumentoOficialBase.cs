@@ -184,7 +184,7 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
             .Where(c => c is not null).Distinct(StringComparer.Ordinal).Take(2).ToArray();
         if (identificadores.Length == 1) return identificadores[0];
         if (identificadores.Length > 1)
-            faltantes.Add(MotivosRevisionIa.IdentidadFiscalAmbigua);
+            faltantes.Add(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista);
         else if (ancla.Obligatorio)
             faltantes.Add("CIF");
         return null;
