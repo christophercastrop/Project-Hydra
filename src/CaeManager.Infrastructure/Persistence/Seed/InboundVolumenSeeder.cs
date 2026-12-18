@@ -293,6 +293,44 @@ public static class InboundVolumenSeeder
                 dbContext.ChangeTracker.Clear();
             }
 
+        // Las evidencias del Tenant TCE se siembran aparte, con SeedEvidenciasAsync: citan originales que el contrato solo deja leer
+        // con las asignaciones confirmadas, y eso lo hace después ConfirmacionAsignacionesDemoSeeder con el rol propietario.
+
+        logger.LogInformation(
+            "Siembra de volumen Inbound lista en {Entorno}: {Tce} con {Centros} Centros y {Tecs} Tenants TEC.",
+            entorno.EnvironmentName, NombreTenantTce, PerfilVolumenInbound.Centros, tecs.Count);
+        return new ResultadoSiembraVolumenInbound(tceId, [.. tecs.Select(t => t.Id)], gestora.Id);
+    }
+
+    /// <summary>
+    /// Las evidencias del Tenant TCE de volumen. Después de <see cref="SeedAsync"/> y de <c>ConfirmacionAsignacionesDemoSeeder</c>:
+    /// la base anota al aceptar si el original es legible para el contrato, y solo entonces lo protege; el de un Trabajador
+    /// solo lo es con su asignación Confirmada (C4). Inerte si la siembra lo está.
+    /// </summary>
+    public static async Task SeedEvidenciasAsync(
+        CaeManagerDbContext dbContext,
+        ResultadoSiembraVolumenInbound? sembrado,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        if (sembrado is null)
+            return;
+
+        var tceId = sembrado.TenantTceId;
+        var tecs = sembrado.TenantsTecIds
+            .Select((id, indice) => new TenantTecDeVolumen(id, indice, RazonSocialDeTec(indice), CifDeTec(indice), Guid.Empty))
+            .ToList();
+        bool tceSembrado;
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+        }
+        if (!tceSembrado)
+            return;
+
+        var contratoPorNotas = await ContratosPorNotasAsync(dbContext, tceId, cancellationToken);
+        var gestora = new { Id = sembrado.GestoraCaeId };
         // ── Tenant TCE: evidencias ───────────────────────────────────────────────────────────────────────────────
         // Después de los Tenants TEC, que son quienes poseen los documentos y los Trabajadores que citan: se leen de vuelta
         // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente. Límite conocido: si un
@@ -329,11 +367,6 @@ public static class InboundVolumenSeeder
                 dbContext.ChangeTracker.Clear();
             }
         }
-
-        logger.LogInformation(
-            "Siembra de volumen Inbound lista en {Entorno}: {Tce} con {Centros} Centros y {Tecs} Tenants TEC.",
-            entorno.EnvironmentName, NombreTenantTce, PerfilVolumenInbound.Centros, tecs.Count);
-        return new ResultadoSiembraVolumenInbound(tceId, [.. tecs.Select(t => t.Id)], gestora.Id);
     }
 
     // Pieza independiente del historial de vigencia para completar también la siembra anterior. El acta y las cuatro

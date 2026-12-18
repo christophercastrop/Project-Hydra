@@ -46,6 +46,8 @@ public partial class VinculoVersionValidadaInbound : Migration
                  WHERE c.id <> d."Id" AND e."Estado" = 'Aceptada' AND NOT e."SoloConclusionAptitud"
                    AND NOT tce."SoloConclusionAptitud" AND tce."Sensibilidad" <> 'CategoriaEspecialSalud'
                    -- El corte es la sustitución explícita del original aceptado, no la creación de la sustituta:
+                   -- una aceptación entre las dos también releva.
+                   AND e."ValidadaEnUtc" <= COALESCE(c.corte, d."CreadoEnUtc")
                    AND (SELECT pg_catalog.count(*) = 1 AND pg_catalog.bool_and(
                                    pa."CorteRequisitosEnUtc" IS NULL OR c.alta > pa."CorteRequisitosEnUtc")
                           FROM public."ParticipacionesContratoAcceso" pa
@@ -53,7 +55,7 @@ public partial class VinculoVersionValidadaInbound : Migration
                            AND pa."TenantContratistaId" = d."TenantId" AND NOT pa."EstaEliminado"
                            AND pa."FechaAlta" <= v_hoy
                            AND (pa."Estado" = 'Activa' OR (pa."Estado" = 'Retirada' AND v_hoy < pa."FechaRetirada")))
-                 ORDER BY pg_catalog.cardinality(c.ruta), e."Id"
+                 ORDER BY pg_catalog.cardinality(c.ruta), e."SubidoEnUtc" IS NULL, e."EsRevalidacionPorCorte" DESC, e."ValidadaEnUtc" DESC, e."Id"
                  LIMIT 1
             ) END
             """;

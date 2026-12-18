@@ -1140,7 +1140,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_se_rechaza_y_no_bloquea_nada(bool existe)
+    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_no_bloquea_nada(bool existe)
     {
         await using var tce = Contexto(_lector.Id, _usuarioLector);
         // Un id inventado y un original real de Ana cuyo tipo no autoriza el contrato.
@@ -1150,8 +1150,24 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             false, null, new($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('b', 64)),
             _usuarioLector, DateTime.UtcNow, DateTime.UtcNow);
         tce.EvidenciasInbound.Add(fabricada);
-        var error = await Assert.ThrowsAsync<DbUpdateException>(() => tce.SaveChangesAsync());
-        error.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be("42501");
+        await tce.SaveChangesAsync();
+
+        // Sin procedencia acreditada al aceptar, la fila no adquiere TuvoAceptacion: el Tenant TEC sigue pudiendo
+        // purgar su original (la baja física solo la impide una aceptación acreditada).
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using (var tuvo = new NpgsqlCommand(
+                         """SELECT "TuvoAceptacion" FROM public."EvidenciasInbound" WHERE "Id" = @id""", conexion))
+        {
+            tuvo.Parameters.AddWithValue("id", fabricada.Id);
+            ((bool)(await tuvo.ExecuteScalarAsync())!).Should().BeFalse();
+        }
+        if (!existe)
+            return;
+        await using var propietario = Contexto(_contratista.Id);
+        await using var transaccion = await propietario.Database.BeginTransactionAsync();
+        (await propietario.Documentos.Where(d => d.Id == origen).ExecuteDeleteAsync()).Should().Be(1);
+        await transaccion.RollbackAsync();
     }
 
     [Theory]

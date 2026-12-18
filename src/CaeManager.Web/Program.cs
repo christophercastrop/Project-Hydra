@@ -1494,7 +1494,7 @@ using (var scope = app.Services.CreateScope())
         // unos mil documentos pendientes de validar, para medir la cola de validación y el evaluador de aptitud — inerte salvo
         // DatosPrueba:InboundVolumen:Activo (con DatosPrueba:Activo), y lanza fuera de Development (ver InboundVolumenSeeder).
         // Con el contexto de tráfico y el almacén de documentos: los documentos de los Tenants TEC llevan su archivo de prueba.
-        await InboundVolumenSeeder.SeedAsync(
+        var volumenInbound = await InboundVolumenSeeder.SeedAsync(
             dbContext, userManager, userStore,
             scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
             app.Configuration, app.Environment, logger);
@@ -1512,6 +1512,9 @@ using (var scope = app.Services.CreateScope())
         // no puede confirmarlas (es el Tenant TCE quien decide): se confirman con el rol propietario, solo las de la siembra, solo
         // en Development y con la clave de una de las dos (ver ConfirmacionAsignacionesDemoSeeder y FronteraDeSeedersDeBootstrapTests).
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
+        // Las evidencias de volumen, ya con las asignaciones confirmadas: cada una acredita que su original es legible.
+        await InboundVolumenSeeder.SeedEvidenciasAsync(dbContext, volumenInbound, logger);
 
         // El control de acceso físico de la siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la

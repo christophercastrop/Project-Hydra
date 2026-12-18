@@ -77,7 +77,7 @@ public sealed class ObtenerPreviaEdicionGeneralQueryHandler(
                     if (!porId.Contains(e.DocumentoOrigenId)
                         && porEvidencia[e.Id].ToArray() is [var nuevo]
                         && !nuevo.SoloConclusionAptitud && nuevo.TrabajadorId == e.TrabajadorOrigenId
-                        && nuevo.SubidoUtc >= e.ValidadaEnUtc
+                        // El corte del relevo es la sustitución explícita del original aceptado, y lo aplica la base.
                         && activos.Resolver(nuevo) is { RevelaSalud: false, SoloConclusionAptitud: false } sucesor
                         && sucesor.Id == e.TipoDocumentoId)
                     {

@@ -124,6 +124,7 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         await ParticipanteTecDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await InboundVolumenSeeder.SeedEvidenciasAsync(sp.GetRequiredService<CaeManagerDbContext>(), resultado, logger ?? NullLogger.Instance);
         return resultado;
     }
 

@@ -294,7 +294,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                         && conVeredictoPorContrato[contrato.Id].Any(e => e.EvidenciaId == previa && !e.Rechazada
                             && !e.SoloConclusionAptitud && e.TenantOrigenId == tec && e.TipoDocumentoId == tipo.Id
                             && e.TrabajadorOrigenId == documento.TrabajadorId && e.DocumentoOrigenId != documento.DocumentoId
-                            && e.SubidoEnUtc <= documento.SubidoUtc && actual.AdmiteSubida(e.SubidoEnUtc)),
+                            && (e.SubidoEnUtc is null || e.SubidoEnUtc <= documento.SubidoUtc) && actual.AdmiteSubida(e.SubidoEnUtc)),
                     Anteriores = anteriores is not null && tipo is { RevelaSalud: false, SoloConclusionAptitud: false }
                         && !documento.SoloConclusionAptitud && vigentes is [var participacion]
                         && contrato.TenantContratistaId is { } origen
