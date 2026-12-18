@@ -133,7 +133,7 @@
     <value>Encara no hi ha Treballadors amb aptitud avaluable</value>
   </data>
   <data name="SinAptitudEvaluableDescripcion" xml:space="preserve">
-    <value>Un Treballador apareix aquí quan la seva assignació al contracte d’accés està confirmada i vigent i té almenys un document validat. Revisa les assignacions de cada contracte d’accés d’aquest Centre.</value>
+    <value>Un Treballador apareix aquí quan la seva assignació al contracte d'accés està confirmada i vigent i té almenys un document validat. Revisa les assignacions de cada contracte d'accés d'aquest Centre.</value>
   </data>
   <data name="VerEmpresasContratistas" xml:space="preserve">
     <value>Veure Empreses contractistes</value>

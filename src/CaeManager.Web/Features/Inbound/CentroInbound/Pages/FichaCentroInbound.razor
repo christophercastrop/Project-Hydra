@@ -171,7 +171,7 @@
                 <EstadoVacio NombreIcono="vacio" Titulo="@Textos["AptosNoDisponible"]"
                              Descripcion="@Textos["AptosNoDisponibleDescripcion"]" />
             }
-            else if (_aptos.Count == 0 && EmpresasConContratoActivo > 0)
+            else if (_aptos.Count == 0 && HayContratoActivoVigenteHoy)
             {
                 @* Ensayo del 2026-12-15 (P0 n.º 4): con contratos activos, una asignación confirmada sin evidencia aceptada todavía no
                    cuenta en Aptos hoy (ObtenerAptosHoyDelCentroQuery). Se explica sin desglosar asignaciones de otros contratos. *@

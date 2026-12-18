@@ -372,6 +372,17 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Aptos_hoy_vacio_con_un_contrato_activo_fuera_de_su_periodo_no_culpa_a_las_asignaciones()
+    {
+        Preparar(aptos: [], contratos: Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false });
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro")
+            .And.NotContain("Todavía no hay Trabajadores con aptitud evaluable");
+    }
+
+    [Fact]
     public async Task Aptos_hoy_explica_la_reemision_sin_decir_que_todo_esta_validado()
     {
         Preparar(aptosDelBackend:
