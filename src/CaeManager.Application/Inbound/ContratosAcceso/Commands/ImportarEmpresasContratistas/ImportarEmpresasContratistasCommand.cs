@@ -83,7 +83,7 @@ public class ImportarEmpresasContratistasCommandValidator : AbstractValidator<Im
 
 public class ImportarEmpresasContratistasCommandHandler(
     IAutorizacionInbound autorizacionInbound, ISender sender, PuertaAccesoDatos puerta, IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva,
-    IInvalidadorAlcance? invalidador = null)
+    ICurrentUserService usuario, IDirectorioUsuariosService directorio, IInvalidadorAlcance? invalidador = null)
     : IRequestHandler<ImportarEmpresasContratistasCommand, Result<InformeImportacionEmpresasContratistas>>
 {
     // Sin estado: se valida la fila aquí antes de enviarla, para que un dato mal escrito, que en un fichero real es lo normal, no
@@ -143,7 +143,13 @@ public class ImportarEmpresasContratistasCommandHandler(
             invalidador?.Invalidar();
             if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, token))
                 return Result.Fallo<InformeImportacionEmpresasContratistas>(AutorizacionInboundErrores.SinCapacidad);
-            if (await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(token) != autoridad)
+            // La sesión conserva su perfil de origen durante el lote. La cuenta solo confirma que sigue
+            // vigente, nunca sustituye al rol efectivo ni concede por sí misma la carga masiva.
+            if (await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(token) != autoridad
+                || await usuario.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+                || await usuario.ObtenerTenantOrigenIdAsync() is not { } origen
+                || await usuario.ObtenerPerfilQueDecideAlcanceAsync() is not { } perfil
+                || !await directorio.EsCuentaActivaConRolAsync(usuarioId, origen, perfil, token))
                 return Result.Fallo<InformeImportacionEmpresasContratistas>(SinAutoridadCargaMasiva);
             var cif = (fila.Cif ?? string.Empty).Trim();
             // La misma normalización que la búsqueda por CIF del alta (IEmpresaRepository.ObtenerDuplicadaPorCifAsync).
