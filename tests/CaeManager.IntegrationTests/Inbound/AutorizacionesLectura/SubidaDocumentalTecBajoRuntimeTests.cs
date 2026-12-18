@@ -229,7 +229,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     {
         var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
         using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
-        var lector = new RechazoDelOriginal();
+        var lector = new VeredictoDelOriginal();
         await using var proveedor = Aplicacion(Tec, servicios => servicios.AddSingleton<ILectorVeredictosTec>(lector));
         await using (var alta = proveedor.CreateAsyncScope())
             (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
@@ -283,6 +283,40 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     }
 
     [Fact]
+    public async Task La_pestana_anterior_no_sustituye_la_renovacion_de_una_aceptacion_vencida()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var lector = new VeredictoDelOriginal();
+        await using var proveedor = Aplicacion(Tec, servicios => servicios.AddSingleton<ILectorVeredictosTec>(lector));
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        await using var lectura = Runtime(Tec);
+        var original = await lectura.Documentos.AsNoTracking().SingleAsync();
+        // Las fechas transcritas por el Tenant TCE ya vencieron. El original del Tenant TEC sigue vigente.
+        lector.Fila = new(fila.ContratoAccesoId, original.Id, fila.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+            null, null, DateTime.UtcNow.AddDays(-2), Hoy.AddMonths(-2), Hoy.AddDays(-1), false);
+        await using var antigua = proveedor.CreateAsyncScope();
+        await using var actual = proveedor.CreateAsyncScope();
+        foreach (var servicios in new[] { antigua.ServiceProvider, actual.ServiceProvider })
+        {
+            var vista = (await servicios.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single();
+            vista.DocumentosVigentes.Should().Be(1);
+            vista.EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
+            vista.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+        }
+
+        (await SubirAsync(actual.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        var nuevo = await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null);
+        nuevo.Id.Should().NotBe(original.Id);
+        var intento = await SubirAsync(antigua.ServiceProvider, fila.Id);
+        intento.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
+        (await lectura.Documentos.CountAsync()).Should().Be(2);
+        (await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null)).Id.Should().Be(nuevo.Id);
+    }
+
+    [Fact]
     public async Task Una_pestana_con_dos_originales_no_renueva_el_que_queda_tras_la_espera()
     {
         var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
@@ -301,7 +335,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         await using var pestana = proveedor.CreateAsyncScope();
         var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
         var abrir = new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true);
-        (await emisor.Send(abrir)).Single().DocumentosVigentes.Should().Be(2);
+        var vista = (await emisor.Send(abrir)).Single();
+        vista.DocumentosVigentes.Should().Be(2);
+        vista.AdmiteSubida.Should().BeFalse();
+        var historial = await emisor.Send(new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id));
+        historial.Select(v => v.DocumentoId).Should().BeEquivalentTo([anterior.Id, segundo.Id]);
         await using var tx = await otra.Database.BeginTransactionAsync();
         var asignacion = (await otra.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
         await otra.Database.ExecuteSqlInterpolatedAsync(
@@ -320,7 +358,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await SubirAsync(pestana.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
     }
 
-    private sealed class RechazoDelOriginal : ILectorVeredictosTec
+    private sealed class VeredictoDelOriginal : ILectorVeredictosTec
     {
         public VeredictoTecDto? Fila { get; set; }
         public Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default) =>
@@ -335,7 +373,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
     {
         var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
         using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
-        var lector = new RechazoDelOriginal();
+        var lector = new VeredictoDelOriginal();
         await using var proveedor = Aplicacion(Tec, servicios =>
         {
             if (incompleto.HasValue)

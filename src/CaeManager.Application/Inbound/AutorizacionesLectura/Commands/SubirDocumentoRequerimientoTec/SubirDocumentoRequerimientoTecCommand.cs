@@ -94,7 +94,7 @@ public record SubirDocumentoRequerimientoTecCommand(
     string ArchivoUrl,
     string? Comentarios) : ICommand<Guid>
 {
-    /// <summary>Si se corrige un PDF concreto, nunca convertir la corrección en un alta o renovar otro original.</summary>
+    /// <summary>Al corregir o renovar un PDF concreto, nunca convertir la sustitución en un alta ni renovar otro original.</summary>
     public OriginalParaCorreccionTec? Corregir { get; init; }
     internal bool EsperabaAlta { get; init; }
 }
@@ -296,8 +296,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
-        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Solo una corrección necesita
-        // comprobar que se mantiene el estado visto, incluido el rechazo que se pretende subsanar.
+        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Al sustituir un original observado
+        // se coteja también el estado que motivó la corrección o la renovación.
         var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: request.Corregir is not null), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
@@ -327,7 +327,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (request.EsperabaAlta && vigente is not null)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         if (request.Corregir is { } visto &&
-            ((visto.Rechazo is null ? requerimiento.PendienteDeValidacion : requerimiento.OriginalRechazado) != visto
+            (requerimiento.OriginalParaSustituir != visto
              || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
@@ -347,7 +347,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             var referencia = request.Corregir!;
             var actual = (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
                 .SingleOrDefault(f => f.Id == requerimiento.Id);
-            return (referencia.Rechazo is null ? actual?.PendienteDeValidacion : actual?.OriginalRechazado) == referencia
+            return actual?.OriginalParaSustituir == referencia
                 ? null : SubirDocumentoRequerimientoTecErrores.OriginalCambiado;
         }
 

@@ -4,7 +4,6 @@ using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -194,12 +193,10 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
     {
         var tarea = fila switch
         {
-            { RequiereRenovacion: true } => TareaDocumentalTec.Renovar,
+            { DebeRenovar: true } => TareaDocumentalTec.Renovar,
             { Estado: EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso } => TareaDocumentalTec.AportarTrasReingreso,
-            {
-                Veredicto.Estado: EstadoVeredictoTec.Aceptada,
-                EstadoDocumento: EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar or EstadoDocumento.Faltante or EstadoDocumento.EnTolerancia
-            } => TareaDocumentalTec.Renovar,
+            { SubsanacionPago.Estado: EstadoRevisionNivelTec.Incompleta } => TareaDocumentalTec.Completar,
+            { SubsanacionPago.Estado: EstadoRevisionNivelTec.Rechazada } => TareaDocumentalTec.Corregir,
             { OriginalRechazado.Rechazo.Revision.Estado: EstadoRevisionNivelTec.Incompleta } => TareaDocumentalTec.Completar,
             { OriginalRechazado.Rechazo.Revision.Estado: EstadoRevisionNivelTec.Rechazada } => TareaDocumentalTec.Corregir,
             { Veredicto.Estado: EstadoVeredictoTec.Aceptada, EstadoDocumento: not null } => TareaDocumentalTec.Validado,
@@ -208,12 +205,10 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             { Veredicto.Estado: EstadoVeredictoTec.Rechazada } => TareaDocumentalTec.Corregir,
             _ => lectura ? TareaDocumentalTec.PendienteDeValidar : TareaDocumentalTec.GuardadoSinEntrega
         };
-        var pendiente = tarea is TareaDocumentalTec.PendienteDeValidar or TareaDocumentalTec.GuardadoSinEntrega;
-        var subsanar = tarea is TareaDocumentalTec.Corregir or TareaDocumentalTec.Completar;
-        var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1
-            ? pendiente ? fila.PendienteDeValidacion : subsanar ? fila.OriginalRechazado : null
-            : null;
+        var original = fila.AdmiteSubida && fila.DocumentosVigentes == 1 ? fila.OriginalParaSustituir : null;
+        var alta = fila.DocumentosVigentes == 0
+            && tarea is TareaDocumentalTec.Subir or TareaDocumentalTec.AportarTrasReingreso or TareaDocumentalTec.Renovar;
         return new(fila.Id, fila.TipoDocumentoId, fila.TipoDocumentoNombre, tarea, fila.BloqueaAcceso,
-            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (!(pendiente || subsanar) || original is not null), original);
+            fila.AdmiteSubida && tarea != TareaDocumentalTec.Validado && (alta || original is not null), original);
     }
 }
