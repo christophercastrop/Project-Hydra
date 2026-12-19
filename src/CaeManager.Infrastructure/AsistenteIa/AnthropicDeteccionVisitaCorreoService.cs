@@ -221,7 +221,8 @@ public class AnthropicDeteccionVisitaCorreoService(
                 && centrosDisponibles.Any(c => c.Id == idParseado)
                     ? idParseado
                     : (Guid?)null;
-            centroId = ReglaNombresDeCentro.Confirmar(centroId, correo.Texto, centrosDisponibles);
+            var centroPropuesto = centroId;
+            centroId = ReglaNombresDeCentro.Confirmar(centroPropuesto, correo.Texto, centrosDisponibles);
 
             var fechaInicio = DateOnly.TryParse(detectado.FechaInicio, out var inicioParseado) ? inicioParseado : (DateOnly?)null;
             var fechaFin = DateOnly.TryParse(detectado.FechaFin, out var finParseado) ? finParseado : (DateOnly?)null;
@@ -233,7 +234,13 @@ public class AnthropicDeteccionVisitaCorreoService(
             var confianzaCentro = centroId is null ? 0 : Math.Clamp(detectado.ConfianzaCentro, 0, 100);
             var confianzaFechas = Math.Clamp(detectado.ConfianzaFechas, 0, 100);
 
-            var resumen = detectado.Resumen is null ? null : correo.Restaurar(detectado.Resumen);
+            // Sin Centro, la sugerencia la lee quien vea el hilo, también si después se asigna a otro Cliente empresarial: el
+            // resumen no puede hablar del Centro descartado ni decir un nombre interno. Sin resumen, el llamador pone uno genérico.
+            var resumen = detectado.Resumen is null
+                || centroPropuesto != centroId
+                || ReglaNombresDeCentro.RevelaUnNombreApuntado(detectado.Resumen, correo.Texto, centrosDisponibles)
+                    ? null
+                    : correo.Restaurar(detectado.Resumen);
 
             return Result.Exito(new DeteccionVisitaCorreoDto(
                 detectado.EsSolicitudVisita, centroId, fechaInicio, fechaFin, resumen,

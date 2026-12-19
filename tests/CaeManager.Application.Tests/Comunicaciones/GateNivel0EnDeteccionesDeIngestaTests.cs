@@ -2,7 +2,9 @@ using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -150,6 +152,48 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         var candidato = deteccion.Candidatos.Should().ContainSingle().Subject;
         candidato.OtrosNombres.Should().Equal("Río Claro");
         candidato.NoConfundirCon.Should().Equal("Monte Alto");
+    }
+
+    /// <summary>
+    /// La sugerencia sin Centro la lee quien ve el hilo, y el hilo puede pasar a otro Cliente empresarial. Lo que queda
+    /// guardado cuando se descarta el Centro es un texto genérico, así que quien lo recibe no lee nada del anterior.
+    /// </summary>
+    [Fact]
+    public async Task Al_reasignar_el_hilo_la_sugerencia_sin_Centro_solo_dice_un_texto_generico()
+    {
+        var conversacion = new Conversacion("Acceso", ClienteId);
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@ejemplo.test", "<p>Entramos el lunes.</p>");
+        var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
+        var servicio = new SugerenciaVisitaCorreoService(
+            new CentrosQueryContextEspia(CentroDelCliente()), new DeteccionVisitaConCentroDescartado(), repositorio,
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+        await servicio.ProcesarAsync(conversacion.Mensajes.Single(), ClienteId, CancellationToken.None);
+        var sugerencia = repositorio.Sugerencias.Should().ContainSingle().Subject;
+
+        var otroCliente = Guid.NewGuid();
+        conversacion.AsignarCliente(otroCliente);
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.Add(conversacion);
+        comunicaciones.ListaMensajes.AddRange(conversacion.Mensajes);
+        comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
+
+        var leida = await new ObtenerSugerenciaVisitaCorreoQueryHandler(
+                comunicaciones, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [otroCliente]))
+            .Handle(new ObtenerSugerenciaVisitaCorreoQuery(sugerencia.Id), CancellationToken.None);
+
+        leida.Should().NotBeNull("sin Centro no hay cartera que la oculte: por eso importa lo que dice");
+        leida!.CentroId.Should().BeNull();
+        leida.Resumen.Should().Be("El correo parece solicitar una visita.");
+    }
+
+    /// <summary>Lo que devuelve el detector cuando la regla descarta el Centro: sin Centro y sin resumen.</summary>
+    private sealed class DeteccionVisitaConCentroDescartado : IDeteccionVisitaCorreoService
+    {
+        public Task<Result<DeteccionVisitaCorreoDto>> DetectarAsync(
+            string cuerpoMensaje, IReadOnlyList<CentroCandidatoVisitaDto> centrosDisponibles, DateOnly fechaReferencia,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(true, null, null, null, null, 80, 0, 0)));
     }
 
     private sealed class DeteccionVisitaCapturadora : IDeteccionVisitaCorreoService

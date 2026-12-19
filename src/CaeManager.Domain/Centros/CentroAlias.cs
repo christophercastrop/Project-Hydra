@@ -35,6 +35,9 @@ public enum OrigenAliasCentro
 public class CentroAlias : EntidadConTenant
 {
     public const int LongitudMaximaTexto = 200;
+
+    /// <summary>Letras y números que necesita un nombre para decir algo: «A» o «la» aparecen en cualquier correo.</summary>
+    public const int MinimoLetrasONumeros = 3;
     public const int MaximoPorCentro = 30;
 
     public Guid CentroId { get; private set; }
@@ -63,8 +66,8 @@ public class CentroAlias : EntidadConTenant
 
         var recortado = texto?.Trim() ?? string.Empty;
         var normalizado = Normalizar(recortado);
-        if (normalizado.Length == 0)
-            throw new ArgumentException("El nombre alternativo necesita al menos una letra o un número.", nameof(texto));
+        if (!EsSuficiente(normalizado))
+            throw new ArgumentException($"El nombre alternativo necesita al menos {MinimoLetrasONumeros} letras o números.", nameof(texto));
         if (recortado.Length > LongitudMaximaTexto || normalizado.Length > LongitudMaximaTexto)
             throw new ArgumentException($"El nombre alternativo no puede superar {LongitudMaximaTexto} caracteres.", nameof(texto));
 
@@ -76,6 +79,9 @@ public class CentroAlias : EntidadConTenant
         ConfirmadoPorUsuarioId = confirmadoPorUsuarioId;
         ConfirmadoEnUtc = confirmadoEnUtc;
     }
+
+    /// <summary>Si un texto ya normalizado llega a <see cref="MinimoLetrasONumeros"/>, sin contar los espacios.</summary>
+    public static bool EsSuficiente(string normalizado) => normalizado.Count(c => c != ' ') >= MinimoLetrasONumeros;
 
     /// <summary>
     /// Palabras en mayúsculas, sin acentos ni signos y separadas por un espacio: «Ctra. Nave-2» y «CTRA NAVE 2» son el

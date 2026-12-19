@@ -35,7 +35,9 @@ public class CentroAliasTests
     [Theory]
     [InlineData("")]
     [InlineData(" - ")]
-    public void Sin_letras_ni_numeros_no_se_crea(string texto) =>
+    [InlineData("A")]
+    [InlineData("L. A")]
+    public void Sin_letras_ni_numeros_suficientes_no_se_crea(string texto) =>
         FluentActions.Invoking(() => Crear(texto)).Should().Throw<ArgumentException>();
 
     [Fact]

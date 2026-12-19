@@ -327,7 +327,7 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
             centroId = norte.Id.ToString(),
             fechaInicio = "2026-10-26",
             fechaFin = (string?)null,
-            resumen = "Visita",
+            resumen = "Visita a Planta Norte, conocida como Río Claro",
             confianza = 80,
             confianzaCentro = 90,
             confianzaFechas = 70,
@@ -338,6 +338,30 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
         resultado.Valor.CentroId.Should().BeNull();
         resultado.Valor.ConfianzaCentro.Should().Be(0);
         resultado.Valor.EsSolicitudVisita.Should().BeTrue("la visita se sigue proponiendo, sin Centro elegido");
+        resultado.Valor.Resumen.Should().BeNull("el resumen hablaba del Centro descartado");
+    }
+
+    [Theory]
+    [InlineData("Entramos el lunes", null)]
+    [InlineData("Entramos el lunes en Río Claro", "Visita a Río Claro")]
+    public async Task Sin_Centro_propuesto_el_resumen_no_dice_un_nombre_apuntado_que_el_correo_no_dice(string correo, string? esperado)
+    {
+        var conNombre = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Río Claro"], []);
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new
+        {
+            esSolicitudVisita = true,
+            centroId = (string?)null,
+            fechaInicio = "2026-10-26",
+            fechaFin = (string?)null,
+            resumen = "Visita a Río Claro",
+            confianza = 80,
+            confianzaCentro = 0,
+            confianzaFechas = 70,
+        }));
+
+        var resultado = await Servicio(manejador).DetectarAsync(correo, [conNombre, Sur], Hoy);
+
+        resultado.Valor.Resumen.Should().Be(esperado);
     }
 
     private static AnthropicDeteccionVisitaCorreoService Servicio(HttpMessageHandler manejador) =>

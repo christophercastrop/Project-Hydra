@@ -34,6 +34,48 @@ public class ReglaNombresDeCentroTests
     }
 
     [Fact]
+    public void Un_nombre_que_comparten_otros_dos_Centros_tampoco_deja_proponer_un_tercero()
+    {
+        var a = Centro("Planta A", ["Polígono Sur"]);
+        var b = Centro("Planta B", ["Polígono Sur"]);
+        var tercero = Centro("Planta C");
+
+        ReglaNombresDeCentro.Confirmar(tercero.Id, "Entramos en el Polígono Sur", [a, b, tercero]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(tercero.Id, "Planta C, en el Polígono Sur", [a, b, tercero]).Should().Be(tercero.Id);
+        ReglaNombresDeCentro.Confirmar(tercero.Id, "Entramos en la de siempre", [a, b, tercero]).Should().Be(tercero.Id, "control");
+    }
+
+    [Theory]
+    [InlineData("A")]
+    [InlineData("la")]
+    public void Un_nombre_demasiado_corto_no_salva_la_propuesta_frente_al_parecido(string corto)
+    {
+        var norte = Centro("Planta Norte", [corto], noConfundir: ["Planta Norte II"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Vamos a la Planta Norte II", [norte]).Should().BeNull();
+    }
+
+    [Fact]
+    public void El_nombre_oficial_manda_sobre_un_no_confundir_que_dice_lo_mismo()
+    {
+        var centro = Centro("Río Claro", noConfundir: ["rio claro", "Río Claro Alto"]);
+
+        ReglaNombresDeCentro.Confirmar(centro.Id, "Entramos en Río Claro", [centro]).Should().Be(centro.Id);
+        ReglaNombresDeCentro.Confirmar(centro.Id, "Entramos en Río Claro Alto", [centro]).Should().BeNull("ese sigue siendo otro sitio");
+    }
+
+    [Fact]
+    public void Se_detecta_el_nombre_apuntado_que_dice_la_IA_y_no_el_correo()
+    {
+        var centro = Centro("Planta Norte", ["Río Claro"], noConfundir: ["Monte Alto"]);
+
+        ReglaNombresDeCentro.RevelaUnNombreApuntado("Visita a rio claro", "Entramos el lunes", [centro]).Should().BeTrue();
+        ReglaNombresDeCentro.RevelaUnNombreApuntado("No es Monte Alto", "Entramos el lunes", [centro]).Should().BeTrue();
+        ReglaNombresDeCentro.RevelaUnNombreApuntado("Visita a Río Claro", "Entramos en RIO CLARO", [centro]).Should().BeFalse();
+        ReglaNombresDeCentro.RevelaUnNombreApuntado("Visita a Planta Norte", "Entramos el lunes", [centro]).Should().BeFalse();
+    }
+
+    [Fact]
     public void Un_nombre_compartido_junto_a_uno_que_es_solo_suyo_si_decide()
     {
         var a = Centro("Planta A", ["Polígono Sur"]);

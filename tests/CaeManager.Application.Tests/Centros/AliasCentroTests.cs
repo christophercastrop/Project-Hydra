@@ -129,6 +129,9 @@ public class AliasCentroTests
     [Theory]
     [InlineData("", false)]
     [InlineData(" - ", false)]
+    [InlineData("A", false)]
+    [InlineData("L. A.", false)]
+    [InlineData("P.T.R.", true)]
     [InlineData("Río Claro", true)]
     public void El_validador_exige_letras_o_numeros(string texto, bool valido) =>
         new AnadirAliasCentroCommandValidator()

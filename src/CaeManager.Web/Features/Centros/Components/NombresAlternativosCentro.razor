@@ -137,6 +137,10 @@
             alTerminar();
             await CargarAsync();
         }
+        catch (FluentValidation.ValidationException ex)
+        {
+            _mensajeError = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["AliasErrorGuardar360"];
+        }
         catch (Exception)
         {
             _mensajeError = Textos["AliasErrorGuardar360"];

@@ -69,6 +69,23 @@ public class PaletaDatosDeSujetoTests
         (await buscador.Handle(new BuscarGlobalQuery("Planta"), CancellationToken.None)).Centros.Should().ContainSingle();
     }
 
+    /// <summary>El mismo nombre apuntado en un Centro de la Asignación de Cartera y en otro de fuera: solo sale el primero.</summary>
+    [Fact]
+    public async Task Por_un_nombre_apuntado_en_dos_Centros_solo_sale_el_de_la_cartera()
+    {
+        var visible = new Centro(Guid.NewGuid(), _empresaId, "Planta Norte");
+        var ajeno = new Centro(Guid.NewGuid(), _empresaId, "Planta Sur");
+        _centros.ListaCentros.AddRange([visible, ajeno]);
+        foreach (var centro in new[] { visible, ajeno })
+            _centros.ListaCentrosAlias.Add(new CentroAlias(
+                centro.Id, "Río Claro", ClaseAliasCentro.OtroNombre, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+
+        var resultado = await Buscador(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [visible.Id]))
+            .Handle(new BuscarGlobalQuery("Río Claro"), CancellationToken.None);
+
+        resultado.Centros.Should().ContainSingle().Which.Id.Should().Be(visible.Id);
+    }
+
     [Fact]
     public async Task Por_dni_el_trabajador_lleva_el_estado_del_listado_de_trabajadores()
     {

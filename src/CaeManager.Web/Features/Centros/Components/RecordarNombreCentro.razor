@@ -85,6 +85,10 @@
             _recordado = texto;
             _texto = string.Empty;
         }
+        catch (FluentValidation.ValidationException ex)
+        {
+            if (CentroId == centroId) _mensajeError = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["AliasErrorGuardar360"];
+        }
         catch (Exception)
         {
             if (CentroId == centroId) _mensajeError = Textos["AliasErrorGuardar360"];

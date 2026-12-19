@@ -33,8 +33,8 @@ public class AnadirAliasCentroCommandValidator : AbstractValidator<AnadirAliasCe
         RuleFor(c => c.Origen).IsInEnum();
 
         RuleFor(c => c.Texto)
-            .Must(t => CentroAlias.Normalizar(t).Length > 0)
-            .WithMessage("Escribe el nombre, con al menos una letra o un número.")
+            .Must(t => CentroAlias.EsSuficiente(CentroAlias.Normalizar(t)))
+            .WithMessage($"Escribe el nombre, con al menos {CentroAlias.MinimoLetrasONumeros} letras o números.")
             .Must(t => (t?.Trim().Length ?? 0) <= CentroAlias.LongitudMaximaTexto
                 && CentroAlias.Normalizar(t).Length <= CentroAlias.LongitudMaximaTexto)
             .WithMessage($"El nombre no puede superar {CentroAlias.LongitudMaximaTexto} caracteres.");
