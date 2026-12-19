@@ -22,15 +22,6 @@ internal static class InspeccionTextoPoliticaRls
         && expresion.Contains("app_ctx_tenant_id()", StringComparison.Ordinal)
         && !expresion.Contains("current_setting(", StringComparison.Ordinal);
 
-    // La expresión es la canónica, o la canónica en conjunción con otras condiciones y sin ninguna disyunción: solo
-    // puede estrechar lo que la canónica deja pasar. pg_get_expr escribe la conjunción como «((A) AND (B))», con A ya
-    // entre paréntesis en la canónica.
-    internal static bool SoloAnadeCondiciones(string? canonica, string? expresion) =>
-        canonica is not null
-        && expresion is not null
-        && (expresion == canonica || expresion.StartsWith($"({canonica} AND ", StringComparison.Ordinal))
-        && !TieneDisyuncion(expresion);
-
     internal const string MarcadorColumnaTenant = "\"<columna de Tenant>\"";
 
     // La forma de una expresión sin el nombre de su columna de Tenant, para comparar la política de una tabla con la

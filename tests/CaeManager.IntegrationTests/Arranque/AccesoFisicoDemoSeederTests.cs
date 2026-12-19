@@ -182,6 +182,8 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
         }
         using (AmbitoTenantExplicito.Establecer(tecId))
         {
+            (await db.TiposDocumento.AsNoTracking().SingleAsync(t => t.Nombre == "Certificado de aptitud médica"))
+                .SoloConclusionAptitud.Should().BeTrue("sin la marca del Tenant TEC el contrato no deja leer el certificado");
             var actual = await db.Documentos.AsNoTracking().SingleAsync(d => d.Id == original.Id);
             if (conservarOriginal)
                 (actual.FechaEmision, actual.FechaVencimiento).Should().Be((original.FechaEmision, original.FechaVencimiento));

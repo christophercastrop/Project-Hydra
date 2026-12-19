@@ -31,20 +31,4 @@ public class InspeccionTextoPoliticaRlsTests
     [InlineData("", false)]
     public void DetectaMencionDelAislamiento(string? expresion, bool esperado) =>
         Assert.Equal(esperado, InspeccionTextoPoliticaRls.MencionaElAislamiento(expresion));
-
-    private const string Canonica = "(\"T\" = ( SELECT app_ctx_tenant_id() AS app_ctx_tenant_id))";
-
-    [Theory]
-    [InlineData(Canonica, true)]
-    [InlineData("(" + Canonica + " AND (\"AutorId\" = ( SELECT app_ctx_usuario_id() AS app_ctx_usuario_id)))", true)]
-    [InlineData("(" + Canonica + " AND (a IS NULL) AND (b = 1))", true)]
-    [InlineData("(" + Canonica + " OR (b = 1))", false)]
-    [InlineData("((" + Canonica + " AND (a = 1)) OR (b = 1))", false)]
-    [InlineData("(" + Canonica + " AND ((a = 1) OR (b = 1)))", false)]
-    [InlineData("((b = 1) AND (a = 1))", false)]
-    [InlineData("(\"T\" = COALESCE(app_ctx_tenant_id(), \"T\"))", false)]
-    [InlineData("true", false)]
-    [InlineData(null, false)]
-    public void DetectaSiSoloAnadeCondiciones(string? expresion, bool esperado) =>
-        Assert.Equal(esperado, InspeccionTextoPoliticaRls.SoloAnadeCondiciones(Canonica, expresion));
 }
