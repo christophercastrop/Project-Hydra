@@ -16,7 +16,7 @@ public record ObtenerVisitasAnterioresDeCentroQuery(Guid CentroId) : IRequest<IR
 /// <param name="ConversacionOrigenId">
 /// La conversación de la que nació la Visita, para volver a leer cómo se gestionó. Solo viene si quien consulta puede abrir
 /// ese hilo, con la regla de la bandeja (<see cref="ConversacionesVisibles"/>); si no puede, o la Visita se creó a mano, es
-/// <c>null</c> y los dos casos no se distinguen.
+/// <c>null</c> y los dos casos no se distinguen. Si ese hilo se vinculó después a otro, sus mensajes están en el otro.
 /// </param>
 public record VisitaAnteriorDeCentroDto(Guid Id, DateOnly FechaInicio, DateOnly FechaFin,
     bool EstaCancelada, bool DocumentacionGestionada, IReadOnlyList<string> Trabajadores, Guid? ConversacionOrigenId = null);
@@ -69,7 +69,8 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
     /// <summary>Ver el Centro no da acceso a sus correos: de las conversaciones de origen, solo las que quien consulta puede abrir.</summary>
     private async Task<HashSet<Guid>> ConversacionesAbriblesAsync(List<Guid> conversacionIds, CancellationToken cancellationToken)
     {
-        if (conversacionIds.Count == 0) return [];
+        // La bandeja no admite al rol Cliente, aunque el Cliente empresarial del hilo sea el suyo.
+        if (conversacionIds.Count == 0 || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)) return [];
 
         var visibles = await ConversacionesVisibles.FiltrarAsync(
             comunicacionesContext.Conversaciones.Where(c => conversacionIds.Contains(c.Id)),

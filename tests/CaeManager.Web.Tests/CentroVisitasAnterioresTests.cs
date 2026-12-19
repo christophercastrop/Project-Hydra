@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
+using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Web.Features.Centros.Components;
 using FluentAssertions;
 using MediatR;
@@ -9,7 +10,11 @@ namespace CaeManager.Web.Tests;
 
 public class CentroVisitasAnterioresTests : BunitContext
 {
-    public CentroVisitasAnterioresTests() => Services.AddLocalization();
+    public CentroVisitasAnterioresTests()
+    {
+        Services.AddLocalization();
+        Services.Configure<ComunicacionesOptions>(o => o.Activo = true);
+    }
 
     [Fact]
     public void Muestra_fechas_como_texto_nombres_y_enlace_a_visita_360()
@@ -39,6 +44,19 @@ public class CentroVisitasAnterioresTests : BunitContext
         enlace.GetAttribute("href").Should().Be($"/comunicaciones?conversacion={conversacion}");
         enlace.TextContent.Should().Be("Abrir conversación");
         enlace.GetAttribute("aria-label").Should().Be("Abrir conversación de la visita 01/10/2026 – 02/10/2026");
+    }
+
+    [Fact]
+    public void Con_Comunicaciones_apagado_no_ofrece_un_enlace_que_acaba_en_no_encontrado()
+    {
+        Services.Configure<ComunicacionesOptions>(o => o.Activo = false);
+        Services.AddSingleton<IMediator>(new MediadorFalso([
+            new(Guid.NewGuid(), new(2026, 10, 1), new(2026, 10, 2), false, true, [], Guid.NewGuid())]));
+
+        var componente = Render<CentroVisitasAnteriores>(p => p.Add(x => x.CentroId, Guid.NewGuid()));
+
+        componente.Markup.Should().Contain("01/10/2026");
+        componente.FindAll("a[href^='/comunicaciones']").Should().BeEmpty();
     }
 
     [Fact]

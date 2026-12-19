@@ -2,6 +2,9 @@
 @using MediatR
 @using CaeManager.Web.Features.Centros.Recursos
 @using Microsoft.Extensions.Localization
+@using CaeManager.Infrastructure.Comunicaciones
+@using Microsoft.Extensions.Options
+@inject IOptions<ComunicacionesOptions> OpcionesComunicaciones
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosCentros> Textos
 
@@ -32,7 +35,7 @@ else
                 </Etiqueta>
                 <ChildContent>
                     <span>@Textos["VisitaTrabajadoresDe360", visita.Trabajadores.Count == 0 ? "—" : string.Join(" · ", visita.Trabajadores)]</span>
-                    @if (visita.ConversacionOrigenId is { } conversacionId)
+                    @if (OpcionesComunicaciones.Value.Activo && visita.ConversacionOrigenId is { } conversacionId)
                     {
                         <a href="@($"/comunicaciones?conversacion={conversacionId}")"
                            aria-label="@Textos["VisitaVerConversacionDe360", visita.FechaInicio.ToString("dd/MM/yyyy"), visita.FechaFin.ToString("dd/MM/yyyy")]">@Textos["VisitaVerConversacion360"]</a>

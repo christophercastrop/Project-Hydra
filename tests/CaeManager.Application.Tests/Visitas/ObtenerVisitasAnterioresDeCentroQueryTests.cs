@@ -8,6 +8,7 @@ using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
@@ -27,9 +28,9 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
 
     private static ObtenerVisitasAnterioresDeCentroQueryHandler CrearHandler(
         VisitasFalsas visitas, TrabajadoresQueryContextFalso trabajadores, IAlcanceDatosService alcance,
-        ComunicacionesQueryContextFalso? comunicaciones = null) =>
+        ComunicacionesQueryContextFalso? comunicaciones = null, IntegracionesQueryContextFalso? integraciones = null, Guid? usuario = null) =>
         new(visitas, trabajadores, alcance, comunicaciones ?? new ComunicacionesQueryContextFalso(),
-            new IntegracionesQueryContextFalso(), new CurrentUserServiceFalso(Guid.NewGuid()), new TenantActualFijo(Guid.NewGuid()));
+            integraciones ?? new IntegracionesQueryContextFalso(), new CurrentUserServiceFalso(usuario ?? Guid.NewGuid()), new TenantActualFijo(Guid.NewGuid()));
 
     private static Visita VisitaPasadaCon(Guid centro, Conversacion? origen)
     {
@@ -65,6 +66,61 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         porVisita[conAjena.Id].Should().BeNull("el Cliente empresarial del hilo está fuera de la cartera");
         porVisita[conBuzonNoVisible.Id].Should().BeNull("el buzón por el que entró no es visible");
         porVisita[aMano.Id].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_rol_Cliente_ve_la_Visita_sin_la_conversacion_aunque_el_hilo_sea_de_su_Cliente_empresarial()
+    {
+        var centro = Guid.NewGuid();
+        var cliente = Guid.NewGuid();
+        var conversacion = new Conversacion("Acceso", cliente);
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, conversacion));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.Add(conversacion);
+
+        async Task<Guid?> OrigenAsync(bool ladoDeGestion) =>
+            (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(),
+                    new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [cliente], centroIdsVisibles: [centro],
+                        ladoDeGestion: ladoDeGestion), comunicaciones)
+                .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Subject.ConversacionOrigenId;
+
+        (await OrigenAsync(ladoDeGestion: false)).Should().BeNull("ese rol no entra en la bandeja");
+        (await OrigenAsync(ladoDeGestion: true)).Should().Be(conversacion.Id, "control: desde el lado de gestión sí se abre");
+    }
+
+    [Fact]
+    public async Task El_buzon_personal_de_otro_Gestor_CAE_no_se_enlaza_ni_con_acceso_total()
+    {
+        var centro = Guid.NewGuid();
+        var usuario = Guid.NewGuid();
+        var integraciones = new IntegracionesQueryContextFalso();
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        var contexto = new VisitasFalsas();
+
+        (Guid Visita, Guid Conversacion) Sembrar(string buzon, Guid? propietario)
+        {
+            var conexion = new ConexionIntegracion(buzon, buzon, gestorPropietarioId: propietario);
+            integraciones.ConexionesLista.Add(conexion);
+            var conversacion = new Conversacion("Acceso", Guid.NewGuid());
+            conversacion.AsociarConexion(conexion.Id, buzon);
+            comunicaciones.ListaConversaciones.Add(conversacion);
+            var visita = VisitaPasadaCon(centro, conversacion);
+            contexto.Lista.Add(visita);
+            return (visita.Id, conversacion.Id);
+        }
+
+        var compartido = Sembrar("compartido@operador.test", null);
+        var propio = Sembrar("propio@operador.test", usuario);
+        var ajeno = Sembrar("ajeno@operador.test", Guid.NewGuid());
+
+        var porVisita = (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(),
+                comunicaciones, integraciones, usuario).Handle(new(centro), CancellationToken.None))
+            .ToDictionary(v => v.Id, v => v.ConversacionOrigenId);
+
+        porVisita[compartido.Visita].Should().Be(compartido.Conversacion);
+        porVisita[propio.Visita].Should().Be(propio.Conversacion);
+        porVisita[ajeno.Visita].Should().BeNull();
     }
 
     [Fact]
