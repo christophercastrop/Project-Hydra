@@ -728,8 +728,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Al_terminar_la_subida_se_conserva_la_observacion_registrada_mientras_tanto()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_terminar_la_subida_solo_se_conserva_la_observacion_registrada_mientras_tanto_si_es_de_otro_original(bool otroOriginal)
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
@@ -743,16 +745,21 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
         mediador.AlEnviarComando = () =>
         {
-            original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-            _documentos.ListaDocumentos.Add(nuevo);
+            if (otroOriginal)
+            {
+                original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                _documentos.ListaDocumentos.Add(nuevo);
+            }
             mediador.Send(Abrir).GetAwaiter().GetResult();
+            referencias.Buscar(fila.Id)!.Original!.DocumentoId.Should().Be(otroOriginal ? nuevo.Id : original.Id, "control: se registra durante la subida");
         };
 
         var resultado = await handler.Handle(
             Subida(requisito, _asignado.Id) with { Corregir = fila.OriginalParaCotejo }, default);
 
         resultado.EsExitoso.Should().BeTrue();
-        referencias.Buscar(fila.Id)!.Original!.DocumentoId.Should().Be(nuevo.Id);
+        referencias.Buscar(fila.Id)?.Original?.DocumentoId.Should().Be(nuevo.Id);
+        (referencias.Buscar(fila.Id) is not null).Should().Be(otroOriginal, "la del original ya sustituido haría fallar la siguiente subida");
     }
     [Theory]
     [InlineData(TratamientoRequisitosReingreso.Limpiar)]
