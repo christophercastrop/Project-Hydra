@@ -192,7 +192,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
 
         var clave = IdRequerimientoTec.De(request.ContratoAccesoId, request.TipoDocumentoId, request.Sujeto, request.SujetoId);
-        var observada = request.Corregir is null ? referencias?.Buscar(clave) : null;
+        var alEmpezar = referencias?.Buscar(clave);
+        var observada = request.Corregir is null ? alEmpezar : null;
         if (observada is { } vista)
         {
             if (vista.Recargar || vista.Usuario is null || vista.Usuario != await currentUserService.ObtenerUsuarioActualIdAsync())
@@ -263,7 +264,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             escrito = Result.Exito(reservado);
         }
         var subido = escrito ?? throw new InvalidOperationException("El bloqueo de la asignación confirmó sin ejecutar la subida.");
-        referencias?.Confirmar(clave, request.Corregir);
+        referencias?.Confirmar(clave, request.Corregir, alEmpezar);
 
         // Ambas notificaciones corresponden al Documento confirmado, aunque ya se haya cancelado la petición.
         try

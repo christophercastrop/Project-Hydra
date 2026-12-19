@@ -140,8 +140,12 @@ public sealed record RequerimientoTecDto(
         ? RenovacionOfrecida
         : OriginalRechazado ?? PendienteDeValidacion;
 
-    // La evidencia aceptada y el único original sustituible pueden ser versiones distintas.
-    internal OriginalParaCorreccionTec? OriginalParaCotejo =>
+    /// <summary>
+    /// La referencia que la pantalla captura al abrir la subida y devuelve en <c>Corregir</c>. No da autoridad: el comando
+    /// la coteja con el estado del momento y rechaza la subida si el Tenant TCE decidió algo después.
+    /// La evidencia aceptada y el único original sustituible pueden ser versiones distintas.
+    /// </summary>
+    public OriginalParaCorreccionTec? OriginalParaCotejo =>
         Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
         && (OriginalParaSustituir ?? RenovacionOfrecida) is { } original
             ? original with

@@ -646,6 +646,114 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// El Tenant TEC ve su documento a la espera; el Tenant TCE lo rechaza y el refresco lo enseña. Con
+    /// <paramref name="deSustituta"/>, una versión anterior sigue aceptada y lo rechazado es la que la sustituiría.
+    /// </summary>
+    private async Task<(Documento Rechazado, RequerimientoTecDto Antes, RequerimientoTecDto Despues)>
+        RechazarConLaListaAbiertaAsync(MediadorDePrueba mediador, RequisitoTecDto requisito, bool deSustituta)
+    {
+        var rechazado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-2), VigenciaDocumento.NoCaduca);
+        if (deSustituta)
+        {
+            var aceptado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+            aceptado.SustituirPor(rechazado, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            _documentos.ListaDocumentos.Add(aceptado);
+            _veredictosCorreccion!.Filas.Add(new VeredictoTecDto(_contrato, aceptado.Id, requisito.TipoDocumentoId,
+                EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow.AddDays(-1), aceptado.FechaEmision, null, false));
+            _veredictosCorreccion.Anteriores[rechazado.Id] = aceptado.Id;
+        }
+        _documentos.ListaDocumentos.Add(rechazado);
+        var antes = (await mediador.Send(Abrir)).Single();
+        antes.OriginalParaCotejo!.DocumentoId.Should().Be(rechazado.Id, "control: se observa antes del rechazo");
+        antes.OriginalParaCotejo.Rechazo.Should().BeNull();
+
+        _veredictosCorreccion!.Filas.Add(new VeredictoTecDto(_contrato, rechazado.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Rechazada, null, "Falta la firma.", DateTime.UtcNow, rechazado.FechaEmision, null, false));
+        var despues = (await mediador.Send(Abrir)).Single();
+        despues.OriginalParaCotejo!.Rechazo.Should().NotBeNull("control: el refresco ya enseña el rechazo");
+        (despues.RechazoSustituta is not null).Should().Be(deSustituta);
+        return (rechazado, antes, despues);
+    }
+
+    private static readonly ObtenerRequerimientosTecQuery Abrir = new(AvisarSinPermiso: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_un_rechazo_con_la_lista_abierta_la_referencia_de_la_fila_sube_a_la_primera(bool deSustituta)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar(referencias: new());
+        var (rechazado, _, despues) = await RechazarConLaListaAbiertaAsync(mediador, requisito, deSustituta);
+
+        var resultado = await handler.Handle(
+            Subida(requisito, _asignado.Id) with { Corregir = despues.OriginalParaCotejo }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(rechazado.Id);
+
+        // La observación anterior al rechazo no puede sobrevivir a la subida: haría fallar la siguiente sin referencia.
+        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        rechazado.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        _documentos.ListaDocumentos.Add(nuevo);
+        (await mediador.Send(Abrir)).Single().OriginalParaCotejo!.DocumentoId.Should().Be(nuevo.Id);
+        mediador.Enviados.Clear();
+
+        var siguiente = await handler.Handle(Subida(requisito, _asignado.Id) with { ArchivoUrl = "otra-clave" }, default);
+
+        siguiente.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(nuevo.Id);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task Tras_un_rechazo_la_referencia_anterior_o_su_ausencia_dan_original_cambiado(bool deSustituta, bool conReferencia)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar(referencias: new());
+        var (_, antes, _) = await RechazarConLaListaAbiertaAsync(mediador, requisito, deSustituta);
+
+        var resultado = await handler.Handle(
+            Subida(requisito, _asignado.Id) with { Corregir = conReferencia ? antes.OriginalParaCotejo : null }, default);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_terminar_la_subida_se_conserva_la_observacion_registrada_mientras_tanto()
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(original);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var referencias = new ReferenciasCorreccionTec();
+        var (handler, mediador, _) = Montar(referencias: referencias);
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Single();
+        referencias.Buscar(fila.Id).Should().BeNull("control: al empezar no hay ninguna observación");
+        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        mediador.AlEnviarComando = () =>
+        {
+            original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            _documentos.ListaDocumentos.Add(nuevo);
+            mediador.Send(Abrir).GetAwaiter().GetResult();
+        };
+
+        var resultado = await handler.Handle(
+            Subida(requisito, _asignado.Id) with { Corregir = fila.OriginalParaCotejo }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        referencias.Buscar(fila.Id)!.Original!.DocumentoId.Should().Be(nuevo.Id);
+    }
     [Theory]
     [InlineData(TratamientoRequisitosReingreso.Limpiar)]
     [InlineData(TratamientoRequisitosReingreso.Rechazar)]
