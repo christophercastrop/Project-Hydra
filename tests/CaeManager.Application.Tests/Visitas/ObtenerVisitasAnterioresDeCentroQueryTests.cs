@@ -146,6 +146,45 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
             .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Which.ConversacionOrigenId.Should().BeNull();
     }
 
+    /// <summary>La política deja leer a Soporte TALVEG, pero la bandeja no: sin rol de negocio el enlace no abriría nada.</summary>
+    [Fact]
+    public async Task Una_Sesion_Privilegiada_sin_rol_de_negocio_no_recibe_el_enlace()
+    {
+        var centro = Guid.NewGuid();
+        var conversacion = new Conversacion("Acceso", Guid.NewGuid());
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, conversacion));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.Add(conversacion);
+        var politica = PoliticaNotaInternaPruebas.Con(null, PoliticaNotaInternaPruebas.Sesion(CapacidadPrivilegio.SoporteLectura));
+        (await politica.PuedeLeerAsync()).Should().BeTrue("control: lo que cierra aquí es el rol");
+
+        (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones, rol: null, politica: politica)
+            .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Which.ConversacionOrigenId.Should().BeNull();
+    }
+
+    /// <summary>El hilo se vinculó a otro, se reabrió y de él nació otra Visita: cada una tiene sus mensajes en un sitio.</summary>
+    [Fact]
+    public async Task Dos_Visitas_del_mismo_hilo_se_resuelven_cada_una_con_su_fecha()
+    {
+        var centro = Guid.NewGuid();
+        var (origen, destino) = (new Conversacion("Origen", Guid.NewGuid()), new Conversacion("Destino", Guid.NewGuid()));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.AddRange([origen, destino]);
+        comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+            destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow.AddMinutes(-30)));
+        var (antigua, reciente) = (VisitaPasadaCon(centro, origen), VisitaPasadaCon(centro, origen));
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.CreadoEnUtc))!.SetValue(antigua, DateTime.UtcNow.AddMinutes(-60));
+        var contexto = new VisitasFalsas();
+        contexto.Lista.AddRange([antigua, reciente]);
+
+        var porVisita = (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones)
+            .Handle(new(centro), CancellationToken.None)).ToDictionary(v => v.Id, v => v.ConversacionOrigenId);
+
+        porVisita[antigua.Id].Should().Be(destino.Id);
+        porVisita[reciente.Id].Should().Be(origen.Id);
+    }
+
     /// <summary>Cadena de <paramref name="vinculos"/> hilos seguidos tras la Visita.</summary>
     [Theory]
     [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos - 1, true)]
