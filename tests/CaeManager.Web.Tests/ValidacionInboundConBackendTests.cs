@@ -218,6 +218,88 @@ public class ValidacionInboundConBackendTests : BunitContext
         return _mediador.Cola.Select(d => Fila(d.DocumentoOrigenId)).Order().ToArray();
     }
 
+    [Fact]
+    public void La_cola_y_el_documento_senalan_solo_la_nueva_version_de_uno_ya_validado()
+    {
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocA, "Ana Pérez") with { NuevaVersionEnRevision = true });
+        _mediador.Cola.Add(Pendiente(DocB, "Luis Gil"));
+
+        EnIdioma("es-ES", () =>
+        {
+            var cola = Render<DocumentosPorValidar>();
+            cola.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain("Nueva versión");
+            cola.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContain("Nueva versión");
+
+            var nota = Detalle(DocA).Find(".vd-nota-version").TextContent;
+            nota.Should().Contain("Hay un documento anterior ya validado. Mientras no valides este, el anterior conserva su estado.");
+            Detalle(DocB).FindAll(".vd-nota-version").Should().BeEmpty();
+        });
+        EnIdioma("ca-ES", () =>
+        {
+            Render<DocumentosPorValidar>().Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain("Nova versió");
+            Detalle(DocA).Find(".vd-nota-version").TextContent.Should().Contain("Nova versió")
+                .And.Contain("Hi ha un document anterior ja validat. Mentre no validis aquest, l'anterior conserva el seu estat.");
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_paginar_el_selector_la_ficha_actualiza_la_marca_y_decide_con_el_borrador_y_las_fechas_vistas(bool marcadaAlAbrir)
+    {
+        var id = PrepararEmpate(21)[0];
+        void Marcar(bool marcada)
+        {
+            var i = _mediador.Cola.FindIndex(d => Fila(d.DocumentoOrigenId) == id);
+            _mediador.Cola[i] = _mediador.Cola[i] with { NuevaVersionEnRevision = marcada };
+        }
+        // Fechas propias: con las de las demás filas no se sabría de cuál salen las del comando.
+        var abierto = _mediador.Cola.FindIndex(d => Fila(d.DocumentoOrigenId) == id);
+        var visto = _mediador.Cola[abierto] = _mediador.Cola[abierto] with { FechaEmision = new(2026, 2, 14), FechaVencimiento = new(2028, 2, 14) };
+        Marcar(marcadaAlAbrir);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
+        cut.FindAll(".vd-nota-version").Should().HaveCount(marcadaAlAbrir ? 1 : 0);
+        Pulsar(cut, "Rechazar");
+        cut.Find(".vd-formulario select").Change("Firma o sello ausente");
+        cut.Find("textarea").Input("Falta el sello.");
+        cut.Find(".vd-pendientes-boton").Click();
+
+        Marcar(!marcadaAlAbrir);
+        var paginador = cut.FindComponent<PaginadorSimple>().Instance;
+        await cut.InvokeAsync(() => paginador.PaginaActualChanged.InvokeAsync(2));
+
+        _mediador.Consultas.Should().Be(2, "control: el selector ha vuelto a leer la cola");
+        cut.FindAll(".vd-nota-version").Should().HaveCount(marcadaAlAbrir ? 0 : 1);
+        cut.Find("textarea").GetAttribute("value").Should().Be("Falta el sello.");
+
+        Pulsar(cut, "Rechazar");
+        var comando = _mediador.Comandos.Should().ContainSingle().Which;
+        (comando.ContratoAccesoId, comando.DocumentoOrigenId).Should().Be((visto.ContratoAccesoId, visto.DocumentoOrigenId));
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(visto.FechaEmision, visto.FechaVencimiento));
+        comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.FaltaFirmaOSello, "Falta el sello."));
+    }
+
+    [Fact]
+    public async Task Al_rechazar_la_nueva_version_sin_avanzar_se_retira_el_aviso_y_Deshacer_lo_repone()
+    {
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocA, "Ana Pérez") with { NuevaVersionEnRevision = true });
+        var cut = Detalle(DocA);
+        cut.FindAll(".vd-nota-version").Should().ContainSingle();
+
+        Pulsar(cut, "Rechazar");
+        cut.Find("textarea").Input("Falta el sello.");
+        Pulsar(cut, "Rechazar");
+
+        _mediador.Comandos.Should().ContainSingle();
+        cut.Markup.Should().Contain("Ana Pérez", "control: la ficha sigue abierta");
+        cut.FindAll(".vd-nota-version").Should().BeEmpty();
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => cut.FindAll(".vd-nota-version").Should().ContainSingle());
+    }
+
     private const string EstadoPagina = ".paginador[role=group][aria-label='Páginas de documentos por validar'] [role=status]";
 
     [Fact]

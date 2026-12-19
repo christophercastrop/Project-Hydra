@@ -143,6 +143,10 @@
                                         </div>
                                         <a class="dpv-titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault>@documento.Titular</a>
                                         <div class="dpv-mut dpv-pequeno">@documento.Identificador</div>
+                                        @if (documento.EsNuevaVersion)
+                                        {
+                                            <Badge Tono="TonoBadge.Neutro">@TextosValidacion["NuevaVersion"]</Badge>
+                                        }
                                         @if (documento.Propio)
                                         {
                                             @* D-12: la fila sigue en la cola, señalada; Validar lo rechaza la pantalla y el servidor. *@

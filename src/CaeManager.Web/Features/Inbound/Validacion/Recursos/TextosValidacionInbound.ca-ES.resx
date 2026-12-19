@@ -90,6 +90,12 @@
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no és al teu catàleg de tipus de document: encara no es pot registrar el veredicte.</value>
   </data>
+  <data name="NuevaVersion" xml:space="preserve">
+    <value>Nova versió</value>
+  </data>
+  <data name="NuevaVersionDetalle" xml:space="preserve">
+    <value>Hi ha un document anterior ja validat. Mentre no validis aquest, l'anterior conserva el seu estat.</value>
+  </data>
   <data name="SubidoPorTi" xml:space="preserve">
     <value>L'has pujat tu: el valida una altra persona.</value>
   </data>
