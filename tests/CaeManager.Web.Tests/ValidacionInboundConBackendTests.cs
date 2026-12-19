@@ -218,6 +218,26 @@ public class ValidacionInboundConBackendTests : BunitContext
         return _mediador.Cola.Select(d => Fila(d.DocumentoOrigenId)).Order().ToArray();
     }
 
+    [Theory]
+    [InlineData("es-ES", "El historial de versiones todavía no está disponible.")]
+    [InlineData("ca-ES", "L'historial de versions encara no està disponible.")]
+    public void El_historial_que_no_se_ha_leido_no_se_presenta_como_vacio(string idioma, string aviso)
+    {
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocA, "Ana Pérez") with { NuevaVersionEnRevision = true });
+        _mediador.Cola.Add(Pendiente(DocB, "Luis Gil"));
+
+        EnIdioma(idioma, () =>
+        {
+            foreach (var documento in new[] { DocA, DocB })
+            {
+                var historial = Detalle(documento).Find(".vd-historial");
+                historial.QuerySelector("summary")!.TextContent.Trim().Should().Be("Historial", "sin lectura no hay recuento");
+                historial.QuerySelector("p")!.TextContent.Trim().Should().Be(aviso);
+            }
+        });
+    }
+
     [Fact]
     public void La_cola_y_el_documento_senalan_solo_la_nueva_version_de_uno_ya_validado()
     {

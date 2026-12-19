@@ -231,8 +231,12 @@
                 }
 
                 <details class="vd-historial" open="@_historialAbierto" @ontoggle="() => _historialAbierto = !_historialAbierto">
-                    <summary>@TextosValidacion["Historial", doc.Anteriores.Count]</summary>
-                    @if (doc.Anteriores.Count == 0)
+                    <summary>@(doc.Anteriores is { } leidas ? TextosValidacion["Historial", leidas.Count] : TextosValidacion["HistorialSinRecuento"])</summary>
+                    @if (doc.Anteriores is null)
+                    {
+                        <p class="vd-mut">@TextosValidacion["HistorialNoDisponible"]</p>
+                    }
+                    else if (doc.Anteriores.Count == 0)
                     {
                         <p class="vd-mut">@TextosValidacion["SinAnteriores"]</p>
                     }
