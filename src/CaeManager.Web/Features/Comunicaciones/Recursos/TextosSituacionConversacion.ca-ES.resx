@@ -32,15 +32,17 @@
   <data name="OtraVisita" xml:space="preserve"><value>i una altra visita</value></data>
   <data name="OtrasVisitas" xml:space="preserve"><value>i {0} visites més</value></data>
   <data name="Documentos" xml:space="preserve"><value>Documents de la visita:</value></data>
-  <data name="NingunDocumento" xml:space="preserve"><value>no en falta cap ni n'hi ha cap de vençut</value></data>
-  <data name="UnDocumento" xml:space="preserve"><value>1 falta o està vençut</value></data>
-  <data name="VariosDocumentos" xml:space="preserve"><value>{0} falten o estan vençuts</value></data>
+  <data name="NingunDocumento" xml:space="preserve"><value>no en falta cap ni en venç cap abans que acabi la visita</value></data>
+  <data name="UnDocumento" xml:space="preserve"><value>1 falta, està vençut o venç abans que acabi la visita</value></data>
+  <data name="VariosDocumentos" xml:space="preserve"><value>{0} falten, estan vençuts o vencen abans que acabi la visita</value></data>
   <data name="DocumentosSinCalcular" xml:space="preserve"><value>no s'ha pogut comprovar què falta</value></data>
   <data name="MensajeNoEntregado" xml:space="preserve"><value>no lliurat; el va enviar {0}, {1}</value></data>
   <data name="CentroSinGestionCae" xml:space="preserve"><value>el Centre no requereix gestió CAE</value></data>
   <data name="VisitaSinTrabajadores" xml:space="preserve"><value>la visita no té Treballadors</value></data>
   <data name="UnoSinConfirmar" xml:space="preserve"><value>1 amb la vigència sense confirmar</value></data>
   <data name="VariosSinConfirmar" xml:space="preserve"><value>{0} amb la vigència sense confirmar</value></data>
+  <data name="UnTrabajadorEliminado" xml:space="preserve"><value>1 Treballador de la visita està eliminat i no es pot comprovar</value></data>
+  <data name="VariosTrabajadoresEliminados" xml:space="preserve"><value>{0} Treballadors de la visita estan eliminats i no es poden comprovar</value></data>
   <data name="UltimoHecho" xml:space="preserve"><value>Últim registre:</value></data>
   <data name="HechoCon" xml:space="preserve"><value>{0} ({1})</value></data>
 </root>

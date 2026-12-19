@@ -72,12 +72,66 @@ public class DocumentacionVisitaConRenunciaTests
         return documento;
     }
 
-    private async Task<IReadOnlyList<DocumentoVisitaItemDto>> DocumentosDelTrabajador()
-    {
-        var documentacion = await new ObtenerDocumentacionVisitaQueryHandler(
+    private async Task<IReadOnlyList<DocumentoVisitaItemDto>> DocumentosDelTrabajador() =>
+        (await Documentacion()).Trabajadores.Single().Documentacion.Documentos;
+
+    private async Task<DocumentacionVisitaDto> Documentacion() =>
+        (await new ObtenerDocumentacionVisitaQueryHandler(
                 _visitas, _centros, _documentos, _tipos, _trabajadores, _empresas, _configuracion, new AlcanceDatosServiceFalso())
-            .Handle(new ObtenerDocumentacionVisitaQuery(_visita.Id), CancellationToken.None);
-        return documentacion!.Trabajadores.Single().Documentacion.Documentos;
+            .Handle(new ObtenerDocumentacionVisitaQuery(_visita.Id), CancellationToken.None))!;
+
+    /// <summary>
+    /// La Visita acaba dentro de tres días. La cobertura usa el vencimiento para este Centro (periodicidad especial) y el último
+    /// día de la Visita; <c>Estado</c> sigue siendo el general del Documento a día de hoy, que es lo que leen las demás pantallas.
+    /// </summary>
+    [Theory]
+    [InlineData(-30, 300, null, EstadoDocumento.Vigente, CoberturaDeVisita.Cubierto)]
+    [InlineData(-30, 3, null, EstadoDocumento.Urgente, CoberturaDeVisita.Cubierto)]
+    [InlineData(-30, 2, null, EstadoDocumento.Urgente, CoberturaDeVisita.VenceAntes)]
+    [InlineData(-240, 125, 6, EstadoDocumento.Vigente, CoberturaDeVisita.VenceAntes)]
+    [InlineData(-240, -5, 12, EstadoDocumento.Vencido, CoberturaDeVisita.Cubierto)]
+    public async Task La_cobertura_usa_la_periodicidad_del_Centro_y_el_fin_de_la_Visita(
+        int emitido, int vence, int? periodicidadMeses, EstadoDocumento estado, CoberturaDeVisita cobertura)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: periodicidadMeses));
+        _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+            _trabajador.Id, _tipo.Id, Hoy.AddDays(emitido), VigenciaDocumento.VenceEl(Hoy.AddDays(vence))));
+
+        var item = (await DocumentosDelTrabajador()).Should().ContainSingle().Subject;
+
+        item.Estado.Should().Be(estado);
+        item.Cobertura.Should().Be(cobertura);
+    }
+
+    [Fact]
+    public async Task Sin_fecha_confirmada_la_cobertura_no_se_sabe_salvo_que_otro_documento_cubra()
+    {
+        _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(_trabajador.Id, _tipo.Id, Hoy, VigenciaDocumento.SinConfirmar));
+        (await DocumentosDelTrabajador()).Should().ContainSingle().Which.Cobertura.Should().Be(CoberturaDeVisita.SinConfirmar);
+
+        Documento(esRenuncia: false);
+        (await DocumentosDelTrabajador()).Should().ContainSingle().Which.Cobertura.Should().Be(CoberturaDeVisita.Cubierto);
+    }
+
+    [Fact]
+    public async Task Un_requisito_sin_documento_o_con_solo_una_renuncia_no_esta_cubierto()
+    {
+        (await DocumentosDelTrabajador()).Should().ContainSingle().Which.Cobertura.Should().Be(CoberturaDeVisita.Falta);
+
+        Documento(esRenuncia: true);
+        (await DocumentosDelTrabajador()).Should().ContainSingle().Which.Cobertura.Should().Be(CoberturaDeVisita.Falta);
+    }
+
+    [Fact]
+    public async Task Un_Trabajador_vinculado_que_ya_no_se_lee_se_cuenta_aparte()
+    {
+        (await Documentacion()).TrabajadoresNoEncontrados.Should().Be(0);
+
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(_visita.Id, Guid.NewGuid()));
+
+        var documentacion = await Documentacion();
+        documentacion.Trabajadores.Should().ContainSingle();
+        documentacion.TrabajadoresNoEncontrados.Should().Be(1);
     }
 
     [Fact]

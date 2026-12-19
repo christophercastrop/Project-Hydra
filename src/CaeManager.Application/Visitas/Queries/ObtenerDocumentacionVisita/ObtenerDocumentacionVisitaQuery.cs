@@ -44,9 +44,26 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 [AreaDelEncargo("Visitas")]
 public record ObtenerDocumentacionVisitaQuery(Guid VisitaId) : IRequest<DocumentacionVisitaDto?>;
 
+/// <param name="Cobertura">
+/// Si el Tipo queda cubierto hasta el último día de la Visita con las condiciones de este Centro. Es del Tipo, no del
+/// Documento: todos los del mismo Tipo y propietario llevan la misma. <c>Estado</c> y <c>FechaVencimiento</c> siguen
+/// siendo los generales del Documento a día de hoy, y pueden no coincidir.
+/// </param>
 public record DocumentoVisitaItemDto(
     Guid? DocumentoId, Guid? TrabajadorId, Guid TipoDocumentoId, string TipoDocumentoNombre,
-    EstadoDocumento Estado, DateOnly? FechaVencimiento, string? ArchivoUrl);
+    EstadoDocumento Estado, DateOnly? FechaVencimiento, string? ArchivoUrl,
+    CoberturaDeVisita Cobertura = CoberturaDeVisita.SinConfirmar);
+
+/// <summary>Con el vencimiento de <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>, el mismo del plan de alta de la Visita.</summary>
+public enum CoberturaDeVisita
+{
+    /// <summary>No se sabe cuándo vence, y el Centro no impone periodicidad.</summary>
+    SinConfirmar,
+    Cubierto,
+    /// <summary>Ya venció para este Centro, o vence antes de que acabe la Visita.</summary>
+    VenceAntes,
+    Falta
+}
 
 public record SeccionDocumentacionDto(EstadoDocumento PeorEstado, IReadOnlyList<DocumentoVisitaItemDto> Documentos);
 
@@ -57,9 +74,13 @@ public record TrabajadorDocumentacionDto(
 /// En un Centro sin gestión CAE no se exige nada: las secciones enseñan los Documentos que existan, y quien resuma no puede
 /// leer en ellas ni «falta» ni «todo en orden».
 /// </param>
+/// <param name="TrabajadoresNoEncontrados">
+/// Vinculados a la Visita que ya no se pueden leer (Trabajador eliminado): no están en <c>Trabajadores</c>, así que con
+/// alguno no se puede afirmar que no falte nada.
+/// </param>
 public record DocumentacionVisitaDto(
     Guid EmpresaId, SeccionDocumentacionDto Empresa, IReadOnlyList<TrabajadorDocumentacionDto> Trabajadores,
-    bool RequiereGestionCae = true);
+    bool RequiereGestionCae = true, int TrabajadoresNoEncontrados = 0);
 
 public class ObtenerDocumentacionVisitaQueryHandler(
     IVisitasQueryContext visitasContext,
@@ -78,13 +99,13 @@ public class ObtenerDocumentacionVisitaQueryHandler(
     /// alcance de qué tipos se muestran en absoluto (incluidos los que ya tienen
     /// Documento) es más amplio, ver <see cref="Handle"/>.
     /// </param>
-    private record TipoDocumentoAplicableDto(Guid Id, string Nombre, bool Requerido);
+    private record TipoDocumentoAplicableDto(Guid Id, string Nombre, bool Requerido, int? PeriodicidadEspecialMeses);
 
     public async Task<DocumentacionVisitaDto?> Handle(ObtenerDocumentacionVisitaQuery request, CancellationToken cancellationToken)
     {
         var visita = await visitasContext.Visitas
             .Where(v => v.Id == request.VisitaId)
-            .Select(v => new { v.Id, v.CentroId })
+            .Select(v => new { v.Id, v.CentroId, v.FechaFin })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (visita is null) return null;
@@ -104,6 +125,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         var trabajadorIds = await visitasContext.VisitasTrabajadores
             .Where(vt => vt.VisitaId == request.VisitaId)
             .Select(vt => vt.TrabajadorId)
+            .Distinct()
             .ToListAsync(cancellationToken);
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
@@ -129,16 +151,19 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         bool EnAlcanceDelCentro(Guid tipoDocumentoId) =>
             !filasDelCentro.TryGetValue((tipoDocumentoId, centro.Id), out var fila) || fila.Incluido;
 
+        int? PeriodicidadDelCentro(Guid tipoDocumentoId) =>
+            filasDelCentro.TryGetValue((tipoDocumentoId, centro.Id), out var fila) ? fila.PeriodicidadEspecialMeses : null;
+
         var tiposEmpresa = tipos
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa && EnAlcanceDelCentro(t.Id))
-            .Select(t => new TipoDocumentoAplicableDto(t.Id, t.Nombre, centroRequiereGestionCae && ResolucionTipoDocumentoCentro.Aplica(filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento)))
+            .Select(t => new TipoDocumentoAplicableDto(t.Id, t.Nombre, centroRequiereGestionCae && ResolucionTipoDocumentoCentro.Aplica(filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento), PeriodicidadDelCentro(t.Id)))
             .ToList();
         // Lo que se exige de serie a cada Trabajador depende de su tipo de contratación (serie documental, decisión
         // 2026-10-16): el alcance de lo que se muestra es el mismo para todos, y solo cambia qué se echa en falta.
         IReadOnlyList<TipoDocumentoAplicableDto> TiposTrabajadorPara(TipoContratacion tipoContratacion) => tipos
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador && EnAlcanceDelCentro(t.Id))
             .Select(t => new TipoDocumentoAplicableDto(t.Id, t.Nombre, centroRequiereGestionCae && ResolucionTipoDocumentoCentro.Aplica(
-                filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, tipoContratacion)))
+                filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, tipoContratacion), PeriodicidadDelCentro(t.Id)))
             .ToList();
 
         var tipoIdsDeTrabajador = tipos
@@ -147,29 +172,46 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         var seccionEmpresa = ConstruirSeccion(
             await LeerDocumentosAsync(documentosContext.Documentos.Operativos().Where(d => d.EmpresaId == centro.EmpresaId),
                 tiposEmpresa.Select(t => t.Id).ToList(), cancellationToken),
-            tiposEmpresa, trabajadorId: null, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+            tiposEmpresa, trabajadorId: null, visita.FechaFin, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
 
         var trabajadores = await ConstruirTrabajadoresAsync(
-            trabajadorIds, tipoIdsDeTrabajador, TiposTrabajadorPara, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
+            trabajadorIds, tipoIdsDeTrabajador, TiposTrabajadorPara, visita.FechaFin, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
 
-        return new DocumentacionVisitaDto(centro.EmpresaId, seccionEmpresa, trabajadores, centroRequiereGestionCae);
+        return new DocumentacionVisitaDto(centro.EmpresaId, seccionEmpresa, trabajadores, centroRequiereGestionCae, trabajadorIds.Count - trabajadores.Count);
     }
 
     private sealed record DocumentoLeido(
         Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento,
-        string? ArchivoUrl, bool EsRenuncia);
+        string? ArchivoUrl, bool EsRenuncia, DateOnly FechaEmision);
 
     private static async Task<List<DocumentoLeido>> LeerDocumentosAsync(
         IQueryable<Documento> documentos, List<Guid> tipoIds, CancellationToken cancellationToken) =>
         tipoIds.Count == 0 ? [] : await documentos
             .Where(d => tipoIds.Contains(d.TipoDocumentoId))
-            .Select(d => new DocumentoLeido(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl, d.EsRenuncia))
+            .Select(d => new DocumentoLeido(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl, d.EsRenuncia, d.FechaEmision))
             .ToListAsync(cancellationToken);
+
+    /// <summary>Basta un Documento que cubra; si ninguno cubre, uno sin confirmar podría hacerlo. Una renuncia no cubre.</summary>
+    private static CoberturaDeVisita CoberturaDe(TipoDocumentoAplicableDto tipo, IEnumerable<DocumentoLeido> delTipo, DateOnly fechaFin)
+    {
+        var coberturas = delTipo.Where(d => !d.EsRenuncia).Select(d =>
+        {
+            var vigencia = VigenciaDocumento.Rehidratar(d.EstadoVigencia, d.FechaVencimiento);
+            if (ReglaBloqueoDeAcceso.VencimientoEfectivo(new DocumentoParaAcceso(vigencia, d.FechaEmision), tipo.PeriodicidadEspecialMeses) is { } vence)
+                return vence >= fechaFin ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.VenceAntes;
+            return vigencia.Estado == EstadoVigenciaDocumento.NoCaduca ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.SinConfirmar;
+        }).ToHashSet();
+
+        if (coberturas.Count == 0)
+            return tipo.Requerido ? CoberturaDeVisita.Falta : CoberturaDeVisita.Cubierto;
+        return coberturas.Contains(CoberturaDeVisita.Cubierto) ? CoberturaDeVisita.Cubierto
+            : coberturas.Contains(CoberturaDeVisita.SinConfirmar) ? CoberturaDeVisita.SinConfirmar : CoberturaDeVisita.VenceAntes;
+    }
 
     private static SeccionDocumentacionDto ConstruirSeccion(
         IEnumerable<DocumentoLeido> documentosDelPropietario,
         IReadOnlyList<TipoDocumentoAplicableDto> tiposAplicables,
-        Guid? trabajadorId,
+        Guid? trabajadorId, DateOnly fechaFin,
         DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
     {
         var tiposPorId = tiposAplicables.ToDictionary(t => t.Id);
@@ -182,6 +224,9 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         // requisito (criterio de la evaluación de acceso del Centro y de PlanAltaVisita, que dispara la Gestión), pero el
         // Gestor CAE la sigue viendo, con su documento, para decidir.
         var tipoIdsConDocumento = documentos.Where(d => !d.EsRenuncia).Select(d => d.TipoDocumentoId).ToHashSet();
+
+        var documentosPorTipo = documentos.ToLookup(d => d.TipoDocumentoId);
+        var coberturas = tiposAplicables.ToDictionary(t => t.Id, t => CoberturaDe(t, documentosPorTipo[t.Id], fechaFin));
 
         var items = new List<DocumentoVisitaItemDto>();
 
@@ -197,7 +242,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
 
             items.Add(new DocumentoVisitaItemDto(
                 documento.Id, trabajadorId, documento.TipoDocumentoId, tiposPorId[documento.TipoDocumentoId].Nombre,
-                estado, documento.FechaVencimiento, documento.ArchivoUrl));
+                estado, documento.FechaVencimiento, documento.ArchivoUrl, coberturas[documento.TipoDocumentoId]));
         }
 
         foreach (var tipo in tiposAplicables)
@@ -206,7 +251,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
             // La renuncia ya salió arriba como «Faltante», con su Documento: no se duplica con el marcador sin Documento.
             if (tipoIdsConDocumento.Contains(tipo.Id) || documentos.Any(d => d.TipoDocumentoId == tipo.Id)) continue;
 
-            items.Add(new DocumentoVisitaItemDto(null, trabajadorId, tipo.Id, tipo.Nombre, EstadoDocumento.Faltante, null, null));
+            items.Add(new DocumentoVisitaItemDto(null, trabajadorId, tipo.Id, tipo.Nombre, EstadoDocumento.Faltante, null, null, coberturas[tipo.Id]));
         }
 
         var ordenados = items.OrderBy(i => SeveridadEstadoDocumento.Rango(i.Estado)).ThenBy(i => i.TipoDocumentoNombre).ToList();
@@ -217,7 +262,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
 
     private async Task<IReadOnlyList<TrabajadorDocumentacionDto>> ConstruirTrabajadoresAsync(
         IReadOnlyList<Guid> trabajadorIds, List<Guid> tipoIdsDeTrabajador, Func<TipoContratacion, IReadOnlyList<TipoDocumentoAplicableDto>> tiposTrabajadorPara,
-        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, CancellationToken cancellationToken)
+        DateOnly fechaFin, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, CancellationToken cancellationToken)
     {
         if (trabajadorIds.Count == 0) return [];
 
@@ -250,7 +295,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         {
             var seccion = ConstruirSeccion(
                 documentosPorTrabajador[trabajador.Id],
-                tiposTrabajadorPara(trabajador.TipoContratacion), trabajador.Id, hoy, umbralAmbarDias, umbralRojoDias);
+                tiposTrabajadorPara(trabajador.TipoContratacion), trabajador.Id, fechaFin, hoy, umbralAmbarDias, umbralRojoDias);
 
             resultado.Add(new TrabajadorDocumentacionDto(trabajador.Id, trabajador.Nombre, trabajador.EmpleadorNombre, seccion));
         }

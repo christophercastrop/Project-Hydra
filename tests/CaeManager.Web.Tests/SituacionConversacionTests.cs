@@ -33,7 +33,13 @@ public class SituacionConversacionTests : BunitContext
         new(Guid.NewGuid(), centro, DiaDeNegocio.Hoy().AddDays(dias), DiaDeNegocio.Hoy().AddDays(dias));
 
     private static DocumentoVisitaItemDto Documento(EstadoDocumento estado) =>
-        new(null, null, Guid.NewGuid(), "Documento", estado, null, null);
+        new(null, null, Guid.NewGuid(), "Documento", estado, null, null, estado switch
+        {
+            EstadoDocumento.Faltante => CoberturaDeVisita.Falta,
+            EstadoDocumento.Vencido => CoberturaDeVisita.VenceAntes,
+            EstadoDocumento.SinConfirmar => CoberturaDeVisita.SinConfirmar,
+            _ => CoberturaDeVisita.Cubierto
+        });
 
     private IRenderedComponent<SituacionConversacion> Pintar(ConversacionDetalleDto detalle) =>
         Render<SituacionConversacion>(p => p.Add(c => c.Detalle, detalle));
@@ -107,7 +113,7 @@ public class SituacionConversacionTests : BunitContext
         PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vigente), [Trabajador(EstadoDocumento.Vigente)]))
             .Should().Contain("ninguno falta");
         PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vencido), [Trabajador()], RequiereGestionCae: false))
-            .Should().Contain("el Centro no requiere gestión CAE").And.NotContain("vencido");
+            .Should().Contain("el Centro no requiere gestión CAE").And.NotContain("vencido").And.NotContain("falta");
         PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vigente), []))
             .Should().Contain("la visita no tiene Trabajadores").And.NotContain("ninguno falta");
         PintarConDocumentacion(null).Should().Contain("no se ha podido comprobar qué falta");
@@ -120,7 +126,59 @@ public class SituacionConversacionTests : BunitContext
             .Should().Contain("1 con la vigencia sin confirmar").And.NotContain("ninguno falta");
         PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.Faltante, EstadoDocumento.Vencido),
                 [Trabajador(EstadoDocumento.SinConfirmar, EstadoDocumento.SinConfirmar)]))
-            .Should().Contain("2 faltan o están vencidos; 2 con la vigencia sin confirmar");
+            .Should().Contain("2 faltan, están vencidos o vencen antes de que acabe la visita; 2 con la vigencia sin confirmar");
+    }
+
+    /// <summary>El Documento está vigente hoy; lo que cuenta es si llega al final de la Visita en ese Centro.</summary>
+    [Fact]
+    public void Cuenta_por_la_cobertura_de_la_visita_y_una_vez_por_Tipo()
+    {
+        var vence = Documento(EstadoDocumento.Vigente) with { Cobertura = CoberturaDeVisita.VenceAntes };
+
+        PintarConDocumentacion(new(Guid.NewGuid(), new(EstadoDocumento.Vigente, [vence, vence with { DocumentoId = Guid.NewGuid() }]), [Trabajador()]))
+            .Should().Contain("1 falta, está vencido o vence antes de que acabe la visita").And.NotContain("ninguno falta");
+        PintarConDocumentacion(new(Guid.NewGuid(), Seccion(), [Trabajador()])
+        {
+            Empresa = new(EstadoDocumento.Vencido,
+                [Documento(EstadoDocumento.Vencido) with { Cobertura = CoberturaDeVisita.Cubierto }])
+        })
+            .Should().Contain("ninguno falta", "para ese Centro sigue valiendo");
+    }
+
+    [Fact]
+    public void Con_un_Trabajador_eliminado_no_se_afirma_que_no_falte_nada()
+    {
+        PintarConDocumentacion(new(Guid.NewGuid(), Seccion(), [Trabajador(EstadoDocumento.Vigente)], TrabajadoresNoEncontrados: 1))
+            .Should().Contain("1 Trabajador de la visita está eliminado").And.NotContain("ninguno falta");
+        PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.Faltante), [], TrabajadoresNoEncontrados: 2))
+            .Should().Contain("1 falta").And.Contain("2 Trabajadores de la visita están eliminados").And.NotContain("no tiene Trabajadores");
+    }
+
+    /// <summary>La bandeja se repinta cada minuto: al pasar la medianoche no puede enlazar una Visita y contar lo de otra.</summary>
+    [Fact]
+    public void Al_cambiar_de_dia_el_enlace_y_los_documentos_pasan_juntos_a_la_visita_siguiente()
+    {
+        var dia = new DateTimeOffset(2026, 6, 15, 10, 0, 0, TimeSpan.Zero);
+        VisitaDelHiloDto El(string centro, int diaDeJunio) => new(Guid.NewGuid(), centro, new(2026, 6, diaDeJunio), new(2026, 6, diaDeJunio));
+        var (acaba, empieza) = (El("Centro Norte", 15), El("Centro Sur", 16));
+        _mediador.Documentacion = new(Guid.NewGuid(), Seccion(), [Trabajador()]);
+        var detalle = Detalle() with { Visitas = [acaba, empieza] };
+
+        IRenderedComponent<SituacionConversacion> cut;
+        using (DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(dia)))
+            cut = Pintar(detalle);
+        cut.Find("a").GetAttribute("href").Should().Be($"/visitas/{acaba.Id}");
+
+        using (DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(dia.AddDays(1))))
+            cut.Render(p => p.Add(c => c.Detalle, detalle));
+
+        cut.Find("a").GetAttribute("href").Should().Be($"/visitas/{empieza.Id}");
+        _mediador.VisitasConsultadas.Should().Equal(acaba.Id, empieza.Id);
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
     }
 
     [Fact]
@@ -149,7 +207,7 @@ public class SituacionConversacionTests : BunitContext
         var cut = Pintar(Detalle() with { Visitas = [Visita("Centro Pasado", -9), proxima, Visita("Centro Lejano", 30)] });
 
         cut.Find("a").GetAttribute("href").Should().Be($"/visitas/{proxima.Id}");
-        cut.Markup.Should().Contain("Centro Norte").And.Contain("y otras 2 visitas").And.Contain("2 faltan o están vencidos");
+        cut.Markup.Should().Contain("Centro Norte").And.Contain("y otras 2 visitas").And.Contain("2 faltan, están vencidos");
         _mediador.VisitasConsultadas.Should().Equal(proxima.Id);
     }
 
