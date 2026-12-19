@@ -1,12 +1,8 @@
-using CaeManager.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
-[DbContext(typeof(CaeManagerDbContext))]
-[Migration("20261218060000_CierreReservaSombraInbound")]
-public sealed class CierreReservaSombraInbound : Migration
+public sealed partial class CierreReservaSombraInbound : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {

@@ -1,14 +1,10 @@
-using CaeManager.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using static CaeManager.Migrations.PostgreSQL.Migrations.LecturaInboundPorParticipacion;
 
 namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
-[DbContext(typeof(CaeManagerDbContext))]
-[Migration("20261218070000_OriginalValidadoInbound")]
-public sealed class OriginalValidadoInbound : Migration
+public sealed partial class OriginalValidadoInbound : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {

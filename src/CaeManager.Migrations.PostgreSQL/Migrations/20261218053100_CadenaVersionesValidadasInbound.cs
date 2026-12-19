@@ -1,16 +1,12 @@
 using System;
 using System.Linq;
-using CaeManager.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using static CaeManager.Migrations.PostgreSQL.Migrations.LecturaInboundPorParticipacion;
 
 namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
-[DbContext(typeof(CaeManagerDbContext))]
-[Migration("20261218053100_CadenaVersionesValidadasInbound")]
-public sealed class CadenaVersionesValidadasInbound : Migration
+public sealed partial class CadenaVersionesValidadasInbound : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
