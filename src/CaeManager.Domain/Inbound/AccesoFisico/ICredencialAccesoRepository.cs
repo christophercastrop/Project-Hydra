@@ -18,8 +18,9 @@ public interface ICredencialAccesoRepository
         Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken);
 
     /// <summary>
-    /// El día de negocio con el que la base decide las vigencias dentro de <see cref="ConVigenciaBloqueadaAsync{T}"/>: el del
-    /// inicio de esa transacción, con su reloj y no con el de la aplicación.
+    /// El día de negocio con el que la base decide las vigencias en la transacción activa, sea la de
+    /// <see cref="ConVigenciaBloqueadaAsync{T}"/> o la de una lectura en instantánea: el del inicio de esa transacción, con su
+    /// reloj y no con el de la aplicación. Sin transacción activa, falla.
     /// </summary>
     Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken);
 

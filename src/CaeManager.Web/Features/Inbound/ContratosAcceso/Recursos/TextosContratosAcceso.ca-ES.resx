@@ -1284,6 +1284,9 @@
   <data name="CredMotivoOtro" xml:space="preserve">
     <value>Altre</value>
   </data>
+  <data name="CredMotivoElegirOtro" xml:space="preserve">
+    <value>Tria un altre motiu: «Fi de la relació» ja no està disponible per a aquesta credencial.</value>
+  </data>
   <data name="CredMotivoAyuda" xml:space="preserve">
     <value>El motiu es tria de la llista: no s&apos;escriu text lliure, per no desar dades personals a la credencial. Es pot revocar encara que el contracte ja hagi acabat.</value>
   </data>

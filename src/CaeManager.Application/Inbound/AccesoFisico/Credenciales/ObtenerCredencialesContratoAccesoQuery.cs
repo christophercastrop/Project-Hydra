@@ -164,7 +164,8 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
         var sujetos = puedeGestionar
             ? evidencias.Select(e => (e.TenantOrigenId, e.TrabajadorOrigenId)).Distinct().ToList()
             : [];
-        var acciones = await SujetoAcreditable.AccionesAsync(sujetos, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
+        var acciones = await SujetoAcreditable.AccionesAsync(sujetos, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken,
+            diaDeLaBase: credenciales.DiaDeLaTransaccionAsync);
 
         var trabajadores = evidencias
             .GroupBy(e => (e.TenantOrigenId, e.TrabajadorOrigenId))
