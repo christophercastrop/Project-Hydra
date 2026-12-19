@@ -50,6 +50,13 @@ public partial class PanelCredencialesContrato : IDisposable
     ];
 
     /// <summary>
+    /// «Fin de la relación» solo se ofrece si la lectura dice que este contrato ha terminado y que ningún otro sostiene el
+    /// carné: con cualquier otro estado el Command lo rechazaría.
+    /// </summary>
+    private static IEnumerable<MotivoRevocacionCredencial> MotivosDe(TrabajadorCredencialDto fila) =>
+        Motivos.Where(m => m != MotivoRevocacionCredencial.FinDeLaRelacion || fila.RevisarRevocacionPorFin);
+
+    /// <summary>
     /// El motivo de negocio de cada fallo de los Commands, con su texto en el idioma de la pantalla (como en
     /// <c>QuienLeeTenantTecConBackend</c> y <c>AltaTenantTce</c>). Un código que no está aquí cae al mensaje genérico.
     /// </summary>
@@ -337,9 +344,13 @@ public partial class PanelCredencialesContrato : IDisposable
             return;
 
         var motivo = _motivo;
+        var contratoFinalizado = motivo == MotivoRevocacionCredencial.FinDeLaRelacion ? _contratoCargado : (Guid?)null;
         await EjecutarAsync(async () =>
         {
-            var resultado = await Mediator.Send(new RevocarCredencialCommand(credencial.Id, motivo, credencial.Version));
+            var resultado = await Mediator.Send(new RevocarCredencialCommand(credencial.Id, motivo, credencial.Version)
+            {
+                ContratoFinalizadoId = contratoFinalizado
+            });
             if (!resultado.EsExitoso)
             {
                 _error = TextoError(resultado.Error);

@@ -15,7 +15,7 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICredencialAccesoRepository
 {
     public async Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
-        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,
         Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
@@ -29,7 +29,7 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
 
             // FOR SHARE espera al UPDATE del cierre y al FOR NO KEY UPDATE de la decisión del Tenant TCE, en el contrato de
             // la instantánea y en todos los que pueden sostener el carné (A-3), y al UPDATE de la baja de sus Centros (A-4).
-            await BloqueoContratosAcceso.TomarDelCarneAsync(dbContext, contratoId, tenantOrigenId, trabajadorId, ct);
+            await BloqueoContratosAcceso.TomarDelCarneAsync(dbContext, contratoId, tenantOrigenId, trabajadorId, incluirTodosLosDelTenantTec, ct);
             // Compartido: frente al exclusivo de RetirarTrabajadorContratoAccesoCommandHandler, no frente a otra emisión.
             await dbContext.BloquearAsignacionAsync(contratoId, trabajadorId, compartido: true, ct);
 
@@ -49,6 +49,13 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
             return await operacion(clienteEmpresarialId, otros, ct);
         }, cancellationToken);
     }
+
+    // now() es el inicio de la transacción: la misma expresión que app_inbound_asignaciones_confirmadas y las demás lecturas.
+    public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) =>
+        dbContext.Database.CurrentTransaction is null
+            ? throw new InvalidOperationException("El día de la transacción solo se lee dentro de ella.")
+            : dbContext.Database.SqlQuery<DateOnly>($"SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"")
+                .SingleAsync(cancellationToken);
 
     // Las lecturas con seguimiento pasan por ObtenerActualAsync, como los demás repositorios de agregados versionados: el
     // contexto vive lo que el circuito y, tras emitir, conserva la credencial rastreada. Si otra sesión la regenera o la revoca,

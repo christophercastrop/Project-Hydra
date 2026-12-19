@@ -36,7 +36,8 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
         Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
         EjecutarAsync(_ => Task.CompletedTask, operacion, cancellationToken);
 
-    // Orden: pareja de la asignación, este candado, fila del original y candado de altas de Empresa. Solo lo toman las subidas.
+    // Solo lo toman las subidas. Orden con un Trabajador: pareja de la asignación, este candado y fila del original.
+    // Con una Empresa: este candado, candado de altas de Empresa y fila del original.
     public async Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default)
     {
         if (dbContext.AsignacionBloqueada is null)

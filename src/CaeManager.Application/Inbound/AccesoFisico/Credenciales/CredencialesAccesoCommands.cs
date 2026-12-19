@@ -42,7 +42,11 @@ public record RegenerarCredencialCommand(Guid CredencialId, Guid VersionEsperada
 /// <param name="VersionEsperada">La versión que se vio en el diálogo, como en <see cref="RegenerarCredencialCommand"/>.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RevocarCredencialCommand(Guid CredencialId, MotivoRevocacionCredencial Motivo, Guid VersionEsperada)
-    : ICommand, IComandoInbound;
+    : ICommand, IComandoInbound
+{
+    /// <summary>Contrato del cierre. Si se omite al revocar por fin de la relación, se busca uno finalizado y visible.</summary>
+    public Guid? ContratoFinalizadoId { get; init; }
+}
 
 public class EmitirCredencialCommandValidator : AbstractValidator<EmitirCredencialCommand>
 {
@@ -67,6 +71,11 @@ public class RevocarCredencialCommandValidator : AbstractValidator<RevocarCreden
     public RevocarCredencialCommandValidator()
     {
         RuleFor(c => c.Motivo).IsInEnum();
+        When(c => c.ContratoFinalizadoId.HasValue, () =>
+        {
+            RuleFor(c => c.ContratoFinalizadoId).NotEqual(Guid.Empty);
+            RuleFor(c => c.Motivo).Equal(MotivoRevocacionCredencial.FinDeLaRelacion);
+        });
         RuleFor(c => c.VersionEsperada).NotEmpty();
     }
 }
@@ -239,6 +248,49 @@ public class RevocarCredencialCommandHandler(
             credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (!acciones.Revocar)
             return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+        if (request.ContratoFinalizadoId.HasValue && request.Motivo != MotivoRevocacionCredencial.FinDeLaRelacion)
+            return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+
+        if (request.Motivo == MotivoRevocacionCredencial.FinDeLaRelacion)
+        {
+            var contratoId = request.ContratoFinalizadoId ?? acciones.FinalizadosVisibles.FirstOrDefault();
+            if (!acciones.PermiteRevisarFin(contratoId))
+                return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+
+            var diaAlEmpezar = DiaDeNegocio.Hoy();
+            return await repositorio.ConVigenciaBloqueadaAsync<bool>(
+                contratoId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, incluirTodosLosDelTenantTec: true,
+                async (vigente, otros, ct) =>
+                {
+                    invalidadorAlcance.Invalidar();
+                    if (vigente is not null || otros.Count != 0
+                        || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, ct)
+                        || await currentUser.ObtenerUsuarioActualIdAsync() != usuarioId
+                        || !await SujetoAcreditable.PermiteFinTrasBloqueoAsync(contratoId, credencial, contratosContext,
+                            evidenciasContext, alcanceDatos, invalidadorAlcance, ct))
+                        return Result.Fallo<bool>(CredencialAccesoErrores.NoEncontrada);
+
+                    // Las comprobaciones mezclan el día de la base (asignaciones) y el de la aplicación (contratos). Si no es
+                    // el mismo de principio a fin, por la medianoche o por un desfase de relojes, un contrato que empieza el
+                    // día nuevo podría quedar fuera: se vuelve a pedir.
+                    var diaDeLaBase = await repositorio.DiaDeLaTransaccionAsync(ct);
+                    if (diaAlEmpezar != diaDeLaBase || DiaDeNegocio.Hoy() != diaDeLaBase)
+                        return Result.Fallo<bool>(CredencialAccesoErrores.Conflicto);
+
+                    var actual = await repositorio.ObtenerPorIdAsync(request.CredencialId, ct);
+                    if (actual is null)
+                        return Result.Fallo<bool>(CredencialAccesoErrores.NoEncontrada);
+                    var resultado = await GuardarAsync(actual, request, usuarioId, ct);
+                    return resultado.EsExitoso ? Result.Exito(true) : Result.Fallo<bool>(resultado.Error);
+                }, cancellationToken);
+        }
+
+        return await GuardarAsync(credencial, request, usuarioId, cancellationToken);
+    }
+
+    private async Task<Result> GuardarAsync(CredencialAcceso credencial, RevocarCredencialCommand request,
+        Guid usuarioId, CancellationToken cancellationToken)
+    {
         if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
             return Result.Fallo(CredencialAccesoErrores.Conflicto);
         if (credencial.Estado != EstadoCredencialAcceso.Emitida)
@@ -286,7 +338,7 @@ internal static class SujetoAcreditable
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             ICredencialAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
             Func<IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> guardar, CancellationToken cancellationToken) =>
-            repositorio.ConVigenciaBloqueadaAsync<T>(ContratoId, Datos.TenantOrigenId, Datos.TrabajadorOrigenId,
+            repositorio.ConVigenciaBloqueadaAsync<T>(ContratoId, Datos.TenantOrigenId, Datos.TrabajadorOrigenId, incluirTodosLosDelTenantTec: false,
                 async (clienteEmpresarialId, otros, ct) =>
                 {
                     invalidadorAlcance.Invalidar();
@@ -411,6 +463,15 @@ internal static class SujetoAcreditable
             ct => AccionesEnLaFotoAsync(trabajadores, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cotejarIdentidad, ct),
             cancellationToken);
 
+    internal static async Task<bool> PermiteFinTrasBloqueoAsync(Guid contratoId, CredencialAcceso credencial,
+        IContratosAccesoQueryContext contratos, IEvidenciasInboundQueryContext evidencias, IAlcanceDatosService alcance,
+        IInvalidadorAlcance invalidador, CancellationToken ct)
+    {
+        var par = (credencial.TenantOrigenId, credencial.TrabajadorOrigenId);
+        var acciones = await AccionesEnLaFotoAsync([par], contratos, evidencias, alcance, invalidador, false, ct);
+        return acciones[par].PermiteRevisarFin(contratoId);
+    }
+
     private static async Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesEnLaFotoAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
@@ -455,7 +516,9 @@ internal static class SujetoAcreditable
         if (aceptadas.Count == 0)
             return resultado;
 
-        var contratoIds = aceptadas.Select(e => e.ContratoAccesoId).Distinct().ToList();
+        var contratoIds = aceptadas.Select(e => e.ContratoAccesoId)
+            .Union(asignadas.Where(a => pares.Contains((a.TenantOrigenId, a.TrabajadorId))).Select(a => a.ContratoAccesoId)).ToList();
+        var hoy = DiaDeNegocio.Hoy();
         var centrosVigentes = contratosContext.CentrosVigentes;
         var contratos = (await contratosContext.ContratosAcceso
                 .Where(c => contratoIds.Contains(c.Id))
@@ -464,6 +527,14 @@ internal static class SujetoAcreditable
                     c.Id,
                     c.CentroId,
                     Vivo = c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null,
+                    // Un Activo con cierre real (relevo azul/verde) da acceso hasta ese día, inclusive: hoy aún no ha
+                    // terminado. Un Finalizado o un Suspendido ya no lo dan.
+                    Terminado = (c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal < hoy)
+                        || ((c.Estado == EstadoContratoAcceso.Finalizado || c.Estado == EstadoContratoAcceso.Suspendido)
+                            && c.FechaCierreReal <= hoy)
+                        || ((c.Estado == EstadoContratoAcceso.Finalizado || c.Estado == EstadoContratoAcceso.Activo
+                             || c.Estado == EstadoContratoAcceso.Suspendido)
+                            && c.FechaCierreReal == null && c.FechaFin < hoy),
                     CentroVigente = centrosVigentes.Contains(c.CentroId),
                 })
                 .ToListAsync(cancellationToken))
@@ -474,9 +545,15 @@ internal static class SujetoAcreditable
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
+        var porSujeto = aceptadas.ToLookup(e => e.Par, e => e.ContratoAccesoId);
+        var conVinculo = asignadas
+            .Where(a => !contratos.TryGetValue(a.ContratoAccesoId, out var c) || !c.Terminado)
+            .Select(a => (a.TenantOrigenId, a.TrabajadorId)).ToHashSet();
+        bool? gestion = null;
+        HashSet<Guid>? centros = null;
         foreach (var par in pares)
         {
-            var conAceptada = aceptadas.Where(e => e.Par == par).Select(e => e.ContratoAccesoId).Distinct().ToList();
+            var conAceptada = porSujeto[par].Distinct().ToList();
             var sostenedores = conAceptada
                 .Where(id => contratos.TryGetValue(id, out var c) && c.Vivo
                              && asignadas.Contains((par.TenantOrigenId, par.TrabajadorOrigenId, id, c.CentroId)))
@@ -493,7 +570,27 @@ internal static class SujetoAcreditable
                 cotejos.GetValueOrDefault((par.TenantOrigenId, par.TrabajadorOrigenId, id, contratos[id].CentroId));
             var reemitir = cotejarIdentidad && conAceptada.Any(id => enLaCartera.Contains(id) && Cotejo(id)?.RequiereReemision == true);
             var faltaValidar = cotejarIdentidad && visibles.Count > 0 && visibles.All(id => Cotejo(id)?.FaltaValidarDocumento != false);
-            resultado[par] = new AccionesCredencial(visibles, regenerar, revocar, reemitir, faltaValidar);
+            // Una suspensión, una asignación retirada o un contrato futuro no acreditan el fin de la relación.
+            // Solo se propone revisar si todas las evidencias aceptadas remiten a contratos ya terminados.
+            var revisar = revocar && sostenedores.Count == 0
+                && conAceptada.All(id => contratos.TryGetValue(id, out var c) && c.Terminado)
+                && !conVinculo.Contains(par);
+            IReadOnlyList<Guid> finalizados = [];
+            if (revisar && gestion is null)
+            {
+                gestion = await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken);
+                if (gestion == true)
+                    centros = (await alcanceDatos.CentrosVisiblesAsync(cancellationToken))?.ToHashSet();
+            }
+            if (revisar && gestion == true)
+            {
+                finalizados = conAceptada.Where(id => enLaCartera.Contains(id)
+                    && (centros is null || centros.Contains(contratos[id].CentroId))).ToArray();
+            }
+            resultado[par] = new AccionesCredencial(visibles, regenerar, revocar, reemitir, faltaValidar)
+            {
+                FinalizadosVisibles = finalizados
+            };
         }
 
         return resultado;
@@ -538,6 +635,9 @@ internal sealed record AccionesCredencial(
     bool RequiereReemision = false, bool FaltaValidarDocumento = false)
 {
     public static AccionesCredencial Ninguna { get; } = new([], false, false);
+
+    internal IReadOnlyList<Guid> FinalizadosVisibles { get; init; } = [];
+    internal bool PermiteRevisarFin(Guid contratoId) => contratoId != Guid.Empty && FinalizadosVisibles.Contains(contratoId);
 
     public bool Emitir => SostenedoresEnLaCartera.Count > 0;
 }
