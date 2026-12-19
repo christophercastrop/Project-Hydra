@@ -1,9 +1,13 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Comunicaciones;
+using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
@@ -21,6 +25,48 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         public IQueryable<VisitaTrabajador> VisitasTrabajadores => new TestAsyncQueryable<VisitaTrabajador>(Participaciones.AsQueryable());
     }
 
+    private static ObtenerVisitasAnterioresDeCentroQueryHandler CrearHandler(
+        VisitasFalsas visitas, TrabajadoresQueryContextFalso trabajadores, IAlcanceDatosService alcance,
+        ComunicacionesQueryContextFalso? comunicaciones = null) =>
+        new(visitas, trabajadores, alcance, comunicaciones ?? new ComunicacionesQueryContextFalso(),
+            new IntegracionesQueryContextFalso(), new CurrentUserServiceFalso(Guid.NewGuid()), new TenantActualFijo(Guid.NewGuid()));
+
+    private static Visita VisitaPasadaCon(Guid centro, Conversacion? origen)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var visita = new Visita(centro, hoy.AddDays(-3), hoy.AddDays(-2), null);
+        if (origen is not null) visita.RegistrarOrigenSolicitud(origen.Id, DateTime.UtcNow);
+        return visita;
+    }
+
+    [Fact]
+    public async Task La_conversacion_de_origen_solo_viaja_si_quien_consulta_puede_abrirla()
+    {
+        var centro = Guid.NewGuid();
+        var enCartera = Guid.NewGuid();
+        var visible = new Conversacion("Acceso visible", enCartera);
+        var ajena = new Conversacion("Acceso de otra cartera", Guid.NewGuid());
+        var deBuzonNoVisible = Conversacion.CrearWhatsApp("+34600000000", Guid.NewGuid(), enCartera, null);
+        var contexto = new VisitasFalsas();
+        var conVisible = VisitaPasadaCon(centro, visible);
+        var conAjena = VisitaPasadaCon(centro, ajena);
+        var conBuzonNoVisible = VisitaPasadaCon(centro, deBuzonNoVisible);
+        var aMano = VisitaPasadaCon(centro, null);
+        contexto.Lista.AddRange([conVisible, conAjena, conBuzonNoVisible, aMano]);
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.AddRange([visible, ajena, deBuzonNoVisible]);
+        var handler = CrearHandler(contexto, new TrabajadoresQueryContextFalso(),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [enCartera], centroIdsVisibles: [centro]), comunicaciones);
+
+        var porVisita = (await handler.Handle(new(centro), CancellationToken.None)).ToDictionary(v => v.Id, v => v.ConversacionOrigenId);
+
+        porVisita.Should().HaveCount(4, "no poder abrir el hilo no oculta la Visita");
+        porVisita[conVisible.Id].Should().Be(visible.Id);
+        porVisita[conAjena.Id].Should().BeNull("el Cliente empresarial del hilo está fuera de la cartera");
+        porVisita[conBuzonNoVisible.Id].Should().BeNull("el buzón por el que entró no es visible");
+        porVisita[aMano.Id].Should().BeNull();
+    }
+
     [Fact]
     public async Task Filtra_el_centro_y_separa_pasadas_y_canceladas_de_las_activas()
     {
@@ -36,7 +82,7 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
             new Visita(centro, hoy.AddDays(-1), hoy, null),
             new Visita(centro, hoy.AddDays(1), hoy.AddDays(2), null),
             new Visita(Guid.NewGuid(), hoy.AddDays(-3), hoy.AddDays(-1), null)]);
-        var handler = new ObtenerVisitasAnterioresDeCentroQueryHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso());
+        var handler = CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(new(centro), CancellationToken.None);
 
@@ -51,7 +97,7 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         var centro = Guid.NewGuid();
         var contexto = new VisitasFalsas();
         contexto.Lista.Add(new Visita(centro, DiaDeNegocio.Hoy().AddDays(-2), DiaDeNegocio.Hoy().AddDays(-1), null));
-        var handler = new ObtenerVisitasAnterioresDeCentroQueryHandler(contexto, new TrabajadoresQueryContextFalso(),
+        var handler = CrearHandler(contexto, new TrabajadoresQueryContextFalso(),
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []));
 
         (await handler.Handle(new(centro), CancellationToken.None)).Should().BeEmpty();
@@ -69,7 +115,7 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         var oculto = Trabajador.DeEmpresa(Guid.NewGuid(), "Luis", "García", "22222222J");
         trabajadores.ListaTrabajadores.AddRange([visible, oculto]);
         contexto.Participaciones.AddRange([new(visita.Id, visible.Id), new(visita.Id, oculto.Id)]);
-        var handler = new ObtenerVisitasAnterioresDeCentroQueryHandler(contexto, trabajadores,
+        var handler = CrearHandler(contexto, trabajadores,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro], trabajadorIdsVisibles: [visible.Id]));
 
         var resultado = await handler.Handle(new(centro), CancellationToken.None);

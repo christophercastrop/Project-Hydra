@@ -26,6 +26,22 @@ public class CentroVisitasAnterioresTests : BunitContext
     }
 
     [Fact]
+    public void Enlaza_la_conversacion_de_origen_solo_en_la_visita_que_la_trae()
+    {
+        var conversacion = Guid.NewGuid();
+        Services.AddSingleton<IMediator>(new MediadorFalso([
+            new(Guid.NewGuid(), new(2026, 10, 1), new(2026, 10, 2), false, true, [], conversacion),
+            new(Guid.NewGuid(), new(2026, 9, 1), new(2026, 9, 2), false, true, [])]));
+
+        var componente = Render<CentroVisitasAnteriores>(p => p.Add(x => x.CentroId, Guid.NewGuid()));
+
+        var enlace = componente.FindAll("a[href^='/comunicaciones']").Should().ContainSingle().Subject;
+        enlace.GetAttribute("href").Should().Be($"/comunicaciones?conversacion={conversacion}");
+        enlace.TextContent.Should().Be("Abrir conversación");
+        enlace.GetAttribute("aria-label").Should().Be("Abrir conversación de la visita 01/10/2026 – 02/10/2026");
+    }
+
+    [Fact]
     public void Sin_datos_muestra_vacio()
     {
         Services.AddSingleton<IMediator>(new MediadorFalso([]));

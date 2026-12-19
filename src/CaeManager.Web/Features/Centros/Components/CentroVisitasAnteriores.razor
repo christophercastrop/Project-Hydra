@@ -32,6 +32,11 @@ else
                 </Etiqueta>
                 <ChildContent>
                     <span>@Textos["VisitaTrabajadoresDe360", visita.Trabajadores.Count == 0 ? "—" : string.Join(" · ", visita.Trabajadores)]</span>
+                    @if (visita.ConversacionOrigenId is { } conversacionId)
+                    {
+                        <a href="@($"/comunicaciones?conversacion={conversacionId}")"
+                           aria-label="@Textos["VisitaVerConversacionDe360", visita.FechaInicio.ToString("dd/MM/yyyy"), visita.FechaFin.ToString("dd/MM/yyyy")]">@Textos["VisitaVerConversacion360"]</a>
+                    }
                 </ChildContent>
             </ElementoListaLateral>
         }

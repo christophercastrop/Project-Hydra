@@ -696,6 +696,8 @@
   <data name="VisitaDocumentacionGestionada360" xml:space="preserve"><value>Documentación gestionada</value></data>
   <data name="VisitaPasada360" xml:space="preserve"><value>Pasada</value></data>
   <data name="VisitaNombre360" xml:space="preserve"><value>Visita {0} – {1}</value></data>
+  <data name="VisitaVerConversacion360" xml:space="preserve"><value>Abrir conversación</value></data>
+  <data name="VisitaVerConversacionDe360" xml:space="preserve"><value>Abrir conversación de la visita {0} – {1}</value></data>
   <data name="VisitaTrabajadoresDe360" xml:space="preserve"><value>Trabajadores de la visita: {0}</value></data>
   <data name="ConfigurarRequisitoTitulo" xml:space="preserve">
     <value>Configurar requisito</value>
