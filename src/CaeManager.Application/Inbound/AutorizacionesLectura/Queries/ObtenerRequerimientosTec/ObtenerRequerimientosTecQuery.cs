@@ -152,17 +152,25 @@ public sealed record RequerimientoTecDto(
     /// La referencia que la pantalla captura al abrir la subida y devuelve en <c>Corregir</c>. No da autoridad: el comando
     /// la coteja con el estado del momento y rechaza la subida si el Tenant TCE decidió algo después.
     /// La evidencia aceptada y el único original sustituible pueden ser versiones distintas.
+    /// Es el único punto que pone la decisión observada: toda acción (validar, corregir, renovar o subsanar el pago) pasa por él.
     /// </summary>
     public OriginalParaCorreccionTec? OriginalParaCotejo =>
-        Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
-        && (OriginalParaSustituir ?? RenovacionOfrecida) is { } original
+        OriginalSustituible is not { } original ? null
+        : Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
             ? original with
             {
+                Decision = DecisionDelOriginal,
                 AceptacionObservada = (aceptacion.DocumentoOrigenId, aceptacion.FechaVeredictoUtc),
                 EsRenovacion = DebeRenovar && RechazoSustituta is null,
                 SubsanacionPago = this.SubsanacionPago
             }
-            : OriginalParaSustituir;
+            : original with { Decision = DecisionDelOriginal };
+
+    internal OriginalParaCorreccionTec? OriginalSustituible =>
+        OriginalParaSustituir ?? (Veredicto is { Estado: EstadoVeredictoTec.Aceptada } ? RenovacionOfrecida : null);
+
+    // Lo que el Tenant TCE ha decidido sobre OriginalSustituible, aunque la fila enseñe el veredicto de otro documento.
+    internal DecisionObservadaTec? DecisionDelOriginal { get; init; }
 
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
@@ -178,13 +186,32 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
     /// <summary>Si desaparece la aceptación vencida, el mismo PDF pendiente ya no admite esta renovación.</summary>
     public bool EsRenovacion { get; init; }
     internal (Guid DocumentoId, DateTime FechaUtc)? AceptacionObservada { get; init; }
-    // Cuándo se aceptó este mismo original, si ya lo estaba: la aceptación que acredita el requerimiento puede ser de otro,
-    // y sin este dato el cotejo no distinguiría un pendiente de uno que el Tenant TCE acaba de aceptar.
-    internal DateTime? AceptadoEnUtc { get; init; }
+    /// <summary>La decisión sobre este mismo original; nula, sin veredicto visible. La pone <see cref="RequerimientoTecDto.OriginalParaCotejo"/>.</summary>
+    internal DecisionObservadaTec? Decision { get; init; }
     internal RevisionNivelTecDto? SubsanacionPago { get; init; }
     public RechazoParaSubsanarTec? Rechazo { get; init; }
     /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
     public RevisionNivelTecDto? RevisionPendiente { get; init; }
+}
+
+/// <summary>
+/// La decisión del Tenant TCE sobre un original, para saber si ha cambiado desde que se vio: el veredicto, su fecha y las
+/// revisiones de los niveles que cubre el requerimiento. Sale de la lectura ya filtrada y no lleva causa ni motivo.
+/// </summary>
+internal sealed record DecisionObservadaTec
+{
+    private DecisionObservadaTec(EstadoVeredictoTec estado, DateTime fechaUtc, string revisiones) =>
+        (Estado, FechaUtc, Revisiones) = (estado, fechaUtc, revisiones);
+
+    public EstadoVeredictoTec Estado { get; }
+    public DateTime FechaUtc { get; }
+    // Texto y no lista: la igualdad de un record compara las listas por referencia.
+    public string Revisiones { get; }
+
+    public static DecisionObservadaTec? De(VeredictoTecDto? veredicto, IEnumerable<Guid> niveles) =>
+        veredicto is null ? null : new(veredicto.Estado, veredicto.FechaVeredictoUtc, string.Join(';',
+            (veredicto.Revisiones ?? []).Where(r => niveles.Contains(r.RequisitoId)).OrderBy(r => r.RequisitoId)
+                .Select(r => $"{r.RequisitoId:N}|{r.Estado}|{r.FechaUtc.Ticks}|{r.Conservada}")));
 }
 
 /// <summary>Referencia al rechazo visible. No reproduce el motivo ni la identidad del Gestor CAE.</summary>
@@ -550,18 +577,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                 // Decisión del 2026-12-18: renovar es sustituir. Si la aceptación venció y su original
                 // sigue operativo y sin competidor, se renueva ese original en vez de dar de alta otro.
                 var paraRenovar = vigentes.Count == 1
-                    ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version)
-                    {
-                        EsRenovacion = true,
-                        AceptadoEnUtc = vigentes[0].Veredicto is { Estado: EstadoVeredictoTec.Aceptada } propia ? propia.FechaVeredictoUtc : null
-                    }
+                    ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version) { EsRenovacion = true }
                     : vigentes.Count == 0 && evidencia.Documento.Operativo
-                      && evidencia.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacionVencida
-                        ? new OriginalParaCorreccionTec(evidencia.Documento.Id, evidencia.Documento.Version)
-                        {
-                            EsRenovacion = true,
-                            AceptadoEnUtc = aceptacionVencida.FechaVeredictoUtc
-                        }
+                      && evidencia.Veredicto is { Estado: EstadoVeredictoTec.Aceptada }
+                        ? new OriginalParaCorreccionTec(evidencia.Documento.Id, evidencia.Documento.Version) { EsRenovacion = true }
                         : null;
                 var pendienteNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is null
                     ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version) : null;
@@ -698,6 +717,8 @@ public class ObtenerRequerimientosTecQueryHandler(
         {
             var contrato = porTipo.Key.ContratoAccesoId;
             var tiposDelNombre = tiposPorNombre[porTipo.First().TipoDocumentoNombre];
+            VeredictoTecDto? VeredictoSobre(Guid documentoId) =>
+                veredictos.GetValueOrDefault((porTipo.Key.ContratoAccesoId, porTipo.Key.TipoDocumentoId, documentoId))?.Veredicto;
 
             // SePideA ya lo aplicó la lectura X-2 con el país de la Empresa contratista del contrato (sin país, se pide todo),
             // y el «No aplica» de la Empresa solo puede ser para todos, que la base ya quitó.
@@ -705,7 +726,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (deEmpresa.Count > 0 && empresaPropia is not null)
             {
                 resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
-                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), tiposDelNombre, request.ConVeredictos));
+                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), tiposDelNombre, request.ConVeredictos, VeredictoSobre));
             }
 
             var deTrabajador = porTipo.Where(r => string.Equals(r.Entidad, EntidadTrabajador, StringComparison.Ordinal)).ToList();
@@ -729,7 +750,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
                     $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre,
-                    request.ConVeredictos) with
+                    request.ConVeredictos, VeredictoSobre) with
                 {
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
                     AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)
@@ -757,7 +778,8 @@ public class ObtenerRequerimientosTecQueryHandler(
     /// </summary>
     private static RequerimientoTecDto Fila(
         IReadOnlyList<RequisitoTecDto> niveles, SujetoRequerimientoTec sujeto, Guid sujetoId, string sujetoNombre, string empresaNombre,
-        Documental? documento, IEnumerable<TipoPropioParaRequerimientoTec> tiposDelNombre, bool conVeredictos)
+        Documental? documento, IEnumerable<TipoPropioParaRequerimientoTec> tiposDelNombre, bool conVeredictos,
+        Func<Guid, VeredictoTecDto?> veredictoSobre)
     {
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
@@ -772,7 +794,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             (IEnumerable<string>)(primero.TiposEquivalentesNombres ?? []),
             (comunes, n) => comunes.Intersect(n.TiposEquivalentesNombres ?? [], StringComparer.Ordinal)).ToList();
 
-        return new(
+        var fila = new RequerimientoTecDto(
             IdRequerimientoTec.De(primero.ContratoAccesoId, primero.TipoDocumentoId, sujeto, sujetoId),
             primero.ContratoAccesoId, primero.TipoDocumentoId, sujeto, sujetoId,
             primero.TenantTceNombre, primero.ClienteEmpresarialNombre, primero.CentroNombre, primero.TipoDocumentoNombre,
@@ -808,6 +830,9 @@ public class ObtenerRequerimientosTecQueryHandler(
             RechazoIndependiente = documento?.RechazoIndependiente,
             SustituyeAlAceptado = documento?.SustituyeAlAceptado == true,
         };
+        return fila.OriginalSustituible is { } original
+            ? fila with { DecisionDelOriginal = DecisionObservadaTec.De(veredictoSobre(original.DocumentoId), niveles.Select(n => n.RequisitoId)) }
+            : fila;
     }
 
     /// <summary>

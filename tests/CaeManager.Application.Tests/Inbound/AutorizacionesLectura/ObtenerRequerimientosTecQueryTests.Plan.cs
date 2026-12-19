@@ -274,6 +274,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         tarea.Tarea.Should().Be(esperada);
         tarea.OriginalParaCorreccion.Should().Be(new OriginalParaCorreccionTec(nuevo.Id, nuevo.Version)
         {
+            Decision = DecisionObservadaTec.De(_veredictos.Filas[1], [requisito.RequisitoId]),
             Rechazo = new(_contrato, requisito.TipoDocumentoId, Rechazada, estado == EstadoRevisionNivelTec.Incompleta, revision)
         });
         filas.Single().RequiereRenovacion.Should().BeFalse();

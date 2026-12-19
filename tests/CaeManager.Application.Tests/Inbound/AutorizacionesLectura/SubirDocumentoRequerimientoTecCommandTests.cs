@@ -10,8 +10,11 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tests.BandejaSalida;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
@@ -100,6 +103,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
         /// <summary>Se ejecuta al enviar un comando de Documentos, ya anotado: simula lo que ocurre durante la subida.</summary>
         public Action? AlEnviarComando { get; set; }
 
+        /// <summary>El handler que ejecuta de verdad la renovación, con su bloqueo y su segundo cotejo.</summary>
+        public Func<RenovarDocumentoCommand, CancellationToken, Task<Result<Guid>>>? AlRenovar { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerRequerimientosTecQuery query)
@@ -107,6 +113,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
             Enviados.Add(request);
             AlEnviarComando?.Invoke();
+            if (AlRenovar is not null && request is RenovarDocumentoCommand renovacion)
+                return (TResponse)(object)await AlRenovar(renovacion, cancellationToken);
             IdDevuelto = request switch
             {
                 CrearDocumentoCommand { DocumentoIdReservado: { } id } => id,
@@ -821,46 +829,192 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
     }
 
+    // Lo que el Tenant TCE puede haber decidido sobre el original que se va a sustituir. Dos seguidas nunca tienen la misma fecha.
+    private static readonly string[] Decisiones =
+    [
+        "sin veredicto", "aceptado", "aceptado después", "rechazado", "rechazado después",
+        "acceso en revisión", "acceso validado", "acceso rechazado", "acceso incompleto",
+        "pago en revisión", "pago validado", "pago rechazado", "pago rechazado después", "pago incompleto",
+    ];
+
+    private static readonly DateTime Decidido = DateTime.UtcNow.AddDays(-3);
+
+    private static VeredictoTecDto? VeredictoDe(string decision, Documento original, RequisitoTecDto acceso, RequisitoTecDto pago)
+    {
+        if (decision == "sin veredicto")
+            return null;
+        var fecha = decision.EndsWith("después", StringComparison.Ordinal) ? Decidido.AddHours(1) : Decidido;
+        var rechazado = decision.StartsWith("rechazado", StringComparison.Ordinal);
+        var nivel = decision.StartsWith("acceso", StringComparison.Ordinal) ? acceso
+            : decision.StartsWith("pago", StringComparison.Ordinal) ? pago : null;
+        var estado = decision.Contains("en revisión", StringComparison.Ordinal) ? EstadoRevisionNivelTec.Pendiente
+            : decision.Contains("validado", StringComparison.Ordinal) ? EstadoRevisionNivelTec.Validada
+            : decision.Contains("incompleto", StringComparison.Ordinal) ? EstadoRevisionNivelTec.Incompleta : EstadoRevisionNivelTec.Rechazada;
+        return new VeredictoTecDto(acceso.ContratoAccesoId, original.Id, acceso.TipoDocumentoId,
+            rechazado ? EstadoVeredictoTec.Rechazada : EstadoVeredictoTec.Aceptada, null, null, nivel is null ? fecha : Decidido,
+            original.FechaEmision, original.FechaVencimiento, false)
+        {
+            Revisiones = nivel is null ? [] : [new RevisionNivelTecDto(nivel.RequisitoId, estado, fecha, false)]
+        };
+    }
+
+    private (RequisitoTecDto Acceso, Documento Original, Action<string> Decidir) PrepararDecisiones(string contexto)
+    {
+        var acceso = Requisito(_formacion.Nombre);
+        var pago = acceso with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "DeContrato", BloqueaAcceso = false };
+        _requisitos.Add(pago);
+        Asignar(_asignado);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-1), VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
+        _documentos.ListaDocumentos.Add(original);
+        var lector = _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var caducado = contexto is "otro vencido y de baja" or "otro vencido";
+        if (contexto != "único")
+        {
+            var otro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+            if (contexto == "otro vencido y de baja")
+                lector.Bajas[otro.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, otro.CreadoEnUtc);
+            else
+                _documentos.ListaDocumentos.Add(otro);
+            if (contexto == "versión anterior aceptada")
+            {
+                otro.SustituirPor(original, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+                lector.Anteriores[original.Id] = otro.Id;
+            }
+            lector.Filas.Add(new VeredictoTecDto(_contrato, otro.Id, acceso.TipoDocumentoId, EstadoVeredictoTec.Aceptada, null, null,
+                Decidido.AddDays(-1), otro.FechaEmision, caducado ? _hoy.AddDays(-1) : _hoy.AddMonths(9), false));
+        }
+        void Decidir(string decision)
+        {
+            lector.Filas.RemoveAll(f => f.DocumentoOrigenId == original.Id);
+            if (VeredictoDe(decision, original, acceso, pago) is { } veredicto)
+                lector.Filas.Add(veredicto);
+        }
+        return (acceso, original, Decidir);
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Aceptar_el_documento_independiente_que_se_iba_a_sustituir_da_original_cambiado(bool duranteLaEscritura)
+    [InlineData("único")]
+    [InlineData("otro vencido y de baja")]
+    [InlineData("otro vencido")]
+    [InlineData("otro en vigor")]
+    [InlineData("versión anterior aceptada")]
+    public async Task La_referencia_solo_coincide_si_la_decision_sobre_el_original_es_la_misma(string contexto)
+    {
+        var (_, original, decidir) = PrepararDecisiones(contexto);
+        var (_, mediador, _) = Montar();
+        async Task<OriginalParaCorreccionTec> LeerAsync(string decision)
+        {
+            decidir(decision);
+            var referencia = (await mediador.Send(Abrir)).Single().OriginalParaCotejo;
+            referencia.Should().NotBeNull($"control: «{decision}» ofrece sustituir el original");
+            referencia!.DocumentoId.Should().Be(original.Id);
+            return referencia;
+        }
+        var vistas = new List<OriginalParaCorreccionTec>();
+        foreach (var decision in Decisiones)
+            vistas.Add(await LeerAsync(decision));
+
+        // Los dos cotejos del comando comparan esta referencia por igualdad: aquí van todas las combinaciones.
+        for (var despues = 0; despues < Decisiones.Length; despues++)
+        {
+            var actual = await LeerAsync(Decisiones[despues]);
+            for (var antes = 0; antes < Decisiones.Length; antes++)
+                (vistas[antes] == actual).Should().Be(antes == despues, $"«{Decisiones[antes]}» -> «{Decisiones[despues]}»");
+        }
+    }
+
+    /// <summary>
+    /// Abre la subida con una decisión a la vista y la envía con otra. Con <paramref name="trasElBloqueo"/>, la decisión llega
+    /// cuando el comando real de renovación ya ha superado el primer cotejo y bloquea el original.
+    /// </summary>
+    private async Task<(Error? Error, bool Escrito, int Bloqueos)> DecidirConElFormularioAbiertoAsync(
+        string contexto, string antes, string despues, bool trasElBloqueo)
+    {
+        var (acceso, original, decidir) = PrepararDecisiones(contexto);
+        decidir(antes);
+        var (handler, mediador, _) = Montar();
+        var (renovar, repositorio) = RenovacionReal(original);
+        mediador.AlRenovar = renovar.Handle;
+        var visto = (await mediador.Send(Abrir)).Single().OriginalParaCotejo;
+        if (trasElBloqueo)
+            repositorio.AntesDeBloquear = _ => decidir(despues);
+        else
+            decidir(despues);
+
+        var resultado = await handler.Handle(Subida(acceso, _asignado.Id) with { Corregir = visto }, default);
+
+        return (resultado.EsFallido ? resultado.Error : null, repositorio.Documentos.Count > 1, repositorio.LecturasBloqueadas);
+    }
+
+    private (RenovarDocumentoCommandHandler Handler, DocumentoRepositorioFalso Repositorio) RenovacionReal(Documento original)
+    {
+        var mundo = new MundoAcreditaciones();
+        var repositorio = new DocumentoRepositorioFalso();
+        repositorio.Documentos.Add(original);
+        return (new RenovarDocumentoCommandHandler(
+            repositorio, _tipos, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
+            new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Acreditaciones,
+            mundo.Servicio(), new SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(), new UnitOfWorkFalso(),
+            new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso()), repositorio);
+    }
+
+    [Theory]
+    [InlineData("único", false)]
+    [InlineData("único", true)]
+    [InlineData("otro vencido y de baja", false)]
+    [InlineData("otro vencido y de baja", true)]
+    public async Task Cualquier_decision_sobrevenida_sobre_el_original_que_se_sustituye_da_original_cambiado(string contexto, bool trasElBloqueo)
+    {
+        var fallos = new List<string>();
+        // Desde el pendiente a todas, cada una a la siguiente y, como control, cada una a sí misma.
+        var pares = Decisiones.Select(d => (Antes: Decisiones[0], Despues: d))
+            .Concat(Decisiones.Zip(Decisiones.Skip(1).Append(Decisiones[0])))
+            .Concat(Decisiones.Select(d => (d, d))).Distinct();
+        foreach (var (antes, despues) in pares)
+        {
+            // Cada combinación parte de cero: una subida que prospera deja sustituido el original.
+            var (error, escrito, bloqueos) = await new SubirDocumentoRequerimientoTecCommandTests()
+                .DecidirConElFormularioAbiertoAsync(contexto, antes, despues, trasElBloqueo);
+            var correcto = antes != despues
+                ? error == SubirDocumentoRequerimientoTecErrores.OriginalCambiado && !escrito && bloqueos == (trasElBloqueo ? 1 : 0)
+                : error is null && escrito && bloqueos == 1;
+            if (!correcto)
+                fallos.Add($"{antes} -> {despues}: error={error?.Codigo ?? "ninguno"}, escrito={escrito}, bloqueos={bloqueos}");
+        }
+
+        fallos.Should().BeEmpty("con la misma decisión la subida prospera y con cualquier otra no escribe nada");
+    }
+
+    [Fact]
+    public void La_decision_distingue_el_veredicto_aunque_coincida_la_fecha()
+    {
+        var aceptado = new VeredictoTecDto(_contrato, Guid.NewGuid(), Guid.NewGuid(), EstadoVeredictoTec.Aceptada,
+            null, null, Decidido, _hoy, null, false);
+
+        DecisionObservadaTec.De(aceptado, []).Should().Be(DecisionObservadaTec.De(aceptado with { }, []), "control: la misma decisión");
+        DecisionObservadaTec.De(aceptado with { Estado = EstadoVeredictoTec.Rechazada }, []).Should().NotBe(DecisionObservadaTec.De(aceptado, []));
+        DecisionObservadaTec.De(null, []).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_decision_de_un_nivel_que_el_requerimiento_no_cubre_no_impide_la_subida()
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
-        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
-        _documentos.ListaDocumentos.Add(a);
-        _documentos.ListaDocumentos.Add(b);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(original);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
-        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, a.Id, requisito.TipoDocumentoId,
-            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow.AddDays(-1), a.FechaEmision, _hoy.AddMonths(9), false));
-        var (handler, mediador, _) = Montar(referencias: new());
-        var visto = (await mediador.Send(Abrir)).Single().OriginalParaCotejo!;
-        visto.DocumentoId.Should().Be(b.Id);
-        void AceptarB() => _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, b.Id, requisito.TipoDocumentoId,
-            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, b.FechaEmision, b.FechaVencimiento, false));
-        if (!duranteLaEscritura)
-            AceptarB();
-
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { Corregir = visto }, default);
-
-        if (duranteLaEscritura)
+        var aceptado = new VeredictoTecDto(_contrato, original.Id, requisito.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+            null, null, Decidido, original.FechaEmision, null, false);
+        _veredictosCorreccion.Filas.Add(aceptado);
+        var (handler, mediador, _) = Montar();
+        var visto = (await mediador.Send(Abrir)).Single().OriginalParaCotejo;
+        _veredictosCorreccion.Filas[0] = aceptado with
         {
-            resultado.EsExitoso.Should().BeTrue();
-            var cotejar = mediador.Enviados.Single().Should().BeOfType<RenovarDocumentoCommand>().Subject.ComprobarSustitucion!;
-            (await cotejar(default)).Should().BeNull();
-            AceptarB();
-            (await cotejar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
-        }
-        else
-        {
-            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
-            mediador.Enviados.Should().BeEmpty();
-        }
-        var despues = (await mediador.Send(Abrir)).Single();
-        despues.Veredicto!.DocumentoOrigenId.Should().Be(a.Id, "control: la fila sigue enseñando la otra aceptación");
-        despues.OriginalParaCotejo!.DocumentoId.Should().Be(b.Id, "control: el original sustituible es el mismo");
+            Revisiones = [new RevisionNivelTecDto(Guid.NewGuid(), EstadoRevisionNivelTec.Pendiente, Decidido, false)]
+        };
+
+        (await handler.Handle(Subida(requisito, _asignado.Id) with { Corregir = visto }, default)).EsExitoso.Should().BeTrue();
     }
 
     [Theory]
@@ -916,6 +1070,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         {
             Corregir = new(original.Id, original.Version)
             {
+                Decision = DecisionObservadaTec.De(_veredictosCorreccion.Filas.Single(), [requisito.RequisitoId]),
                 Rechazo = new(requisito.ContratoAccesoId, requisito.TipoDocumentoId,
                     cambio ? fecha.AddMinutes(-1) : fecha, false, null)
             }
@@ -972,6 +1127,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
             Corregir = new(caso == "otro original" ? Guid.NewGuid() : original.Id,
                 caso switch { "otra versión" => Guid.NewGuid(), "sin versión" => Guid.Empty, _ => original.Version })
             {
+                Decision = DecisionObservadaTec.De(_veredictosCorreccion.Filas.SingleOrDefault(), [requisito.RequisitoId]),
                 RevisionPendiente = !revisando || caso == "sin referencia a revisión" ? null
                     : caso == "revisión distinta" ? revision with { FechaUtc = revision.FechaUtc.AddMinutes(-1) } : revision
             }
