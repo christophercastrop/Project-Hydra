@@ -270,9 +270,11 @@ public class RevocarCredencialCommandHandler(
                             evidenciasContext, alcanceDatos, invalidadorAlcance, ct))
                         return Result.Fallo<bool>(CredencialAccesoErrores.NoEncontrada);
 
-                    // La base calcula hoy con el inicio de la transacción. Si la espera cruza la medianoche, un contrato que
-                    // empieza el día nuevo quedaría fuera de las comprobaciones: se vuelve a pedir.
-                    if (DiaDeNegocio.Hoy() != diaAlEmpezar)
+                    // Las comprobaciones mezclan el día de la base (asignaciones) y el de la aplicación (contratos). Si no es
+                    // el mismo de principio a fin, por la medianoche o por un desfase de relojes, un contrato que empieza el
+                    // día nuevo podría quedar fuera: se vuelve a pedir.
+                    var diaDeLaBase = await repositorio.DiaDeLaTransaccionAsync(ct);
+                    if (diaAlEmpezar != diaDeLaBase || DiaDeNegocio.Hoy() != diaDeLaBase)
                         return Result.Fallo<bool>(CredencialAccesoErrores.Conflicto);
 
                     var actual = await repositorio.ObtenerPorIdAsync(request.CredencialId, ct);

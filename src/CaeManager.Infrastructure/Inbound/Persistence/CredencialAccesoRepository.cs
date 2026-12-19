@@ -50,6 +50,13 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
         }, cancellationToken);
     }
 
+    // now() es el inicio de la transacción: la misma expresión que app_inbound_asignaciones_confirmadas y las demás lecturas.
+    public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) =>
+        dbContext.Database.CurrentTransaction is null
+            ? throw new InvalidOperationException("El día de la transacción solo se lee dentro de ella.")
+            : dbContext.Database.SqlQuery<DateOnly>($"SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"")
+                .SingleAsync(cancellationToken);
+
     // Las lecturas con seguimiento pasan por ObtenerActualAsync, como los demás repositorios de agregados versionados: el
     // contexto vive lo que el circuito y, tras emitir, conserva la credencial rastreada. Si otra sesión la regenera o la revoca,
     // una lectura normal devolvería la copia de entonces y la comparación con la versión que vio el diálogo

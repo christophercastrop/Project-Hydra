@@ -18,6 +18,12 @@ public interface ICredencialAccesoRepository
         Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken);
 
     /// <summary>
+    /// El día de negocio con el que la base decide las vigencias dentro de <see cref="ConVigenciaBloqueadaAsync{T}"/>: el del
+    /// inicio de esa transacción, con su reloj y no con el de la aplicación.
+    /// </summary>
+    Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// La credencial con ese id en el Tenant TCE actual, con seguimiento, para modificarla. Si el contexto ya la tenía rastreada
     /// sin cambios, la relee de la base: la versión que compara el comando es la vigente, no la de una lectura anterior del mismo
     /// circuito.

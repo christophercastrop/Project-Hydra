@@ -586,6 +586,25 @@ public class CredencialesAccesoTests
         credencial.Estado.Should().Be(cruza ? EstadoCredencialAcceso.Emitida : EstadoCredencialAcceso.Revocada);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task Si_la_base_esta_en_otro_dia_que_la_aplicacion_no_revoca_por_fin(int desfase)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.DesfaseDeLaBase = desfase;
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version);
+        var handler = Revocar(new AlcanceDatosServiceFalso());
+
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+
+        _repositorio.DesfaseDeLaBase = 0;
+        (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue("control: en el mismo día se revoca");
+    }
+
     [Fact]
     public async Task Emitir_y_regenerar_no_bloquean_los_demas_contratos_del_Tenant_TEC()
     {
@@ -1157,11 +1176,19 @@ public class CredencialesAccesoTests
             Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
         {
             BloqueosDeTodoElTenantTec.Add(incluirTodosLosDelTenantTec);
+            _diaDeLaTransaccion = DiaDeNegocio.Hoy().AddDays(DesfaseDeLaBase);
             DuranteLaEspera?.Invoke();
             return operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), OtrosContratosAsignados, cancellationToken);
         }
 
         public List<bool> BloqueosDeTodoElTenantTec { get; } = [];
+
+        private DateOnly _diaDeLaTransaccion;
+
+        /// <summary>Días que el reloj de la base va por delante (o por detrás) del de la aplicación.</summary>
+        public int DesfaseDeLaBase { get; set; }
+
+        public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) => Task.FromResult(_diaDeLaTransaccion);
 
         /// <summary>Lo que otra operación confirma mientras esta espera el bloqueo.</summary>
         public Action? DuranteLaEspera { get; set; }

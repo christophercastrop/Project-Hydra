@@ -1100,6 +1100,8 @@ public partial class ComprobarCredencialTests
 
     private sealed class CredencialesFalsas : ICredencialAccesoRepository
     {
+        public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public List<string> Traza { get; set; } = [];
 
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
