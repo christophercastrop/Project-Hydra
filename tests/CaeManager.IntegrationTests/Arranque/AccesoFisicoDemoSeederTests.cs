@@ -166,7 +166,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             foreach (var sembrada in evidencias.Where(e => e.Id != manual?.Id))
             {
                 // La pantalla abre la copia y coteja su huella: una ruta de relleno dejaría la demo sin certificado.
-                await using var copia = await servicios.GetRequiredService<IFileStorageService>().AbrirAsync(sembrada.ArchivoUrl!);
+                await using var copia = await _lote.Almacen.AbrirAsync(sembrada.ArchivoUrl!);
                 using var contenido = new MemoryStream();
                 await copia.CopyToAsync(contenido);
                 contenido.ToArray().AsSpan().StartsWith("%PDF"u8).Should().BeTrue();
@@ -207,7 +207,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             .AddInMemoryCollection(new Dictionary<string, string?> { [AccesoFisicoDemoSeeder.ClaveConfiguracion] = "true" })
             .Build();
         return AccesoFisicoDemoSeeder.SeedAsync(servicios.GetRequiredService<CaeManagerDbContext>(),
-            servicios.GetRequiredService<UserManager<ApplicationUser>>(), servicios.GetRequiredService<IFileStorageService>(),
+            servicios.GetRequiredService<UserManager<ApplicationUser>>(), _lote.Almacen,
             configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
