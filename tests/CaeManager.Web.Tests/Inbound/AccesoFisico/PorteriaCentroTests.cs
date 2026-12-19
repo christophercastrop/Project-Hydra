@@ -641,6 +641,74 @@ public class PorteriaCentroTests : BunitContext
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, "RegistrarEntradaAsync")]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado, "RegistrarSalidaAsync")]
+    [InlineData(ResultadoComprobacionCredencial.NoAutorizado, "RegistrarSalidaAsync")]
+    public async Task Con_otro_codigo_escrito_sin_comprobar_no_se_registra_a_la_persona_anterior(
+        ResultadoComprobacionCredencial anterior, string manejador)
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(anterior));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        // El lector que no termina con Intro: el código de la segunda persona se queda en el campo.
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+
+        var resultado = cut.Find("[data-pieza=porteria-resultado]");
+        resultado.GetAttribute("data-anterior").Should().Be("si");
+        resultado.QuerySelector(".porteria-veredicto")!.TextContent.Should().StartWith("Credencial anterior: ");
+        resultado.ClassList.Should().NotContain("porteria-verde", "un «Puede entrar» anterior no se pinta como el actual");
+        cut.FindAll("[data-pieza=porteria-codigo-sin-comprobar]").Should().ContainSingle();
+        cut.FindAll("[data-accion^=registrar-]").Should().NotBeEmpty().And.OnlyContain(b => b.HasAttribute("disabled"));
+
+        // El clic que llega igualmente, antes de que el navegador pinte el botón deshabilitado.
+        var registrar = typeof(PorteriaCentro).GetMethod(manejador, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        await cut.InvokeAsync(() => (Task)registrar.Invoke(cut.Instance, null)!);
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+        Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
+
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado) with { Nombre = "Marcos Gil Soto" });
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => cut.Find("[data-dato=nombre]").TextContent.Should().Be("Marcos Gil Soto"), Plazo);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("no"), Plazo);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(Siguiente), Plazo);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Al_borrar_el_codigo_sin_comprobar_vuelve_a_valer_lo_comprobado(string campo)
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        cut.Find("[data-pieza=porteria-codigo]").Input(campo);
+
+        cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().Contain("porteria-verde");
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(CodigoLeido), Plazo);
+    }
+
+    [Fact]
+    public async Task Mientras_se_comprueba_otra_credencial_el_resultado_pintado_se_marca_como_anterior()
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var retenida = Retencion();
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var enVuelo = Intro(cut, Siguiente);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("si"), Plazo);
+        cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().NotContain("porteria-verde");
+
+        retenida.SetResult();
+        await enVuelo;
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("no"), Plazo);
+    }
+
     [Fact]
     public async Task En_una_misma_comprobacion_la_entrada_y_la_salida_llevan_claves_distintas()
     {

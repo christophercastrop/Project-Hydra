@@ -45,6 +45,12 @@
   <data name="CodigoAyuda" xml:space="preserve">
     <value>Lee la credencial con el lector o escribe el código y pulsa Intro.</value>
   </data>
+  <data name="VeredictoAnterior" xml:space="preserve">
+    <value>Credencial anterior: {0}</value>
+  </data>
+  <data name="CodigoSinComprobar" xml:space="preserve">
+    <value>Hay otro código sin comprobar. Pulsa Comprobar o bórralo para registrar con la credencial anterior.</value>
+  </data>
   <data name="CodigoVacio" xml:space="preserve">
     <value>Lee una credencial o escribe su código.</value>
   </data>
