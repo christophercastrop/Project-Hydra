@@ -232,20 +232,21 @@ public class ValidacionInboundConBackendTests : BunitContext
             cola.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContain("Nueva versión");
 
             var nota = Detalle(DocA).Find(".vd-nota-version").TextContent;
-            nota.Should().Contain("Si validas este, lo sustituye").And.Contain("si no, el anterior conserva su estado");
+            nota.Should().Contain("Hay un documento anterior ya validado. Mientras no valides este, el anterior conserva su estado.");
             Detalle(DocB).FindAll(".vd-nota-version").Should().BeEmpty();
         });
         EnIdioma("ca-ES", () =>
         {
             Render<DocumentosPorValidar>().Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain("Nova versió");
-            Detalle(DocA).Find(".vd-nota-version").TextContent.Should().Contain("Nova versió").And.Contain("Si valides aquest, el substitueix");
+            Detalle(DocA).Find(".vd-nota-version").TextContent.Should().Contain("Nova versió")
+                .And.Contain("Hi ha un document anterior ja validat. Mentre no validis aquest, l'anterior conserva el seu estat.");
         });
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Al_paginar_el_selector_la_ficha_actualiza_la_marca_y_conserva_el_borrador(bool marcadaAlAbrir)
+    public async Task Al_paginar_el_selector_la_ficha_actualiza_la_marca_y_decide_con_el_borrador_y_las_fechas_vistas(bool marcadaAlAbrir)
     {
         var id = PrepararEmpate(21)[0];
         void Marcar(bool marcada)
@@ -253,10 +254,14 @@ public class ValidacionInboundConBackendTests : BunitContext
             var i = _mediador.Cola.FindIndex(d => Fila(d.DocumentoOrigenId) == id);
             _mediador.Cola[i] = _mediador.Cola[i] with { NuevaVersionEnRevision = marcada };
         }
+        // Fechas propias: con las de las demás filas no se sabría de cuál salen las del comando.
+        var abierto = _mediador.Cola.FindIndex(d => Fila(d.DocumentoOrigenId) == id);
+        var visto = _mediador.Cola[abierto] = _mediador.Cola[abierto] with { FechaEmision = new(2026, 2, 14), FechaVencimiento = new(2028, 2, 14) };
         Marcar(marcadaAlAbrir);
         var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
         cut.FindAll(".vd-nota-version").Should().HaveCount(marcadaAlAbrir ? 1 : 0);
         Pulsar(cut, "Rechazar");
+        cut.Find(".vd-formulario select").Change("Firma o sello ausente");
         cut.Find("textarea").Input("Falta el sello.");
         cut.Find(".vd-pendientes-boton").Click();
 
@@ -267,6 +272,12 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Consultas.Should().Be(2, "control: el selector ha vuelto a leer la cola");
         cut.FindAll(".vd-nota-version").Should().HaveCount(marcadaAlAbrir ? 0 : 1);
         cut.Find("textarea").GetAttribute("value").Should().Be("Falta el sello.");
+
+        Pulsar(cut, "Rechazar");
+        var comando = _mediador.Comandos.Should().ContainSingle().Which;
+        (comando.ContratoAccesoId, comando.DocumentoOrigenId).Should().Be((visto.ContratoAccesoId, visto.DocumentoOrigenId));
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(visto.FechaEmision, visto.FechaVencimiento));
+        comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.FaltaFirmaOSello, "Falta el sello."));
     }
 
     [Fact]

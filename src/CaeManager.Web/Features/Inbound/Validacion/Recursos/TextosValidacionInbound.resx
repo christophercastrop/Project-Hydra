@@ -94,7 +94,7 @@
     <value>Nueva versión</value>
   </data>
   <data name="NuevaVersionDetalle" xml:space="preserve">
-    <value>Hay un documento anterior ya validado. Si validas este, lo sustituye; si no, el anterior conserva su estado.</value>
+    <value>Hay un documento anterior ya validado. Mientras no valides este, el anterior conserva su estado.</value>
   </data>
   <data name="SubidoPorTi" xml:space="preserve">
     <value>Lo subiste tú: lo valida otra persona.</value>
