@@ -58,7 +58,7 @@ public class VisitasAnterioresDeCentroBajoRlsTests : IAsyncLifetime
         var (origen, destino) = (await HiloAsync(_tenantSesion), await HiloAsync(_tenantSesion));
         var (otroOrigen, eliminado) = (await HiloAsync(_tenantSesion), await HiloAsync(_tenantSesion, eliminado: true));
         var (centro, visita) = await VisitaPasadaAsync(_tenantSesion, "Planta Springfield", origen);
-        var (otroCentro, otraVisita) = await VisitaPasadaAsync(_tenantSesion, "Planta Ogdenville", otroOrigen);
+        var (otroCentro, otraVisita) = await VisitaPasadaAsync(_tenantSesion, "Planta Ogdenville", otroOrigen, "B10000024");
         await VincularAsync(_tenantSesion, origen, destino);
         await VincularAsync(_tenantSesion, otroOrigen, eliminado);
 
@@ -77,7 +77,7 @@ public class VisitasAnterioresDeCentroBajoRlsTests : IAsyncLifetime
         var propio = await HiloAsync(_tenantSesion);
         var ajeno = await HiloAsync(_tenantAjeno);
         var (centro, _) = await VisitaPasadaAsync(_tenantSesion, "Planta Springfield", propio);
-        var (centroConHiloAjeno, _) = await VisitaPasadaAsync(_tenantSesion, "Planta Ogdenville", ajeno);
+        var (centroConHiloAjeno, _) = await VisitaPasadaAsync(_tenantSesion, "Planta Ogdenville", ajeno, "B10000024");
         await VincularAsync(_tenantAjeno, propio, ajeno);
 
         (await LeerAsync(centro)).Should().ContainSingle().Which.ConversacionOrigenId.Should().Be(propio,
@@ -132,11 +132,12 @@ public class VisitasAnterioresDeCentroBajoRlsTests : IAsyncLifetime
         await _propietario.SaveChangesAsync();
     }
 
-    private async Task<(Guid Centro, Guid Visita)> VisitaPasadaAsync(Guid tenantId, string nombreCentro, Guid conversacionId)
+    private async Task<(Guid Centro, Guid Visita)> VisitaPasadaAsync(
+        Guid tenantId, string nombreCentro, Guid conversacionId, string cifCliente = "B10000016")
     {
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
-        var cliente = Empresa.CrearComoCliente($"Cliente de {nombreCentro}", null, false, null, null);
-        var empresa = new Empresa($"Empresa de {nombreCentro}", null);
+        var cliente = Empresa.CrearComoCliente($"Cliente de {nombreCentro}", cifCliente, false, null, null);
+        var empresa = new Empresa($"Empresa de {nombreCentro}");
         _propietario.Empresas.AddRange(cliente, empresa);
         await _propietario.SaveChangesAsync();
 
