@@ -322,9 +322,15 @@ public class SuperficiesAnonimasClasificadasPorActorTests
 
     /// <summary>
     /// Tipos que implementan <c>IResult</c> y se han revisado: su <c>ExecuteAsync</c> no
-    /// escribe nada auditable. Vacío hoy. Añadir uno exige esa comprobación, no relajar el patrón.
+    /// escribe nada auditable. Añadir uno exige esa comprobación, no relajar el patrón.
     /// </summary>
-    private static readonly HashSet<string> ResultadosPermitidos = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> ResultadosPermitidos = new(StringComparer.Ordinal)
+    {
+        // ArchivoValidacionInboundEndpoints: entrega los bytes ya leídos y, al terminar, anota su huella en memoria
+        // (AperturasValidacionInbound). El acceso lo registra el handler, antes de devolver el resultado. Es privado del
+        // endpoint, que exige la cookie de sesión: no es una superficie anónima.
+        "EntregaCompleta",
+    };
 
     /// <summary>
     /// Control positivo del instrumento: el comprobador rechaza una cadena sin filtro
