@@ -105,6 +105,8 @@ public class CredencialesAccesoTests
 
         (await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         credencial.Serie.Should().Be(1);
+        // Sin vigencia ni otros contratos en la base, solo el contrato sin terminar impide revocar.
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
         (await Revocar(new AlcanceDatosServiceFalso()).Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version), default))
             .Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "retirar la asignación no finaliza el contrato");
         (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, credencial.Version), CancellationToken.None))
@@ -561,6 +563,27 @@ public class CredencialesAccesoTests
         resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
         _repositorio.BloqueosDeTodoElTenantTec.Last().Should().BeTrue("llegó a esperar el bloqueo, con todos los contratos del Tenant TEC");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_la_espera_cruza_la_medianoche_no_revoca_y_pide_repetir(bool cruza)
+    {
+        var reloj = new RelojMovil { Ahora = new(2026, 11, 18, 22, 59, 0, TimeSpan.Zero) };
+        using var delFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.DuranteLaEspera = () => reloj.Ahora = reloj.Ahora.AddSeconds(cruza ? 60 : 59);
+
+        var resultado = await Revocar(new AlcanceDatosServiceFalso()).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version) { ContratoFinalizadoId = _contrato.Id }, default);
+
+        if (cruza)
+            resultado.Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        else
+            resultado.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(cruza ? EstadoCredencialAcceso.Emitida : EstadoCredencialAcceso.Revocada);
     }
 
     [Fact]
@@ -1186,6 +1209,12 @@ public class CredencialesAccesoTests
                 return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
             }
         }
+    }
+
+    private sealed class RelojMovil : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; }
+        public override DateTimeOffset GetUtcNow() => Ahora;
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider

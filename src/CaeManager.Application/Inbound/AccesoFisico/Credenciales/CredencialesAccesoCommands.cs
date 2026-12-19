@@ -257,6 +257,7 @@ public class RevocarCredencialCommandHandler(
             if (!acciones.PermiteRevisarFin(contratoId))
                 return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
 
+            var diaAlEmpezar = DiaDeNegocio.Hoy();
             return await repositorio.ConVigenciaBloqueadaAsync<bool>(
                 contratoId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, incluirTodosLosDelTenantTec: true,
                 async (vigente, otros, ct) =>
@@ -268,6 +269,11 @@ public class RevocarCredencialCommandHandler(
                         || !await SujetoAcreditable.PermiteFinTrasBloqueoAsync(contratoId, credencial, contratosContext,
                             evidenciasContext, alcanceDatos, invalidadorAlcance, ct))
                         return Result.Fallo<bool>(CredencialAccesoErrores.NoEncontrada);
+
+                    // La base calcula hoy con el inicio de la transacción. Si la espera cruza la medianoche, un contrato que
+                    // empieza el día nuevo quedaría fuera de las comprobaciones: se vuelve a pedir.
+                    if (DiaDeNegocio.Hoy() != diaAlEmpezar)
+                        return Result.Fallo<bool>(CredencialAccesoErrores.Conflicto);
 
                     var actual = await repositorio.ObtenerPorIdAsync(request.CredencialId, ct);
                     if (actual is null)

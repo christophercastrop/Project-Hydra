@@ -235,6 +235,8 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     public async Task Suspender_o_programar_el_cierre_para_el_futuro_no_propone_revocar()
     {
         Credencial(_ana);
+        // La base no devuelve las asignaciones de un contrato suspendido o con cierre: solo su estado impide proponerlo.
+        _contratos.AsignacionesIndividuales.Clear();
         _contrato.Suspender();
         (await Consultar())!.Trabajadores.Should().OnlyContain(t => !t.RevisarRevocacionPorFin);
         _contrato.Reanudar();
