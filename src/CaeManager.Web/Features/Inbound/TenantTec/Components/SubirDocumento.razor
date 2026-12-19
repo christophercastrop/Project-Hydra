@@ -78,9 +78,13 @@
             {
                 <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
             }
+            @if (r.RevisionParaElPago is { } pago)
+            {
+                <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
+            }
             @if (r.Sustituta is { } sustituta)
             {
-                <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
                 @if (sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
                 {
                     <p class="det-motivo">@Textos[sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado",
@@ -262,7 +266,7 @@
     private Guid? _requerimientoVisto;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
     private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
-    // El original cambió desde la lectura de la lista: al cerrar se vuelve a leer, aunque no se haya subido nada.
+    // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
     private bool _listaObsoleta;
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
@@ -474,6 +478,10 @@
                     await OnSubidaTrasCierre.InvokeAsync();
                     if (_subidas.ContainsKey(id) && Requerimiento?.Id == id)
                         _respuesta = respuesta;
+                }
+                else if (respuesta.ListaObsoleta)
+                {
+                    await OnSubidaTrasCierre.InvokeAsync();
                 }
                 return;
             }

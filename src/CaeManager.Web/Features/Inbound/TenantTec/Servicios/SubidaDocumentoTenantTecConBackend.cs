@@ -46,7 +46,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         var requerimiento = (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
             .FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
         if (requerimiento is null)
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje);
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje,
+                ListaObsoleta: true);
 
         string? archivoUrl;
         try
@@ -83,7 +84,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             registro.LogWarning(
                 "No se ha podido confirmar la subida al requerimiento {RequerimientoId}. Se conserva el PDF. {Diagnostico}",
                 solicitud.RequerimientoId, DiagnosticoExcepcion.Describir(excepcion));
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: ConfirmacionSubidaTecInciertaException.MensajeUsuario);
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: ConfirmacionSubidaTecInciertaException.MensajeUsuario,
+                ListaObsoleta: true);
         }
         catch (ValidationException validacion)
         {
@@ -110,7 +112,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 solicitud.RequerimientoId, resultado.Error.Codigo);
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
-                ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado));
+                ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
+                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado));
         }
 
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.

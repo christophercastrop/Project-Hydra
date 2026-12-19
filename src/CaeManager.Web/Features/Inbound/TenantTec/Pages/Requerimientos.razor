@@ -137,6 +137,10 @@
                                             <div class="req-sub req-motivo">@Textos["ReqMotivo", sustituta.Motivo]</div>
                                         }
                                     }
+                                    @if (r.RevisionParaElPago is { } pago)
+                                    {
+                                        <div class="req-sub req-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</div>
+                                    }
                                 </td>
                                 <td>
                                     <Badge Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)">@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>
@@ -341,7 +345,8 @@
 
     private static bool EsUrgente(RequerimientoTec r) =>
         r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto
-        || r.Sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto;
+        || r.Accion == AccionRequerimientoTec.Subir
+            && (r.RevisionParaElPago is not null || r.Sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
 
     private void Recalcular(bool recargaManual = false)
     {

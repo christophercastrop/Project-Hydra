@@ -941,6 +941,24 @@ public sealed class InboundTenantTecTests : BunitContext
         aviso.Should().NotContain("Inténtalo de nuevo");
     }
 
+    [Fact]
+    public async Task SubirDocumento_si_se_cierra_durante_el_envio_y_la_lista_esta_obsoleta_la_relee_al_responder()
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(subida, lista);
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(1);
+
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Error, ListaObsoleta: true));
+        await envio;
+
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+    }
+
     [Theory]
     [InlineData(true, 2)]
     [InlineData(false, 1)]

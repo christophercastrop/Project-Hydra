@@ -607,18 +607,24 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Solo_un_original_cambiado_marca_la_lista_como_obsoleta(bool originalCambiado)
+    [InlineData("RequerimientoTec.OriginalCambiado", true)]
+    [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]
+    [InlineData("RequerimientoTec.SujetoNoAsignado", false)]
+    public async Task Los_errores_que_piden_releer_marcan_la_lista_como_obsoleta(string codigo, bool obsoleta)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var error = originalCambiado ? SubirDocumentoRequerimientoTecErrores.OriginalCambiado : SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado;
+        var error = new[]
+        {
+            SubirDocumentoRequerimientoTecErrores.OriginalCambiado,
+            SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
+            SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado,
+        }.Single(e => e.Codigo == codigo);
 
         var respuesta = await Adaptador(new MediadorDePrueba([fila], Result.Fallo<Guid>(error)), new AlmacenEnMemoria())
             .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
 
         respuesta.Mensaje.Should().Be(error.Mensaje);
-        respuesta.ListaObsoleta.Should().Be(originalCambiado);
+        respuesta.ListaObsoleta.Should().Be(obsoleta);
     }
 
     [Fact]

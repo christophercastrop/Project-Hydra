@@ -87,7 +87,13 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                     SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: rechazo.MotivoRechazo, Emision: null),
             ],
             Entrega: entrega,
-            Sustituta: sustituta);
+            Sustituta: sustituta,
+            RevisionParaElPago: estado != EstadoRequerimientoTec.Validado ? null : f.SubsanacionPago?.Estado switch
+            {
+                EstadoRevisionNivelTec.Incompleta => EstadoRequerimientoTec.Incompleto,
+                EstadoRevisionNivelTec.Rechazada => EstadoRequerimientoTec.Rechazado,
+                _ => null,
+            });
     }
 
     /// <summary>

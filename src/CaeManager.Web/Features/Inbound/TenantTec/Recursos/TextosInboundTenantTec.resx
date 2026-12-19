@@ -699,6 +699,9 @@
   <data name="ReqSustituta" xml:space="preserve">
     <value>Nueva versión: {0}</value>
   </data>
+  <data name="ReqRevisionPago" xml:space="preserve">
+    <value>Revisión para el pago: {0}</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requerimientos</value>
   </data>

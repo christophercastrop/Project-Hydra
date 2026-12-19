@@ -52,12 +52,13 @@ public static class PresentacionTenantTec
 
     /// <summary>
     /// Qué pasa con el documento Validado al subir otro (decisión del 2026-12-18): el nuevo no cuenta hasta que se valide.
-    /// Nulo si no hay un documento Validado que sustituir.
+    /// Nulo si no hay un documento Validado que sustituir: sin ningún original vigente, la subida es un alta aparte.
     /// </summary>
     public static string? AvisoSustitucion(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r) =>
         r.Estado != EstadoRequerimientoTec.Validado ? null
         : r.Vigencia is VigenciaRequerimientoTec.SinVigencia or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia
             ? textos["SbSustituyeSinVigencia", r.ClienteEmpresarial].Value
+        : r is { Vigencias: 0, Sustituta: null } ? null
         : r.Hasta is { } hasta ? textos["SbSustituyeHasta", r.ClienteEmpresarial, Fecha(hasta)].Value
         : textos["SbSustituye", r.ClienteEmpresarial].Value;
 
