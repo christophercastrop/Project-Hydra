@@ -1806,7 +1806,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             .Should().Be((true, ConclusionAptitud.Apto, false, (string?)null));
     }
 
-    public enum AltaDelTipo { Siembra, Usuario, SinAuditoria, SiembraRenombrada, SiembraSinHuella, SiembraArchivada, ReconocimientoMedico }
+    public enum AltaDelTipo { Siembra, Usuario, SinAuditoria, SiembraRenombrada, SiembraSinHuella, SiembraArchivada, ReconocimientoMedico, Integracion, SiembraConOtroNombre }
 
     [Theory]
     [InlineData(AltaDelTipo.Siembra, true)]
@@ -1816,9 +1816,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(AltaDelTipo.SiembraSinHuella, false)]
     [InlineData(AltaDelTipo.SiembraArchivada, false)]
     [InlineData(AltaDelTipo.ReconocimientoMedico, false)]
+    [InlineData(AltaDelTipo.Integracion, false)]
+    [InlineData(AltaDelTipo.SiembraConOtroNombre, false)]
     public async Task La_migracion_marca_solo_el_certificado_sembrado(AltaDelTipo alta, bool marcado)
     {
-        var tipo = new TipoDocumento(alta == AltaDelTipo.ReconocimientoMedico ? "Reconocimiento médico" : TipoDocumento.NombreCertificadoAptitud,
+        var tipo = new TipoDocumento(
+            alta is AltaDelTipo.ReconocimientoMedico or AltaDelTipo.SiembraConOtroNombre ? "Reconocimiento médico" : TipoDocumento.NombreCertificadoAptitud,
             12, true, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         if (alta != AltaDelTipo.SiembraSinHuella)
         {
@@ -1829,6 +1832,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         if (alta == AltaDelTipo.SiembraArchivada)
             tipo.Archivar(null);
 
+        using (alta == AltaDelTipo.Integracion ? AmbitoActorAuditoria.EstablecerIntegracionExterna() : null)
         await using (var contexto = alta == AltaDelTipo.Usuario
                          ? Contexto(_otro.Id, _usuarioOtro, Roles.Administrador, conAuditoria: true)
                          : Contexto(_otro.Id, conAuditoria: alta != AltaDelTipo.SinAuditoria))
@@ -1843,12 +1847,20 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 }
             (await contexto.RegistrosAuditoria.CountAsync(r => r.EntidadId == tipo.Id && r.Accion == "Creado"))
                 .Should().Be(alta == AltaDelTipo.SinAuditoria ? 0 : 1, "control: la fila del alta la escribe el interceptor real");
+            (await contexto.RegistrosAuditoria.AnyAsync(r => r.EntidadId == tipo.Id
+                    && r.TipoActor == CaeManager.Domain.Auditoria.TipoActorAuditoria.IntegracionExterna))
+                .Should().Be(alta == AltaDelTipo.Integracion, "control: el alta de una integración consta como suya");
         }
 
         await using var propietario = new NpgsqlConnection(_cadena);
         await propietario.OpenAsync();
         async Task<bool> MarcadoAsync(Guid id) =>
             (bool)(await EscalarAsync(propietario, $"SELECT \"SoloConclusionAptitud\" FROM public.\"TiposDocumento\" WHERE \"Id\" = '{id}'"))!;
+
+        // Renombrado fuera de la aplicación: no deja fila «Modificado», y la del alta dice otro nombre.
+        if (alta == AltaDelTipo.SiembraConOtroNombre)
+            (await EjecutarAsync(propietario, $"UPDATE public.\"TiposDocumento\" SET \"Nombre\" = '{TipoDocumento.NombreCertificadoAptitud}' WHERE \"Id\" = '{tipo.Id}'"))
+                .Should().Be(1);
 
         var migracion = new CopiaCertificadoAptitudInbound();
         var marca = migracion.UpOperations.OfType<SqlOperation>().Single(o => o.Sql.Contains("SET \"SoloConclusionAptitud\" = true")).Sql;
@@ -1884,6 +1896,37 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         (await EscalarAsync(propietario, $"SELECT \"SoloConclusionAptitud\" FROM public.\"TiposDocumento\" WHERE {inicial}"))
             .Should().Be(marcado);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_migracion_no_marca_el_tipo_inicial_que_recupero_su_nombre_o_esta_archivado(bool archivado)
+    {
+        var inicial = new Guid("10000000-0000-0000-0000-000000000001");
+        await using (var contexto = Contexto(new Guid("00000000-0000-0000-0000-000000000001"), conAuditoria: true))
+        {
+            var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == inicial);
+            if (archivado)
+                tipo.Archivar(null);
+            else
+                foreach (var nombre in new[] { "Informe médico", TipoDocumento.NombreCertificadoAptitud })
+                {
+                    tipo.Actualizar(nombre, 12, true, 1, tipo.Requerido, tipo.Naturaleza, null, null, null, null, null);
+                    await contexto.SaveChangesAsync();
+                }
+            await contexto.SaveChangesAsync();
+            tipo.Nombre.Should().Be(TipoDocumento.NombreCertificadoAptitud, "control: hoy se llama como el certificado");
+        }
+        var desmarcar = new CopiaCertificadoAptitudInbound().UpOperations.OfType<SqlOperation>()
+            .Single(o => o.Sql.Contains("\"Nombre\" <> 'Certificado de aptitud médica'", StringComparison.Ordinal)).Sql;
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        await EjecutarAsync(propietario, $"UPDATE public.\"TiposDocumento\" SET \"SoloConclusionAptitud\" = true WHERE \"Id\" = '{inicial}'");
+        await EjecutarAsync(propietario, desmarcar);
+
+        (await EscalarAsync(propietario, $"SELECT \"SoloConclusionAptitud\" FROM public.\"TiposDocumento\" WHERE \"Id\" = '{inicial}'"))
+            .Should().Be(false, "entretanto se ha podido archivar en él un informe");
     }
 
     [Fact]

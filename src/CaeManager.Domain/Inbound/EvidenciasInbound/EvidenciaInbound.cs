@@ -22,8 +22,8 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// </para>
 ///
 /// <para>
-/// <b>Restricción médica.</b> Una evidencia <see cref="SoloConclusionAptitud"/> (el tipo elegido lleva la marca o el
-/// original era de un tipo marcado) lleva además la conclusión transcrita; cualquier otra no lleva conclusión. Todas las
+/// <b>Restricción médica.</b> Una evidencia <see cref="SoloConclusionAptitud"/> (el tipo elegido y el del original
+/// llevan la marca; hasta el 2026-12-19 bastaba uno) lleva además la conclusión transcrita; cualquier otra no lleva conclusión. Todas las
 /// nuevas llevan el archivo (copiado al almacenamiento del Tenant del Cliente empresarial, nunca la referencia del
 /// original) y su huella SHA-256: lo garantiza <see cref="Registrar"/>. Las de aptitud registradas antes del 2026-12-19 no
 /// tienen archivo ni huella y siguen siendo válidas, y el CHECK <c>CK_EvidenciasInbound_ArchivoSegunConclusion</c> las admite.

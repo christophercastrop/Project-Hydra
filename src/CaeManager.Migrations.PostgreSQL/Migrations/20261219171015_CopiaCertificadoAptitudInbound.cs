@@ -63,10 +63,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
               AND "SoloConclusionAptitud";
             """;
 
-        // UpdateData marca por Id. Si el Tenant inicial renombró el tipo, ya no consta que sea el certificado.
+        // UpdateData marca por Id. Si el Tenant inicial renombró el tipo alguna vez, aunque recuperara el nombre, o lo archivó, ya
+        // no consta que todo lo que guarda sea el certificado: mismas condiciones que en las copias.
         internal const string DesmarcarInicialRenombrado = """
-            UPDATE public."TiposDocumento" SET "SoloConclusionAptitud" = false
-            WHERE "Id" = '10000000-0000-0000-0000-000000000001' AND "Nombre" <> 'Certificado de aptitud médica';
+            UPDATE public."TiposDocumento" t SET "SoloConclusionAptitud" = false
+            WHERE t."Id" = '10000000-0000-0000-0000-000000000001'
+              AND (t."Nombre" <> 'Certificado de aptitud médica' OR t."Archivado"
+                   OR EXISTS (SELECT 1 FROM public."RegistrosAuditoria" r
+                               WHERE r."TenantId" = t."TenantId" AND r."EntidadTipo" = 'TipoDocumento' AND r."EntidadId" = t."Id"
+                                 AND r."Accion" = 'Modificado' AND strpos(r."DatosDespues", '"Nombre":') > 0));
             """;
 
         private const string BloquearCertificado = """

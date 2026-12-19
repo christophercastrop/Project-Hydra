@@ -1125,6 +1125,21 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
+    public void Sin_haber_descargado_el_certificado_la_validacion_va_sin_huella_y_la_pantalla_pide_descargarlo()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
+        var cut = Detalle(DocA);
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.Apto));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Transcripciones.Should().ContainSingle().Which.HuellaVista.Should().BeNull();
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
+            .Should().ContainSingle().Which.Should().Contain("no lo has descargado");
+    }
+
+    [Fact]
     public async Task El_certificado_bloquea_Incompleto_por_boton_atajo_y_servicio_incluso_con_conclusion_elegida()
     {
         var fila = _mediador.Cola[0] with { SoloConclusionAptitud = true };
