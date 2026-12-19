@@ -87,8 +87,9 @@
                 <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
                 @if (sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
                 {
-                    <p class="det-motivo">@Textos[sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado",
-                        PresentacionTenantTec.Fecha(DateOnly.FromDateTime(rechazada.DateTime)), motivoSustituta]</p>
+                    var fechaRechazo = PresentacionTenantTec.Fecha(DateOnly.FromDateTime(rechazada.DateTime));
+                    var claveRechazo = sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado";
+                    <p class="det-motivo">@Textos[claveRechazo, fechaRechazo, motivoSustituta]</p>
                 }
                 else if (sustituta.Estado is EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado)
                 {
