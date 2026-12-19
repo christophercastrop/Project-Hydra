@@ -507,7 +507,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         return new(
             new TenantRepository(contexto),
-            new ParametroSistemaRepository(contexto),
+            new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             usuarioActual,
             _tenantActual,

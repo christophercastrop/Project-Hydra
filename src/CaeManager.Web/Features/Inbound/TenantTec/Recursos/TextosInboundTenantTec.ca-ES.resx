@@ -705,6 +705,15 @@
   <data name="ReqOtroOriginalVigente" xml:space="preserve">
     <value>Des d'aquí no pots pujar cap altre document: en tens un de vigent que no és el que mostra aquesta fila. El pots renovar a Documents.</value>
   </data>
+  <data name="ReqTipoDeSalud" xml:space="preserve">
+    <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està protegit com a dada de salut.</value>
+  </data>
+  <data name="ReqTipoFalta" xml:space="preserve">
+    <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Un Administrador el pot crear amb aquest nom exacte.</value>
+  </data>
+  <data name="ReqTipoNoUtilizable" xml:space="preserve">
+    <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit o no és per a aquest subjecte.</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
   </data>

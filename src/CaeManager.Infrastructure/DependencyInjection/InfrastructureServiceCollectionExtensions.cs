@@ -512,6 +512,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IVisitaTrabajadorRepository, VisitaTrabajadorRepository>();
         services.AddScoped<IVehiculoRepository, VehiculoRepository>();
         services.AddScoped<IParametroSistemaRepository, ParametroSistemaRepository>();
+        services.AddScoped<CaeManager.Application.Tenants.ICatalogoInicialTenant, CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant>();
         services.AddScoped<IEstadoAutomatizacionRepository, EstadoAutomatizacionRepository>();
         services.AddScoped<CaeManager.Infrastructure.Configuracion.IRegistroAutomatizacionesService, CaeManager.Infrastructure.Configuracion.RegistroAutomatizacionesService>();
         services.AddScoped<CaeManager.Domain.Importacion.IHistorialImportacionRepository, HistorialImportacionRepository>();

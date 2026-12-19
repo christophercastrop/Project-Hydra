@@ -23,7 +23,7 @@ public class CrearClienteDeleganteAmbitoTests
         var guardados = new GuardadosConTenant(fallarEn: guardadoQueFalla);
         var handler = new CrearClienteDeleganteCommandHandler(
             new TenantsFalsos(), new DelegacionTenantRepositorioFalso(),
-            new AsignacionOperadorDelegadoRepositorioFalso(), new ParametrosFalsos(),
+            new AsignacionOperadorDelegadoRepositorioFalso(), new ParametrosFalsos(), new CatalogoInicialTenantFalso(),
             AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: origen),
             new Configuracion.TenantActualFijo(origen),
             new AsignacionesOperativasWriterFalso(), guardados, transaccion, CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
@@ -51,8 +51,9 @@ public class CrearClienteDeleganteAmbitoTests
         var pendientes = new List<(int Delegaciones, int Asignaciones)>();
         var guardados = new GuardadosConTenant(
             alGuardar: () => pendientes.Add((delegaciones.Delegaciones.Count, asignaciones.Asignaciones.Count)));
+        var catalogo = new CatalogoInicialTenantFalso();
         var handler = new CrearClienteDeleganteCommandHandler(
-            tenants, delegaciones, asignaciones, new ParametrosFalsos(),
+            tenants, delegaciones, asignaciones, new ParametrosFalsos(), catalogo,
             AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: origen),
             new Configuracion.TenantActualFijo(origen),
             writer, guardados, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
@@ -61,6 +62,7 @@ public class CrearClienteDeleganteAmbitoTests
 
         resultado.EsExitoso.Should().BeTrue();
         guardados.Tenants.Should().Equal(resultado.Valor, resultado.Valor, resultado.Valor);
+        catalogo.TenantsActivos.Should().Equal([resultado.Valor], "el catálogo inicial se sella con el Tenant nuevo, no con el de quien da el alta");
         // Sin clave foránea EF no ordena los INSERT de un mismo guardado, y el WITH CHECK de la
         // asignación busca su delegación: el guardado intermedio la deja escrita antes de añadir la fila.
         pendientes.Should().Equal((0, 0), (1, 0), (1, 1));

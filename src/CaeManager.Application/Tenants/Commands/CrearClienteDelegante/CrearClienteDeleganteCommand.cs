@@ -47,6 +47,7 @@ public class CrearClienteDeleganteCommandHandler(
     IDelegacionTenantRepository delegacionRepositorio,
     IAsignacionOperadorDelegadoRepository asignacionRepositorio,
     IParametroSistemaRepository parametroSistemaRepositorio,
+    ICatalogoInicialTenant catalogoInicial,
     IAutorizacionAdminPlataforma autorizacion,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
@@ -125,6 +126,7 @@ public class CrearClienteDeleganteCommandHandler(
             {
                 tenantRepositorio.Agregar(tenantCliente);
                 parametroSistemaRepositorio.Agregar(new ParametroSistema(UmbralAmbarDiasPorDefecto, UmbralRojoDiasPorDefecto));
+                catalogoInicial.AgregarAlTenantActivo();
 
                 // Todo tenant nace con su operación raíz: es su derecho a operarse
                 // a sí mismo y el ancla de sus carteras internas. Sin ella, el día

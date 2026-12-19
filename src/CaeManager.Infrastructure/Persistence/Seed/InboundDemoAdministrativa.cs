@@ -29,7 +29,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// que solo va a un fichero en memoria, nunca a un registro ni a la salida. (2) Las cuentas son de un dominio que controla
 /// quien la lanza (<see cref="ClaveDominioCorreo"/>), nunca <c>@caemanager.local</c>. (3) Sus claves son propias
 /// (<c>InboundDemo:*</c>), la confirmación del entorno y la fecha de la demostración son obligatorias, y todas las fechas
-/// del lote se anclan a esa fecha. (4) El catálogo de cada Tenant se copia sin los tipos de documento de salud (D7,
+/// del lote se anclan a esa fecha. (4) El catálogo de cada Tenant se copia sin los tipos de documento de salud, salvo el certificado de aptitud (D7,
 /// DECISION_LOG 2026-11-17): la aptitud médica del lote local se sustituye por <see cref="InboundDemoSeeder.TipoTrabajosEnAltura"/>.
 /// (5) Solo se alcanza desde el modo de línea de órdenes <see cref="ArgumentoSembrar"/> de <c>Program.cs</c>, que termina el
 /// proceso antes del arranque normal (lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). (6) Al terminar mide el lote y
@@ -326,7 +326,7 @@ public static class InboundDemoAdministrativa
 
     /// <summary>
     /// Un Tenant del lote que ya existe (con su marcador: los que no lo llevan ya se han rechazado) solo se completa si sus
-    /// datos son de esta versión: sin tipos de salud en su catálogo (D7) y, en un Tenant TEC, sin una Empresa propia con
+    /// datos son de esta versión: sin tipos de salud en su catálogo, salvo el certificado de aptitud (D7), y, en un Tenant TEC, sin una Empresa propia con
     /// otro CIF ni autorizaciones de lectura del modelo M1 sin el consentimiento único (sembrado antes de B-09a2). No retira
     /// nada: el mensaje pide retirar los Tenants de demo y volver a sembrar. Tampoco si sus cuentas del lote son de otro dominio: con otro <see cref="ClaveDominioCorreo"/> la siembra
     /// crearía un segundo juego de cuentas en un Tenant ya sembrado, sin la cartera ni la lectura del primero. Si no,
@@ -343,7 +343,7 @@ public static class InboundDemoAdministrativa
             using (AmbitoTenantExplicito.Establecer(tenantId))
             {
                 var conSalud = await dbContext.TiposDocumento.AnyAsync(
-                    t => t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud, cancellationToken);
+                    t => t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud && !t.SoloConclusionAptitud, cancellationToken);
 
                 var cifEsperado = InboundDemoSeeder.TenantsTec.Where(t => t.NombreTenant == nombre).Select(t => InboundDemoSeeder.CifDeTec(t.Indice)).FirstOrDefault();
                 var conOtroCif = cifEsperado is not null
@@ -529,8 +529,8 @@ public static class InboundDemoAdministrativa
             using (AmbitoTenantExplicito.Establecer(tenant.Id))
             {
                 var tiposDeSalud = await dbContext.TiposDocumento.CountAsync(
-                    t => t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud, cancellationToken);
-                Esperar(nombre, "tipos de documento de salud (D7)", tiposDeSalud, 0);
+                    t => t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud && !t.SoloConclusionAptitud, cancellationToken);
+                Esperar(nombre, "tipos de documento de salud, salvo el certificado de aptitud (D7)", tiposDeSalud, 0);
 
                 if (nombre == InboundDemoSeeder.NombreTenantTce)
                 {

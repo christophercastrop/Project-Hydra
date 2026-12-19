@@ -101,6 +101,7 @@ public class CrearOperadorCaeExternoCommandValidator : AbstractValidator<CrearOp
 public class CrearOperadorCaeExternoCommandHandler(
     ITenantRepository tenantRepositorio,
     IParametroSistemaRepository parametroSistemaRepositorio,
+    ICatalogoInicialTenant catalogoInicial,
     IAutorizacionAdminPlataforma autorizacion,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
@@ -257,6 +258,7 @@ public class CrearOperadorCaeExternoCommandHandler(
                     // Todo tenant necesita esta fila: ObtenerKpisDashboardQuery la lee
                     // con SingleAsync() y falla si no existe.
                     parametroSistemaRepositorio.Agregar(new ParametroSistema(UmbralAmbarDiasPorDefecto, UmbralRojoDiasPorDefecto));
+                    catalogoInicial.AgregarAlTenantActivo();
 
                     await asignacionesWriter.AsegurarOperacionRaizAsync(
                         tenant.Id, tenant.CreadoEnUtc, ct);

@@ -98,7 +98,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 _ => null,
             },
             Original: f.OriginalParaCotejo,
-            OtroOriginalVigente: f.OtroOriginalVigente);
+            OtroOriginalVigente: f.OtroOriginalVigente,
+            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null);
     }
 
     /// <summary>
