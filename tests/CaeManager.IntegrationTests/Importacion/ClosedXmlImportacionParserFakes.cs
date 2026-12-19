@@ -44,6 +44,7 @@ internal sealed class CentrosQueryContextFalso : ICentrosQueryContext
     public List<Centro> ListaCentros { get; } = [];
 
     public IQueryable<Centro> Centros => new TestAsyncQueryable<Centro>(ListaCentros.AsQueryable());
+    public IQueryable<CentroAlias> CentrosAlias => new TestAsyncQueryable<CentroAlias>(Array.Empty<CentroAlias>().AsQueryable());
     public IQueryable<CanalGestionDocumental> CanalesGestionDocumental => new TestAsyncQueryable<CanalGestionDocumental>(Enumerable.Empty<CanalGestionDocumental>().AsQueryable());
 }
 

@@ -1,0 +1,101 @@
+@*
+    Al elegir a mano el Centro de un correo: avisa de con qué no confundirlo y ofrece recordar el nombre que usa el
+    correo. El nombre lo escribe la persona y solo se guarda con su botón; elegir el Centro no guarda nada.
+*@
+@using CaeManager.Application.Centros.Commands.AnadirAliasCentro
+@using CaeManager.Application.Centros.Queries.ObtenerAliasDeCentro
+@using CaeManager.Domain.Centros
+@using CaeManager.Web.Features.Centros.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosCentros> Textos
+
+@if (_parecidos.Count > 0)
+{
+    <p role="status">@Textos["AliasNoConfundirCon360", string.Join(" · ", _parecidos)]</p>
+}
+<SoloConEscritura>
+    <CampoTexto Etiqueta="@Textos["AliasRecordarCampo"]" Valor="@_texto" ValorChanged="AlEscribir" MensajeError="@_mensajeError"
+                maxlength="@CentroAlias.LongitudMaximaTexto" />
+    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_ocupado || string.IsNullOrWhiteSpace(_texto))"
+           OnClick="RecordarAsync">@Textos["AliasRecordar"]</Boton>
+    @if (_recordado is not null)
+    {
+        <p role="status">@Textos["AliasRecordado", _recordado]</p>
+    }
+</SoloConEscritura>
+
+@code {
+    [Parameter, EditorRequired] public Guid CentroId { get; set; }
+
+    private Guid? _centroCargado;
+    private IReadOnlyList<string> _parecidos = [];
+    private string _texto = string.Empty;
+    private string? _recordado;
+    private string? _mensajeError;
+    private bool _ocupado;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_centroCargado == CentroId) return;
+        var centroId = CentroId;
+        _centroCargado = centroId;
+        _parecidos = [];
+        _recordado = null;
+        _mensajeError = null;
+        try
+        {
+            var alias = await Mediator.Send(new ObtenerAliasDeCentroQuery(centroId));
+            if (CentroId == centroId)
+                _parecidos = (alias ?? []).Where(a => a.Clase == ClaseAliasCentro.NoConfundir).Select(a => a.Texto).ToList();
+        }
+        catch (Exception)
+        {
+            // El aviso es una ayuda: sin él, la persona sigue eligiendo el Centro, pero se le dice que no se pudo mirar.
+            if (CentroId == centroId) _mensajeError = Textos["AliasError360"];
+        }
+    }
+
+    private void AlEscribir(string valor)
+    {
+        _texto = valor;
+        _recordado = null;
+        _mensajeError = null;
+    }
+
+    private async Task RecordarAsync()
+    {
+        if (_ocupado) return;
+        var centroId = CentroId;
+        var texto = _texto.Trim();
+        _ocupado = true;
+        _mensajeError = null;
+        try
+        {
+            var resultado = await Mediator.Send(
+                new AnadirAliasCentroCommand(centroId, texto, ClaseAliasCentro.OtroNombre, OrigenAliasCentro.Correo));
+            if (CentroId != centroId) return;
+            if (resultado.EsFallido)
+            {
+                _mensajeError = resultado.Error.Mensaje;
+                return;
+            }
+
+            _recordado = texto;
+            _texto = string.Empty;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            if (CentroId == centroId) _mensajeError = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["AliasErrorGuardar360"];
+        }
+        catch (Exception)
+        {
+            if (CentroId == centroId) _mensajeError = Textos["AliasErrorGuardar360"];
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+}

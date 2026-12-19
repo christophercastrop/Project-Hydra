@@ -30,7 +30,13 @@ public class AccionCenterTests : BunitContext
         null, null, null, null, false, false, false, CaeManager.Domain.Documentos.PerfilDocumentoOficial.Ninguno, []);
 
     /// <summary>RevisionSugerenciaModal pinta sus textos desde TextosSugerenciasIa.</summary>
-    public AccionCenterTests() => Services.AddLocalization();
+    public AccionCenterTests()
+    {
+        Services.AddLocalization();
+        // Al elegir Centro, RecordarNombreCentro pregunta por sus nombres alternativos.
+        Services.AddSingleton<MediatR.IMediator>(new NombresAlternativosCentroTests.MediadorFalso());
+        AddAuthorization().SetAuthorized("persona").SetRoles(CaeManager.Infrastructure.Identity.Roles.GestorCae);
+    }
 
     [Fact]
     public void Sin_ninguna_sugerencia_pendiente_no_renderiza_nada()
