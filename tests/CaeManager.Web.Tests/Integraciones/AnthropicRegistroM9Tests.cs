@@ -104,6 +104,7 @@ public class AnthropicRegistroM9Tests
         {
             _ = JsonSerializer.Deserialize(json, tipo, JsonOpciones);
         }));
+        errorDelLector.Path.Should().Be(fragmentoDelError);
         errorDelLector.Message.Should().Contain(fragmentoDelError);
 
         var registro = await LlamarAsync(adaptador, () => Respuesta("end_turn", json));

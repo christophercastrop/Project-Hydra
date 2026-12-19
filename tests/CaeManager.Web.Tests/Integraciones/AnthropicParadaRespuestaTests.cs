@@ -434,18 +434,17 @@ public sealed class AnthropicParadaRespuestaTests
 
     /// <summary>
     /// El prompt pide texto en cada campo, pero el modelo puede devolver otra forma en uno solo (un RNT con varios
-    /// trabajadores invita a una lista). Ese campo no tumba la extracción ni los demás: números y booleanos se leen
-    /// como su texto invariante, y listas y objetos se omiten.
+    /// trabajadores invita a una lista). Ese campo no tumba la extracción ni los demás: un booleano vale en los campos
+    /// de sí o no, y cualquier otra forma se omite.
     /// </summary>
     [Theory]
-    [InlineData("12.5", "12.5")]
-    [InlineData("3", "3")]
-    [InlineData("true", "true")]
-    [InlineData("false", "false")]
-    [InlineData("null", null)]
-    public async Task Un_campo_numerico_o_booleano_se_lee_como_texto_sin_tumbar_los_demas(string valorJson, string? esperado)
+    [InlineData("tieneFirma", "true", "true")]
+    [InlineData("tieneFirma", "false", "false")]
+    [InlineData("especificoPuestoTrabajo", "true", "true")]
+    [InlineData("tieneFirma", "null", null)]
+    public async Task Un_booleano_en_un_campo_de_si_o_no_se_lee_sin_tumbar_los_demas(string campo, string valorJson, string? esperado)
     {
-        var json = "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"cifEmpresa\":\"B12345674\",\"fechaEmision\":\"2026-01-15\",\"otro\":"
+        var json = "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"cifEmpresa\":\"B12345674\",\"fechaEmision\":\"2026-01-15\",\"" + campo + "\":"
             + valorJson + "},\"confianzaGeneral\":88,\"esDocumentoCae\":true}";
         var manejador = new ManejadorFijo(Respuesta("end_turn", json));
         var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
@@ -453,7 +452,7 @@ public sealed class AnthropicParadaRespuestaTests
         var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "Certificado");
 
         resultado.EsExitoso.Should().BeTrue();
-        resultado.Valor.Campos.Should().Contain("otro", esperado);
+        resultado.Valor.Campos.Should().Contain(campo, esperado);
         resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
         resultado.Valor.Campos.Should().Contain("fechaEmision", "2026-01-15");
         resultado.Valor.TipoDetectado.Should().Be("Certificado");
@@ -555,12 +554,16 @@ public sealed class AnthropicParadaRespuestaTests
     }
 
     [Theory]
-    [InlineData("fechaEmision")]
-    [InlineData("fechaVencimiento")]
-    public async Task Un_numero_en_un_campo_de_fecha_no_se_convierte_en_una_fecha(string campo)
+    [InlineData("fechaEmision", "12.5")]
+    [InlineData("fechaVencimiento", "12.5")]
+    [InlineData("documentoIdentidadTrabajador", "12345678.9")]
+    [InlineData("nombreTrabajador", "false")]
+    [InlineData("nombreEmpresa", "true")]
+    [InlineData("tieneFirma", "1")]
+    public async Task Un_valor_que_no_es_texto_no_se_da_por_leido(string campo, string valorJson)
     {
         var resultado = await ExtraerAsync(
-            "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"" + campo + "\":12.5,\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":95}");
+            "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"" + campo + "\":" + valorJson + ",\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":95}");
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Campos.Should().NotContainKey(campo);
@@ -583,6 +586,30 @@ public sealed class AnthropicParadaRespuestaTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("DocumentAIProvider.RespuestaInvalida");
+    }
+
+    [Fact]
+    public async Task Un_fallo_del_registro_al_avisar_no_se_confunde_con_una_respuesta_invalida()
+    {
+        var extraer = () => ExtraerAsync(
+            """{"tipoDetectado":"RNT","campos":{"nombreTrabajador":["x"]},"confianzaGeneral":75}""", new RegistroQueFallaAlAvisar());
+
+        await extraer.Should().ThrowAsync<InvalidOperationException>().WithMessage(RegistroQueFallaAlAvisar.Mensaje);
+    }
+
+    private sealed class RegistroQueFallaAlAvisar : ILogger<AnthropicDocumentAIProvider>
+    {
+        public const string Mensaje = "El registro no está disponible.";
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (formatter(state, exception).Contains("omite"))
+                throw new InvalidOperationException(Mensaje);
+        }
     }
 
     private static Task<Result<ExtraccionEstructuradaDto>> ExtraerAsync(string json, ILogger<AnthropicDocumentAIProvider>? registro = null) =>

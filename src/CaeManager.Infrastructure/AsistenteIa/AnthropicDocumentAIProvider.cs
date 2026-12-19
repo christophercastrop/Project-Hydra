@@ -344,12 +344,12 @@ public class AnthropicDocumentAIProvider(
 
     /// <summary>
     /// El prompt pide texto en cada campo, pero nada lo impone: un número, un booleano, una lista o un objeto en un
-    /// solo campo no debe tumbar la extracción entera (ya pagada) ni descartar los demás campos válidos. Los números
-    /// y booleanos se guardan como su texto JSON invariante («12.5», «true»/«false», que es lo que los consumidores
-    /// leen con <c>bool.TryParse</c>). Se omiten, como si el campo no constara:
-    /// las listas y los objetos; un número en un campo de fecha, porque «12.5» se leería como un día y un mes que el
-    /// documento no dice; y un campo repetido con valores distintos, aunque cambien las mayúsculas del nombre, porque
-    /// elegir uno sería inventar (una firma contradictoria no es evidencia de firma).
+    /// solo campo no debe tumbar la extracción entera (ya pagada) ni descartar los demás campos válidos. Pero tampoco
+    /// se convierte en texto, porque un consumidor lo daría por leído: «12.5» sería una fecha, «12345678.9» el
+    /// documento de identidad de otra persona y «false» un nombre. Solo vale el texto y, en los campos de sí o no, el
+    /// booleano. Lo demás se omite, como si el campo no constara, igual que un campo repetido con valores distintos,
+    /// aunque cambien las mayúsculas del nombre: elegir uno sería inventar (una firma contradictoria no es evidencia
+    /// de firma).
     /// El registro dice cuántos campos se omiten y por qué, nunca la clave ni el contenido: la clave también la
     /// escribe el modelo y puede ser un nombre o un documento de identidad.
     /// </summary>
@@ -386,11 +386,14 @@ public class AnthropicDocumentAIProvider(
     {
         JsonValueKind.String => (true, valor.GetString()),
         JsonValueKind.Null => (true, null),
-        JsonValueKind.Number when !nombre.StartsWith("fecha", StringComparison.OrdinalIgnoreCase) => (true, valor.GetRawText()),
-        JsonValueKind.True => (true, "true"),
-        JsonValueKind.False => (true, "false"),
+        JsonValueKind.True when CamposDeSiONo.Contains(nombre) => (true, "true"),
+        JsonValueKind.False when CamposDeSiONo.Contains(nombre) => (true, "false"),
         _ => (false, null),
     };
+
+    /// <summary>Los campos que el prompt pide como "true"/"false".</summary>
+    private static readonly HashSet<string> CamposDeSiONo =
+        new(StringComparer.OrdinalIgnoreCase) { "tieneFirma", "especificoPuestoTrabajo" };
 
     private sealed record ExtraccionEstructuradaJson(
         string? TipoDetectado, JsonElement? Campos, int ConfianzaGeneral, string? NotasValidacion,
