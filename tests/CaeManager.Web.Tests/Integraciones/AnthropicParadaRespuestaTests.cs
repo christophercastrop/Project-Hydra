@@ -2,9 +2,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.AsistenteIa;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -427,6 +430,202 @@ public sealed class AnthropicParadaRespuestaTests
         resultado.Valor.EsDocumentoCae.Should().Be(esperado);
         resultado.Valor.ConfianzaGeneral.Should().Be(88);
         resultado.Valor.Campos.Should().ContainKey("cifEmpresa");
+    }
+
+    /// <summary>
+    /// El prompt pide texto en cada campo, pero el modelo puede devolver otra forma en uno solo (un RNT con varios
+    /// trabajadores invita a una lista). Ese campo no tumba la extracción ni los demás: un booleano vale en los campos
+    /// de sí o no, y cualquier otra forma se omite.
+    /// </summary>
+    [Theory]
+    [InlineData("tieneFirma", "true", "true")]
+    [InlineData("tieneFirma", "false", "false")]
+    [InlineData("especificoPuestoTrabajo", "true", "true")]
+    [InlineData("tieneFirma", "null", null)]
+    public async Task Un_booleano_en_un_campo_de_si_o_no_se_lee_sin_tumbar_los_demas(string campo, string valorJson, string? esperado)
+    {
+        var json = "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"cifEmpresa\":\"B12345674\",\"fechaEmision\":\"2026-01-15\",\"" + campo + "\":"
+            + valorJson + "},\"confianzaGeneral\":88,\"esDocumentoCae\":true}";
+        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "Certificado");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().Contain(campo, esperado);
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+        resultado.Valor.Campos.Should().Contain("fechaEmision", "2026-01-15");
+        resultado.Valor.TipoDetectado.Should().Be("Certificado");
+        resultado.Valor.ConfianzaGeneral.Should().Be(88);
+        resultado.Valor.EsDocumentoCae.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("""["Ana Pérez","Luis Gómez"]""")]
+    [InlineData("""{"nombre":"Ana Pérez","dni":"12345678Z"}""")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    public async Task Un_campo_lista_u_objeto_se_omite_sin_tumbar_los_demas(string valorJson)
+    {
+        var json = "{\"tipoDetectado\":\"RNT\",\"campos\":{\"cifEmpresa\":\"B12345674\",\"nombreTrabajador\":"
+            + valorJson + ",\"tieneFirma\":\"true\"},\"confianzaGeneral\":75}";
+        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "RNT");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().NotContainKey("nombreTrabajador");
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+        resultado.Valor.Campos.Should().Contain("tieneFirma", "true");
+        resultado.Valor.TipoDetectado.Should().Be("RNT");
+        resultado.Valor.ConfianzaGeneral.Should().Be(75);
+    }
+
+    [Theory]
+    [InlineData("nombreTrabajador")]
+    [InlineData("AnaPerez")]
+    [InlineData("DNI12345678Z")]
+    [InlineData("X1234567L")]
+    [InlineData("Ana Pérez (DNI 12345678Z)")]
+    [InlineData("campo\\n12345678Z")]
+    public async Task Un_campo_omitido_no_deja_ni_su_clave_ni_su_contenido_en_el_registro(string claveJson)
+    {
+        var json = "{\"tipoDetectado\":\"RNT\",\"campos\":{\"" + claveJson
+            + "\":[\"Luis Gómez\"],\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":75}";
+        var registro = new RegistroEnMemoria();
+
+        var resultado = await ExtraerAsync(json, registro);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().ContainSingle().Which.Key.Should().Be("cifEmpresa");
+        registro.Mensajes.Should().ContainSingle(m => m.Contains("omite 1 campos"));
+        registro.Mensajes.Should().NotContain(m => m.Contains("Luis Gómez") || m.Contains("nombreTrabajador")
+            || m.Contains("Perez") || m.Contains("Pérez") || m.Contains("12345678Z") || m.Contains("X1234567L") || m.Contains('\n'));
+    }
+
+    [Theory]
+    [InlineData("false", "true")]
+    [InlineData("true", "false")]
+    [InlineData("\"false\"", "\"true\"")]
+    [InlineData("[]", "true")]
+    public async Task Una_firma_repetida_con_valores_distintos_no_consta(string primero, string segundo)
+    {
+        var json = "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"tieneFirma\":" + primero + ",\"tieneFirma\":" + segundo
+            + ",\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":95}";
+
+        var resultado = await ExtraerAsync(json);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().NotContainKey("tieneFirma");
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+    }
+
+    [Fact]
+    public async Task Una_firma_contradictoria_con_otras_mayusculas_no_consta()
+    {
+        var resultado = await ExtraerAsync(
+            """{"tipoDetectado":"Certificado","campos":{"TieneFirma":false,"tieneFirma":true,"cifEmpresa":"B12345674"},"confianzaGeneral":95}""");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().ContainSingle().Which.Key.Should().Be("cifEmpresa");
+    }
+
+    [Theory]
+    [InlineData("""{"tieneFirma":true,"tieneFirma":"true"}""")]
+    [InlineData("""{"TieneFirma":true,"tieneFirma":true}""")]
+    public async Task Un_campo_repetido_con_el_mismo_valor_se_conserva(string campos)
+    {
+        var resultado = await ExtraerAsync("{\"tipoDetectado\":\"Certificado\",\"campos\":" + campos + ",\"confianzaGeneral\":95}");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().Contain("tieneFirma", "true");
+    }
+
+    [Theory]
+    [InlineData("""{"tipoDetectado":"RNT","campos":null,"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","confianzaGeneral":75}""")]
+    public async Task Sin_campos_la_extraccion_sigue_siendo_valida(string json)
+    {
+        var resultado = await ExtraerAsync(json);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("fechaEmision", "12.5")]
+    [InlineData("fechaVencimiento", "12.5")]
+    [InlineData("documentoIdentidadTrabajador", "12345678.9")]
+    [InlineData("nombreTrabajador", "false")]
+    [InlineData("nombreEmpresa", "true")]
+    [InlineData("tieneFirma", "1")]
+    public async Task Un_valor_que_no_es_texto_no_se_da_por_leido(string campo, string valorJson)
+    {
+        var resultado = await ExtraerAsync(
+            "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"" + campo + "\":" + valorJson + ",\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":95}");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().NotContainKey(campo);
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+    }
+
+    [Theory]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"nombre":"\uD800"},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"\uD800":"x"},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{},"esDocumentoCae":"\uD800","confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":["x"],"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":"x","confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"tieneFirma":false},"campos":{"tieneFirma":true},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"tieneFirma":false},"CAMPOS":{"tieneFirma":true},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{},"confianzaGeneral":5,"confianzaGeneral":95}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{},"esDocumentoCae":false,"esDocumentoCae":true,"confianzaGeneral":75}""")]
+    public async Task Unos_campos_ilegibles_dan_respuesta_invalida_y_no_una_excepcion(string json)
+    {
+        var resultado = await ExtraerAsync(json);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("DocumentAIProvider.RespuestaInvalida");
+    }
+
+    [Fact]
+    public async Task Un_fallo_del_registro_al_avisar_no_se_confunde_con_una_respuesta_invalida()
+    {
+        var extraer = () => ExtraerAsync(
+            """{"tipoDetectado":"RNT","campos":{"nombreTrabajador":["x"]},"confianzaGeneral":75}""", new RegistroQueFallaAlAvisar());
+
+        await extraer.Should().ThrowAsync<InvalidOperationException>().WithMessage(RegistroQueFallaAlAvisar.Mensaje);
+    }
+
+    private sealed class RegistroQueFallaAlAvisar : ILogger<AnthropicDocumentAIProvider>
+    {
+        public const string Mensaje = "El registro no está disponible.";
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (formatter(state, exception).Contains("omite"))
+                throw new InvalidOperationException(Mensaje);
+        }
+    }
+
+    private static Task<Result<ExtraccionEstructuradaDto>> ExtraerAsync(string json, ILogger<AnthropicDocumentAIProvider>? registro = null) =>
+        new AnthropicDocumentAIProvider(new HttpClient(new ManejadorFijo(Respuesta("end_turn", json))), Opciones,
+            registro ?? NullLogger<AnthropicDocumentAIProvider>.Instance).ExtraerEstructuradoAsync("Texto", "RNT");
+
+    private sealed class RegistroEnMemoria : ILogger<AnthropicDocumentAIProvider>
+    {
+        public List<string> Mensajes { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Mensajes.Add(formatter(state, exception) + (exception is null ? "" : " " + exception));
     }
 
     private static string Respuesta(string motivoParada, string texto) =>
