@@ -23,8 +23,8 @@ public record ObtenerVisitasAnterioresDeCentroQuery(Guid CentroId) : IRequest<IR
 /// <param name="ConversacionOrigenId">
 /// La conversación de la que nació la Visita, para volver a leer cómo se gestionó; si ese hilo se vinculó después a otro, el
 /// otro, que es donde están sus mensajes. Solo viene si quien consulta puede abrirlo, con los roles y la visibilidad de la
-/// bandeja (<see cref="AccesoATriage.Roles"/>, <see cref="ConversacionesVisibles"/>) y el módulo abierto; si no puede, o la
-/// Visita se creó a mano, es <c>null</c> y los casos no se distinguen.
+/// bandeja (<see cref="AccesoATriage.Roles"/>, <see cref="ConversacionesVisibles"/>) y el módulo abierto; si no puede, la
+/// Visita se creó a mano o no se sabe con certeza en qué hilo están los mensajes, es <c>null</c> y los casos no se distinguen.
 /// </param>
 public record VisitaAnteriorDeCentroDto(Guid Id, DateOnly FechaInicio, DateOnly FechaFin,
     bool EstaCancelada, bool DocumentacionGestionada, IReadOnlyList<string> Trabajadores, Guid? ConversacionOrigenId = null);
@@ -32,7 +32,8 @@ public record VisitaAnteriorDeCentroDto(Guid Id, DateOnly FechaInicio, DateOnly 
 public class ObtenerVisitasAnterioresDeCentroQueryHandler(
     IVisitasQueryContext visitasContext, ITrabajadoresQueryContext trabajadoresContext, IAlcanceDatosService alcanceDatos,
     IComunicacionesQueryContext comunicacionesContext, IIntegracionesQueryContext integracionesContext,
-    ICurrentUserService usuarioActual, ITenantActual tenantActual, IDisponibilidadComunicaciones comunicacionesDisponibles)
+    ICurrentUserService usuarioActual, ITenantActual tenantActual, IDisponibilidadComunicaciones comunicacionesDisponibles,
+    IPoliticaNotaInterna politicaNotaInterna)
     : IRequestHandler<ObtenerVisitasAnterioresDeCentroQuery, IReadOnlyList<VisitaAnteriorDeCentroDto>>
 {
     public async Task<IReadOnlyList<VisitaAnteriorDeCentroDto>> Handle(
@@ -76,6 +77,13 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
             conversacionesAbribles.TryGetValue(v.Id, out var abrible) ? abrible : null)).ToList();
     }
 
+    /// <summary>
+    /// Vínculos que se siguen como mucho desde un hilo, y por tanto consultas como mucho. Cada vínculo lo hace una persona al
+    /// unir dos hilos del mismo asunto: lo normal es uno, y una cadena de cinco ya no es un uso real. Al llegar al tope no se
+    /// sabe si el hilo se volvió a vincular, así que no se enlaza.
+    /// </summary>
+    internal const int MaximoVinculos = 5;
+
     private sealed record OrigenDeVisita(Guid VisitaId, Guid ConversacionId, DateTime CreadaEnUtc);
 
     private sealed record Vinculo(Guid Id, Guid Origen, Guid Destino, DateTime FechaUtc);
@@ -88,11 +96,14 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
     {
         // Lista cerrada de roles: el rol Cliente no entra en la bandeja, y una Sesión Privilegiada sin rol de negocio tampoco.
         if (origenes.Count == 0 || !comunicacionesDisponibles.EstaActivo
-            || await usuarioActual.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol))
+            || await usuarioActual.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol)
+            || !await politicaNotaInterna.PuedeLeerAsync(cancellationToken))
             return [];
 
-        var vinculos = await VinculosDesdeAsync(origenes.Select(o => o.ConversacionId), cancellationToken);
-        var hiloDe = origenes.ToDictionary(o => o.VisitaId, o => HiloActual(o, vinculos));
+        var vinculos = await VinculosDesdeAsync(
+            origenes.Select(o => o.ConversacionId), origenes.Min(o => o.CreadaEnUtc), cancellationToken);
+        var hiloDe = origenes.Select(o => (o.VisitaId, Hilo: HiloActual(o, vinculos)))
+            .Where(o => o.Hilo is not null).ToDictionary(o => o.VisitaId, o => o.Hilo!.Value);
 
         var hilos = hiloDe.Values.Distinct().ToList();
         var visibles = await ConversacionesVisibles.FiltrarAsync(
@@ -102,39 +113,52 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
         return hiloDe.Where(h => idsVisibles.Contains(h.Value)).ToDictionary(h => h.Key, h => h.Value);
     }
 
-    /// <summary>Los vínculos que salen de esos hilos y de los hilos a los que llevan: un hilo vinculado se puede volver a vincular.</summary>
-    private async Task<ILookup<Guid, Vinculo>> VinculosDesdeAsync(IEnumerable<Guid> hilos, CancellationToken cancellationToken)
+    /// <summary>
+    /// Los vínculos que salen de esos hilos y de los hilos a los que llevan: un hilo vinculado se puede volver a vincular. Los
+    /// anteriores a la primera de esas Visitas no cuentan para ninguna.
+    /// </summary>
+    private async Task<ILookup<Guid, Vinculo>> VinculosDesdeAsync(
+        IEnumerable<Guid> hilos, DateTime desdeUtc, CancellationToken cancellationToken)
     {
         var vistos = hilos.ToHashSet();
         var porMirar = vistos.ToList();
         var vinculos = new List<Vinculo>();
-        while (porMirar.Count > 0)
+        for (var nivel = 0; nivel < MaximoVinculos && porMirar.Count > 0; nivel++)
         {
             var nuevos = await comunicacionesContext.EventosConversacion
-                .Where(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada && porMirar.Contains(e.ReferenciaId))
+                .Where(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada && e.FechaUtc >= desdeUtc && porMirar.Contains(e.ReferenciaId))
                 .Select(e => new Vinculo(e.Id, e.ReferenciaId, e.ConversacionId, e.FechaUtc))
                 .ToListAsync(cancellationToken);
             vinculos.AddRange(nuevos);
             porMirar = nuevos.Select(v => v.Destino).Where(vistos.Add).ToList();
         }
 
-        return vinculos.OrderBy(v => v.FechaUtc).ThenBy(v => v.Id).ToLookup(v => v.Origen);
+        return vinculos.OrderBy(v => v.FechaUtc).ToLookup(v => v.Origen);
     }
 
     /// <summary>
     /// Vincular mueve los mensajes que hay en ese momento. Por eso cuenta el primer vínculo posterior a la Visita, y desde ahí el
     /// primero posterior a ese: uno anterior a la Visita se llevó otros mensajes (el hilo se reabrió después).
+    /// <c>null</c> si no se puede saber: dos vínculos a la vez a hilos distintos, o demasiados seguidos (<see cref="MaximoVinculos"/>).
     /// </summary>
-    private static Guid HiloActual(OrigenDeVisita origen, ILookup<Guid, Vinculo> vinculos)
+    private static Guid? HiloActual(OrigenDeVisita origen, ILookup<Guid, Vinculo> vinculos)
     {
         var (hilo, desde) = (origen.ConversacionId, origen.CreadaEnUtc);
         var usados = new HashSet<Guid>();
-        while (vinculos[hilo].FirstOrDefault(v => v.FechaUtc >= desde && !usados.Contains(v.Id)) is { } vinculo)
+        while (usados.Count < MaximoVinculos)
         {
-            usados.Add(vinculo.Id);
-            (hilo, desde) = (vinculo.Destino, vinculo.FechaUtc);
+            var posteriores = vinculos[hilo].Where(v => v.FechaUtc >= desde && !usados.Contains(v.Id)).ToList();
+            if (posteriores.Count == 0)
+                return hilo;
+
+            var primero = posteriores[0];
+            if (posteriores.Any(v => v.FechaUtc == primero.FechaUtc && v.Destino != primero.Destino))
+                return null;
+
+            usados.Add(primero.Id);
+            (hilo, desde) = (primero.Destino, primero.FechaUtc);
         }
 
-        return hilo;
+        return null;
     }
 }

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Comunicaciones;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Integraciones;
@@ -9,6 +10,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
@@ -29,10 +31,10 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
     private static ObtenerVisitasAnterioresDeCentroQueryHandler CrearHandler(
         VisitasFalsas visitas, TrabajadoresQueryContextFalso trabajadores, IAlcanceDatosService alcance,
         ComunicacionesQueryContextFalso? comunicaciones = null, IntegracionesQueryContextFalso? integraciones = null, Guid? usuario = null,
-        string? rol = "GestorCae", bool moduloActivo = true) =>
+        string? rol = "GestorCae", bool moduloActivo = true, IPoliticaNotaInterna? politica = null) =>
         new(visitas, trabajadores, alcance, comunicaciones ?? new ComunicacionesQueryContextFalso(),
             integraciones ?? new IntegracionesQueryContextFalso(), new CurrentUserServiceFalso(usuario ?? Guid.NewGuid(), rol),
-            new TenantActualFijo(Guid.NewGuid()), new Disponibilidad(moduloActivo));
+            new TenantActualFijo(Guid.NewGuid()), new Disponibilidad(moduloActivo), politica ?? PoliticaNotaInternaPruebas.Con(rol));
 
     private sealed class Disponibilidad(bool activo) : IDisponibilidadComunicaciones
     {
@@ -127,6 +129,73 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         porVisita[visible.Visita].Should().Be(visible.Destino);
         porVisita[ajeno.Visita].Should().BeNull();
     }
+
+    /// <summary>Suplantando a alguien de la bandeja, el rol llega resuelto; la política interna falla cerrada.</summary>
+    [Fact]
+    public async Task En_una_impersonacion_no_viaja_aunque_el_rol_entre_en_la_bandeja()
+    {
+        var centro = Guid.NewGuid();
+        var conversacion = new Conversacion("Acceso", Guid.NewGuid());
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, conversacion));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.Add(conversacion);
+        var politica = PoliticaNotaInternaPruebas.Con("GestorCae", PoliticaNotaInternaPruebas.Sesion(CapacidadPrivilegio.Impersonacion));
+
+        (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones, politica: politica)
+            .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Which.ConversacionOrigenId.Should().BeNull();
+    }
+
+    /// <summary>Cadena de <paramref name="vinculos"/> hilos seguidos tras la Visita.</summary>
+    [Theory]
+    [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos - 1, true)]
+    [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos, false)]
+    [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos + 3, false)]
+    public async Task Al_llegar_al_tope_de_vinculos_no_enlaza_ningun_hilo(int vinculos, bool enlaza)
+    {
+        var centro = Guid.NewGuid();
+        var hilos = Enumerable.Range(0, vinculos + 1).Select(i => new Conversacion($"Hilo {i}", Guid.NewGuid())).ToList();
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.AddRange(hilos);
+        for (var i = 0; i < vinculos; i++)
+            comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+                hilos[i + 1].Id, TipoEventoConversacion.ConversacionVinculada, hilos[i].Id, DateTime.UtcNow.AddMinutes(i + 1)));
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, hilos[0]));
+
+        (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones)
+                .Handle(new(centro), CancellationToken.None)).Should().ContainSingle()
+            .Which.ConversacionOrigenId.Should().Be(enlaza ? hilos[^1].Id : null);
+    }
+
+    [Fact]
+    public async Task Con_dos_destinos_a_la_vez_o_con_el_destino_eliminado_no_enlaza_ningun_hilo()
+    {
+        var centro = Guid.NewGuid();
+        var (a, b, c) = (new Conversacion("A", Guid.NewGuid()), new Conversacion("B", Guid.NewGuid()), new Conversacion("C", Guid.NewGuid()));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.AddRange([a, b, c]);
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, a));
+        var fecha = DateTime.UtcNow.AddMinutes(10);
+        void Vincular(Conversacion destino) => comunicaciones.ListaEventosConversacion.Add(
+            new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, a.Id, fecha));
+        async Task<Guid?> DestinoAsync() => (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones)
+            .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Subject.ConversacionOrigenId;
+
+        Vincular(b);
+        Vincular(b);
+        (await DestinoAsync()).Should().Be(b.Id, "dos registros del mismo destino no son ambiguos");
+
+        Vincular(c);
+        (await DestinoAsync()).Should().BeNull("no se sabe cuál de los dos se llevó los mensajes");
+
+        comunicaciones.ListaEventosConversacion.Clear();
+        Vincular(b);
+        comunicaciones.ListaConversaciones.Remove(b);
+        (await DestinoAsync()).Should().BeNull("ni el eliminado ni el de origen, que ya no tiene los mensajes");
+    }
+
     /// <summary>A se vinculó antes de la Visita (se llevó otros mensajes), y después a B; B se vinculó a C.</summary>
     [Fact]
     public async Task Sigue_los_vinculos_posteriores_a_la_Visita_hasta_el_hilo_que_tiene_hoy_los_mensajes()
