@@ -1081,7 +1081,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
                         if (!vigente)
                             original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(t._hoy.AddDays(-1)));
                         return acceso;
-                    }));
+                    }
+                    ));
         foreach (var revision in Enum.GetValues<EstadoRevisionNivelTec>())
             foreach (var sobreB in new EstadoVeredictoTec?[] { null, EstadoVeredictoTec.Aceptada, EstadoVeredictoTec.Rechazada })
                 foreach (var deBaja in new[] { false, true })
@@ -1144,7 +1145,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var nivel = Guid.NewGuid();
         var revision = new RevisionNivelTecDto(nivel, EstadoRevisionNivelTec.Validada, Decidido, false);
         DecisionObservadaTec? Con(RevisionNivelTecDto r) => DecisionObservadaTec.De(new VeredictoTecDto(_contrato, Guid.NewGuid(), Guid.NewGuid(),
-            EstadoVeredictoTec.Aceptada, null, null, Decidido, _hoy, null, false) { Revisiones = [r] }, [nivel]);
+            EstadoVeredictoTec.Aceptada, null, null, Decidido, _hoy, null, false)
+        { Revisiones = [r] }, [nivel]);
 
         Con(revision with { Conservada = true }).Should().Be(Con(revision));
         Con(revision with { Estado = EstadoRevisionNivelTec.Pendiente }).Should().NotBe(Con(revision));
