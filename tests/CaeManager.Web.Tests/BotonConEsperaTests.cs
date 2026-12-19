@@ -93,7 +93,7 @@ public class BotonConEsperaTests : BunitContext
         var opacidad = "1";
         foreach (var fichero in new[] { "Boton.razor.css", "BotonConEspera.razor.css" })
         {
-            var css = Regex.Replace(File.ReadAllText(Path.Combine(CarpetaDelKit(), fichero)), @"/\*.*?\*/", "", RegexOptions.Singleline);
+            var css = Regex.Replace(File.ReadAllText(RutaDelComponente(fichero)), @"/\*.*?\*/", "", RegexOptions.Singleline);
             css = css.Split("@media")[0].Replace("::deep", "", StringComparison.Ordinal);
             foreach (Match regla in Regex.Matches(css, @"(?<selector>[^{}]+)\{(?<cuerpo>[^{}]*)\}"))
             {
@@ -105,14 +105,6 @@ public class BotonConEsperaTests : BunitContext
         }
 
         return opacidad;
-    }
-
-    private static string CarpetaDelKit()
-    {
-        var directorio = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directorio is not null && !Directory.Exists(Path.Combine(directorio.FullName, "src", "CaeManager.Web")))
-            directorio = directorio.Parent;
-        return Path.Combine(directorio!.FullName, "src", "CaeManager.Web", "Components", "DesignSystem");
     }
 
     /// <summary>
@@ -300,6 +292,36 @@ public class BotonConEsperaTests : BunitContext
         cut.FindAll(".boton-espera-check").Should().BeEmpty();
         Boton(cut).TextContent.Trim().Should().Be("Guardar");
         Reloj.TemporizadoresVivos.Should().Be(0, "al volver al reposo el componente suelta su temporizador");
+    }
+
+    /// <summary>Con el botón deshabilitado por la pantalla de principio a fin, solo se apaga al volver al reposo.</summary>
+    [Fact]
+    public async Task El_boton_deshabilitado_no_se_apaga_en_ningun_estado_de_la_espera_y_si_al_volver_al_reposo()
+    {
+        var cut = RenderizarConReloj(p => p.Add(x => x.Deshabilitado, true));
+
+        void SeVe(string estado, string opacidad)
+        {
+            Estado(cut).Should().Be(estado);
+            Boton(cut).HasAttribute("disabled").Should().BeTrue();
+            Opacidad(Boton(cut)).Should().Be(opacidad, "en «{0}»", estado);
+        }
+
+        SeVe("guardando", "1");
+        await Avanzar(cut, BotonConEspera.UmbralLentaPorDefecto);
+        SeVe("lenta", "1");
+        await Avanzar(cut, BotonConEspera.UmbralColgadaPorDefecto - BotonConEspera.UmbralLentaPorDefecto);
+        SeVe("colgada", "1");
+
+        cut.Render(p => p.Add(x => x.Guardando, false));
+        SeVe("hecha", "1");
+        await Avanzar(cut, BotonConEspera.DuracionHechaPorDefecto + Latido);
+        SeVe("reposo", "0.55");
+
+        cut.Render(p => p.Add(x => x.Guardando, true));
+        SeVe("guardando", "1");
+        cut.Render(p => p.Add(x => x.Guardando, false).Add(x => x.Fallido, true));
+        SeVe("reposo", "0.55");
     }
 
     // ---- Hecha (con error) ----
