@@ -49,7 +49,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// <para>
 /// <b>Crear o renovar.</b> Se cuentan los originales vigentes del tipo que admite la Participación. Sin originales
 /// se crea (<see cref="CrearDocumentoCommand"/>), con uno se renueva (<see cref="RenovarDocumentoCommand"/>,
-/// con referencia previa obligatoria si hay aceptación)
+/// siempre con la referencia que vio quien sube: sin ella ni <c>EsperabaAlta</c>, la subida se rechaza)
 /// y con varios se rechaza la subida. Se mantienen los controles de acceso, firma del archivo, acreditaciones
 /// y Gestión automática del alta normal. <paramref name="ArchivoUrl"/> debe ser la clave de un PDF ya almacenado
 /// que no esté referenciado por ningún Documento visible en el Tenant propietario, ni siquiera el que se renueva.
@@ -335,15 +335,13 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         (Guid Id, Guid Version)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
         if (request.EsperabaAlta && vigente is not null)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
-        // Nunca reconstruir al guardar la referencia de una aceptación que la pestaña no observó.
-        // Para una subida directa sin aceptación, cotejar también tras el bloqueo del original.
-        var referencia = request.Corregir ?? requerimiento.OriginalParaCotejo;
-        if (vigente is not null && (referencia is null
-            || request.Corregir is null && requerimiento.Veredicto?.Estado == EstadoVeredictoTec.Aceptada))
+        // La referencia solo puede venir de quien sube: la fila de su pantalla o la observación de su circuito. Lo leído
+        // aquí sirve para cotejarla, nunca para suplirla. Sin referencia, hay que haber visto que no había original.
+        var referencia = request.Corregir;
+        if (referencia is null && !request.EsperabaAlta || requerimiento.OriginalParaCotejo != referencia)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         if (referencia is { } visto &&
-            (requerimiento.OriginalParaCotejo != visto
-             || visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
+            (visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 

@@ -82,6 +82,7 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
 /// referencia del documento que esta fila enseña y que una subida sustituiría. Si <paramref name="SustituyeAlValidado"/> es
 /// falso, el documento nuevo no consta como sustituto del Validado y la pantalla no puede anunciar un relevo.
+/// Con <paramref name="SinOriginalIdentificado"/> no se ofrece subir porque no se sabe qué documento vigente se sustituiría.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -111,7 +112,8 @@ public sealed record RequerimientoTec(
     SustitutaTec? Sustituta = null,
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
-    bool SustituyeAlValidado = false);
+    bool SustituyeAlValidado = false,
+    bool SinOriginalIdentificado = false);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

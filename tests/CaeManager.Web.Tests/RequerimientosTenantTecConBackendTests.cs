@@ -729,6 +729,42 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             .Should().Be(admiteSubida ? 1 : 0);
     }
 
+    [Theory]
+    [InlineData(true, "es")]
+    [InlineData(true, "ca-ES")]
+    [InlineData(false, "es")]
+    public async Task Con_un_original_vigente_sin_identificar_la_lista_y_el_detalle_explican_por_que_no_se_puede_subir(
+        bool sinIdentificar, string cultura)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+                veredicto: RechazadoPor("Falta la firma.")) with
+            { AdmiteSubida = !sinIdentificar, SinOriginalIdentificado = sinIdentificar };
+            Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+            Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+            Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+            string[] esperado = !sinIdentificar ? [] : [cultura == "es"
+                ? "No puedes subir otro documento ahora: ya hay uno vigente y no podemos identificar cuál sustituiría."
+                : "Ara no pots pujar cap altre document: ja n'hi ha un de vigent i no podem identificar quin substituiria."];
+
+            var cut = Render<Requerimientos>();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.FindAll("tbody [data-sin-original]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+            cut.FindAll("tbody .req-accion button").Should().HaveCount(sinIdentificar ? 0 : 1);
+            cut.Find("tbody .req-nombre").Click();
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.FindAll("[role=dialog] [data-sin-original]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public async Task La_ruta_de_subida_no_abre_el_formulario_de_un_requerimiento_que_no_la_admite()
     {

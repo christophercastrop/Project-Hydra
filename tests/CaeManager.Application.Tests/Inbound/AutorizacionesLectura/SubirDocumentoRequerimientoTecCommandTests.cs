@@ -313,6 +313,19 @@ public class SubirDocumentoRequerimientoTecCommandTests
         new(requisito.ContratoAccesoId, requisito.TipoDocumentoId, sujeto, sujetoId, _hoy.AddDays(-1), _hoy.AddMonths(12),
             "clave-del-pdf", "Curso de 2026");
 
+    /// <summary>Lo que envía la pantalla: la referencia de la fila que enseña o, si no hay original vigente, que esperaba un alta.</summary>
+    private static async Task<SubirDocumentoRequerimientoTecCommand> ComoLaPantallaAsync(
+        MediadorDePrueba mediador, SubirDocumentoRequerimientoTecCommand subida)
+    {
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Single(f => f.ContratoAccesoId == subida.ContratoAccesoId
+            && f.TipoDocumentoId == subida.TipoDocumentoId && f.SujetoId == subida.SujetoId);
+        return subida with
+        {
+            Corregir = fila.OriginalParaCotejo,
+            EsperabaAlta = fila.OriginalParaCotejo is null && fila.DocumentosVigentes == 0
+        };
+    }
+
     [Fact]
     public async Task La_subida_por_tipo_crea_un_solo_documento_que_cubre_los_dos_niveles_que_lo_piden()
     {
@@ -323,7 +336,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(centro, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(centro, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
@@ -361,7 +374,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         cruzada.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);
         mediador.Enviados.Should().BeEmpty();
-        (await handler.Handle(Subida(requisito with { ContratoAccesoId = otroContrato }, deOtro.Id), CancellationToken.None))
+        (await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito with { ContratoAccesoId = otroContrato }, deOtro.Id)), CancellationToken.None))
             .EsExitoso.Should().BeTrue("control: en su propio contrato de acceso el mismo sujeto sí se acepta");
     }
 
@@ -408,7 +421,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
@@ -430,7 +443,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito("Seguro de responsabilidad civil", entidad: "Empresa");
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var alta = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>().Subject;
@@ -452,7 +465,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
@@ -985,6 +998,134 @@ public class SubirDocumentoRequerimientoTecCommandTests
         fallos.Should().BeEmpty("con la misma decisión la subida prospera y con cualquier otra no escribe nada");
     }
 
+    /// <summary>
+    /// Cuarta ronda de Codex en la PR 731: A, fuera de vigencia en el Tenant TEC, acredita con un nivel por revisar; B, el único
+    /// original vigente, no lo sustituye y está aceptado, pero vencido para el nivel. La revisión de A no identifica a B.
+    /// </summary>
+    private (RequisitoTecDto Requisito, Documento B) PrepararRevisionDeOtroOriginal(
+        EstadoRevisionNivelTec revision, EstadoVeredictoTec? sobreB, bool deBaja)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos[0] = requisito with { VigenciaMeses = 1 };
+        Asignar(_asignado);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-5), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(b);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        if (deBaja)
+            _veredictosCorreccion.Bajas[a.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, a.CreadoEnUtc);
+        else
+            _documentos.ListaDocumentos.Add(a);
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, a.Id, requisito.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+            null, null, Decidido, a.FechaEmision, null, false)
+        {
+            Revisiones = [new RevisionNivelTecDto(requisito.RequisitoId, revision, Decidido, false)]
+        });
+        if (sobreB is { } estado)
+            _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, b.Id, requisito.TipoDocumentoId, estado,
+                null, null, Decidido, b.FechaEmision, null, false));
+        return (requisito, b);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_referencia_observada_no_se_sustituye_el_original_que_se_identifica_al_guardar(bool deBaja)
+    {
+        var (requisito, b) = PrepararRevisionDeOtroOriginal(EstadoRevisionNivelTec.Rechazada, EstadoVeredictoTec.Aceptada, deBaja);
+        var (handler, mediador, _) = Montar(referencias: new());
+        var abierta = (await mediador.Send(Abrir)).Single();
+        abierta.DocumentosVigentes.Should().Be(1);
+        abierta.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Rechazada, "control: la fila pide corregir");
+        abierta.OriginalParaCotejo.Should().BeNull("control: lo revisado no es el original vigente");
+        abierta.AdmiteSubida.Should().BeFalse();
+        abierta.SinOriginalIdentificado.Should().BeTrue();
+        var enviada = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+
+        // Con el formulario abierto, el Tenant TCE rechaza B y la lectura pasa a identificarlo.
+        _veredictosCorreccion!.Filas[1] = _veredictosCorreccion.Filas[1] with { Estado = EstadoVeredictoTec.Rechazada };
+        (await mediador.Send(new ObtenerRequerimientosTecQuery())).Single().OriginalParaCotejo!.DocumentoId.Should().Be(b.Id);
+
+        var resultado = await handler.Handle(enviada, default);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
+    /// <summary>Sobre un mundo ya preparado: qué ofrece la fila y qué hace el comando con lo que ella enseña y sin nada observado.</summary>
+    private async Task<(RequerimientoTecDto Fila, Error? ComoLaFila, Error? SinObservar, int EscritosSinObservar)> SubirSegunLaFilaAsync(
+        RequisitoTecDto requisito)
+    {
+        var (handler, mediador, _) = Montar();
+        var fila = (await mediador.Send(Abrir)).Single();
+        var sinObservar = await handler.Handle(Subida(requisito, _asignado.Id), default);
+        var escritos = mediador.Enviados.Count;
+        var comoLaFila = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), default);
+        return (fila, comoLaFila.EsFallido ? comoLaFila.Error : null, sinObservar.EsFallido ? sinObservar.Error : null, escritos);
+    }
+
+    [Fact]
+    public async Task Nunca_se_guarda_sin_observar_el_original_y_toda_fila_que_admite_subir_lleva_que_enviar()
+    {
+        var mundos = new List<(string Nombre, Func<SubirDocumentoRequerimientoTecCommandTests, RequisitoTecDto> Preparar)>
+        {
+            ("sin documento", t => { var r = t.Requisito(t._formacion.Nombre); t.Asignar(t._asignado); return r; }),
+        };
+        foreach (var contexto in new[] { "único", "otro vencido y de baja", "otro vencido", "otro en vigor", "versión anterior aceptada" })
+            foreach (var decision in Decisiones)
+                foreach (var vigente in new[] { true, false })
+                    mundos.Add(($"{contexto} / {decision} / vigente={vigente}", t =>
+                    {
+                        var (acceso, original, decidir) = t.PrepararDecisiones(contexto);
+                        decidir(decision);
+                        if (!vigente)
+                            original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(t._hoy.AddDays(-1)));
+                        return acceso;
+                    }));
+        foreach (var revision in Enum.GetValues<EstadoRevisionNivelTec>())
+            foreach (var sobreB in new EstadoVeredictoTec?[] { null, EstadoVeredictoTec.Aceptada, EstadoVeredictoTec.Rechazada })
+                foreach (var deBaja in new[] { false, true })
+                    mundos.Add(($"revisión de otro original {revision} / {sobreB} / baja={deBaja}",
+                        t => t.PrepararRevisionDeOtroOriginal(revision, sobreB, deBaja).Requisito));
+
+        var fallos = new List<string>();
+        var (ofrecidas, sinIdentificar) = (0, 0);
+        foreach (var (nombre, preparar) in mundos)
+        {
+            // Cada mundo parte de cero: una subida que prospera cambia el siguiente cotejo.
+            var prueba = new SubirDocumentoRequerimientoTecCommandTests();
+            var (fila, comoLaFila, sinObservar, escritos) = await prueba.SubirSegunLaFilaAsync(preparar(prueba));
+            var observable = fila.OriginalParaCotejo is not null || fila.DocumentosVigentes == 0;
+            if (sinObservar != SubirDocumentoRequerimientoTecErrores.OriginalCambiado || escritos != 0)
+                fallos.Add($"{nombre}: sin observar nada, error={sinObservar?.Codigo ?? "ninguno"}, escritos={escritos}");
+            if (fila.AdmiteSubida && !observable)
+                fallos.Add($"{nombre}: ofrece subir sin nada que enviar");
+            if (fila.AdmiteSubida != (comoLaFila is null))
+                fallos.Add($"{nombre}: admite={fila.AdmiteSubida}, pero la subida responde {comoLaFila?.Codigo ?? "éxito"}");
+            if (fila.SinOriginalIdentificado == observable || fila is { SinOriginalIdentificado: true, AdmiteSubida: true })
+                fallos.Add($"{nombre}: SinOriginalIdentificado={fila.SinOriginalIdentificado}, observable={observable}");
+            ofrecidas += fila.AdmiteSubida ? 1 : 0;
+            sinIdentificar += fila.SinOriginalIdentificado ? 1 : 0;
+        }
+
+        fallos.Should().BeEmpty();
+        ofrecidas.Should().BeGreaterThan(0, "control: hay filas que admiten la subida");
+        sinIdentificar.Should().BeGreaterThan(0, "control: hay filas con un original vigente que no se identifica");
+    }
+
+    [Fact]
+    public void Conservar_una_revision_tras_un_reingreso_no_es_una_decision_nueva()
+    {
+        var nivel = Guid.NewGuid();
+        var revision = new RevisionNivelTecDto(nivel, EstadoRevisionNivelTec.Validada, Decidido, false);
+        DecisionObservadaTec? Con(RevisionNivelTecDto r) => DecisionObservadaTec.De(new VeredictoTecDto(_contrato, Guid.NewGuid(), Guid.NewGuid(),
+            EstadoVeredictoTec.Aceptada, null, null, Decidido, _hoy, null, false) { Revisiones = [r] }, [nivel]);
+
+        Con(revision with { Conservada = true }).Should().Be(Con(revision));
+        Con(revision with { Estado = EstadoRevisionNivelTec.Pendiente }).Should().NotBe(Con(revision));
+        Con(revision with { FechaUtc = Decidido.AddTicks(1) }).Should().NotBe(Con(revision));
+    }
+
     [Fact]
     public void La_decision_distingue_el_veredicto_aunque_coincida_la_fecha()
     {
@@ -1164,6 +1305,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
                 _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), vigencia, "clave-propia"));
         var (handler, mediador, _) = Montar();
+        subida = await ComoLaPantallaAsync(mediador, subida);
 
         var resultado = await handler.Handle(subida, CancellationToken.None);
 
@@ -1180,7 +1322,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         // Mata: no llamar al senalizador, o pasarle el id del tipo o del sujeto en vez del Documento creado.
         resultado.EsExitoso.Should().BeTrue();
@@ -1197,7 +1339,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _documentos.ListaDocumentos.Add(vigente);
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         // Mata: señalar el Documento sustituido (vigente.Id), que la renovación saca del alcance de X-1.
         resultado.EsExitoso.Should().BeTrue();
@@ -1219,7 +1361,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // El usuario cierra la pestaña mientras el comando de Documentos confirma la subida.
         mediador.AlEnviarComando = peticion.Cancel;
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), peticion.Token);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), peticion.Token);
 
         // Mata: pasar al señalizador el token cancelado de la petición e impedir el aviso inmediato.
         resultado.EsExitoso.Should().BeTrue();
@@ -1238,7 +1380,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var (handler, mediador, _) = Montar();
         mediador.ComandoFalla = true;
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         // Mata: señalar antes de mirar el resultado (avisaría de un Documento que no existe).
         resultado.EsFallido.Should().BeTrue();
@@ -1272,7 +1414,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.AlEnviarComando = peticion.Cancel;
         _senalizador.Fallos.Enqueue(new FalloTransitorio());
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), peticion.Token);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), peticion.Token);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
@@ -1292,7 +1434,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _senalizador.Fallos.Enqueue(new TimeoutException(CorreoPersonal));
         _senalizador.Fallos.Enqueue(new FalloTransitorio());
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
@@ -1313,7 +1455,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // Como llega de EF al agotar su estrategia: InvalidOperationException (RetryLimitExceededException) con el fallo real dentro.
         _senalizador.Fallos.Enqueue(new InvalidOperationException("reintentos agotados", new FalloTransitorio()));
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
@@ -1330,7 +1472,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var (handler, mediador, _) = Montar(registro: registro);
         _senalizador.Fallos.Enqueue(new InvalidOperationException(CorreoPersonal));
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         // Mata: dejar que la excepción de la señal salga del handler (la subida guardada parecería fallida y se repetiría).
         _senalizador.Senaladas.Should().ContainSingle("un fallo no transitorio no se reintenta");
@@ -1381,7 +1523,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
             _asignado.Id, _formacion.Id, _hoy.AddYears(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1))));
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
@@ -1470,11 +1612,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var senalDentro = new List<bool>();
         _senalizador.AlSenalar = () => senalDentro.Add(_bloqueo.Dentro);
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        var lecturasDeLaPantalla = lector.Llamadas;
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _bloqueo.Bloqueadas.Should().Equal([(_contrato, _asignado.Id)]);
-        lecturasAlBloquear.Should().Be(0, "nada se lee antes de tomar el bloqueo");
+        lecturasAlBloquear.Should().Be(lecturasDeLaPantalla, "nada se lee antes de tomar el bloqueo");
         escrituraDentro.Should().Equal([true]);
         mediador.Enviados.Single().Should().BeOfType(conDocumento ? typeof(RenovarDocumentoCommand) : typeof(CrearDocumentoCommand));
         publicacionDentro.Should().Equal([false], "la evaluación de Visitas va después del COMMIT");
@@ -1490,7 +1635,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var escrituraDentro = new List<bool>();
         mediador.AlEnviarComando = () => escrituraDentro.Add(_bloqueo.Dentro);
 
-        var resultado = await handler.Handle(Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _bloqueo.Bloqueadas.Should().BeEmpty();
@@ -1512,7 +1657,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
             : Documento.DeTrabajador(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, "clave-de-la-primera"));
 
         var resultado = await handler.Handle(
-            Subida(requisito, sujeto, deEmpresa ? SujetoRequerimientoTec.Empresa : SujetoRequerimientoTec.Trabajador),
+            await ComoLaPantallaAsync(mediador, Subida(requisito, sujeto, deEmpresa ? SujetoRequerimientoTec.Empresa : SujetoRequerimientoTec.Trabajador)),
             CancellationToken.None);
 
         resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
@@ -1538,7 +1683,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
                     "clave-del-pdf", idReservado: reservado));
         };
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         reservado.Should().NotBeEmpty();
         resultado.Valor.Should().Be(reservado);
@@ -1554,6 +1699,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var subida = Subida(requisito, _asignado.Id);
         var (handler, mediador, _) = Montar();
+        subida = await ComoLaPantallaAsync(mediador, subida);
         Guid reservado = default;
         mediador.AlEnviarComando = () =>
         {
@@ -1579,6 +1725,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var subida = Subida(requisito, _asignado.Id);
         var (handler, mediador, _) = Montar();
+        subida = await ComoLaPantallaAsync(mediador, subida);
         _bloqueo.EntreIntentos = () => _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
             _noAsignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), subida.ArchivoUrl));
 
@@ -1599,7 +1746,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var rechazo = new FluentValidation.ValidationException("La fecha de emisión no puede ser futura.");
         _bloqueo.EntreIntentos = () => mediador.AlEnviarComando = () => throw rechazo;
 
-        var subir = () => handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        var subir = () => handler.Handle(subida, CancellationToken.None);
 
         (await subir.Should().ThrowAsync<ConfirmacionSubidaTecInciertaException>()).Which.InnerException.Should().BeSameAs(rechazo);
         mediador.Enviados.Should().HaveCount(2);
@@ -1615,7 +1763,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _bloqueo.FalloAlConfirmar = new InvalidOperationException("COMMIT fallido");
         var (handler, mediador, _) = Montar();
 
-        var subir = () => handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var subida = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
+        var subir = () => handler.Handle(subida, CancellationToken.None);
 
         await subir.Should().ThrowAsync<InvalidOperationException>();
         mediador.Enviados.Should().ContainSingle();
@@ -1767,7 +1916,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var (handler, mediador, _) = Montar();
 
         var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
@@ -1787,7 +1936,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var (handler, mediador, _) = Montar();
 
         var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
@@ -1823,7 +1972,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var (handler, mediador, _) = Montar();
 
         var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
@@ -1856,7 +2005,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
-        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
@@ -1926,7 +2075,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var usuario = new UsuarioConPapel(PapelActivo.Outbound);
         var (handler, mediador, _) = Montar(usuarioActual: usuario);
 
-        var resultado = await PorLaGuarda(handler, Subida(requisito, _asignado.Id), usuario);
+        var resultado = await PorLaGuarda(handler, await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), usuario);
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()

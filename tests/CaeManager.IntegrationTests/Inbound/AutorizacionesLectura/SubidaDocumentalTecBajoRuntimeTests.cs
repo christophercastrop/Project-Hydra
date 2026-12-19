@@ -542,9 +542,14 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var senalesAntes = await SenalesAsync();
         await using var intento = proveedor.CreateAsyncScope();
 
-        var resultado = await intento.ServiceProvider.GetRequiredService<ISender>().Send(new SubirDocumentoRequerimientoTecCommand(
+        var emisor = intento.ServiceProvider.GetRequiredService<ISender>();
+        var visto = (await emisor.Send(new ObtenerRequerimientosTecQuery())).Single().OriginalParaCotejo;
+        visto.Should().NotBeNull();
+
+        var resultado = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
             fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
-            Hoy.AddDays(-1), Hoy.AddYears(2), clave, "Cambio de fechas"));
+            Hoy.AddDays(-1), Hoy.AddYears(2), clave, "Cambio de fechas")
+        { Corregir = visto });
 
         resultado.Error.Codigo.Should().Be("RequerimientoTec.ArchivoYaUtilizado");
         (await documentos.ToListAsync()).Should().BeEquivalentTo(antes);
@@ -1109,8 +1114,14 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         return fila;
     }
 
+    /// <summary>
+    /// Sube como un circuito que ha abierto la lista. Si la prueba no la abrió antes, se abre aquí: el comando nunca acepta
+    /// una subida sin lo que observó quien sube.
+    /// </summary>
     private async Task<RespuestaSubidaTec> SubirAsync(IServiceProvider servicios, Guid requerimiento, CancellationToken ct = default)
     {
+        if (servicios.GetRequiredService<ReferenciasCorreccionTec>().Buscar(requerimiento) is null)
+            await servicios.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), ct);
         using var pdf = new PdfDocument();
         pdf.AddPage();
         using var contenido = new MemoryStream();

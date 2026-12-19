@@ -141,6 +141,10 @@
                                     {
                                         <div class="req-sub req-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</div>
                                     }
+                                    @if (r.SinOriginalIdentificado)
+                                    {
+                                        <div class="req-sub" data-sin-original>@Textos["ReqSinOriginalIdentificado"]</div>
+                                    }
                                 </td>
                                 <td>
                                     <Badge Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)">@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>

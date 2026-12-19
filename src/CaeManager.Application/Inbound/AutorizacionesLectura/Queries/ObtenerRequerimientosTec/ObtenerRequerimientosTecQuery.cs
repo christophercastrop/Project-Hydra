@@ -114,6 +114,11 @@ public sealed record RequerimientoTecDto(
     public bool AdmiteSubida { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
     internal bool BloqueadoPorSustitutaRechazada { get; init; }
+    /// <summary>
+    /// Hay un original vigente, pero la lectura no identifica cuál sustituiría la subida. No se admite: quien sube no tendría
+    /// referencia que enviar y el comando la rechazaría siempre. No dice nada de lo que el Tenant TCE ha decidido.
+    /// </summary>
+    public bool SinOriginalIdentificado { get; init; }
 
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
@@ -196,7 +201,8 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
 
 /// <summary>
 /// La decisión del Tenant TCE sobre un original, para saber si ha cambiado desde que se vio: el veredicto, su fecha y las
-/// revisiones de los niveles que cubre el requerimiento. Sale de la lectura ya filtrada y no lleva causa ni motivo.
+/// revisiones de los niveles que cubre el requerimiento. Sale de la lectura ya filtrada y no lleva causa ni motivo. Tampoco
+/// lleva <c>Conservada</c>: describe la Participación y cambia con un reingreso sin que el Tenant TCE decida nada.
 /// </summary>
 internal sealed record DecisionObservadaTec
 {
@@ -211,7 +217,7 @@ internal sealed record DecisionObservadaTec
     public static DecisionObservadaTec? De(VeredictoTecDto? veredicto, IEnumerable<Guid> niveles) =>
         veredicto is null ? null : new(veredicto.Estado, veredicto.FechaVeredictoUtc, string.Join(';',
             (veredicto.Revisiones ?? []).Where(r => niveles.Contains(r.RequisitoId)).OrderBy(r => r.RequisitoId)
-                .Select(r => $"{r.RequisitoId:N}|{r.Estado}|{r.FechaUtc.Ticks}|{r.Conservada}")));
+                .Select(r => $"{r.RequisitoId:N}|{r.Estado}|{r.FechaUtc.Ticks}")));
 }
 
 /// <summary>Referencia al rechazo visible. No reproduce el motivo ni la identidad del Gestor CAE.</summary>
@@ -832,7 +838,9 @@ public class ObtenerRequerimientosTecQueryHandler(
         };
         return fila.OriginalSustituible is { } original
             ? fila with { DecisionDelOriginal = DecisionObservadaTec.De(veredictoSobre(original.DocumentoId), niveles.Select(n => n.RequisitoId)) }
-            : fila;
+            : conVeredictos && fila is { AdmiteSubida: true, DocumentosVigentes: > 0 }
+                ? fila with { AdmiteSubida = false, SinOriginalIdentificado = true }
+                : fila;
     }
 
     /// <summary>

@@ -51,6 +51,10 @@
                     {
                         <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
                     }
+                    @if (r.SinOriginalIdentificado)
+                    {
+                        <p class="det-sub" data-sin-original>@Textos["ReqSinOriginalIdentificado"]</p>
+                    }
                     @if (!r.HayDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)

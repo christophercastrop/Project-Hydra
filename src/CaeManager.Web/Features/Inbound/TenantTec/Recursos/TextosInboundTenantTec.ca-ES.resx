@@ -705,6 +705,9 @@
   <data name="ReqRevisionPago" xml:space="preserve">
     <value>Revisió per al pagament: {0}</value>
   </data>
+  <data name="ReqSinOriginalIdentificado" xml:space="preserve">
+    <value>Ara no pots pujar cap altre document: ja n'hi ha un de vigent i no podem identificar quin substituiria.</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
   </data>
