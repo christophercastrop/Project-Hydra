@@ -12,8 +12,11 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
 /// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). La evidencia Aceptada conserva su propia vigencia.
 /// La fila y el historial distinguen Incompleto cuando la causa es visible. La base oculta causa y motivo en salud.
-/// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado, venció o falta confirmar
-/// la vigencia de su evidencia Aceptada. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
+/// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado o está Validado. Un Validado
+/// solo se sustituye si el original vigente es el que enseña la fila o el otro que ella nombra, rechazado o a la espera: lo
+/// decide la consulta. El requerimiento conserva su estado y su vigencia hasta que el Tenant TCE gestione el
+/// nuevo (decisión del 2026-12-18), que llega en
+/// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>
@@ -49,8 +52,14 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             _ => EstadoRequerimientoTec.Guardado,
         };
         var rechazo = veredicto is { Estado: EstadoVeredictoTec.Rechazada } ? veredicto : null;
+        var sustituta = estado == EstadoRequerimientoTec.Validado ? SustitutaDe(f, entrega) : null;
         var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
-            || estado == EstadoRequerimientoTec.Validado && f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar;
+            || estado == EstadoRequerimientoTec.Validado
+                && (f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar
+                    || sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
+                    || sustituta is null && f.DocumentosVigentes == 1
+                    // Sin original vigente, la corrección para el pago es un alta, igual que en el plan documental.
+                    || f.SubsanacionPago is not null && f.DocumentosVigentes == 0);
         return new RequerimientoTec(
             f.Id,
             f.ClienteEmpresarialNombre,
@@ -80,7 +89,31 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 new VersionDocumentoTec(rechazo.DocumentoOrigenId, rechazo.FechaVeredictoUtc, estado,
                     SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: rechazo.MotivoRechazo, Emision: null),
             ],
-            Entrega: entrega);
+            Entrega: entrega,
+            Sustituta: sustituta,
+            RevisionParaElPago: estado != EstadoRequerimientoTec.Validado ? null : f.SubsanacionPago?.Estado switch
+            {
+                EstadoRevisionNivelTec.Incompleta => EstadoRequerimientoTec.Incompleto,
+                EstadoRevisionNivelTec.Rechazada => EstadoRequerimientoTec.Rechazado,
+                _ => null,
+            },
+            Original: f.OriginalParaCotejo,
+            OtroOriginalVigente: f.OtroOriginalVigente);
+    }
+
+    /// <summary>
+    /// Con una evidencia Aceptada, <see cref="RequerimientoTecDto.PendienteDeValidacion"/> es el único original vigente y sin
+    /// veredicto, así que nunca es el aceptado; la comparación de Ids lo deja explícito. Un rechazo manda: es lo que hay que corregir.
+    /// </summary>
+    private static SustitutaTec? SustitutaDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
+    {
+        if ((f.RechazoSustituta ?? f.RechazoIndependiente) is { } rechazo)
+            return new(rechazo.EsIncompleto ? EstadoRequerimientoTec.Incompleto : EstadoRequerimientoTec.Rechazado,
+                rechazo.FechaVeredictoUtc, rechazo.MotivoRechazo);
+
+        return f.PendienteDeValidacion is { } nueva && nueva.DocumentoId != f.Veredicto?.DocumentoOrigenId
+            ? new(entrega == EstadoEntregaTec.LecturaVigente ? EstadoRequerimientoTec.PendienteDeValidar : EstadoRequerimientoTec.Guardado)
+            : null;
     }
 
     /// <summary>

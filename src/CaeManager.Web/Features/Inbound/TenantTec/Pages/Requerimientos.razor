@@ -127,7 +127,25 @@
                                     }
                                 </td>
                                 <td>@r.Centro</td>
-                                <td><Badge Tono="PresentacionTenantTec.TonoEstado(r.Estado)">@PresentacionTenantTec.Estado(Textos, r.Estado)</Badge></td>
+                                <td>
+                                    <Badge Tono="PresentacionTenantTec.TonoEstado(r.Estado)">@PresentacionTenantTec.Estado(Textos, r.Estado)</Badge>
+                                    @if (r.Sustituta is { } sustituta)
+                                    {
+                                        <div class="req-sub" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</div>
+                                        @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
+                                        {
+                                            <div class="req-sub req-motivo">@Textos["ReqMotivo", sustituta.Motivo]</div>
+                                        }
+                                    }
+                                    @if (r.RevisionParaElPago is { } pago)
+                                    {
+                                        <div class="req-sub req-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</div>
+                                    }
+                                    @if (r.OtroOriginalVigente)
+                                    {
+                                        <div class="req-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</div>
+                                    }
+                                </td>
                                 <td>
                                     <Badge Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)">@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>
                                     @if (r.Hasta is { } hasta)
@@ -330,7 +348,9 @@
     }
 
     private static bool EsUrgente(RequerimientoTec r) =>
-        r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto;
+        r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto
+        || r.Accion == AccionRequerimientoTec.Subir
+            && (r.RevisionParaElPago is not null || r.Sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
 
     private void Recalcular(bool recargaManual = false)
     {
@@ -432,18 +452,18 @@
     private Task CerrarSubirAsync()
     {
         Navegacion.NavigateTo("/inbound/requerimientos");
-        return RecargarSiHaySubidasAsync();
+        return RecargarSiHaceFaltaAsync();
     }
 
     // «Atrás» entrega la ruta de la lista sin pasar por el cierre manual.
     protected override Task OnParametersSetAsync()
     {
-        return RequerimientoId == Guid.Empty ? RecargarSiHaySubidasAsync() : Task.CompletedTask;
+        return RequerimientoId == Guid.Empty ? RecargarSiHaceFaltaAsync() : Task.CompletedTask;
     }
 
-    private Task RecargarSiHaySubidasAsync()
+    private Task RecargarSiHaceFaltaAsync()
     {
-        return !_cargando && _panelSubida?.HaySubidas == true ? CargarAsync() : Task.CompletedTask;
+        return !_cargando && _panelSubida?.ExigeRecarga == true ? CargarAsync() : Task.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

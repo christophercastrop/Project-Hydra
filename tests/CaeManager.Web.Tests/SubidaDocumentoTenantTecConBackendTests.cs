@@ -466,6 +466,22 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_comando_recibe_el_original_de_la_solicitud_y_nada_si_la_fila_no_lo_trae(bool conOriginal)
+    {
+        var original = conOriginal ? new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) : null;
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+
+        await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()) with { Original = original, EsperabaAlta = !conOriginal });
+
+        var subida = mediador.Subidas.Should().ContainSingle().Subject;
+        subida.Corregir.Should().Be(original);
+        subida.EsperabaAlta.Should().Be(!conOriginal);
+    }
+
     [Fact]
     public async Task Un_PDF_suelto_con_solo_contrasena_de_propietario_se_admite()
     {
@@ -604,6 +620,29 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.Mensaje.Should().Be(error.Mensaje);
         almacen.Guardados.Should().ContainSingle();
         almacen.Eliminados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("RequerimientoTec.OriginalCambiado", true)]
+    [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]
+    [InlineData("RequerimientoTec.SujetoNoAsignado", true)]
+    [InlineData("RequerimientoTec.RequisitoEspecifico", false)]
+    public async Task Los_errores_que_piden_releer_marcan_la_lista_como_obsoleta(string codigo, bool obsoleta)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var error = new[]
+        {
+            SubirDocumentoRequerimientoTecErrores.OriginalCambiado,
+            SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
+            SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado,
+            SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico,
+        }.Single(e => e.Codigo == codigo);
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila], Result.Fallo<Guid>(error)), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Mensaje.Should().Be(error.Mensaje);
+        respuesta.ListaObsoleta.Should().Be(obsoleta);
     }
 
     [Fact]

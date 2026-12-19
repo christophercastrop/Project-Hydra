@@ -1,5 +1,6 @@
 @using CaeManager.Application.Common
 @using CaeManager.Application.HerramientasPdf
+@using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.AspNetCore.Components.Forms
@@ -16,6 +17,7 @@
     var claves = new ClavesDeHermanos();
     var r = Requerimiento;
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
+    var avisoSustitucion = r is null ? null : PresentacionTenantTec.AvisoSustitucion(Textos, r);
 }
 <DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
                   CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
@@ -41,6 +43,10 @@
                     <p class="det-sub">@TextoConversion</p>
                 }
                 <p class="det-sub">@(avisoEntrega ?? Textos["SbLoValidara", r.ClienteEmpresarial].Value)</p>
+                @if (avisoSustitucion is not null)
+                {
+                    <p data-aviso-sustitucion>@avisoSustitucion</p>
+                }
                 @if (!string.IsNullOrWhiteSpace(hecho.SiguientePendiente))
                 {
                     <p><strong>@Textos["SbSiguiente", hecho.SiguientePendiente]</strong></p>
@@ -69,13 +75,40 @@
             {
                 <p role="note">@avisoEntrega</p>
             }
+            @if (avisoSustitucion is not null)
+            {
+                <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
+            }
+            @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
+            @if (_original is { Fechas: var fechas })
+            {
+                <p data-documento-sustituido>@Textos["SbDocumentoSustituido", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc), PresentacionTenantTec.Fecha(fechas.Emision)]</p>
+            }
+            @if (r.RevisionParaElPago is { } pago)
+            {
+                <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
+            }
+            @if (r.Sustituta is { } sustituta)
+            {
+                <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                @if (sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
+                {
+                    var fechaRechazo = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(rechazada));
+                    var claveRechazo = sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado";
+                    <p class="det-motivo">@Textos[claveRechazo, fechaRechazo, motivoSustituta]</p>
+                }
+                else if (sustituta.Estado is EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado)
+                {
+                    <p role="note">@Textos["SbReemplazaSustituta"]</p>
+                }
+            }
             @if (r.Historial.Count > 0 && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
             {
                 var ultimo = r.Historial[0];
                 var motivo = r.Motivo ?? ultimo.Motivo;
                 @if (!string.IsNullOrWhiteSpace(motivo))
                 {
-                    var fecha = PresentacionTenantTec.Fecha(DateOnly.FromDateTime(ultimo.Fecha.DateTime));
+                    var fecha = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(ultimo.Fecha));
                     @if (r.Estado == EstadoRequerimientoTec.Incompleto)
                     {
                         <p class="det-motivo">@Textos["SbIncompleto", fecha, motivo]</p>
@@ -102,7 +135,7 @@
                         @foreach (var version in r.Historial)
                         {
                             <li>
-                                <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
+                                <span class="det-sub">@PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)</span>
                                 <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
                                 @if (!string.IsNullOrWhiteSpace(version.Motivo))
                                 {
@@ -238,8 +271,16 @@
     private string? _error;
     private RespuestaSubidaTec? _respuesta;
     private Guid? _requerimientoVisto;
+    // El original que se veía al abrir. Releer la lista con el formulario abierto no lo cambia: quien sube decidió sobre este.
+    private OriginalParaCorreccionTec? _original;
+    private bool _esperabaAlta;
+    private bool _originalCapturado;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
     private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
+    // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
+    private bool _listaObsoleta;
+    // Este formulario partía de un original que ya no vale: repetir el envío fallaría siempre hasta volver a abrirlo.
+    private bool _exigeReabrir;
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
     [Parameter] public bool Visible { get; set; }
@@ -260,21 +301,31 @@
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
+            _originalCapturado = false;
             _versionPanel++;
             ReiniciarFormulario();
             if (Requerimiento is not null)
                 _respuesta = _subidas.GetValueOrDefault(Requerimiento.Id);
         }
+
+        // Oculto mientras se relee la lista, todavía recibe la fila antigua: se captura la que se llega a ver.
+        if (Visible && !_originalCapturado)
+        {
+            _originalCapturado = true;
+            _original = Requerimiento?.Original;
+            _esperabaAlta = Requerimiento is { Original: null, Vigencias: 0 };
+        }
     }
 
-    internal bool HaySubidas
+    internal bool ExigeRecarga
     {
-        get { return _subidas.Count != 0; }
+        get { return _subidas.Count != 0 || _listaObsoleta; }
     }
 
     internal void ListaRecargada()
     {
         _subidas.Clear();
+        _listaObsoleta = false;
     }
 
     private void ReiniciarFormulario()
@@ -291,6 +342,7 @@
         _comentarios = string.Empty;
         _error = null;
         _respuesta = null;
+        _exigeReabrir = false;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -415,6 +467,7 @@
     // Por qué «Subir» no se puede pulsar, siempre con motivo: sin backend, sin archivo o con una comprobación en error.
     private string? MotivoSinSubir =>
         !Subida.Disponible ? Textos["SbNoDisponible"]
+        : _exigeReabrir ? Textos["SbReabrir"]
         : _subiendo && !SubidaPropia ? Textos["SbOtraSubida"]
         : Comprobaciones().FirstOrDefault(c => c.Clase is "error" or "espera") is { Texto: { } motivo } ? motivo
         : null;
@@ -436,17 +489,30 @@
             var archivos = _archivos.Select(a => new ArchivoSubidaTec(a.Archivo.Name, a.Archivo.Size,
                 ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
-                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim()));
+                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta));
+
+            _listaObsoleta |= respuesta.ListaObsoleta;
 
             // La ruta puede haber cambiado incluso de A a B y de vuelta a A durante la espera.
             if (_versionEnvio is null || !Visible)
             {
+                // Con otro requerimiento abierto, releer ahora lo cerraría mientras se rellena: se relee al cerrarlo.
+                var otroAbierto = Visible && Requerimiento?.Id != id;
+                // El mismo requerimiento, reabierto durante la espera, partió de un original que el servidor acaba de rechazar o
+                // que esta misma subida ha sustituido.
+                if ((respuesta.ListaObsoleta || respuesta.Resultado == ResultadoSubidaTec.Subido) && Visible && !otroAbierto)
+                    _exigeReabrir = true;
                 if (respuesta.Resultado == ResultadoSubidaTec.Subido)
                 {
                     _subidas[id] = respuesta;
-                    await OnSubidaTrasCierre.InvokeAsync();
+                    if (!otroAbierto)
+                        await OnSubidaTrasCierre.InvokeAsync();
                     if (_subidas.ContainsKey(id) && Requerimiento?.Id == id)
                         _respuesta = respuesta;
+                }
+                else if (respuesta.ListaObsoleta && !otroAbierto)
+                {
+                    await OnSubidaTrasCierre.InvokeAsync();
                 }
                 return;
             }
@@ -462,6 +528,7 @@
             if (version != _version)
                 return;
 
+            _exigeReabrir = respuesta.ListaObsoleta;
             if (respuesta.Resultado == ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
             {
                 _respuesta = respuesta;

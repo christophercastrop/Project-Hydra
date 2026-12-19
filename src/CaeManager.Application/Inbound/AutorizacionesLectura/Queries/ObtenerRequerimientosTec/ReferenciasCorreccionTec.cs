@@ -4,7 +4,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 
 /// <summary>
 /// Una instancia por circuito. El identificador del requerimiento permanece estable entre versiones.
-/// Las relecturas internas y los refrescos no sustituyen el original observado al corregir o renovar.
+/// Las relecturas internas y los refrescos no sustituyen el original observado al corregir o renovar. Solo se usa si la
+/// subida llega sin <c>Corregir</c>: la pantalla que envía la referencia de su fila no depende de esta observación.
 /// </summary>
 public sealed class ReferenciasCorreccionTec
 {
@@ -33,8 +34,14 @@ public sealed class ReferenciasCorreccionTec
     internal void ExigirRecarga(Guid clave, Vista vista) =>
         _vistas.TryUpdate(clave, vista with { Recargar = true }, vista);
 
-    internal void Confirmar(Guid clave, OriginalParaCorreccionTec? original)
+    /// <summary>
+    /// Tras una subida correcta retira la observación que había al empezarla (<paramref name="alEmpezar"/>), aunque la
+    /// subida llevara otra referencia, y la que apunte al mismo original. Conserva cualquier otra registrada después.
+    /// </summary>
+    internal void Confirmar(Guid clave, OriginalParaCorreccionTec? original, Vista? alEmpezar)
     {
+        if (alEmpezar is not null)
+            _vistas.TryRemove(new KeyValuePair<Guid, Vista>(clave, alEmpezar));
         if (Buscar(clave) is { } vista && vista.Original == original)
             _vistas.TryRemove(new KeyValuePair<Guid, Vista>(clave, vista));
     }

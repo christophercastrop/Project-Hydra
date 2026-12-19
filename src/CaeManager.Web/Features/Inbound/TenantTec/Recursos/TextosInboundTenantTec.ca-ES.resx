@@ -696,6 +696,15 @@
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
   </data>
+  <data name="ReqSustituta" xml:space="preserve">
+    <value>Un altre document pujat: {0}</value>
+  </data>
+  <data name="ReqRevisionPago" xml:space="preserve">
+    <value>Revisió per al pagament: {0}</value>
+  </data>
+  <data name="ReqOtroOriginalVigente" xml:space="preserve">
+    <value>Des d'aquí no pots pujar cap altre document: en tens un de vigent que no és el que mostra aquesta fila. El pots renovar a Documents.</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
   </data>
@@ -866,6 +875,21 @@
   </data>
   <data name="SbSiguiente" xml:space="preserve">
     <value>Següent pendent: {0}</value>
+  </data>
+  <data name="SbSustituye" xml:space="preserve">
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, tret que caduqui abans.</value>
+  </data>
+  <data name="SbSustituyeHasta" xml:space="preserve">
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, com a màxim fins al {1}.</value>
+  </data>
+  <data name="SbSustituyeSinVigencia" xml:space="preserve">
+    <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi.</value>
+  </data>
+  <data name="SbReemplazaSustituta" xml:space="preserve">
+    <value>Ja has pujat un altre document que encara no està validat. Si en puges un de nou, el reemplaça.</value>
+  </data>
+  <data name="SbDocumentoSustituido" xml:space="preserve">
+    <value>Document que se substitueix: pujat el {0}, emès el {1}.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>
@@ -1415,6 +1439,9 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>És possible que el perfil del treballador s’hagi desat. Torna a carregar la pàgina per comprovar-ho abans de tornar-ho a provar.</value>
+  </data>
+  <data name="SbReabrir" xml:space="preserve">
+    <value>Tanca aquest formulari i torna'l a obrir des de la llista actualitzada.</value>
   </data>
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera que acabi la pujada del document anterior.</value>

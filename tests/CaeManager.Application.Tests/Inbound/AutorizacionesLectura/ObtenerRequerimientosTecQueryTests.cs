@@ -673,7 +673,49 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         // Control de la fuente: las mismas versiones locales no pueden inventar un enlace ausente en la evidencia.
         _veredictos.Anteriores[ultimo.Id] = null;
-        (await Leer()).Single().Veredicto!.DocumentoOrigenId.Should().Be(sustituido.Id);
+        var sinEnlace = (await Leer()).Single();
+        sinEnlace.Veredicto!.DocumentoOrigenId.Should().Be(sustituido.Id);
+        sinEnlace.OtroOriginalVigente.Should().BeTrue("la última versión no es la que enseña la fila");
+        var siguiente = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
+        ultimo.SustituirPor(siguiente, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        var pendienteSinEnlace = (await Leer()).Single();
+        pendienteSinEnlace.PendienteDeValidacion!.DocumentoId.Should().Be(siguiente.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_un_pendiente_de_la_cadena_explicita_sustituye_al_aceptado(bool enlazado)
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var aceptado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(requisito, aceptado, EstadoVeredictoTec.Aceptada, Validada);
+        (await Leer()).Single().OriginalParaCotejo!.DocumentoId.Should().Be(aceptado.Id, "subir sobre el propio aceptado lo sustituye");
+
+        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+        if (enlazado)
+            aceptado.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        else
+            aceptado.CorregirVigencia(aceptado.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+
+        var fila = (await Leer()).Single();
+
+        fila.Veredicto!.DocumentoOrigenId.Should().Be(aceptado.Id);
+        fila.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id, "control: en los dos casos hay un pendiente distinto del aceptado");
+
+        Veredicto(requisito, nuevo, EstadoVeredictoTec.Rechazada, Rechazada, "Falta firma", anterior: enlazado ? aceptado.Id : null);
+        var rechazada = (await Leer()).Single();
+        rechazada.Veredicto.Should().Be(fila.Veredicto);
+        (enlazado ? rechazada.RechazoSustituta : rechazada.RechazoIndependiente)!.MotivoRechazo.Should().Be("Falta firma");
+        (enlazado ? rechazada.RechazoIndependiente : rechazada.RechazoSustituta).Should().BeNull();
+        if (!enlazado)
+            return;
+
+        nuevo.CorregirVigencia(nuevo.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var caducada = (await Leer()).Single();
+        caducada.DocumentosVigentes.Should().Be(0);
     }
 
     [Fact]

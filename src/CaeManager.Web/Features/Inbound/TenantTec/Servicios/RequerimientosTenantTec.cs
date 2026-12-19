@@ -1,3 +1,5 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
@@ -67,8 +69,18 @@ public sealed record VersionDocumentoTec(
     DateOnly? Emision);
 
 /// <summary>
+/// El otro documento subido mientras el Validado sigue contando (decisión del 2026-12-18): el requerimiento conserva su estado
+/// y su vigencia hasta que el Tenant TCE lo gestione. <paramref name="Estado"/> es el de este documento: Pendiente de validar,
+/// Guardado, Rechazado o Incompleto. Fecha y motivo solo acompañan al rechazo.
+/// </summary>
+public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset? Fecha = null, string? Motivo = null);
+
+/// <summary>
 /// Un requerimiento que un Cliente empresarial pide al Tenant TEC, con lo necesario para listarlo,
-/// abrir su detalle y subirle el documento.
+/// abrir su detalle y subirle el documento. <paramref name="RevisionParaElPago"/> es Rechazado o Incompleto cuando el documento
+/// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
+/// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
+/// documento vigente no es el que enseña la fila.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -94,7 +106,11 @@ public sealed record RequerimientoTec(
     IReadOnlyList<CriterioLecturaTec> Lectura,
     IReadOnlyList<NivelRequerimientoTec> Niveles,
     IReadOnlyList<VersionDocumentoTec> Historial,
-    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible);
+    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible,
+    SustitutaTec? Sustituta = null,
+    EstadoRequerimientoTec? RevisionParaElPago = null,
+    OriginalParaCorreccionTec? Original = null,
+    bool OtroOriginalVigente = false);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.
@@ -137,21 +153,29 @@ public enum ResultadoSubidaTec
 /// <summary>El servidor abre cada flujo por turno, después de reservar la memoria del conjunto.</summary>
 public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<CancellationToken, Stream> Abrir);
 
-/// <summary>Un requerimiento y un único Documento, con los archivos en el orden elegido.</summary>
+/// <summary>
+/// Un requerimiento y un único Documento, con los archivos en el orden elegido. <paramref name="Original"/> es el que se veía
+/// al abrir el formulario: si el Tenant TCE decide mientras tanto, el servidor responde que el original ha cambiado.
+/// <paramref name="EsperabaAlta"/> dice que al abrirlo no había ningún original vigente ni que renovar.
+/// </summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,
     IReadOnlyList<ArchivoSubidaTec> Archivos,
     DateOnly? Emision,
     DateOnly? Vencimiento,
-    string? Comentarios);
+    string? Comentarios,
+    OriginalParaCorreccionTec? Original = null,
+    bool EsperabaAlta = false);
 
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo
 /// claro que da el servidor (requisito que ya no se pide, tipo sin correspondencia...) y la pantalla lo pinta en lugar del
-/// error genérico; sin él, el genérico.
+/// error genérico; sin él, el genérico. <paramref name="ListaObsoleta"/> indica que la lista ya no
+/// corresponde a lo que hay en el servidor, o no se sabe: hay que volver a leerla antes de repetir la subida.
 /// </summary>
 public sealed record RespuestaSubidaTec(
-    ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null);
+    ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null,
+    bool ListaObsoleta = false);
 
 /// <summary>
 /// Subida de un documento a un requerimiento: formatos, conversión a PDF, comprobaciones C0/C1,

@@ -41,7 +41,8 @@ public sealed record PlanSujetoTecDto(SujetoRequerimientoTec Sujeto, Guid Sujeto
 public enum MotivoBloqueoSubidaTec
 {
     VariosOriginalesVigentes,
-    SustitutaRechazadaConOtroOriginal
+    SustitutaRechazadaConOtroOriginal,
+    OtroOriginalVigente
 }
 
 public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDocumentoId, string TipoDocumento, TareaDocumentalTec Tarea,
@@ -229,7 +230,8 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             MotivoBloqueoSubida = fila.BloqueadoPorVariosOriginales
                 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes
                 : fila.BloqueadoPorSustitutaRechazada
-                    ? MotivoBloqueoSubidaTec.SustitutaRechazadaConOtroOriginal : null
+                    ? MotivoBloqueoSubidaTec.SustitutaRechazadaConOtroOriginal
+                    : fila.OtroOriginalVigente ? MotivoBloqueoSubidaTec.OtroOriginalVigente : null
         };
     }
 }

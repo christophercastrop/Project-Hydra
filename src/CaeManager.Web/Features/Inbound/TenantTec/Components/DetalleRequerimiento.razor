@@ -8,6 +8,7 @@
 @if (Requerimiento is { } r)
 {
     var accion = r.Accion == AccionRequerimientoTec.Subir;
+    var sinNingunDocumento = !r.HayDocumento && r.Vigencias == 0 && r.Original is null;
     <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
             Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
         <ChildContent>
@@ -32,11 +33,30 @@
                         }
                     </div>
 
-                    @if (r.Estado == EstadoRequerimientoTec.Guardado)
+                    @if (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado)
                     {
                         <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
                     }
-                    @if (!r.HayDocumento)
+                    @if (r.Sustituta is { } sustituta)
+                    {
+                        <section data-sustituta="@sustituta.Estado">
+                            <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                            @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
+                            {
+                                <p class="det-motivo">@Textos["ReqMotivo", sustituta.Motivo]</p>
+                            }
+                            <p class="det-sub">@PresentacionTenantTec.AvisoSustitucion(Textos, r)</p>
+                        </section>
+                    }
+                    @if (r.RevisionParaElPago is { } pago)
+                    {
+                        <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
+                    }
+                    @if (r.OtroOriginalVigente)
+                    {
+                        <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
+                    }
+                    @if (sinNingunDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
                         {
@@ -106,7 +126,7 @@
                         </section>
                     }
 
-                    @if (!r.HayDocumento || r.Historial.Count > 0)
+                    @if (sinNingunDocumento || r.Historial.Count > 0)
                     {
                         <section>
                             <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
@@ -121,7 +141,7 @@
                                     {
                                         <li>
                                             <div>
-                                                <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
+                                                <span class="det-sub">@PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)</span>
                                                 <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
                                             </div>
                                             @if (version.AportadoPorAutorizacionUnica)

@@ -46,7 +46,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         var requerimiento = (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
             .FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
         if (requerimiento is null)
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje);
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje,
+                ListaObsoleta: true);
 
         string? archivoUrl;
         try
@@ -76,14 +77,19 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         {
             resultado = await mediator.Send(new SubirDocumentoRequerimientoTecCommand(
                 requerimiento.ContratoAccesoId, requerimiento.TipoDocumentoId, requerimiento.Sujeto, requerimiento.SujetoId,
-                solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios), ct);
+                solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios)
+            {
+                Corregir = solicitud.Original,
+                EsperabaAlta = solicitud.EsperabaAlta,
+            }, ct);
         }
         catch (ConfirmacionSubidaTecInciertaException excepcion)
         {
             registro.LogWarning(
                 "No se ha podido confirmar la subida al requerimiento {RequerimientoId}. Se conserva el PDF. {Diagnostico}",
                 solicitud.RequerimientoId, DiagnosticoExcepcion.Describir(excepcion));
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: ConfirmacionSubidaTecInciertaException.MensajeUsuario);
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: ConfirmacionSubidaTecInciertaException.MensajeUsuario,
+                ListaObsoleta: true);
         }
         catch (ValidationException validacion)
         {
@@ -109,7 +115,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             registro.LogWarning("La subida al requerimiento {RequerimientoId} no se ha guardado: {Codigo}.",
                 solicitud.RequerimientoId, resultado.Error.Codigo);
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje);
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
+                ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
+                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado)
+                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado));
         }
 
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.
