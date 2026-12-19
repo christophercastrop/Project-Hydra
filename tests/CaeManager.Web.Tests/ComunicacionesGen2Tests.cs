@@ -462,6 +462,11 @@ public partial class ComunicacionesGen2Tests : BunitContext
             Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorQueNadieDebeTocar>();
         }
         Services.AddScoped(_ => CrearDirectorio());
+        Services.AddSingleton<CaeManager.Application.Comunicaciones.Presencia.IPresenciaEnConversaciones>(
+            new CaeManager.Infrastructure.Comunicaciones.PresenciaEnConversaciones(
+                NullLogger<CaeManager.Infrastructure.Comunicaciones.PresenciaEnConversaciones>.Instance));
+        Services.AddSingleton<ILogger<PresenciaEnHilo>>(_ => NullLogger<PresenciaEnHilo>.Instance);
+        Services.AddScoped<CaeManager.Application.Common.ICurrentUserService>(_ => new UsuarioFijo(Guid.NewGuid()));
         // Un caso que fija el reloj lo registra antes de renderizar; el resto usa el del sistema.
         Services.TryAddSingleton(TimeProvider.System);
 

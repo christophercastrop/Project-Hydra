@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
@@ -114,6 +115,30 @@ public class ResponderConversacionCommandHandlerTests
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_ya_contesto_no_sale_nada_hasta_que_se_relee_el_hilo()
+    {
+        var conversacion = new Conversacion("Duda sobre vigencia documental", clienteId: Guid.NewGuid());
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.com", "<p>La primera.</p>");
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        var unitOfWork = new UnitOfWorkFalso();
+        var handler = CrearHandler(repositorio, unitOfWork, permitirRemitenteSimulado: true);
+
+        var sinVerla = await handler.Handle(
+            new ResponderConversacionCommand(conversacion.Id, "<p>La segunda.</p>", SalientesVistos: 0), CancellationToken.None);
+
+        sinVerla.Error.Codigo.Should().Be(RespuestasSinVer.Codigo);
+        conversacion.Mensajes.Should().ContainSingle();
+        unitOfWork.VecesGuardado.Should().Be(0);
+
+        var trasLeerla = await handler.Handle(
+            new ResponderConversacionCommand(conversacion.Id, "<p>La segunda.</p>", SalientesVistos: 1), CancellationToken.None);
+
+        trasLeerla.EsExitoso.Should().BeTrue();
+        conversacion.Mensajes.Should().HaveCount(2);
     }
 
     [Fact]

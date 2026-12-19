@@ -2305,6 +2305,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // durante la confirmación de la sugerencia o el envío se abre otra conversación, sale lo que se pidió enviar en esta
         // y a esta, nunca el borrador de la otra; y lo de la otra no se borra al terminar (LimpiarLoEnviado).
         var esWhatsApp = detalle.Canal == CanalConversacion.WhatsApp;
+        var salientesVistos = SalientesDe(detalle);
 
         _enviando = true;
         // Instantánea exacta de lo que sale: con éxito se limpia solo eso (LimpiarLoEnviado). WhatsApp no lleva adjuntos.
@@ -2317,9 +2318,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = esWhatsApp
-                ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega), _ciclo.Token)
+                ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega, salientesVistos), _ciclo.Token)
                 : await Mediator.Send(new ResponderConversacionCommand(
-                    conversacionId, enviado.Texto, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega),
+                    conversacionId, enviado.Texto, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega, salientesVistos),
                     _ciclo.Token);
 
             if (resultado.EsFallido)
@@ -2329,6 +2330,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor).
                 ToastService.MostrarError(resultado.Error);
+                await EnsenarRespuestaSinVerAsync(resultado.Error, enviado.Vigencia);
                 return;
             }
 
@@ -2373,13 +2375,26 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
+    private static int SalientesDe(ConversacionDetalleDto detalle) =>
+        detalle.Mensajes.Count(m => m.Direccion == DireccionMensaje.Saliente);
+
+    /// <summary>
+    /// Otra persona contestó mientras se escribía (<see cref="RespuestasSinVer"/>): se relee el hilo para que su respuesta quede a
+    /// la vista. Lo escrito se conserva, y el siguiente envío ya cuenta con ella.
+    /// </summary>
+    private async Task EnsenarRespuestaSinVerAsync(Error error, Vigencia vigencia)
+    {
+        if (error.Codigo == RespuestasSinVer.Codigo && MismaApertura(vigencia)) await CargarDetalleAsync();
+    }
+
     /// <summary>Fallback de canal (§ 16.5): WhatsApp con la ventana de 24h cerrada continúa el MISMO hilo por correo.</summary>
     private async Task EnviarFallbackCorreoAsync()
     {
         if (_enviando || _aplicandoMacro || VariablesPlantillaRespuesta.Pendientes(_textoRespuesta).Count > 0) return;
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta) || string.IsNullOrWhiteSpace(_emailFallback))
             return;
-        if (_detalle?.Id != conversacionId) return;
+        if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
+        var salientesVistos = SalientesDe(detalle);
 
         // Como en EnviarAsync (revisión Codex r1, ALTO 3): lo que se envía y a dónde se fija antes de esperar.
         _enviando = true;
@@ -2391,10 +2406,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = await Mediator.Send(new MigrarConversacionACorreoCommand(
-                conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega), _ciclo.Token);
+                conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega, salientesVistos), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
+                await EnsenarRespuestaSinVerAsync(resultado.Error, enviado.Vigencia);
                 return;
             }
 

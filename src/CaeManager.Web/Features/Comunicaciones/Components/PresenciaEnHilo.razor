@@ -1,0 +1,113 @@
+@* Quién más tiene abierta esta conversación y si está escribiendo. Solo avisa: lo que impide una segunda respuesta es la
+   comprobación del servidor al enviar (RespuestasSinVer). Sin nadie más no pinta nada. *@
+@using CaeManager.Application.Common
+@using CaeManager.Application.Comunicaciones.Presencia
+@using CaeManager.Infrastructure.Autorizacion
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@inject IPresenciaEnConversaciones Presencia
+@inject ITenantActual TenantActual
+@inject ICurrentUserService UsuarioActual
+@inject DirectorioUsuariosTenant Directorio
+@inject IStringLocalizer<TextosPresenciaEnHilo> Textos
+@inject ILogger<PresenciaEnHilo> Logger
+@implements IDisposable
+
+<div class="presencia" role="status">
+    @foreach (var persona in _otras)
+    {
+        <p @key="persona.UsuarioId" class="@(persona.Escribiendo ? "presencia-escribe" : null)">@Textos[persona.Escribiendo ? "EstaEscribiendo" : "EstaMirando", Nombre(persona.UsuarioId)]</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
+
+    /// <summary>Quien mira tiene una respuesta a medias en esta conversación.</summary>
+    [Parameter] public bool Escribiendo { get; set; }
+
+    private IEntradaEnConversacion? _entrada;
+    private Guid? _conversacionDeLaEntrada;
+    private IReadOnlyList<PersonaEnConversacion> _otras = [];
+    private IReadOnlyDictionary<Guid, string> _nombres = new Dictionary<Guid, string>();
+    private IAvisoSeleccionRetirada? _avisoRetirada;
+    private bool _retirada;
+
+    protected override void OnInitialized()
+    {
+        // Si la selección de Tenant beneficiario se retira en caliente, se deja de figurar en el Tenant anterior.
+        _avisoRetirada = TenantActual as IAvisoSeleccionRetirada;
+        if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
+    }
+
+    // Tras pintar y no al inicializar: la pasada de prerenderizado no es una persona mirando.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_retirada) return;
+        if (_conversacionDeLaEntrada != ConversacionId)
+        {
+            Salir();
+            _conversacionDeLaEntrada = ConversacionId;
+            var conversacionId = ConversacionId;
+            if (TenantActual.TenantId is not { } tenantId || await UsuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId) return;
+            // La página se retiró, cambió de conversación o perdió el Tenant mientras se leía quién es.
+            if (_retirada || conversacionId != ConversacionId || _conversacionDeLaEntrada != conversacionId || TenantActual.TenantId != tenantId) return;
+            _entrada = Presencia.Entrar(tenantId, conversacionId, usuarioId, AlCambiar);
+            _entrada.Escribiendo(Escribiendo);
+            await ActualizarAsync();
+            return;
+        }
+
+        _entrada?.Escribiendo(Escribiendo);
+    }
+
+    // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar.
+    private void AlCambiar() => _ = InvokeAsync(ActualizarAsync);
+
+    private async Task ActualizarAsync()
+    {
+        if (_entrada is not { } entrada) return;
+        var otras = entrada.Otras();
+        try
+        {
+            var sinNombre = otras.Select(p => p.UsuarioId).Where(id => !_nombres.ContainsKey(id)).ToList();
+            if (sinNombre.Count > 0)
+            {
+                var nuevos = await Directorio.ObtenerNombresVisiblesAsync(sinNombre);
+                _nombres = _nombres.Concat(nuevos).GroupBy(n => n.Key).ToDictionary(g => g.Key, g => g.First().Value);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Sin nombre se avisa igual: lo que importa es que hay alguien más.
+            Logger.LogWarning("No se pudo leer el nombre de quien comparte la conversación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+        }
+
+        if (_retirada || !ReferenceEquals(entrada, _entrada)) return;
+        // Otra vez: pudo cambiar mientras se leían los nombres.
+        _otras = entrada.Otras();
+        StateHasChanged();
+    }
+
+    private string Nombre(Guid usuarioId) => _nombres.GetValueOrDefault(usuarioId) ?? Textos["OtraPersona"].Value;
+
+    private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
+    {
+        Salir();
+        StateHasChanged();
+    });
+
+    private void Salir()
+    {
+        _entrada?.Dispose();
+        _entrada = null;
+        _otras = [];
+    }
+
+    public void Dispose()
+    {
+        _retirada = true;
+        if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
+        Salir();
+    }
+}
