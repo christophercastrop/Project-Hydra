@@ -52,20 +52,14 @@ public static class PresentacionTenantTec
 
     /// <summary>
     /// Qué pasa con el documento Validado al subir otro (decisión del 2026-12-18): el nuevo no cuenta hasta que se valide.
-    /// Nulo si no hay un documento Validado que sustituir: sin ningún original vigente, la subida es un alta aparte.
+    /// Nulo si no hay un documento Validado. No promete un relevo: una corrección puede ser de un documento independiente.
     /// </summary>
     public static string? AvisoSustitucion(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r) =>
         r.Estado != EstadoRequerimientoTec.Validado ? null
         : r.Vigencia is VigenciaRequerimientoTec.SinVigencia or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia
             ? textos["SbSustituyeSinVigencia", r.ClienteEmpresarial].Value
-        : r is { Vigencias: 0, Sustituta: null } ? null
-        : !r.SustituyeAlValidado ? textos["SbIndependiente", r.ClienteEmpresarial].Value
         : r.Hasta is { } hasta ? textos["SbSustituyeHasta", r.ClienteEmpresarial, Fecha(hasta)].Value
         : textos["SbSustituye", r.ClienteEmpresarial].Value;
-
-    /// <summary>El estado del documento nuevo: «Nueva versión» solo si sustituye al Validado.</summary>
-    public static string DocumentoNuevo(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r, SustitutaTec nuevo) =>
-        textos[r.SustituyeAlValidado ? "ReqSustituta" : "ReqIndependiente", Estado(textos, nuevo.Estado)].Value;
 
     public static string Estado(IStringLocalizer<TextosInboundTenantTec> textos, EstadoRequerimientoTec estado) => estado switch
     {

@@ -1,5 +1,6 @@
 using System.Data.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Eventos;
@@ -884,7 +885,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         if (contexto != "único")
         {
             var otro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
-            if (contexto == "otro vencido y de baja")
+            if (contexto.EndsWith("de baja", StringComparison.Ordinal))
                 lector.Bajas[otro.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, otro.CreadoEnUtc);
             else
                 _documentos.ListaDocumentos.Add(otro);
@@ -906,33 +907,34 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Theory]
-    [InlineData("único")]
-    [InlineData("otro vencido y de baja")]
-    [InlineData("otro vencido")]
-    [InlineData("otro en vigor")]
-    [InlineData("versión anterior aceptada")]
-    public async Task La_referencia_solo_coincide_si_la_decision_sobre_el_original_es_la_misma(string contexto)
+    [InlineData("único", 0)]
+    [InlineData("otro vencido y de baja", 0)]
+    [InlineData("otro vencido", 0)]
+    [InlineData("otro en vigor", 11)]
+    [InlineData("versión anterior aceptada", 0)]
+    public async Task La_referencia_solo_coincide_si_la_decision_sobre_el_original_es_la_misma(string contexto, int retenidas)
     {
         var (_, original, decidir) = PrepararDecisiones(contexto);
         var (_, mediador, _) = Montar();
-        async Task<OriginalParaCorreccionTec> LeerAsync(string decision)
+        async Task<OriginalParaCorreccionTec?> LeerAsync(string decision)
         {
             decidir(decision);
-            var referencia = (await mediador.Send(Abrir)).Single().OriginalParaCotejo;
-            referencia.Should().NotBeNull($"control: «{decision}» ofrece sustituir el original");
-            referencia!.DocumentoId.Should().Be(original.Id);
-            return referencia;
+            var fila = (await mediador.Send(Abrir)).Single();
+            (fila.OriginalParaCotejo is not null).Should().Be(fila.AdmiteSubida, $"«{decision}» solo da referencia si ofrece sustituir");
+            fila.OriginalParaCotejo?.DocumentoId.Should().Be(original.Id);
+            return fila.OriginalParaCotejo;
         }
-        var vistas = new List<OriginalParaCorreccionTec>();
+        var vistas = new List<OriginalParaCorreccionTec?>();
         foreach (var decision in Decisiones)
             vistas.Add(await LeerAsync(decision));
+        vistas.Count(v => v is null).Should().Be(retenidas, "con otro documento validado a la vista solo se sustituye el que la fila nombra, rechazado o a la espera");
 
         // Los dos cotejos del comando comparan esta referencia por igualdad: aquí van todas las combinaciones.
         for (var despues = 0; despues < Decisiones.Length; despues++)
         {
             var actual = await LeerAsync(Decisiones[despues]);
             for (var antes = 0; antes < Decisiones.Length; antes++)
-                (vistas[antes] == actual).Should().Be(antes == despues, $"«{Decisiones[antes]}» -> «{Decisiones[despues]}»");
+                (actual is not null && vistas[antes] == actual).Should().Be(actual is not null && antes == despues, $"«{Decisiones[antes]}» -> «{Decisiones[despues]}»");
         }
     }
 
@@ -1039,7 +1041,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         abierta.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Rechazada, "control: la fila pide corregir");
         abierta.OriginalParaCotejo.Should().BeNull("control: lo revisado no es el original vigente");
         abierta.AdmiteSubida.Should().BeFalse();
-        abierta.SinOriginalIdentificado.Should().BeTrue();
+        abierta.OtroOriginalVigente.Should().BeTrue();
         var enviada = await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id));
 
         // Con el formulario abierto, el Tenant TCE rechaza B y la lectura pasa a identificarlo.
@@ -1064,14 +1066,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
         return (fila, comoLaFila.EsFallido ? comoLaFila.Error : null, sinObservar.EsFallido ? sinObservar.Error : null, escritos);
     }
 
-    [Fact]
-    public async Task Nunca_se_guarda_sin_observar_el_original_y_toda_fila_que_admite_subir_lleva_que_enviar()
+    private static List<(string Nombre, Func<SubirDocumentoRequerimientoTecCommandTests, RequisitoTecDto> Preparar)> Mundos()
     {
         var mundos = new List<(string Nombre, Func<SubirDocumentoRequerimientoTecCommandTests, RequisitoTecDto> Preparar)>
         {
             ("sin documento", t => { var r = t.Requisito(t._formacion.Nombre); t.Asignar(t._asignado); return r; }),
         };
-        foreach (var contexto in new[] { "único", "otro vencido y de baja", "otro vencido", "otro en vigor", "versión anterior aceptada" })
+        foreach (var contexto in new[] { "único", "otro vencido y de baja", "otro vencido", "otro en vigor", "otro en vigor y de baja",
+                     "versión anterior aceptada" })
             foreach (var decision in Decisiones)
                 foreach (var vigente in new[] { true, false })
                     mundos.Add(($"{contexto} / {decision} / vigente={vigente}", t =>
@@ -1088,10 +1090,114 @@ public class SubirDocumentoRequerimientoTecCommandTests
                 foreach (var deBaja in new[] { false, true })
                     mundos.Add(($"revisión de otro original {revision} / {sobreB} / baja={deBaja}",
                         t => t.PrepararRevisionDeOtroOriginal(revision, sobreB, deBaja).Requisito));
+        foreach (var pago in new[] { false, true })
+            foreach (var conOtro in new[] { false, true })
+                mundos.Add(($"{(pago ? "subsanar el pago" : "renovar")} / con otro aceptado={conOtro}", t => t.PrepararRenovarOPago(pago, conOtro).Requisito));
+        return mundos;
+    }
 
+    /// <summary>A, aceptado y a la vista, toca renovarlo o subsanar su pago. Con otro, A está de baja y B, también aceptado, es el único vigente.</summary>
+    private (RequisitoTecDto Requisito, Documento Vigente) PrepararRenovarOPago(bool pago, bool conOtro)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        _requisitos[0] = requisito with { VigenciaMeses = pago ? 12 : 1 };
+        var nivelPago = requisito with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "DeContrato", BloqueaAcceso = false, VigenciaMeses = 1 };
+        if (pago)
+            _requisitos.Add(nivelPago);
+        Asignar(_asignado);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(pago ? -5 : -40), VigenciaDocumento.NoCaduca);
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(conOtro ? b : a);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        if (conOtro)
+            _veredictosCorreccion.Bajas[a.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, a.CreadoEnUtc);
+        foreach (var documento in conOtro ? new[] { a, b } : [a])
+            _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, documento.Id, requisito.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+                null, null, Decidido, documento.FechaEmision, null, false)
+            {
+                Revisiones = pago && documento == a ? [new RevisionNivelTecDto(nivelPago.RequisitoId, EstadoRevisionNivelTec.Rechazada, Decidido, false)] : []
+            });
+        return (requisito, conOtro ? b : a);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Renovar_un_vencido_o_subsanar_el_pago_solo_sustituye_el_validado_que_ensena_la_fila(bool pago, bool conOtro)
+    {
+        var (requisito, vigente) = PrepararRenovarOPago(pago, conOtro);
+        var (handler, mediador, _) = Montar();
+        var fila = (await mediador.Send(Abrir)).Single();
+        fila.DebeRenovar.Should().Be(!pago, "control: toca renovar");
+        (fila.SubsanacionPago is not null).Should().Be(pago, "control: toca subsanar el pago");
+        (fila.Veredicto!.DocumentoOrigenId == vigente.Id).Should().Be(!conOtro, "control: la fila enseña A");
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with
+        {
+            Corregir = (fila with { OtroOriginalVigente = false }).OriginalParaCotejo
+        }, default);
+
+        fila.AdmiteSubida.Should().Be(!conOtro);
+        fila.OtroOriginalVigente.Should().Be(conOtro);
+        if (conOtro)
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+            return;
+        }
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(vigente.Id);
+    }
+
+    /// <summary>Quinta ronda de Codex en la PR 731: con dos aceptados independientes, la fila enseña uno y «Subir» sustituía el otro.</summary>
+    [Fact]
+    public async Task Toda_fila_validada_que_ofrece_subir_ensena_o_nombra_el_documento_que_pasa_al_historial()
+    {
         var fallos = new List<string>();
-        var (ofrecidas, sinIdentificar) = (0, 0);
-        foreach (var (nombre, preparar) in mundos)
+        var rutas = new List<(string Ruta, bool Admite)>();
+        foreach (var (nombre, preparar) in Mundos())
+        {
+            var prueba = new SubirDocumentoRequerimientoTecCommandTests();
+            var requisito = preparar(prueba);
+            var (handler, mediador, _) = prueba.Montar();
+            var fila = (await mediador.Send(Abrir)).Single();
+            if (fila is not { Veredicto: { Estado: EstadoVeredictoTec.Aceptada } aceptacion, DocumentosVigentes: 1 })
+                continue;
+            var vigente = prueba._documentos.ListaDocumentos.Single(d => !d.EstaSustituido
+                && DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, prueba._hoy, d.EsRenuncia));
+            var (renovar, _) = prueba.RenovacionReal(vigente);
+            mediador.AlRenovar = renovar.Handle;
+            // Se envía el vigente aunque la fila no lo ofrezca: el comando tiene que aplicar la misma regla.
+            var subida = Subida(requisito, prueba._asignado.Id) with
+            {
+                Corregir = (fila with { OtroOriginalVigente = false }).OriginalParaCotejo
+            };
+            var resultado = await handler.Handle(subida, default);
+
+            if (fila.AdmiteSubida != resultado.EsExitoso || vigente.EstaSustituido != resultado.EsExitoso)
+                fallos.Add($"{nombre}: admite={fila.AdmiteSubida}, subida={resultado.EsExitoso}, al historial={vigente.EstaSustituido}");
+            if (fila.OriginalParaCotejo?.DocumentoId != (fila.AdmiteSubida ? vigente.Id : null))
+                fallos.Add($"{nombre}: anuncia otro documento que el que pasa al historial");
+            var nombrados = new[] { aceptacion.DocumentoOrigenId, fila.RechazoSustituta?.DocumentoOrigenId, fila.RechazoIndependiente?.DocumentoOrigenId,
+                fila.PendienteDeValidacion?.DocumentoId };
+            if (fila.AdmiteSubida != nombrados.Contains(vigente.Id))
+                fallos.Add($"{nombre}: admite={fila.AdmiteSubida}, pero la fila {(fila.AdmiteSubida ? "no " : "")}enseña ni nombra el vigente");
+            rutas.Add((fila.SubsanacionPago is not null ? "pago" : fila.DebeRenovar ? "renovar" : "sustituir", fila.AdmiteSubida));
+        }
+
+        fallos.Should().BeEmpty();
+        rutas.Distinct().Should().BeEquivalentTo([("pago", true), ("pago", false), ("renovar", true), ("renovar", false), ("sustituir", true), ("sustituir", false)],
+            "control: cada ruta tiene filas que ofrecen subir y filas que no");
+    }
+
+    [Fact]
+    public async Task Nunca_se_guarda_sin_observar_el_original_y_toda_fila_que_admite_subir_lleva_que_enviar()
+    {
+        var fallos = new List<string>();
+        var (ofrecidas, conOtroVigente) = (0, 0);
+        foreach (var (nombre, preparar) in Mundos())
         {
             // Cada mundo parte de cero: una subida que prospera cambia el siguiente cotejo.
             var prueba = new SubirDocumentoRequerimientoTecCommandTests();
@@ -1103,15 +1209,15 @@ public class SubirDocumentoRequerimientoTecCommandTests
                 fallos.Add($"{nombre}: ofrece subir sin nada que enviar");
             if (fila.AdmiteSubida != (comoLaFila is null))
                 fallos.Add($"{nombre}: admite={fila.AdmiteSubida}, pero la subida responde {comoLaFila?.Codigo ?? "éxito"}");
-            if (fila.SinOriginalIdentificado == observable || fila is { SinOriginalIdentificado: true, AdmiteSubida: true })
-                fallos.Add($"{nombre}: SinOriginalIdentificado={fila.SinOriginalIdentificado}, observable={observable}");
+            if (fila.OtroOriginalVigente == observable || fila is { OtroOriginalVigente: true, AdmiteSubida: true })
+                fallos.Add($"{nombre}: OtroOriginalVigente={fila.OtroOriginalVigente}, observable={observable}");
             ofrecidas += fila.AdmiteSubida ? 1 : 0;
-            sinIdentificar += fila.SinOriginalIdentificado ? 1 : 0;
+            conOtroVigente += fila.OtroOriginalVigente ? 1 : 0;
         }
 
         fallos.Should().BeEmpty();
         ofrecidas.Should().BeGreaterThan(0, "control: hay filas que admiten la subida");
-        sinIdentificar.Should().BeGreaterThan(0, "control: hay filas con un original vigente que no se identifica");
+        conOtroVigente.Should().BeGreaterThan(0, "control: hay filas con otro original vigente");
     }
 
     [Theory]

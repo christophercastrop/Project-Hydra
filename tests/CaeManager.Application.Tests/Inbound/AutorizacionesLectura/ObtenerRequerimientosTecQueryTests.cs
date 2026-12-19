@@ -666,10 +666,6 @@ public partial class ObtenerRequerimientosTecQueryTests
         var pendiente = (await Leer()).Single();
         pendiente.Veredicto.Should().Be(fila.Veredicto);
         pendiente.RechazoSustituta.Should().BeNull();
-        pendiente.SustituyeAlAceptado.Should().BeTrue("hereda el enlace de la versión rechazada que sustituye");
-        _veredictos.Anteriores[documento.Id] = null;
-        (await Leer()).Single().SustituyeAlAceptado.Should().BeFalse("la versión rechazada que sustituye no está enlazada");
-        _veredictos.Anteriores[documento.Id] = sustituido.Id;
         Veredicto(requisito, ultimo, EstadoVeredictoTec.Aceptada, Validada, anterior: sustituido.Id);
         var aceptada = (await Leer()).Single();
         aceptada.Veredicto!.DocumentoOrigenId.Should().Be(ultimo.Id);
@@ -679,12 +675,11 @@ public partial class ObtenerRequerimientosTecQueryTests
         _veredictos.Anteriores[ultimo.Id] = null;
         var sinEnlace = (await Leer()).Single();
         sinEnlace.Veredicto!.DocumentoOrigenId.Should().Be(sustituido.Id);
-        sinEnlace.SustituyeAlAceptado.Should().BeFalse("subir sobre la última versión no releva a la que enseña la fila");
+        sinEnlace.OtroOriginalVigente.Should().BeTrue("la última versión no es la que enseña la fila");
         var siguiente = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
         ultimo.SustituirPor(siguiente, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
         var pendienteSinEnlace = (await Leer()).Single();
         pendienteSinEnlace.PendienteDeValidacion!.DocumentoId.Should().Be(siguiente.Id);
-        pendienteSinEnlace.SustituyeAlAceptado.Should().BeFalse("solo relevaría a la última versión aceptada");
     }
 
     [Theory]
@@ -697,7 +692,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         Asignar(trabajadores: [_asignado]);
         var aceptado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
         Veredicto(requisito, aceptado, EstadoVeredictoTec.Aceptada, Validada);
-        (await Leer()).Single().SustituyeAlAceptado.Should().BeTrue("subir sobre el propio aceptado lo sustituye");
+        (await Leer()).Single().OriginalParaCotejo!.DocumentoId.Should().Be(aceptado.Id, "subir sobre el propio aceptado lo sustituye");
 
         var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
         if (enlazado)
@@ -709,12 +704,10 @@ public partial class ObtenerRequerimientosTecQueryTests
 
         fila.Veredicto!.DocumentoOrigenId.Should().Be(aceptado.Id);
         fila.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id, "control: en los dos casos hay un pendiente distinto del aceptado");
-        fila.SustituyeAlAceptado.Should().Be(enlazado);
 
         Veredicto(requisito, nuevo, EstadoVeredictoTec.Rechazada, Rechazada, "Falta firma", anterior: enlazado ? aceptado.Id : null);
         var rechazada = (await Leer()).Single();
         rechazada.Veredicto.Should().Be(fila.Veredicto);
-        rechazada.SustituyeAlAceptado.Should().Be(enlazado);
         (enlazado ? rechazada.RechazoSustituta : rechazada.RechazoIndependiente)!.MotivoRechazo.Should().Be("Falta firma");
         (enlazado ? rechazada.RechazoIndependiente : rechazada.RechazoSustituta).Should().BeNull();
         if (!enlazado)
@@ -723,66 +716,6 @@ public partial class ObtenerRequerimientosTecQueryTests
         nuevo.CorregirVigencia(nuevo.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
         var caducada = (await Leer()).Single();
         caducada.DocumentosVigentes.Should().Be(0);
-        caducada.SustituyeAlAceptado.Should().BeTrue("la sustituta rechazada sigue enlazada aunque haya caducado");
-    }
-
-    [Fact]
-    public async Task Dos_originales_sustituidos_por_la_misma_version_pendiente_no_anuncian_un_relevo()
-    {
-        var requisito = Requisito(_formacion.Nombre);
-        _requisitos.Add(requisito);
-        Asignar(trabajadores: [_asignado]);
-        var aceptado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
-        Veredicto(requisito, aceptado, EstadoVeredictoTec.Aceptada, Validada);
-        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
-        aceptado.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-        (await Leer()).Single().SustituyeAlAceptado.Should().BeTrue("control: con un solo origen, hereda su enlace");
-        var otro = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
-        otro.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-
-        (await Leer()).Single().SustituyeAlAceptado.Should().BeFalse("no se sabe de cuál de los dos hereda el enlace");
-    }
-
-    [Fact]
-    public async Task Un_tipo_de_solo_conclusion_de_aptitud_nunca_anuncia_un_relevo()
-    {
-        var aptitud = new TipoDocumento("Aptitud médica", null, false, 1, AmbitoAplicacion.Trabajador,
-            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
-        aptitud.EstablecerSoloConclusionAptitud(true);
-        _tipos.ListaTiposDocumento.Add(aptitud);
-        var requisito = Requisito(aptitud.Nombre);
-        _requisitos.Add(requisito);
-        Asignar(trabajadores: [_asignado]);
-        var aceptado = DocumentoDe(_asignado, aptitud, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
-        Veredicto(requisito, aceptado, EstadoVeredictoTec.Aceptada, Validada);
-        var nuevo = DocumentoDe(_asignado, aptitud, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
-        aceptado.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-
-        var fila = (await Leer()).Single();
-
-        fila.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id, "control: hay una versión nueva a la espera");
-        fila.SustituyeAlAceptado.Should().BeFalse("la base no enlaza las evidencias de solo conclusión");
-    }
-
-    [Fact]
-    public async Task La_sustituta_rechazada_de_otro_aceptado_no_se_anuncia_como_relevo_del_que_ensena_la_fila()
-    {
-        var requisito = Requisito("Formación en altura");
-        _requisitos.Add(requisito);
-        Asignar(trabajadores: [_asignado]);
-        var mostrado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
-        var otro = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
-        Veredicto(requisito, mostrado, EstadoVeredictoTec.Aceptada, Validada);
-        Veredicto(requisito, otro, EstadoVeredictoTec.Aceptada, Validada);
-        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(12)));
-        otro.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-        Veredicto(requisito, nuevo, EstadoVeredictoTec.Rechazada, Rechazada, "Falta firma", anterior: otro.Id);
-
-        var fila = (await Leer()).Single();
-
-        fila.Veredicto!.DocumentoOrigenId.Should().Be(mostrado.Id, "control: la fila enseña el otro aceptado");
-        fila.RechazoSustituta!.DocumentoOrigenId.Should().Be(nuevo.Id);
-        fila.SustituyeAlAceptado.Should().BeFalse();
     }
 
     [Fact]

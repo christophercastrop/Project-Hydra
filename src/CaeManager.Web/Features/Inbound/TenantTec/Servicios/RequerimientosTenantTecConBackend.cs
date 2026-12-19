@@ -12,10 +12,10 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
 /// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). La evidencia Aceptada conserva su propia vigencia.
 /// La fila y el historial distinguen Incompleto cuando la causa es visible. La base oculta causa y motivo en salud.
-/// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado o está Validado. Subir sobre
-/// el propio Validado lo sustituye; un alta independiente no lo releva. El requerimiento conserva su estado y su vigencia hasta que el Tenant TCE gestione la versión nueva
-/// (decisión del 2026-12-18), que llega en <see cref="RequerimientoTec.Sustituta"/>. Con la sustituta a la espera solo se ofrece
-/// otra subida si la evidencia Aceptada ya no acredita vigencia. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
+/// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado o está Validado. Un Validado
+/// solo se sustituye si el original vigente es ese mismo documento: lo decide la consulta. El requerimiento conserva su estado y
+/// su vigencia hasta que el Tenant TCE gestione el nuevo (decisión del 2026-12-18), que llega en
+/// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>
@@ -97,14 +97,12 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 _ => null,
             },
             Original: f.OriginalParaCotejo,
-            SustituyeAlValidado: f.SustituyeAlAceptado,
-            SinOriginalIdentificado: f.SinOriginalIdentificado);
+            OtroOriginalVigente: f.OtroOriginalVigente);
     }
 
     /// <summary>
     /// Con una evidencia Aceptada, <see cref="RequerimientoTecDto.PendienteDeValidacion"/> es el único original vigente y sin
     /// veredicto, así que nunca es el aceptado; la comparación de Ids lo deja explícito. Un rechazo manda: es lo que hay que corregir.
-    /// El documento nuevo puede ser un alta independiente: lo distingue <see cref="RequerimientoTecDto.SustituyeAlAceptado"/>.
     /// </summary>
     private static SustitutaTec? SustitutaDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {

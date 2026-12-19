@@ -696,17 +696,14 @@
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
   </data>
-  <data name="ReqIndependiente" xml:space="preserve">
-    <value>Un altre document: {0}</value>
-  </data>
   <data name="ReqSustituta" xml:space="preserve">
-    <value>Nova versió: {0}</value>
+    <value>Un altre document pujat: {0}</value>
   </data>
   <data name="ReqRevisionPago" xml:space="preserve">
     <value>Revisió per al pagament: {0}</value>
   </data>
-  <data name="ReqSinOriginalIdentificado" xml:space="preserve">
-    <value>Ara no pots pujar cap altre document: ja n'hi ha un de vigent i no podem identificar quin substituiria.</value>
+  <data name="ReqOtroOriginalVigente" xml:space="preserve">
+    <value>Des d'aquí no pots pujar cap altre document: en tens un de vigent que no és el que mostra aquesta fila. El pots renovar a Documents.</value>
   </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
@@ -879,20 +876,17 @@
   <data name="SbSiguiente" xml:space="preserve">
     <value>Següent pendent: {0}</value>
   </data>
-  <data name="SbIndependiente" xml:space="preserve">
-    <value>No consta que el document nou substitueixi el validat: {0} el valida a part.</value>
-  </data>
   <data name="SbSustituye" xml:space="preserve">
-    <value>El document validat compta fins que {0} validi el nou, tret que caduqui abans.</value>
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, tret que caduqui abans.</value>
   </data>
   <data name="SbSustituyeHasta" xml:space="preserve">
-    <value>El document validat continua vigent fins que {0} validi el nou o, com a màxim, fins al {1}.</value>
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, com a màxim fins al {1}.</value>
   </data>
   <data name="SbSustituyeSinVigencia" xml:space="preserve">
     <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi.</value>
   </data>
   <data name="SbReemplazaSustituta" xml:space="preserve">
-    <value>Ja has pujat un document nou que encara no està validat. Si en puges un altre, el reemplaça.</value>
+    <value>Ja has pujat un altre document que encara no està validat. Si en puges un de nou, el reemplaça.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>

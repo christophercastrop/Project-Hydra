@@ -85,7 +85,7 @@
             }
             @if (r.Sustituta is { } sustituta)
             {
-                <p data-sustituta="@sustituta.Estado">@PresentacionTenantTec.DocumentoNuevo(Textos, r, sustituta)</p>
+                <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
                 @if (sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
                 {
                     var fechaRechazo = PresentacionTenantTec.Fecha(CaeManager.Domain.Common.DiaDeNegocio.De(rechazada));

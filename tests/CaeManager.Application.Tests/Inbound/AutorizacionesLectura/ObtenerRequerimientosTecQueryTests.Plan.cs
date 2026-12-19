@@ -249,6 +249,34 @@ public partial class ObtenerRequerimientosTecQueryTests
         filas.Single().Veredicto!.DocumentoOrigenId.Should().Be(original.Id);
     }
 
+    [Fact]
+    public async Task Plan_no_subsana_el_pago_sobre_otro_documento_aceptado()
+    {
+        var acceso = Requisito(_formacion.Nombre) with { VigenciaMeses = 12 };
+        var pago = acceso with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "DeContrato", BloqueaAcceso = false, VigenciaMeses = 1 };
+        _requisitos.Add(acceso);
+        _requisitos.Add(pago);
+        Asignar(trabajadores: [_asignado]);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var revisado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        revisado.CorregirVigencia(_hoy.AddDays(-5), VigenciaDocumento.NoCaduca);
+        Veredicto(acceso, revisado, EstadoVeredictoTec.Aceptada, Validada);
+        _veredictos.Filas[0] = _veredictos.Filas[0] with { Revisiones = [new RevisionNivelTecDto(pago.RequisitoId, EstadoRevisionNivelTec.Rechazada, Rechazada, false)] };
+        revisado.CorregirVigencia(revisado.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var otro = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        otro.CorregirVigencia(_hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        Veredicto(acceso, otro, EstadoVeredictoTec.Aceptada, Validada);
+
+        var filas = await Handler().Handle(new() { ContratoDelPlanId = _contrato }, default);
+
+        filas.Single().Veredicto!.DocumentoOrigenId.Should().Be(revisado.Id, "control: la fila enseña el revisado");
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, filas, Panorama())!
+            .Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(TareaDocumentalTec.Corregir);
+        tarea.AdmiteSubida.Should().BeFalse();
+        tarea.OriginalParaCorreccion.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
     [InlineData(EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]

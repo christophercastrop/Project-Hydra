@@ -69,10 +69,9 @@ public sealed record VersionDocumentoTec(
     DateOnly? Emision);
 
 /// <summary>
-/// La versión nueva que sustituirá al documento Validado cuando el Tenant TCE la acepte (decisión del 2026-12-18). Mientras
-/// tanto el requerimiento conserva su estado y su vigencia. <paramref name="Estado"/> es el de esta versión: Pendiente de
-/// validar, Guardado, Rechazado o Incompleto. Fecha y motivo solo acompañan al rechazo. Con
-/// <see cref="RequerimientoTec.SustituyeAlValidado"/> en falso es un documento independiente: no consta que releve al Validado.
+/// El otro documento subido mientras el Validado sigue contando (decisión del 2026-12-18): el requerimiento conserva su estado
+/// y su vigencia hasta que el Tenant TCE lo gestione. <paramref name="Estado"/> es el de este documento: Pendiente de validar,
+/// Guardado, Rechazado o Incompleto. Fecha y motivo solo acompañan al rechazo.
 /// </summary>
 public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset? Fecha = null, string? Motivo = null);
 
@@ -80,9 +79,8 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// Un requerimiento que un Cliente empresarial pide al Tenant TEC, con lo necesario para listarlo,
 /// abrir su detalle y subirle el documento. <paramref name="RevisionParaElPago"/> es Rechazado o Incompleto cuando el documento
 /// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
-/// referencia del documento que esta fila enseña y que una subida sustituiría. Si <paramref name="SustituyeAlValidado"/> es
-/// falso, el documento nuevo no consta como sustituto del Validado y la pantalla no puede anunciar un relevo.
-/// Con <paramref name="SinOriginalIdentificado"/> no se ofrece subir porque no se sabe qué documento vigente se sustituiría.
+/// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
+/// documento vigente no es el que enseña la fila.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -112,8 +110,7 @@ public sealed record RequerimientoTec(
     SustitutaTec? Sustituta = null,
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
-    bool SustituyeAlValidado = false,
-    bool SinOriginalIdentificado = false);
+    bool OtroOriginalVigente = false);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

@@ -115,10 +115,10 @@ public sealed record RequerimientoTecDto(
     internal bool BloqueadoPorVariosOriginales { get; init; }
     internal bool BloqueadoPorSustitutaRechazada { get; init; }
     /// <summary>
-    /// Hay un original vigente, pero la lectura no identifica cuál sustituiría la subida. No se admite: quien sube no tendría
-    /// referencia que enviar y el comando la rechazaría siempre. No dice nada de lo que el Tenant TCE ha decidido.
+    /// Hay un original vigente que la fila ni enseña ni nombra, así que la subida sustituiría un documento sin decirlo. No se admite
+    /// ni hay referencia que enviar. No dice nada de lo que el Tenant TCE ha decidido. La decide <see cref="SustituiriaOtroOriginal"/>.
     /// </summary>
-    public bool SinOriginalIdentificado { get; init; }
+    public bool OtroOriginalVigente { get; init; }
 
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
@@ -127,12 +127,6 @@ public sealed record RequerimientoTecDto(
     public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
     /// <summary>El rechazo del único original vigente cuando no sustituye a la aceptada: tampoco cambia su veredicto.</summary>
     public VeredictoRequerimientoTecDto? RechazoIndependiente { get; init; }
-    /// <summary>
-    /// Con una evidencia Aceptada (<see cref="Veredicto"/>), si el documento nuevo, o el único original vigente, es ese mismo
-    /// documento o lo sustituye según el enlace de la evidencia (decisión del 2026-12-18). En falso, el Tenant TCE lo valida
-    /// aparte: ni un alta independiente ni un tipo de solo conclusión de aptitud relevan a la aceptada.
-    /// </summary>
-    public bool SustituyeAlAceptado { get; init; }
     public bool RequiereRenovacion { get; init; }
     public RevisionNivelTecDto? SubsanacionPago { get; init; }
 
@@ -160,7 +154,7 @@ public sealed record RequerimientoTecDto(
     /// Es el único punto que pone la decisión observada: toda acción (validar, corregir, renovar o subsanar el pago) pasa por él.
     /// </summary>
     public OriginalParaCorreccionTec? OriginalParaCotejo =>
-        OriginalSustituible?.SinConservada() is not { } original ? null
+        OtroOriginalVigente || OriginalSustituible?.SinConservada() is not { } original ? null
         : Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
             ? original with
             {
@@ -173,6 +167,19 @@ public sealed record RequerimientoTecDto(
 
     internal OriginalParaCorreccionTec? OriginalSustituible =>
         OriginalParaSustituir ?? (Veredicto is { Estado: EstadoVeredictoTec.Aceptada } ? RenovacionOfrecida : null);
+
+    /// <summary>
+    /// En una fila validada, el original que pasaría al historial es el que enseña la fila o el otro documento que ella nombra.
+    /// Vale igual para sustituir, renovar, corregir y subsanar el pago. La evalúa la lectura; la pantalla, el plan y el comando
+    /// solo consumen su resultado en <see cref="OtroOriginalVigente"/> y <see cref="OriginalParaCotejo"/>.
+    /// </summary>
+    internal bool SustituiriaOtroOriginal => DocumentosVigentes > 0 && (OriginalSustituible is not { } original
+        || Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion && original.DocumentoId != aceptacion.DocumentoOrigenId
+            && original.DocumentoId != OtroDocumentoNombrado);
+
+    // El documento que la pantalla nombra junto al validado, rechazado o a la espera.
+    private Guid? OtroDocumentoNombrado =>
+        (RechazoSustituta ?? RechazoIndependiente)?.DocumentoOrigenId ?? PendienteDeValidacion?.DocumentoId;
 
     // Lo que el Tenant TCE ha decidido sobre OriginalSustituible, aunque la fila enseñe el veredicto de otro documento.
     internal DecisionObservadaTec? DecisionDelOriginal { get; init; }
@@ -461,9 +468,6 @@ public class ObtenerRequerimientosTecQueryHandler(
         // nuevo con el original aceptado; un alta independiente nunca lo releva.
         var sucesores = documentos.Where(d => d.Sucesor is { })
             .ToDictionary(d => d.Id, d => d.Sucesor!.Value);
-        // Con dos originales hacia la misma versión no se sabe de cuál hereda el enlace: no se anuncia ninguno.
-        var predecesores = sucesores.GroupBy(s => s.Value).Where(g => g.Count() == 1)
-            .ToDictionary(g => g.Key, g => g.Single().Key);
         bool SucedeA(Guid origen, Guid id)
         {
             var vistos = new HashSet<Guid> { origen };
@@ -644,9 +648,6 @@ public class ObtenerRequerimientosTecQueryHandler(
                     : null;
                 var rechazoIndependiente = sustitutas.Length == 0 && vigentes is [{ Veredicto: { Estado: EstadoVeredictoTec.Rechazada } ajeno }]
                     ? VeredictoDe(ajeno) : null;
-                Guid? nuevoId = sustitutas is [var sustituta] ? sustituta.Documento.Id
-                    : vigentes is [var unico] ? unico.Documento.Id : null;
-                var enlazable = !tiposPorNombre[niveles[0].TipoDocumentoNombre].Any(t => t.SoloConclusionAptitud);
                 var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with
                 {
                     Revisiones = revisiones,
@@ -655,27 +656,9 @@ public class ObtenerRequerimientosTecQueryHandler(
                     Rechazado = rechazoSustituta is not null ? rechazoNuevo : rechazado ?? rechazoNuevo,
                     RechazoSustituta = rechazoSustituta,
                     RechazoIndependiente = rechazoIndependiente,
-                    SustituyeAlAceptado = enlazable && nuevoId is { } id && RelevaA(evidencia.Documento.Id, id),
                     Pendiente = pendienteNuevo
                 };
                 return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
-
-                // El relevo lo fija el enlace de la evidencia, no la cadena local. Un documento sin veredicto aún no lo tiene:
-                // la base le dará el de la versión que sustituye, así que se retrocede hasta la primera con veredicto.
-                bool RelevaA(Guid aceptado, Guid nuevo)
-                {
-                    var vistos = new HashSet<Guid>();
-                    for (var actual = nuevo; vistos.Add(actual);)
-                    {
-                        if (actual == aceptado)
-                            return true;
-                        if (veredictos.ContainsKey((contrato, tipoTce, actual)))
-                            return cadena.Sustituye(actual, aceptado);
-                        if (!predecesores.TryGetValue(actual, out actual))
-                            return false;
-                    }
-                    return false;
-                }
             }
 
             if (vigentes.Count == 0)
@@ -841,13 +824,11 @@ public class ObtenerRequerimientosTecQueryHandler(
             OriginalRechazado = admiteSubida ? documento?.Rechazado : null,
             RechazoSustituta = documento?.RechazoSustituta,
             RechazoIndependiente = documento?.RechazoIndependiente,
-            SustituyeAlAceptado = documento?.SustituyeAlAceptado == true,
         };
-        return fila.OriginalSustituible is { } original
-            ? fila with { DecisionDelOriginal = DecisionObservadaTec.De(veredictoSobre(original.DocumentoId), niveles.Select(n => n.RequisitoId)) }
-            : conVeredictos && fila is { AdmiteSubida: true, DocumentosVigentes: > 0 }
-                ? fila with { AdmiteSubida = false, SinOriginalIdentificado = true }
-                : fila;
+        if (fila.OriginalSustituible is { } original)
+            fila = fila with { DecisionDelOriginal = DecisionObservadaTec.De(veredictoSobre(original.DocumentoId), niveles.Select(n => n.RequisitoId)) };
+        return conVeredictos && fila.AdmiteSubida && fila.SustituiriaOtroOriginal
+            ? fila with { AdmiteSubida = false, OtroOriginalVigente = true } : fila;
     }
 
     /// <summary>
@@ -861,7 +842,6 @@ public class ObtenerRequerimientosTecQueryHandler(
     {
         public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
         public VeredictoRequerimientoTecDto? RechazoIndependiente { get; init; }
-        public bool SustituyeAlAceptado { get; init; }
         public OriginalParaCorreccionTec? Pendiente { get; init; }
         public OriginalParaCorreccionTec? Rechazado { get; init; }
         public OriginalParaCorreccionTec? Renovacion { get; init; }
