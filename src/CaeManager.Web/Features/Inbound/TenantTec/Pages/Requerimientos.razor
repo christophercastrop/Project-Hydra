@@ -131,7 +131,7 @@
                                     <Badge Tono="PresentacionTenantTec.TonoEstado(r.Estado)">@PresentacionTenantTec.Estado(Textos, r.Estado)</Badge>
                                     @if (r.Sustituta is { } sustituta)
                                     {
-                                        <div class="req-sub" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</div>
+                                        <div class="req-sub" data-sustituta="@sustituta.Estado">@PresentacionTenantTec.DocumentoNuevo(Textos, r, sustituta)</div>
                                         @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
                                         {
                                             <div class="req-sub req-motivo">@Textos["ReqMotivo", sustituta.Motivo]</div>

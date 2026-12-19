@@ -1032,10 +1032,16 @@ public sealed class InboundTenantTecTests : BunitContext
         BotonDelDialogo(cut, "Subir").Click();
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("El documento ha cambiado.");
         lista.Lecturas.Should().Be(1, "el formulario abierto no pierde lo escrito");
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().Be(listaObsoleta, "repetir con el mismo original fallaría siempre");
+        if (listaObsoleta)
+            BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Contain("ábrelo de nuevo desde la lista actualizada");
 
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
 
         cut.WaitForAssertion(() => lista.Lecturas.Should().Be(lecturas));
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse("al volver a abrir se puede subir");
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         lista.Lecturas.Should().Be(lecturas, "la recarga se hace una sola vez");
     }

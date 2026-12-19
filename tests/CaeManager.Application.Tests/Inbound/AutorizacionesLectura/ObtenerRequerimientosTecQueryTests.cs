@@ -676,6 +676,31 @@ public partial class ObtenerRequerimientosTecQueryTests
         (await Leer()).Single().Veredicto!.DocumentoOrigenId.Should().Be(sustituido.Id);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_un_pendiente_de_la_cadena_explicita_sustituye_al_aceptado(bool enlazado)
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var aceptado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(requisito, aceptado, EstadoVeredictoTec.Aceptada, Validada);
+        (await Leer()).Single().SustituyeAlAceptado.Should().BeTrue("subir sobre el propio aceptado lo sustituye");
+
+        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+        if (enlazado)
+            aceptado.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        else
+            aceptado.CorregirVigencia(aceptado.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+
+        var fila = (await Leer()).Single();
+
+        fila.Veredicto!.DocumentoOrigenId.Should().Be(aceptado.Id);
+        fila.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id, "control: en los dos casos hay un pendiente distinto del aceptado");
+        fila.SustituyeAlAceptado.Should().Be(enlazado);
+    }
+
     [Fact]
     public async Task La_aceptacion_de_baja_cuenta_sin_ofrecer_el_original_y_respeta_el_corte()
     {

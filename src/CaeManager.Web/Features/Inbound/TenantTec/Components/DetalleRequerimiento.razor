@@ -39,7 +39,7 @@
                     @if (r.Sustituta is { } sustituta)
                     {
                         <section data-sustituta="@sustituta.Estado">
-                            <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                            <p>@PresentacionTenantTec.DocumentoNuevo(Textos, r, sustituta)</p>
                             @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
                             {
                                 <p class="det-motivo">@Textos["ReqMotivo", sustituta.Motivo]</p>
@@ -136,7 +136,7 @@
                                     {
                                         <li>
                                             <div>
-                                                <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
+                                                <span class="det-sub">@PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)</span>
                                                 <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
                                             </div>
                                             @if (version.AportadoPorAutorizacionUnica)

@@ -120,6 +120,11 @@ public sealed record RequerimientoTecDto(
     public OriginalParaCorreccionTec? OriginalRechazado { get; init; }
     // El rechazo de la sustituta no cambia el veredicto ni el vencimiento que aún aporta la anterior.
     public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
+    /// <summary>
+    /// Con una evidencia Aceptada, si el único original vigente es ese mismo documento o lo sustituye por la cadena explícita
+    /// (decisión del 2026-12-18). En falso, el Tenant TCE lo valida aparte: un alta independiente nunca releva a la aceptada.
+    /// </summary>
+    public bool SustituyeAlAceptado { get; init; }
     public bool RequiereRenovacion { get; init; }
     public RevisionNivelTecDto? SubsanacionPago { get; init; }
 
@@ -595,6 +600,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                     SubsanacionPago = subsanacion.Revision,
                     Rechazado = rechazoSustituta is not null ? rechazoNuevo : rechazado ?? rechazoNuevo,
                     RechazoSustituta = rechazoSustituta,
+                    SustituyeAlAceptado = rechazoSustituta is not null || vigentes is [var unico]
+                        && (unico.Documento.Id == evidencia.Documento.Id || SucedeA(evidencia.Documento.Id, unico.Documento.Id)),
                     Pendiente = pendienteNuevo
                 };
                 return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
@@ -759,6 +766,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             PendienteDeValidacion = admiteSubida ? documento?.Pendiente : null,
             OriginalRechazado = admiteSubida ? documento?.Rechazado : null,
             RechazoSustituta = documento?.RechazoSustituta,
+            SustituyeAlAceptado = documento?.SustituyeAlAceptado == true,
         };
     }
 
@@ -772,6 +780,7 @@ public class ObtenerRequerimientosTecQueryHandler(
     private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto)
     {
         public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
+        public bool SustituyeAlAceptado { get; init; }
         public OriginalParaCorreccionTec? Pendiente { get; init; }
         public OriginalParaCorreccionTec? Rechazado { get; init; }
         public OriginalParaCorreccionTec? Renovacion { get; init; }

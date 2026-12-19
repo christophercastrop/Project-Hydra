@@ -696,6 +696,9 @@
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
   </data>
+  <data name="ReqIndependiente" xml:space="preserve">
+    <value>Un altre document: {0}</value>
+  </data>
   <data name="ReqSustituta" xml:space="preserve">
     <value>Nova versió: {0}</value>
   </data>
@@ -873,8 +876,11 @@
   <data name="SbSiguiente" xml:space="preserve">
     <value>Següent pendent: {0}</value>
   </data>
+  <data name="SbIndependiente" xml:space="preserve">
+    <value>No consta que el document nou substitueixi el validat: {0} el valida a part.</value>
+  </data>
   <data name="SbSustituye" xml:space="preserve">
-    <value>El document validat continua vigent fins que {0} validi el nou.</value>
+    <value>El document validat compta fins que {0} validi el nou, tret que caduqui abans.</value>
   </data>
   <data name="SbSustituyeHasta" xml:space="preserve">
     <value>El document validat continua vigent fins que {0} validi el nou o, com a màxim, fins al {1}.</value>
@@ -883,7 +889,7 @@
     <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi.</value>
   </data>
   <data name="SbReemplazaSustituta" xml:space="preserve">
-    <value>Ja has pujat una nova versió que encara no està validada. Si en puges una altra, la reemplaça.</value>
+    <value>Ja has pujat un document nou que encara no està validat. Si en puges un altre, el reemplaça.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>
@@ -1433,6 +1439,9 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>És possible que el perfil del treballador s’hagi desat. Torna a carregar la pàgina per comprovar-ho abans de tornar-ho a provar.</value>
+  </data>
+  <data name="SbReabrir" xml:space="preserve">
+    <value>Tanca aquest formulari i torna'l a obrir des de la llista actualitzada.</value>
   </data>
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera que acabi la pujada del document anterior.</value>

@@ -59,8 +59,13 @@ public static class PresentacionTenantTec
         : r.Vigencia is VigenciaRequerimientoTec.SinVigencia or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia
             ? textos["SbSustituyeSinVigencia", r.ClienteEmpresarial].Value
         : r is { Vigencias: 0, Sustituta: null } ? null
+        : !r.SustituyeAlValidado ? textos["SbIndependiente", r.ClienteEmpresarial].Value
         : r.Hasta is { } hasta ? textos["SbSustituyeHasta", r.ClienteEmpresarial, Fecha(hasta)].Value
         : textos["SbSustituye", r.ClienteEmpresarial].Value;
+
+    /// <summary>El estado del documento nuevo: «Nueva versión» solo si sustituye al Validado.</summary>
+    public static string DocumentoNuevo(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r, SustitutaTec nuevo) =>
+        textos[r.SustituyeAlValidado ? "ReqSustituta" : "ReqIndependiente", Estado(textos, nuevo.Estado)].Value;
 
     public static string Estado(IStringLocalizer<TextosInboundTenantTec> textos, EstadoRequerimientoTec estado) => estado switch
     {

@@ -696,6 +696,9 @@
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Ningún requerimiento coincide con los filtros.</value>
   </data>
+  <data name="ReqIndependiente" xml:space="preserve">
+    <value>Otro documento: {0}</value>
+  </data>
   <data name="ReqSustituta" xml:space="preserve">
     <value>Nueva versión: {0}</value>
   </data>
@@ -873,8 +876,11 @@
   <data name="SbSiguiente" xml:space="preserve">
     <value>Siguiente pendiente: {0}</value>
   </data>
+  <data name="SbIndependiente" xml:space="preserve">
+    <value>No consta que el documento nuevo sustituya al validado: {0} lo valida aparte.</value>
+  </data>
   <data name="SbSustituye" xml:space="preserve">
-    <value>El documento validado sigue vigente hasta que {0} valide el nuevo.</value>
+    <value>El documento validado cuenta hasta que {0} valide el nuevo, salvo que caduque antes.</value>
   </data>
   <data name="SbSustituyeHasta" xml:space="preserve">
     <value>El documento validado sigue vigente hasta que {0} valide el nuevo o, como máximo, hasta el {1}.</value>
@@ -883,7 +889,7 @@
     <value>El documento validado ya no acredita su vigencia. El nuevo contará cuando {0} lo valide.</value>
   </data>
   <data name="SbReemplazaSustituta" xml:space="preserve">
-    <value>Ya has subido una nueva versión que todavía no está validada. Si subes otra, la reemplaza.</value>
+    <value>Ya has subido un documento nuevo que todavía no está validado. Si subes otro, lo reemplaza.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Subir documento</value>
@@ -1433,6 +1439,9 @@
   </data>
   <data name="PerfilAltaSinConfirmar" xml:space="preserve">
     <value>Es posible que el perfil del trabajador se haya guardado. Recarga la página para comprobarlo antes de volver a intentarlo.</value>
+  </data>
+  <data name="SbReabrir" xml:space="preserve">
+    <value>Cierra este formulario y ábrelo de nuevo desde la lista actualizada.</value>
   </data>
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera a que termine la subida del documento anterior.</value>

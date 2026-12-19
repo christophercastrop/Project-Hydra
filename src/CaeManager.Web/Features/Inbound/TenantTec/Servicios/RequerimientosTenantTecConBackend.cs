@@ -56,7 +56,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             || estado == EstadoRequerimientoTec.Validado
                 && (f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar
                     || sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
-                    || sustituta is null && f.DocumentosVigentes == 1);
+                    || sustituta is null && f.DocumentosVigentes == 1
+                    // Sin original vigente, la corrección para el pago es un alta, igual que en el plan documental.
+                    || f.SubsanacionPago is not null && f.DocumentosVigentes == 0);
         return new RequerimientoTec(
             f.Id,
             f.ClienteEmpresarialNombre,
@@ -94,12 +96,14 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 EstadoRevisionNivelTec.Rechazada => EstadoRequerimientoTec.Rechazado,
                 _ => null,
             },
-            Original: f.OriginalParaCotejo);
+            Original: f.OriginalParaCotejo,
+            SustituyeAlValidado: f.SustituyeAlAceptado);
     }
 
     /// <summary>
     /// Con una evidencia Aceptada, <see cref="RequerimientoTecDto.PendienteDeValidacion"/> es el único original vigente y sin
     /// veredicto, así que nunca es el aceptado; la comparación de Ids lo deja explícito. Un rechazo manda: es lo que hay que corregir.
+    /// El pendiente puede ser un alta independiente: lo distingue <see cref="RequerimientoTecDto.SustituyeAlAceptado"/>.
     /// </summary>
     private static SustitutaTec? SustitutaDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {

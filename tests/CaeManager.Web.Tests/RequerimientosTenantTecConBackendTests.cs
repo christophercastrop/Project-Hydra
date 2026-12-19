@@ -97,6 +97,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             Veredicto: veredicto)
         {
             AdmiteSubida = true,
+            SustituyeAlAceptado = veredicto?.Estado == EstadoVeredictoTec.Aceptada,
         };
 
     private static readonly DateTime FechaVeredicto = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
@@ -276,7 +277,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
     [Theory]
     [InlineData(EstadoDocumento.Vigente, true, "El documento validado sigue vigente hasta que Logística Delta Sur S.A. valide el nuevo o, como máximo, hasta el 04/03/2027.")]
-    [InlineData(EstadoDocumento.SinCaducidad, false, "El documento validado sigue vigente hasta que Logística Delta Sur S.A. valide el nuevo.")]
+    [InlineData(EstadoDocumento.SinCaducidad, false, "El documento validado cuenta hasta que Logística Delta Sur S.A. valide el nuevo, salvo que caduque antes.")]
+    [InlineData(EstadoDocumento.Vigente, false, "El documento validado cuenta hasta que Logística Delta Sur S.A. valide el nuevo, salvo que caduque antes.")]
     [InlineData(EstadoDocumento.Vencido, true, "El documento validado ya no acredita su vigencia. El nuevo contará cuando Logística Delta Sur S.A. lo valide.")]
     public void Al_sustituir_un_Validado_el_formulario_dice_que_pasa_con_el_anterior(EstadoDocumento estado, bool conVencimiento, string aviso)
     {
@@ -290,6 +292,39 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-aviso-sustitucion]").TextContent.Should().Be(aviso));
         cut.FindAll("[role=dialog] [data-sustituta]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Un_documento_independiente_a_la_espera_no_se_presenta_como_sustituto_del_Validado(bool subir)
+    {
+        var dto = ConSustitutaPendiente() with { SustituyeAlAceptado = false };
+
+        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir);
+
+        cut.Find("tbody [data-sustituta]").TextContent.Should().Be("Otro documento: Pendiente de validar");
+        var panel = cut.Find("[role=dialog]").TextContent;
+        panel.Should().Contain("Otro documento: Pendiente de validar")
+            .And.Contain("No consta que el documento nuevo sustituya al validado: Logística Delta Sur S.A. lo valida aparte.")
+            .And.NotContain("Nueva versión").And.NotContain("hasta que Logística");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void El_dia_del_rechazo_es_el_peninsular(bool sustituta)
+    {
+        var rechazo = RechazadoPor("Falta la firma.") with { FechaVeredictoUtc = new DateTime(2026, 12, 18, 23, 30, 0, DateTimeKind.Utc) };
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            veredicto: sustituta ? Aceptado() : rechazo) with
+        { RechazoSustituta = sustituta ? rechazo with { DocumentoOrigenId = Guid.NewGuid() } : null };
+
+        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
+
+        cut.Find("[role=dialog] .det-motivo").TextContent.Should().Be("Rechazado el 19/12/2026. Motivo: Falta la firma.");
+        if (!sustituta)
+            cut.Find("[role=dialog] .det-historial li").TextContent.Should().Contain("19/12/2026 · 00:30");
     }
 
     [Fact]
@@ -345,7 +380,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         var cut = PantallaCon(ConSustitutaPendiente(EstadoDocumento.Vencido), EstadoLecturaTenantTce.Lee, subir: true);
 
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Si subes otra, la reemplaza.");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Si subes otro, lo reemplaza.");
     }
 
     [Fact]
@@ -358,14 +393,18 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(EstadoRevisionNivelTec.Rechazada, EstadoRequerimientoTec.Rechazado)]
-    [InlineData(EstadoRevisionNivelTec.Incompleta, EstadoRequerimientoTec.Incompleto)]
+    [InlineData(EstadoRevisionNivelTec.Rechazada, EstadoRequerimientoTec.Rechazado, 1)]
+    [InlineData(EstadoRevisionNivelTec.Incompleta, EstadoRequerimientoTec.Incompleto, 1)]
+    [InlineData(EstadoRevisionNivelTec.Rechazada, EstadoRequerimientoTec.Rechazado, 0)]
+    [InlineData(EstadoRevisionNivelTec.Incompleta, EstadoRequerimientoTec.Incompleto, 0)]
     public async Task Un_Validado_que_hay_que_corregir_para_el_pago_lo_dice_y_permite_subir(
-        EstadoRevisionNivelTec revision, EstadoRequerimientoTec esperado)
+        EstadoRevisionNivelTec revision, EstadoRequerimientoTec esperado, int vigentes)
     {
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true, veredicto: Aceptado()) with
         {
             SubsanacionPago = new RevisionNivelTecDto(Guid.NewGuid(), revision, FechaVeredicto, false),
+            DocumentosVigentes = vigentes,
+            Estado = vigentes == 0 ? EstadoRequerimientoTecSinVeredicto.PendienteDeSubir : EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
         };
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
