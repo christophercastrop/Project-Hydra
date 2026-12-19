@@ -32,7 +32,7 @@
   <data name="OtraVisita" xml:space="preserve"><value>y otra visita</value></data>
   <data name="OtrasVisitas" xml:space="preserve"><value>y otras {0} visitas</value></data>
   <data name="Documentos" xml:space="preserve"><value>Documentos de la visita:</value></data>
-  <data name="NingunDocumento" xml:space="preserve"><value>ninguno falta ni vence antes de que acabe la visita</value></data>
+  <data name="NingunDocumento" xml:space="preserve"><value>lo exigido está cubierto hasta que acabe la visita</value></data>
   <data name="UnDocumento" xml:space="preserve"><value>1 falta, está vencido o vence antes de que acabe la visita</value></data>
   <data name="VariosDocumentos" xml:space="preserve"><value>{0} faltan, están vencidos o vencen antes de que acabe la visita</value></data>
   <data name="DocumentosSinCalcular" xml:space="preserve"><value>no se ha podido comprobar qué falta</value></data>

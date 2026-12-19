@@ -79,7 +79,7 @@ public sealed partial class SituacionConversacion : IDisposable
     }
 
     /// <summary>
-    /// «Ninguno falta» solo cuando se sabe: sin gestión CAE no se exige nada, sin Trabajadores no hay a quién comprobar, uno
+    /// «Lo exigido está cubierto» solo cuando se sabe: sin gestión CAE no se exige nada, sin Trabajadores no hay a quién comprobar, uno
     /// eliminado no se puede comprobar, y una vigencia sin confirmar no es ni vigente ni vencida, así que se dice aparte.
     /// Cuenta Tipos de documento, no Documentos: dos caducados del mismo Tipo son una sola cosa que falta.
     /// </summary>

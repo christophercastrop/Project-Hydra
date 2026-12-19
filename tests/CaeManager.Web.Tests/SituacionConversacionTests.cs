@@ -111,11 +111,11 @@ public class SituacionConversacionTests : BunitContext
         var empresa = Guid.NewGuid();
 
         PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vigente), [Trabajador(EstadoDocumento.Vigente)]))
-            .Should().Contain("ninguno falta");
+            .Should().Contain("lo exigido está cubierto");
         PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vencido), [Trabajador()], RequiereGestionCae: false))
             .Should().Contain("el Centro no requiere gestión CAE").And.NotContain("vencido").And.NotContain("falta");
         PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vigente), []))
-            .Should().Contain("la visita no tiene Trabajadores").And.NotContain("ninguno falta");
+            .Should().Contain("la visita no tiene Trabajadores").And.NotContain("lo exigido está cubierto");
         PintarConDocumentacion(null).Should().Contain("no se ha podido comprobar qué falta");
     }
 
@@ -123,7 +123,7 @@ public class SituacionConversacionTests : BunitContext
     public void La_vigencia_sin_confirmar_se_dice_aparte()
     {
         PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.SinConfirmar), [Trabajador(EstadoDocumento.Vigente)]))
-            .Should().Contain("1 con la vigencia sin confirmar").And.NotContain("ninguno falta");
+            .Should().Contain("1 con la vigencia sin confirmar").And.NotContain("lo exigido está cubierto");
         PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.Faltante, EstadoDocumento.Vencido),
                 [Trabajador(EstadoDocumento.SinConfirmar, EstadoDocumento.SinConfirmar)]))
             .Should().Contain("2 faltan, están vencidos o vencen antes de que acabe la visita; 2 con la vigencia sin confirmar");
@@ -136,20 +136,20 @@ public class SituacionConversacionTests : BunitContext
         var vence = Documento(EstadoDocumento.Vigente) with { Cobertura = CoberturaDeVisita.VenceAntes };
 
         PintarConDocumentacion(new(Guid.NewGuid(), new(EstadoDocumento.Vigente, [vence, vence with { DocumentoId = Guid.NewGuid() }]), [Trabajador()]))
-            .Should().Contain("1 falta, está vencido o vence antes de que acabe la visita").And.NotContain("ninguno falta");
+            .Should().Contain("1 falta, está vencido o vence antes de que acabe la visita").And.NotContain("lo exigido está cubierto");
         PintarConDocumentacion(new(Guid.NewGuid(), Seccion(), [Trabajador()])
         {
             Empresa = new(EstadoDocumento.Vencido,
                 [Documento(EstadoDocumento.Vencido) with { Cobertura = CoberturaDeVisita.Cubierto }])
         })
-            .Should().Contain("ninguno falta", "para ese Centro sigue valiendo");
+            .Should().Contain("lo exigido está cubierto", "para ese Centro sigue valiendo");
     }
 
     [Fact]
     public void Con_un_Trabajador_eliminado_no_se_afirma_que_no_falte_nada()
     {
         PintarConDocumentacion(new(Guid.NewGuid(), Seccion(), [Trabajador(EstadoDocumento.Vigente)], TrabajadoresNoEncontrados: 1))
-            .Should().Contain("1 Trabajador de la visita está eliminado").And.NotContain("ninguno falta");
+            .Should().Contain("1 Trabajador de la visita está eliminado").And.NotContain("lo exigido está cubierto");
         PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.Faltante), [], TrabajadoresNoEncontrados: 2))
             .Should().Contain("1 falta").And.Contain("2 Trabajadores de la visita están eliminados").And.NotContain("no tiene Trabajadores");
     }
@@ -193,7 +193,7 @@ public class SituacionConversacionTests : BunitContext
         cut.Render(p => p.Add(c => c.Detalle, Detalle() with { Visitas = [Visita("Centro Sur", 1)] }));
         await cut.InvokeAsync(() => primera.SetResult(new(Guid.NewGuid(), Seccion(), [Trabajador()])));
 
-        cut.Markup.Should().Contain("Centro Sur").And.Contain("1 falta").And.NotContain("ninguno falta");
+        cut.Markup.Should().Contain("Centro Sur").And.Contain("1 falta").And.NotContain("lo exigido está cubierto");
     }
 
     [Fact]
