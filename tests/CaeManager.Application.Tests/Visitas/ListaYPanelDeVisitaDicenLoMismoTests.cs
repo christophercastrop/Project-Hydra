@@ -158,6 +158,26 @@ public class ListaYPanelDeVisitaDicenLoMismoTests
         await ComprobarAsync(listos: 1, completa: true, EstadoDocumento.Vigente);
     }
 
+    [Theory]
+    [InlineData(TipoContratacion.CuentaAjena, 1, EstadoDocumento.Vigente)]
+    [InlineData(TipoContratacion.Autonomo, 0, EstadoDocumento.Faltante)]
+    public async Task Lo_que_se_exige_de_serie_depende_de_la_contratacion_del_Trabajador(TipoContratacion contratacion, int listos, EstadoDocumento peor)
+    {
+        Documento(_aptitud, emitidoHaceDias: 30, venceEnDias: 300);
+        Tipo("Recibo de autónomo", RequisitoDocumental.Si).EstablecerTiposContratacionDeSerie(TiposContratacion.Autonomo);
+        _trabajador.CambiarTipoContratacion(contratacion);
+
+        await ComprobarAsync(listos, completa: listos == 1, peor);
+    }
+
+    [Fact]
+    public async Task Un_Centro_sin_gestion_CAE_no_echa_nada_en_falta()
+    {
+        _centro.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
+
+        await ComprobarAsync(listos: 1, completa: true, EstadoDocumento.Vigente);
+    }
+
     [Fact]
     public async Task Lo_que_falta_de_la_Empresa_deja_la_documentacion_incompleta_sin_quitar_al_Trabajador_de_los_listos()
     {
