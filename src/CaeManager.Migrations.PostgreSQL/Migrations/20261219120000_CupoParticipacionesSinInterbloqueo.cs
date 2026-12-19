@@ -36,7 +36,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 antes text := '{{antes}}';
             BEGIN
                 IF (length(definicion) - length(replace(definicion, antes, ''))) / length(antes) <> 1 THEN
-                    RAISE EXCEPTION 'No se puede reescribir de forma inequívoca la función %', funcion;
+                    RAISE EXCEPTION 'No se puede reescribir de forma inequívoca la función %: se esperaba una sola vez «%».', funcion, antes;
                 END IF;
                 EXECUTE replace(definicion, antes, '{{despues}}');
             END

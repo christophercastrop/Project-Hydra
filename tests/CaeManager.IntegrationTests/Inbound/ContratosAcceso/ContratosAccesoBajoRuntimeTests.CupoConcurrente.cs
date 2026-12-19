@@ -83,16 +83,27 @@ public partial class ContratosAccesoBajoRuntimeTests
         var migrada = await FuncionDelCupoAsync(propietaria);
         migrada.Definicion.Should().Contain("= contrato FOR NO KEY UPDATE;").And.NotContain("FOR UPDATE;");
 
-        await EjecutarEnLaBaseAsync(propietaria, migracion.DownOperations.OfType<SqlOperation>().Single().Sql);
-        (await FuncionDelCupoAsync(propietaria)).Should().Be(
-            (migrada.Definicion.Replace("FOR NO KEY UPDATE;", "FOR UPDATE;"), migrada.Propietario, migrada.Permisos));
+        var subir = migracion.UpOperations.OfType<SqlOperation>().Single().Sql;
+        var bajar = migracion.DownOperations.OfType<SqlOperation>().Single().Sql;
+        await FallaSinCambiarNadaAsync(subir, migrada);
 
-        await EjecutarEnLaBaseAsync(propietaria, migracion.UpOperations.OfType<SqlOperation>().Single().Sql);
+        await EjecutarEnLaBaseAsync(propietaria, bajar);
+        var revertida = await FuncionDelCupoAsync(propietaria);
+        revertida.Should().Be(
+            (migrada.Definicion.Replace("FOR NO KEY UPDATE;", "FOR UPDATE;"), migrada.Propietario, migrada.Permisos));
+        await FallaSinCambiarNadaAsync(bajar, revertida);
+
+        await EjecutarEnLaBaseAsync(propietaria, subir);
         (await FuncionDelCupoAsync(propietaria)).Should().Be(migrada);
 
-        var repetir = () => EjecutarEnLaBaseAsync(propietaria, migracion.UpOperations.OfType<SqlOperation>().Single().Sql);
-        (await repetir.Should().ThrowAsync<PostgresException>("el bloqueo anterior ya no está")).Which.SqlState
-            .Should().Be(PostgresErrorCodes.RaiseException);
+        // Aplicada dos veces, no encuentra el texto que espera.
+        async Task FallaSinCambiarNadaAsync(string sql, (string, string, string) antes)
+        {
+            var repetir = () => EjecutarEnLaBaseAsync(propietaria, sql);
+            (await repetir.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should()
+                .Match("No se puede reescribir de forma inequívoca la función *app_guardar_cadena_participaciones()*una sola vez*");
+            (await FuncionDelCupoAsync(propietaria)).Should().Be(antes);
+        }
     }
 
     private static async Task<(string Definicion, string Propietario, string Permisos)> FuncionDelCupoAsync(NpgsqlConnection conexion)
