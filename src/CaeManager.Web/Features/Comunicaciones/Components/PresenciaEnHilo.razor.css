@@ -1,0 +1,17 @@
+/* Va pegada al redactor, que es donde evita la respuesta doble. */
+.presencia p {
+    margin: 0;
+    padding: 4px 22px;
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+
+.presencia .presencia-escribe {
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+@media (max-width: 520px) {
+    .presencia p { padding: 4px 14px; }
+}

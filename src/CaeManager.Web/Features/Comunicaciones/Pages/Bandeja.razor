@@ -534,6 +534,7 @@
                             <button type="button" aria-pressed="@(_notaInternaActiva ? "true" : "false")" @onclick="() => _notaInternaActiva = true">@TextosLista["NotaInterna"]</button>
                         </div>
                     </div>
+                    <PresenciaEnHilo ConversacionId="_detalle.Id" Escribiendo="@(!string.IsNullOrWhiteSpace(_textoRespuesta))" />
                     <div class="bandeja-editor-publico" hidden="@_notaInternaActiva">
                     <ComposerBar Canal="_detalle.Canal" VentanaAbierta="VentanaAbierta" CierreVentanaLocal="@CierreVentanaLocal"
                                  Texto="@_textoRespuesta" TextoChanged="CambiarTextoRespuesta" Enviando="_enviando" OnEnviar="EnviarAsync"

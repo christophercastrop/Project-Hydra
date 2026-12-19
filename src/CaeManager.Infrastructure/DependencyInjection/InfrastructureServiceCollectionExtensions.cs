@@ -652,6 +652,7 @@ public static class InfrastructureServiceCollectionExtensions
             sp => sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync);
         services.AddSingleton<CaeManager.Application.Integraciones.ISenalIngestaWhatsApp, SenalIngestaWhatsApp>();
         services.AddSingleton<CaeManager.Application.Comunicaciones.Eventos.INotificadorMensajesTiempoReal, NotificadorMensajesTiempoReal>();
+        services.AddSingleton<CaeManager.Application.Comunicaciones.Presencia.IPresenciaEnConversaciones, PresenciaEnConversaciones>();
         services.AddScoped<CaeManager.Domain.ApiKeys.IClaveApiRepository, ClaveApiRepository>();
         services.AddScoped<CaeManager.Domain.ApiKeys.IClaveIntegracionTenantRepository, ClaveIntegracionTenantRepository>();
         services.AddScoped<CaeManager.Domain.ApiKeys.IRastroUsoApi, RastroUsoApi>();

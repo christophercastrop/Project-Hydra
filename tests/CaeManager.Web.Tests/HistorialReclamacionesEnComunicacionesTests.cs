@@ -269,6 +269,11 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
         Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorQueNadieDebeTocar>();
         CoordinadorDePrueba.Registrar(Services);
         Services.AddScoped(_ => CrearDirectorio());
+        Services.AddSingleton<CaeManager.Application.Comunicaciones.Presencia.IPresenciaEnConversaciones>(
+            new CaeManager.Infrastructure.Comunicaciones.PresenciaEnConversaciones(
+                NullLogger<CaeManager.Infrastructure.Comunicaciones.PresenciaEnConversaciones>.Instance));
+        Services.AddSingleton<ILogger<PresenciaEnHilo>>(_ => NullLogger<PresenciaEnHilo>.Instance);
+        Services.AddScoped<CaeManager.Application.Common.ICurrentUserService>(_ => new UsuarioFijo(Guid.NewGuid()));
         Services.TryAddSingleton(TimeProvider.System);
         Services.AddSingleton<IOptions<ComunicacionesOptions>>(Options.Create(new ComunicacionesOptions { Activo = true }));
 
