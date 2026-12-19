@@ -485,7 +485,7 @@ public partial class ValidacionDocumento : IDisposable
     }
 
     /// <param name="descargada">La versión con la que se pintó el selector en que se eligió, no la que haya ahora.</param>
-    private async Task ElegirConclusionAsync(string? valor, Guid documentoId, string? descargada)
+    public async Task ElegirConclusionAsync(string? valor, Guid documentoId, string? descargada)
     {
         if (_doc?.Id != documentoId) return;
         BorrarConclusion();

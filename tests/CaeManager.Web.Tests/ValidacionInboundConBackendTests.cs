@@ -1169,6 +1169,25 @@ public class ValidacionInboundConBackendTests : BunitContext
         PideRepetirLaConclusion(cut);
     }
 
+    /// <summary>
+    /// El otro orden: la pantalla ya muestra el selector de B y llega la elección que salió del selector de A. Blazor la entrega al
+    /// manejador antiguo, que lleva la versión de A; bUnit no conserva ese manejador y por eso se llama directamente.
+    /// </summary>
+    [Fact]
+    public async Task Una_eleccion_del_selector_anterior_no_vale_con_el_archivo_nuevo_ya_en_pantalla()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        Descargar(cut, [1]);
+        var huellaDeA = await Services.GetRequiredService<IServicioValidacionInbound>().ObtenerHuellaDescargadaAsync(Fila(DocA));
+        Descargar(cut, [2]);
+        cut.Find("#vd-conclusion").HasAttribute("disabled").Should().BeFalse("control: B ya está descargado");
+
+        await cut.InvokeAsync(() => cut.Instance.ElegirConclusionAsync(nameof(ConclusionAptitud.Apto), Fila(DocA), huellaDeA));
+
+        PideRepetirLaConclusion(cut);
+    }
+
     [Fact]
     public void Descargar_otra_vez_el_mismo_archivo_conserva_la_conclusion_y_otra_pantalla_no_la_toca()
     {
