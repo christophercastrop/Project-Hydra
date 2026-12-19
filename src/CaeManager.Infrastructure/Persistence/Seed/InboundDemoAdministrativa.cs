@@ -45,7 +45,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Falla cerrada, antes de escribir.</b> <see cref="ValidarPrecondiciones"/> no toca la base. Después, y todavía sin
 /// crear el fichero de credenciales, se niega si un nombre del lote lo lleva un Tenant sin marcador de demo, si un Tenant
-/// del lote trae datos de otra versión (tipos de salud en su catálogo o una Empresa propia con otro CIF), si queda algo por
+/// del lote trae datos de otra versión (tipos de salud en su catálogo, salvo el certificado de aptitud, o una Empresa propia con otro CIF), si queda algo por
 /// sembrar y la fecha no sirve para sembrar hoy, o si una cuenta con un correo del lote pertenece a otro Tenant.
 /// </para>
 ///
@@ -370,7 +370,7 @@ public static class InboundDemoAdministrativa
         if (deOtraVersion.Count > 0)
             throw new InvalidOperationException(
                 $"Los Tenants «{string.Join("», «", deOtraVersion)}» tienen datos de otra versión de la siembra Inbound (tipos de documento " +
-                "de salud en su catálogo, una Empresa propia con otro CIF, o autorizaciones de lectura del modelo M1 sin el consentimiento " +
+                "de salud en su catálogo que no son el certificado de aptitud, una Empresa propia con otro CIF, o autorizaciones de lectura del modelo M1 sin el consentimiento " +
                 "único de B-09a2): hay que retirar los Tenants de demo (--retirar-tenant-demo) y volver a sembrar. " +
                 "La siembra se niega y no escribe nada.");
         if (deOtroDominio.Count > 0)

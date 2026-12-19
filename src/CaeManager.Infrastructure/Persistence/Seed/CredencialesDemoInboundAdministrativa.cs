@@ -109,7 +109,7 @@ public static class CredencialesDemoInboundAdministrativa
     internal sealed record EvidenciaRequerida(string Tipo, int? Trabajador);
 
     /// <summary>
-    /// Los requisitos que bloquean el acceso al Centro de Zaragoza en el lote de staging (sin tipos de salud: el bloqueante es
+    /// Los requisitos que bloquean el acceso al Centro de Zaragoza en el lote de staging (el recorrido no usa tipos de salud: el bloqueante es
     /// <see cref="InboundDemoSeeder.TipoTrabajosEnAltura"/>), para cada sujeto. La de Javier en altura venció hace un mes y su
     /// tipo no admite tolerancia que lo cubra: es la que le da rojo.
     /// </summary>
@@ -393,7 +393,7 @@ public static class CredencialesDemoInboundAdministrativa
                 throw new InvalidOperationException($"El catálogo del Tenant TCE no tiene el tipo «{tipoQueFalta}». No se escribe nada.");
             if (tiposTce.Values.Any(t => t.SoloConclusion))
                 throw new InvalidOperationException(
-                    "Un tipo del recorrido es de solo conclusión de aptitud: el lote no es el de staging (sin tipos de salud). No se escribe nada.");
+                    "Un tipo del recorrido es de solo conclusión de aptitud: el recorrido del lote de staging no usa tipos de salud. No se escribe nada.");
 
             evidenciasTce = (await dbContext.EvidenciasInbound
                     .Where(e => e.ContratoAccesoId == contratoId)

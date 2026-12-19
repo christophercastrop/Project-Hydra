@@ -709,7 +709,7 @@
     <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està protegit com a dada de salut.</value>
   </data>
   <data name="ReqTipoFalta" xml:space="preserve">
-    <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Un Administrador el pot crear amb aquest nom exacte.</value>
+    <value>Encara no es pot pujar: falta el tipus de document «{0}» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
     <value>No es pot pujar des d'aquí: al teu catàleg, «{0}» està arxivat, repetit o no és per a aquest subjecte.</value>

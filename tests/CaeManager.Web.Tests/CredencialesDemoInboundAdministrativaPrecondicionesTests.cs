@@ -164,7 +164,7 @@ public class CredencialesDemoInboundAdministrativaPrecondicionesTests
             InboundDemoSeeder.TipoTrabajosEnAltura, "Formación PRL del puesto",
             "Seguro de Responsabilidad Civil", "Certificado de estar al corriente con la Seguridad Social",
         ]);
-        Modo.EvidenciasDelRecorrido.Should().NotContain(e => e.Tipo == "Certificado de aptitud médica", "D7: staging no lleva tipos de salud");
+        Modo.EvidenciasDelRecorrido.Should().NotContain(e => e.Tipo == "Certificado de aptitud médica", "D7: el recorrido de staging no usa tipos de salud");
         Modo.Trabajadores.Should().Equal(("Laura", "Gimeno Royo"), ("Javier", "Lasheras Pina"));
     }
 

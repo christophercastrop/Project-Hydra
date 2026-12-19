@@ -82,7 +82,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>El mismo lote en staging, por otra puerta.</b> <see cref="InboundDemoAdministrativa"/> (modo de línea de órdenes
 /// <c>--sembrar-demo-inbound</c>) llama al mismo núcleo, <see cref="SembrarLoteInboundAsync"/>, con una contraseña aleatoria por
-/// cuenta, las cuentas en un dominio de quien la lanza, la fecha de la demostración y el catálogo sin tipos de salud (D7):
+/// cuenta, las cuentas en un dominio de quien la lanza, la fecha de la demostración y el catálogo sin más tipo de salud que el certificado de aptitud (D7):
 /// allí la aptitud médica se sustituye por <see cref="TipoTrabajosEnAltura"/>. Esta clase sigue negándose fuera de Development.
 /// </para>
 ///
@@ -159,8 +159,8 @@ public static class InboundDemoSeeder
     private const string CoberturaSeguro = "Cobertura mínima de 600.000 € por siniestro.";
 
     /// <summary>
-    /// El sustituto de <see cref="AptitudMedica"/> en el lote sin tipos de salud (D7, DECISION_LOG 2026-11-17: los tipos
-    /// de documento de salud existen solo en Development): la formación en trabajos en altura, que es de Trabajador, no
+    /// El sustituto de <see cref="AptitudMedica"/> en el lote de staging (D7, DECISION_LOG 2026-11-17 y 2026-12-19: de los
+    /// tipos de salud, allí solo se copia el certificado de aptitud, y el recorrido no lo usa): la formación en trabajos en altura, que es de Trabajador, no
     /// revela salud y cuadra con el criterio del requisito del Centro.
     /// </summary>
     public const string TipoTrabajosEnAltura = "Trabajos en altura";
@@ -171,7 +171,7 @@ public static class InboundDemoSeeder
     /// <summary>
     /// Lo que separa la siembra de Development de la administrativa (<see cref="InboundDemoAdministrativa"/>): de dónde sale
     /// la contraseña de cada cuenta NUEVA, en qué dominio están las cuentas, el día al que se anclan las fechas y si el
-    /// catálogo de cada Tenant se copia sin los tipos de salud (D7), con la formación en altura en el lugar de la aptitud
+    /// catálogo de cada Tenant se copia sin los tipos de salud, salvo el certificado de aptitud (D7), con la formación en altura en el lugar de la aptitud
     /// médica. Solo la orden administrativa permite reparar el seguro antiguo.
     /// </summary>
     internal sealed record Parametros(
@@ -854,7 +854,7 @@ public static class InboundDemoSeeder
                 return documento;
             }
 
-            // El tipo que bloquea el acceso al Centro: la aptitud médica en Development y, sin tipos de salud (D7), la
+            // El tipo que bloquea el acceso al Centro: la aptitud médica en Development y, en el lote de staging (D7), la
             // formación en trabajos en altura, con las mismas fechas.
             DeTrabajador(trabajadores[0], tipoBloqueante, hoy.AddMonths(-2), VigenciaDocumento.VenceEl(hoy.AddMonths(10)));
             DeTrabajador(trabajadores[0], FormacionArt19, hoy.AddMonths(-8), VigenciaDocumento.NoCaduca);

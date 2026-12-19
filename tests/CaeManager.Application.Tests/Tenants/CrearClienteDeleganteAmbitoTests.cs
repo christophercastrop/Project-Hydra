@@ -71,6 +71,37 @@ public class CrearClienteDeleganteAmbitoTests
         AmbitoTenantExplicito.TenantIdActual.Should().Be(origen);
     }
 
+    [Fact]
+    public async Task Si_la_transaccion_se_reintenta_el_catalogo_inicial_se_vuelve_a_pedir_en_cada_intento()
+    {
+        var origen = Guid.NewGuid();
+        using var ambito = AmbitoTenantExplicito.Establecer(origen);
+        var catalogo = new CatalogoInicialTenantFalso();
+        var handler = new CrearClienteDeleganteCommandHandler(
+            new TenantsFalsos(), new DelegacionTenantRepositorioFalso(),
+            new AsignacionOperadorDelegadoRepositorioFalso(), new ParametrosFalsos(), catalogo,
+            AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: origen),
+            new Configuracion.TenantActualFijo(origen),
+            new AsignacionesOperativasWriterFalso(), new GuardadosConTenant(), new TransaccionConUnReintento(),
+            CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
+
+        var resultado = await handler.Handle(new CrearClienteDeleganteCommand("Organización reintentada"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        catalogo.TenantsActivos.Should().Equal([resultado.Valor, resultado.Valor],
+            "el reintento vacía el contexto: un catálogo pedido fuera de la transacción se perdería");
+    }
+
+    private sealed class TransaccionConUnReintento : ITransaccionDeComando
+    {
+        public async Task<CaeManager.Domain.Common.Result> EjecutarAsync(
+            Func<CancellationToken, Task<CaeManager.Domain.Common.Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            await operacion(cancellationToken);
+            return await operacion(cancellationToken);
+        }
+    }
+
     private sealed class GuardadosConTenant(int? fallarEn = null, Action? alGuardar = null) : IUnitOfWork
     {
         public List<Guid?> Tenants { get; } = [];

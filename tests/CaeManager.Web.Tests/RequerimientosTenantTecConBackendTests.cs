@@ -796,8 +796,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Un Administrador puede crearlo con ese nombre exacto.")]
-    [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Un Administrador el pot crear amb aquest nom exacte.")]
+    [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Pide a Soporte TALVEG que lo añada.")]
+    [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.")]
     [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido o no es para este sujeto.")]
     [InlineData(ProblemaTipoPropioTec.DeSalud, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está protegido como dato de salud.")]
     [InlineData(null, "es", null)]

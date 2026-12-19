@@ -709,7 +709,7 @@
     <value>No se puede subir desde aquí: en tu catálogo, «{0}» está protegido como dato de salud.</value>
   </data>
   <data name="ReqTipoFalta" xml:space="preserve">
-    <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Un Administrador puede crearlo con ese nombre exacto.</value>
+    <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
   </data>
   <data name="ReqTipoNoUtilizable" xml:space="preserve">
     <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto.</value>

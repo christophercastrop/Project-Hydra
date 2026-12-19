@@ -857,7 +857,7 @@ public static class DelegacionDemoSeeder
             // cuenta filas (ese conteo no necesita el join a TiposDocumento).
             // Ids nuevos a propósito — el Id de TipoDocumentoSeedData es
             // fijo para las filas del tenant #1, no reutilizable aquí.
-            // Con sinTiposDeSalud (la siembra Inbound de staging, D7 de 2026-11-17: los tipos de documento de salud
+            // Con sinTiposDeSalud (las siembras que se lanzan en staging, D7 de 2026-11-17: los tipos de documento de salud
             // existen solo en Development), la copia deja fuera los tipos de salud, salvo el certificado de aptitud (Chris, 2026-12-19).
             dbContext.TiposDocumento.AddRange(sinTiposDeSalud
                 ? TipoDocumentoSeedData.CrearCopiasSinTiposDeSaludSalvoAptitud()
