@@ -41,6 +41,14 @@ internal sealed class SustitucionesInbound
 
     public bool Cuenta(Guid id) => _aceptadas.Contains(id);
 
+    /// <summary>Si <paramref name="anterior"/> está en la cadena de evidencias que <paramref name="id"/> sustituye.</summary>
+    public bool Sustituye(Guid id, Guid anterior)
+    {
+        var anteriores = new HashSet<Guid>();
+        Recorrer(id, anteriores);
+        return anteriores.Contains(anterior);
+    }
+
     public bool SustituyeAceptacion(Guid id)
     {
         var anteriores = new HashSet<Guid>();

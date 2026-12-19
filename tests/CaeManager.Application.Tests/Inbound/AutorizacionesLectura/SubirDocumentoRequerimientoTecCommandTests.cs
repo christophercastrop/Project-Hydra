@@ -761,6 +761,108 @@ public class SubirDocumentoRequerimientoTecCommandTests
         referencias.Buscar(fila.Id)?.Original?.DocumentoId.Should().Be(nuevo.Id);
         (referencias.Buscar(fila.Id) is not null).Should().Be(otroOriginal, "la del original ya sustituido haría fallar la siguiente subida");
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_original_desaparece_el_recorrido_completo_termina_en_un_alta_al_segundo_envio(bool diceQueEsperabaAlta)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar(referencias: new());
+        // Abrir con el original rechazado a la vista; un refresco no cambia lo capturado.
+        var (original, _, abierta) = await RechazarConLaListaAbiertaAsync(mediador, requisito, deSustituta: false);
+        original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        (await mediador.Send(Abrir)).Single().OriginalParaCotejo.Should().BeNull("control: el original ya no está vigente");
+
+        // Fallar con la referencia capturada.
+        (await handler.Handle(Subida(requisito, _asignado.Id) with { Corregir = abierta.OriginalParaCotejo }, default))
+            .Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+
+        // Cerrar relee la lista; reabrir parte de la fila nueva, y el reenvío es un alta a la primera.
+        var reabierta = (await mediador.Send(Abrir)).Single();
+        reabierta.DocumentosVigentes.Should().Be(0);
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with
+        {
+            Corregir = reabierta.OriginalParaCotejo,
+            EsperabaAlta = diceQueEsperabaAlta
+        }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Abrir_el_alta_despues_de_que_el_original_desaparezca_sube_a_la_primera_salvo_que_aparezca_otro(bool apareceOtro)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar(referencias: new());
+        var (original, _, _) = await RechazarConLaListaAbiertaAsync(mediador, requisito, deSustituta: false);
+        original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        (await mediador.Send(Abrir)).Single().DocumentosVigentes.Should().Be(0, "control: la fila ya enseña un alta");
+        if (apareceOtro)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca));
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { EsperabaAlta = true }, default);
+
+        if (apareceOtro)
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+            return;
+        }
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Aceptar_el_documento_independiente_que_se_iba_a_sustituir_da_original_cambiado(bool duranteLaEscritura)
+    {
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
+        _documentos.ListaDocumentos.Add(a);
+        _documentos.ListaDocumentos.Add(b);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, a.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow.AddDays(-1), a.FechaEmision, _hoy.AddMonths(9), false));
+        var (handler, mediador, _) = Montar(referencias: new());
+        var visto = (await mediador.Send(Abrir)).Single().OriginalParaCotejo!;
+        visto.DocumentoId.Should().Be(b.Id);
+        void AceptarB() => _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, b.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, b.FechaEmision, b.FechaVencimiento, false));
+        if (!duranteLaEscritura)
+            AceptarB();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { Corregir = visto }, default);
+
+        if (duranteLaEscritura)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            var cotejar = mediador.Enviados.Single().Should().BeOfType<RenovarDocumentoCommand>().Subject.ComprobarSustitucion!;
+            (await cotejar(default)).Should().BeNull();
+            AceptarB();
+            (await cotejar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        }
+        else
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+            mediador.Enviados.Should().BeEmpty();
+        }
+        var despues = (await mediador.Send(Abrir)).Single();
+        despues.Veredicto!.DocumentoOrigenId.Should().Be(a.Id, "control: la fila sigue enseñando la otra aceptación");
+        despues.OriginalParaCotejo!.DocumentoId.Should().Be(b.Id, "control: el original sustituible es el mismo");
+    }
+
     [Theory]
     [InlineData(TratamientoRequisitosReingreso.Limpiar)]
     [InlineData(TratamientoRequisitosReingreso.Rechazar)]

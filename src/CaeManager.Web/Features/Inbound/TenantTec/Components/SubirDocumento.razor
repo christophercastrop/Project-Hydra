@@ -268,6 +268,8 @@
     private Guid? _requerimientoVisto;
     // El original que se veía al abrir. Releer la lista con el formulario abierto no lo cambia: quien sube decidió sobre este.
     private OriginalParaCorreccionTec? _original;
+    private bool _esperabaAlta;
+    private bool _originalCapturado;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
     private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
     // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
@@ -294,11 +296,19 @@
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
-            _original = Requerimiento?.Original;
+            _originalCapturado = false;
             _versionPanel++;
             ReiniciarFormulario();
             if (Requerimiento is not null)
                 _respuesta = _subidas.GetValueOrDefault(Requerimiento.Id);
+        }
+
+        // Oculto mientras se relee la lista, todavía recibe la fila antigua: se captura la que se llega a ver.
+        if (Visible && !_originalCapturado)
+        {
+            _originalCapturado = true;
+            _original = Requerimiento?.Original;
+            _esperabaAlta = Requerimiento is { Original: null, Vigencias: 0 };
         }
     }
 
@@ -474,7 +484,7 @@
             var archivos = _archivos.Select(a => new ArchivoSubidaTec(a.Archivo.Name, a.Archivo.Size,
                 ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
-                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original));
+                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta));
 
             _listaObsoleta |= respuesta.ListaObsoleta;
 

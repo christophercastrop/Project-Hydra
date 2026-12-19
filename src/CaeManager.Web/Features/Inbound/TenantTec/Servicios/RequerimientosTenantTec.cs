@@ -157,6 +157,7 @@ public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<Ca
 /// <summary>
 /// Un requerimiento y un único Documento, con los archivos en el orden elegido. <paramref name="Original"/> es el que se veía
 /// al abrir el formulario: si el Tenant TCE decide mientras tanto, el servidor responde que el original ha cambiado.
+/// <paramref name="EsperabaAlta"/> dice que al abrirlo no había ningún original vigente ni que renovar.
 /// </summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,
@@ -164,7 +165,8 @@ public sealed record SolicitudSubidaTec(
     DateOnly? Emision,
     DateOnly? Vencimiento,
     string? Comentarios,
-    OriginalParaCorreccionTec? Original = null);
+    OriginalParaCorreccionTec? Original = null,
+    bool EsperabaAlta = false);
 
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo

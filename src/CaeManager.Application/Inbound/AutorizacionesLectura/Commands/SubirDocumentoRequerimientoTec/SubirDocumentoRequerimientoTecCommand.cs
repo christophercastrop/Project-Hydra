@@ -97,7 +97,11 @@ public record SubirDocumentoRequerimientoTecCommand(
 {
     /// <summary>Al corregir o renovar un PDF concreto, nunca convertir la sustitución en un alta ni renovar otro original.</summary>
     public OriginalParaCorreccionTec? Corregir { get; init; }
-    internal bool EsperabaAlta { get; init; }
+    /// <summary>
+    /// Quien sube no veía ningún original que sustituir. Solo restringe: si al guardar hay uno vigente, la subida se rechaza.
+    /// Sustituye a la observación del circuito, que puede ser anterior a la fila desde la que se abrió el formulario.
+    /// </summary>
+    public bool EsperabaAlta { get; init; }
 }
 
 public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<SubirDocumentoRequerimientoTecCommand>
@@ -193,7 +197,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var clave = IdRequerimientoTec.De(request.ContratoAccesoId, request.TipoDocumentoId, request.Sujeto, request.SujetoId);
         var alEmpezar = referencias?.Buscar(clave);
-        var observada = request.Corregir is null ? alEmpezar : null;
+        var observada = request is { Corregir: null, EsperabaAlta: false } ? alEmpezar : null;
         if (observada is { } vista)
         {
             if (vista.Recargar || vista.Usuario is null || vista.Usuario != await currentUserService.ObtenerUsuarioActualIdAsync())
@@ -257,8 +261,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             {
                 if (escrito is not null)
                     throw new ConfirmacionSubidaTecInciertaException();
-                if (observada is not null && resultado.Error == SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
-                    referencias!.ExigirRecarga(clave, observada);
+                // También con referencia explícita: si no, la observación sobreviviría a la relectura y haría fallar otra subida.
+                if (alEmpezar is not null && resultado.Error == SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
+                    referencias!.ExigirRecarga(clave, alEmpezar);
                 return Result.Fallo<Guid>(resultado.Error);
             }
             escrito = Result.Exito(reservado);

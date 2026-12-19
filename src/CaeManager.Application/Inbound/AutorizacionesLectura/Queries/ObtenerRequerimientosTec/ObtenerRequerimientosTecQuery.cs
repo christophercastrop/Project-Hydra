@@ -124,8 +124,8 @@ public sealed record RequerimientoTecDto(
     public VeredictoRequerimientoTecDto? RechazoIndependiente { get; init; }
     /// <summary>
     /// Con una evidencia Aceptada (<see cref="Veredicto"/>), si el documento nuevo, o el único original vigente, es ese mismo
-    /// documento o lo sustituye por la cadena explícita (decisión del 2026-12-18). En falso, el Tenant TCE lo valida aparte: un
-    /// alta independiente nunca releva a la aceptada.
+    /// documento o lo sustituye según el enlace de la evidencia (decisión del 2026-12-18). En falso, el Tenant TCE lo valida
+    /// aparte: ni un alta independiente ni un tipo de solo conclusión de aptitud relevan a la aceptada.
     /// </summary>
     public bool SustituyeAlAceptado { get; init; }
     public bool RequiereRenovacion { get; init; }
@@ -178,6 +178,9 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
     /// <summary>Si desaparece la aceptación vencida, el mismo PDF pendiente ya no admite esta renovación.</summary>
     public bool EsRenovacion { get; init; }
     internal (Guid DocumentoId, DateTime FechaUtc)? AceptacionObservada { get; init; }
+    // Cuándo se aceptó este mismo original, si ya lo estaba: la aceptación que acredita el requerimiento puede ser de otro,
+    // y sin este dato el cotejo no distinguiría un pendiente de uno que el Tenant TCE acaba de aceptar.
+    internal DateTime? AceptadoEnUtc { get; init; }
     internal RevisionNivelTecDto? SubsanacionPago { get; init; }
     public RechazoParaSubsanarTec? Rechazo { get; init; }
     /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
@@ -418,6 +421,9 @@ public class ObtenerRequerimientosTecQueryHandler(
         // nuevo con el original aceptado; un alta independiente nunca lo releva.
         var sucesores = documentos.Where(d => d.Sucesor is { })
             .ToDictionary(d => d.Id, d => d.Sucesor!.Value);
+        // Con dos originales hacia la misma versión no se sabe de cuál hereda el enlace: no se anuncia ninguno.
+        var predecesores = sucesores.GroupBy(s => s.Value).Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single().Key);
         bool SucedeA(Guid origen, Guid id)
         {
             var vistos = new HashSet<Guid> { origen };
@@ -544,10 +550,18 @@ public class ObtenerRequerimientosTecQueryHandler(
                 // Decisión del 2026-12-18: renovar es sustituir. Si la aceptación venció y su original
                 // sigue operativo y sin competidor, se renueva ese original en vez de dar de alta otro.
                 var paraRenovar = vigentes.Count == 1
-                    ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version) { EsRenovacion = true }
+                    ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version)
+                    {
+                        EsRenovacion = true,
+                        AceptadoEnUtc = vigentes[0].Veredicto is { Estado: EstadoVeredictoTec.Aceptada } propia ? propia.FechaVeredictoUtc : null
+                    }
                     : vigentes.Count == 0 && evidencia.Documento.Operativo
-                      && evidencia.Veredicto is { Estado: EstadoVeredictoTec.Aceptada }
-                        ? new OriginalParaCorreccionTec(evidencia.Documento.Id, evidencia.Documento.Version) { EsRenovacion = true }
+                      && evidencia.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacionVencida
+                        ? new OriginalParaCorreccionTec(evidencia.Documento.Id, evidencia.Documento.Version)
+                        {
+                            EsRenovacion = true,
+                            AceptadoEnUtc = aceptacionVencida.FechaVeredictoUtc
+                        }
                         : null;
                 var pendienteNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is null
                     ? new OriginalParaCorreccionTec(vigentes[0].Documento.Id, vigentes[0].Documento.Version) : null;
@@ -599,7 +613,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var rechazoIndependiente = sustitutas.Length == 0 && vigentes is [{ Veredicto: { Estado: EstadoVeredictoTec.Rechazada } ajeno }]
                     ? VeredictoDe(ajeno) : null;
                 Guid? nuevoId = sustitutas is [var sustituta] ? sustituta.Documento.Id
-                    : rechazoIndependiente is null && vigentes is [var unico] ? unico.Documento.Id : null;
+                    : vigentes is [var unico] ? unico.Documento.Id : null;
+                var enlazable = !tiposPorNombre[niveles[0].TipoDocumentoNombre].Any(t => t.SoloConclusionAptitud);
                 var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto) with
                 {
                     Revisiones = revisiones,
@@ -608,10 +623,27 @@ public class ObtenerRequerimientosTecQueryHandler(
                     Rechazado = rechazoSustituta is not null ? rechazoNuevo : rechazado ?? rechazoNuevo,
                     RechazoSustituta = rechazoSustituta,
                     RechazoIndependiente = rechazoIndependiente,
-                    SustituyeAlAceptado = nuevoId is { } id && (id == evidencia.Documento.Id || SucedeA(evidencia.Documento.Id, id)),
+                    SustituyeAlAceptado = enlazable && nuevoId is { } id && RelevaA(evidencia.Documento.Id, id),
                     Pendiente = pendienteNuevo
                 };
                 return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
+
+                // El relevo lo fija el enlace de la evidencia, no la cadena local. Un documento sin veredicto aún no lo tiene:
+                // la base le dará el de la versión que sustituye, así que se retrocede hasta la primera con veredicto.
+                bool RelevaA(Guid aceptado, Guid nuevo)
+                {
+                    var vistos = new HashSet<Guid>();
+                    for (var actual = nuevo; vistos.Add(actual);)
+                    {
+                        if (actual == aceptado)
+                            return true;
+                        if (veredictos.ContainsKey((contrato, tipoTce, actual)))
+                            return cadena.Sustituye(actual, aceptado);
+                        if (!predecesores.TryGetValue(actual, out actual))
+                            return false;
+                    }
+                    return false;
+                }
             }
 
             if (vigentes.Count == 0)

@@ -80,6 +80,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios)
             {
                 Corregir = solicitud.Original,
+                EsperabaAlta = solicitud.EsperabaAlta,
             }, ct);
         }
         catch (ConfirmacionSubidaTecInciertaException excepcion)
@@ -116,7 +117,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
                 ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado)
-                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado));
+                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado)
+                    || resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado));
         }
 
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.

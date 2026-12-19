@@ -475,9 +475,11 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
         var mediador = new MediadorDePrueba([fila]);
 
-        await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()) with { Original = original });
+        await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()) with { Original = original, EsperabaAlta = !conOriginal });
 
-        mediador.Subidas.Should().ContainSingle().Which.Corregir.Should().Be(original);
+        var subida = mediador.Subidas.Should().ContainSingle().Subject;
+        subida.Corregir.Should().Be(original);
+        subida.EsperabaAlta.Should().Be(!conOriginal);
     }
 
     [Fact]
@@ -623,7 +625,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     [Theory]
     [InlineData("RequerimientoTec.OriginalCambiado", true)]
     [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]
-    [InlineData("RequerimientoTec.SujetoNoAsignado", false)]
+    [InlineData("RequerimientoTec.SujetoNoAsignado", true)]
+    [InlineData("RequerimientoTec.RequisitoEspecifico", false)]
     public async Task Los_errores_que_piden_releer_marcan_la_lista_como_obsoleta(string codigo, bool obsoleta)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
@@ -632,6 +635,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             SubirDocumentoRequerimientoTecErrores.OriginalCambiado,
             SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
             SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado,
+            SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico,
         }.Single(e => e.Codigo == codigo);
 
         var respuesta = await Adaptador(new MediadorDePrueba([fila], Result.Fallo<Guid>(error)), new AlmacenEnMemoria())

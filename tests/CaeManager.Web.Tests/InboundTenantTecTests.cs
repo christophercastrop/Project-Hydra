@@ -961,6 +961,44 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task SubirDocumento_el_recorrido_abrir_refrescar_fallar_cerrar_reabrir_y_reenviar_usa_siempre_lo_que_se_ve()
+    {
+        var visto = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+        IReadOnlyList<RequerimientoTec> Con(OriginalParaCorreccionTec? original, int vigencias) =>
+            Datos().Select(r => r.Id == RechazadoId ? r with { Original = original, Vigencias = vigencias } : r).ToList();
+        var lista = new RequerimientosDoble(true, Con(visto, 1));
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, ListaObsoleta: true));
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, RechazadoId));
+
+        // Refrescar con el formulario abierto no cambia lo que se envía, y el fallo lo bloquea.
+        lista.Datos = Con(visto with { Version = Guid.NewGuid() }, 1);
+        await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        BotonDelDialogo(cut, "Subir").Click();
+        subida.Recibida!.Original.Should().Be(visto);
+        subida.Recibida.EsperabaAlta.Should().BeFalse();
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+
+        // Cerrar relee la lista, y se vuelve a abrir antes de que termine la lectura.
+        var recarga = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>();
+        lista.Lectura = recarga.Task;
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+        cut.FindAll("[role=dialog] .sub-datos").Should().BeEmpty("control: la lista todavía se está leyendo");
+        await cut.InvokeAsync(() => recarga.SetResult(Con(null, 0)));
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
+
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir").Click();
+        subida.Envios.Should().Be(2);
+        subida.Recibida!.Original.Should().BeNull("se envía lo que enseña la fila releída, no la anterior");
+        subida.Recibida.EsperabaAlta.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task SubirDocumento_reabierto_durante_el_envio_pide_volver_a_abrirlo_si_el_original_ha_cambiado()
     {
         var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
