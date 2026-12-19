@@ -94,7 +94,7 @@
     <value>Nova versió</value>
   </data>
   <data name="NuevaVersionDetalle" xml:space="preserve">
-    <value>Substitueix un document ja validat. L'anterior continua comptant mentre revises aquest, si no ha caducat.</value>
+    <value>Substitueix un document ja validat. Fins que gestionis aquest, l'anterior conserva el seu estat.</value>
   </data>
   <data name="SubidoPorTi" xml:space="preserve">
     <value>L'has pujat tu: el valida una altra persona.</value>
