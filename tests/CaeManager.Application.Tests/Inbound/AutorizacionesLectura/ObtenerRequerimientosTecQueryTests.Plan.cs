@@ -274,6 +274,7 @@ public partial class ObtenerRequerimientosTecQueryTests
             .Sujetos.Single().Requerimientos.Single();
         tarea.Tarea.Should().Be(TareaDocumentalTec.Corregir);
         tarea.AdmiteSubida.Should().BeFalse();
+        tarea.MotivoBloqueoSubida.Should().Be(MotivoBloqueoSubidaTec.OtroOriginalVigente);
         tarea.OriginalParaCorreccion.Should().BeNull();
     }
 

@@ -13,8 +13,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). La evidencia Aceptada conserva su propia vigencia.
 /// La fila y el historial distinguen Incompleto cuando la causa es visible. La base oculta causa y motivo en salud.
 /// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado o está Validado. Un Validado
-/// solo se sustituye si el original vigente es ese mismo documento: lo decide la consulta. El requerimiento conserva su estado y
-/// su vigencia hasta que el Tenant TCE gestione el nuevo (decisión del 2026-12-18), que llega en
+/// solo se sustituye si el original vigente es el que enseña la fila o el otro que ella nombra, rechazado o a la espera: lo
+/// decide la consulta. El requerimiento conserva su estado y su vigencia hasta que el Tenant TCE gestione el
+/// nuevo (decisión del 2026-12-18), que llega en
 /// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
