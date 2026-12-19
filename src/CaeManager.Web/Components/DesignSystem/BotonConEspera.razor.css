@@ -21,8 +21,9 @@
     color: var(--color-text-muted, var(--color-text));
 }
 
-/* Mientras corre el botón está deshabilitado, pero no «apagado»: el progreso se tiene que ver. */
-.boton-espera ::deep .boton-espera-boton:disabled {
+/* Mientras corre el botón está deshabilitado, pero no «apagado»: el progreso se tiene que ver. En reposo manda el aspecto
+   deshabilitado de Boton.razor.css: la pantalla lo dejó así porque falta algo. */
+.boton-espera ::deep .boton-espera-boton:disabled:not(.boton-espera-reposo) {
     opacity: 1;
     cursor: progress;
 }

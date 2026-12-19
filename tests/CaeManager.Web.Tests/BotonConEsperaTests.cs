@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
@@ -18,7 +19,7 @@ namespace CaeManager.Web.Tests;
 /// doble envío y que Cancelar/Reintentar solo existen si el llamador los cablea.</item>
 /// </list>
 /// Lo que NO observan: el aspecto (bUnit no aplica CSS) ni el contraste, que miden <c>ContrasteDeComponentesPorTemaTests</c> y el
-/// navegador.
+/// navegador. La única excepción es la opacidad del botón deshabilitado: se cotejan los selectores del CSS con el marcado real.
 /// </summary>
 public class BotonConEsperaTests : BunitContext
 {
@@ -81,6 +82,57 @@ public class BotonConEsperaTests : BunitContext
 
         await Boton(cut).ClickAsync(new MouseEventArgs());
         _clics.Should().Be(1);
+    }
+
+    /// <summary>
+    /// La opacidad que le toca al botón: la última regla que lo alcanza, primero en el CSS de <c>Boton</c> y después en el de la
+    /// espera, que la puede anular por su mayor especificidad. Sin regla, opaco.
+    /// </summary>
+    private static string Opacidad(AngleSharp.Dom.IElement boton)
+    {
+        var opacidad = "1";
+        foreach (var fichero in new[] { "Boton.razor.css", "BotonConEspera.razor.css" })
+        {
+            var css = Regex.Replace(File.ReadAllText(Path.Combine(CarpetaDelKit(), fichero)), @"/\*.*?\*/", "", RegexOptions.Singleline);
+            css = css.Split("@media")[0].Replace("::deep", "", StringComparison.Ordinal);
+            foreach (Match regla in Regex.Matches(css, @"(?<selector>[^{}]+)\{(?<cuerpo>[^{}]*)\}"))
+            {
+                var selector = regla.Groups["selector"].Value.Trim();
+                var declarada = Regex.Match(regla.Groups["cuerpo"].Value, @"(?<![-\w])opacity:\s*(?<valor>[\d.]+)");
+                if (declarada.Success && selector.Contains(".boton", StringComparison.Ordinal) && boton.Matches(selector))
+                    opacidad = declarada.Groups["valor"].Value;
+            }
+        }
+
+        return opacidad;
+    }
+
+    private static string CarpetaDelKit()
+    {
+        var directorio = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directorio is not null && !Directory.Exists(Path.Combine(directorio.FullName, "src", "CaeManager.Web")))
+            directorio = directorio.Parent;
+        return Path.Combine(directorio!.FullName, "src", "CaeManager.Web", "Components", "DesignSystem");
+    }
+
+    /// <summary>
+    /// Deshabilitado por la pantalla (falta un dato) se ve apagado, en cualquier variante. Deshabilitado porque está guardando,
+    /// no: el progreso se tiene que ver.
+    /// </summary>
+    [Theory]
+    [InlineData(VarianteBoton.Primario)]
+    [InlineData(VarianteBoton.Secundario)]
+    [InlineData(VarianteBoton.Destructivo)]
+    public void El_boton_deshabilitado_se_ve_apagado_en_reposo_y_no_mientras_guarda(VarianteBoton variante)
+    {
+        string OpacidadCon(bool deshabilitado, bool guardando) => Opacidad(Render<BotonConEspera>(p => p
+            .Add(x => x.Variante, variante).Add(x => x.Deshabilitado, deshabilitado).Add(x => x.Guardando, guardando)
+            .AddChildContent("Guardar")).Find("button"));
+
+        OpacidadCon(deshabilitado: false, guardando: false).Should().Be("1", "control: habilitado, opaco");
+        OpacidadCon(deshabilitado: true, guardando: false).Should().Be("0.55", "es el aspecto deshabilitado de Boton");
+        OpacidadCon(deshabilitado: false, guardando: true).Should().Be("1");
+        OpacidadCon(deshabilitado: true, guardando: true).Should().Be("1");
     }
 
     [Fact]
