@@ -59,6 +59,7 @@ public enum CoberturaDeVisita
 {
     /// <summary>No se sabe cuándo vence, y el Centro no impone periodicidad.</summary>
     SinConfirmar,
+    /// <summary>Cubre hasta el último día, o el Tipo no se exige: el plan de alta tampoco pide nada por él.</summary>
     Cubierto,
     /// <summary>Ya venció para este Centro, o vence antes de que acabe la Visita.</summary>
     VenceAntes,
@@ -99,7 +100,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
     /// alcance de qué tipos se muestran en absoluto (incluidos los que ya tienen
     /// Documento) es más amplio, ver <see cref="Handle"/>.
     /// </param>
-    private record TipoDocumentoAplicableDto(Guid Id, string Nombre, bool Requerido, int? PeriodicidadEspecialMeses);
+    private record TipoDocumentoAplicableDto(Guid Id, string Nombre, bool Requerido, int? PeriodicidadEspecialMeses, bool Archivado);
 
     public async Task<DocumentacionVisitaDto?> Handle(ObtenerDocumentacionVisitaQuery request, CancellationToken cancellationToken)
     {
@@ -133,7 +134,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
 
         var tipos = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa || t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-            .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
+            .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie, t.Archivado })
             .ToListAsync(cancellationToken);
 
         var tipoIdsRelevantes = tipos.Select(t => t.Id).ToHashSet();
@@ -156,14 +157,14 @@ public class ObtenerDocumentacionVisitaQueryHandler(
 
         var tiposEmpresa = tipos
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa && EnAlcanceDelCentro(t.Id))
-            .Select(t => new TipoDocumentoAplicableDto(t.Id, t.Nombre, centroRequiereGestionCae && ResolucionTipoDocumentoCentro.Aplica(filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento), PeriodicidadDelCentro(t.Id)))
+            .Select(t => new TipoDocumentoAplicableDto(t.Id, t.Nombre, centroRequiereGestionCae && ResolucionTipoDocumentoCentro.Aplica(filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento), PeriodicidadDelCentro(t.Id), t.Archivado))
             .ToList();
         // Lo que se exige de serie a cada Trabajador depende de su tipo de contratación (serie documental, decisión
         // 2026-10-16): el alcance de lo que se muestra es el mismo para todos, y solo cambia qué se echa en falta.
         IReadOnlyList<TipoDocumentoAplicableDto> TiposTrabajadorPara(TipoContratacion tipoContratacion) => tipos
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador && EnAlcanceDelCentro(t.Id))
             .Select(t => new TipoDocumentoAplicableDto(t.Id, t.Nombre, centroRequiereGestionCae && ResolucionTipoDocumentoCentro.Aplica(
-                filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, tipoContratacion), PeriodicidadDelCentro(t.Id)))
+                filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, tipoContratacion), PeriodicidadDelCentro(t.Id), t.Archivado))
             .ToList();
 
         var tipoIdsDeTrabajador = tipos
@@ -194,6 +195,10 @@ public class ObtenerDocumentacionVisitaQueryHandler(
     /// <summary>Basta un Documento que cubra; si ninguno cubre, uno sin confirmar podría hacerlo. Una renuncia no cubre.</summary>
     private static CoberturaDeVisita CoberturaDe(TipoDocumentoAplicableDto tipo, IEnumerable<DocumentoLeido> delTipo, DateOnly fechaFin)
     {
+        // Un Tipo archivado no admite altas: pedirlo sería pedir algo que no se puede cumplir.
+        if (!tipo.Requerido || tipo.Archivado)
+            return CoberturaDeVisita.Cubierto;
+
         var coberturas = delTipo.Where(d => !d.EsRenuncia).Select(d =>
         {
             var vigencia = VigenciaDocumento.Rehidratar(d.EstadoVigencia, d.FechaVencimiento);
@@ -203,7 +208,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         }).ToHashSet();
 
         if (coberturas.Count == 0)
-            return tipo.Requerido ? CoberturaDeVisita.Falta : CoberturaDeVisita.Cubierto;
+            return CoberturaDeVisita.Falta;
         return coberturas.Contains(CoberturaDeVisita.Cubierto) ? CoberturaDeVisita.Cubierto
             : coberturas.Contains(CoberturaDeVisita.SinConfirmar) ? CoberturaDeVisita.SinConfirmar : CoberturaDeVisita.VenceAntes;
     }

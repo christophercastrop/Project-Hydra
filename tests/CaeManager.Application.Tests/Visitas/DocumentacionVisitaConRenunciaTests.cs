@@ -123,6 +123,25 @@ public class DocumentacionVisitaConRenunciaTests
     }
 
     [Fact]
+    public async Task Un_Tipo_que_el_Centro_no_exige_o_archivado_no_cuenta_como_algo_que_falte()
+    {
+        var opcional = new TipoDocumento("Carné de carretillas", vigenciaMeses: null, aplicaVencimientoAutomatico: false, orden: 2,
+            AmbitoAplicacion.Trabajador, RequisitoDocumental.No);
+        _tipos.ListaTiposDocumento.Add(opcional);
+        _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+            _trabajador.Id, opcional.Id, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(1))));
+        _tipo.Archivar(null);
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, incluido: true));
+
+        var documentos = await DocumentosDelTrabajador();
+
+        documentos.Should().ContainSingle(d => d.TipoDocumentoId == opcional.Id).Which.Cobertura.Should().Be(CoberturaDeVisita.Cubierto);
+        var archivado = documentos.Should().ContainSingle(d => d.TipoDocumentoId == _tipo.Id).Subject;
+        archivado.Estado.Should().Be(EstadoDocumento.Faltante, "control: el Centro lo sigue incluyendo y el estado general no cambia");
+        archivado.Cobertura.Should().Be(CoberturaDeVisita.Cubierto);
+    }
+
+    [Fact]
     public async Task Un_Trabajador_vinculado_que_ya_no_se_lee_se_cuenta_aparte()
     {
         (await Documentacion()).TrabajadoresNoEncontrados.Should().Be(0);
