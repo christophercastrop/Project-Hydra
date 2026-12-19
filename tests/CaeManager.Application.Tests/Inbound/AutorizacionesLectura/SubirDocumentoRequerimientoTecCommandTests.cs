@@ -1192,13 +1192,15 @@ public class SubirDocumentoRequerimientoTecCommandTests
             "control: cada ruta tiene filas que ofrecen subir y filas que no");
     }
 
-    /// <summary>La regla anterior, en todos los estados: una fila sin validar sigue ofreciendo subir, pero avisa.</summary>
+    /// <summary>
+    /// El documento que pasa al historial es el que identifica la referencia, con sus propias fechas, aunque la fila enseñe otro.
+    /// Que el formulario pinte las fechas de la referencia que envía lo prueba RequerimientosTenantTecConBackendTests.
+    /// </summary>
     [Fact]
-    public async Task Ninguna_fila_que_ofrece_subir_pasa_al_historial_un_documento_sin_anunciarlo()
+    public async Task Toda_subida_ofrecida_pasa_al_historial_el_documento_cuyas_fechas_lleva_la_referencia()
     {
         var fallos = new List<string>();
-        var avisos = new List<(EstadoRequerimientoTecSinVeredicto Estado, EstadoVeredictoTec? Veredicto)>();
-        var sinAviso = 0;
+        var (altas, sustituyeElDeLaFila, sustituyeOtro) = (0, 0, 0);
         foreach (var (nombre, preparar) in Mundos())
         {
             var prueba = new SubirDocumentoRequerimientoTecCommandTests();
@@ -1206,43 +1208,51 @@ public class SubirDocumentoRequerimientoTecCommandTests
             var (handler, mediador, _) = prueba.Montar();
             var fila = (await mediador.Send(Abrir)).Single();
             if (!fila.AdmiteSubida)
-            {
-                if (fila.SustituyeSinNombrar)
-                    fallos.Add($"{nombre}: avisa sin ofrecer subir");
                 continue;
-            }
-            if (prueba._documentos.ListaDocumentos.SingleOrDefault(d => d.Id == fila.OriginalParaCotejo?.DocumentoId) is { } original)
+            var referencia = fila.OriginalParaCotejo;
+            if (prueba._documentos.ListaDocumentos.SingleOrDefault(d => d.Id == referencia?.DocumentoId) is { } original)
             {
                 var (renovar, _) = prueba.RenovacionReal(original);
                 mediador.AlRenovar = renovar.Handle;
             }
             var yaSustituidos = prueba._documentos.ListaDocumentos.Where(d => d.EstaSustituido).Select(d => d.Id).ToList();
-            await handler.Handle(Subida(requisito, prueba._asignado.Id) with
+
+            var resultado = await handler.Handle(Subida(requisito, prueba._asignado.Id) with
             {
-                Corregir = fila.OriginalParaCotejo,
-                EsperabaAlta = fila.OriginalParaCotejo is null
+                Corregir = referencia,
+                EsperabaAlta = referencia is null
             }, default);
 
-            // Lo que la pantalla enseña: el documento del veredicto y, solo junto a un validado, el otro rechazado o a la espera.
-            var validada = fila.Veredicto is { Estado: EstadoVeredictoTec.Aceptada };
-            var anunciados = new List<Guid?>();
-            if (validada || fila.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar)
-                anunciados.Add(fila.Veredicto?.DocumentoOrigenId);
-            if (validada)
-                anunciados.AddRange([fila.RechazoSustituta?.DocumentoOrigenId, fila.RechazoIndependiente?.DocumentoOrigenId, fila.PendienteDeValidacion?.DocumentoId]);
-            var alHistorial = prueba._documentos.ListaDocumentos.Where(d => d.EstaSustituido && !yaSustituidos.Contains(d.Id)).Select(d => (Guid?)d.Id).ToList();
-            if (alHistorial.Except(anunciados).Any() != fila.SustituyeSinNombrar)
-                fallos.Add($"{nombre}: al historial={alHistorial.Count}, avisa={fila.SustituyeSinNombrar}");
-            if (fila.SustituyeSinNombrar)
-                avisos.Add((fila.Estado, fila.Veredicto?.Estado));
+            var alHistorial = prueba._documentos.ListaDocumentos.Where(d => d.EstaSustituido && !yaSustituidos.Contains(d.Id)).ToList();
+            if (resultado.EsFallido)
+                fallos.Add($"{nombre}: {resultado.Error.Codigo}");
+            // Por campos: la igualdad de las fechas no dice nada, a propósito.
+            var identificado = referencia is null ? [] : new[] { (referencia.DocumentoId, referencia.Fechas.SubidoEnUtc, referencia.Fechas.Emision) };
+            if (!alHistorial.Select(d => (d.Id, d.CreadoEnUtc, d.FechaEmision)).SequenceEqual(identificado))
+                fallos.Add($"{nombre}: al historial={alHistorial.Count}, y la referencia identifica otro documento");
+            if (referencia is null)
+                altas++;
+            else if (fila.Veredicto is { } veredicto && veredicto.DocumentoOrigenId != referencia.DocumentoId)
+                sustituyeOtro++;
             else
-                sinAviso += alHistorial.Count;
+                sustituyeElDeLaFila++;
         }
 
         fallos.Should().BeEmpty();
-        avisos.Should().Contain((EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, EstadoVeredictoTec.Rechazada), "control: filas rechazadas que avisan");
-        avisos.Should().Contain((EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, (EstadoVeredictoTec?)null), "control: filas pendientes de subir que avisan");
-        sinAviso.Should().BeGreaterThan(0, "control: hay sustituciones que no necesitan el aviso");
+        altas.Should().BeGreaterThan(0, "control: hay altas");
+        sustituyeElDeLaFila.Should().BeGreaterThan(0, "control: hay filas que enseñan el documento que se sustituye");
+        sustituyeOtro.Should().BeGreaterThan(0, "control: hay filas que enseñan otro (sexta ronda de Codex en la PR 731)");
+    }
+
+    [Fact]
+    public void Las_fechas_del_original_no_cambian_la_igualdad_de_la_referencia()
+    {
+        var referencia = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) { Fechas = new(DateTime.UtcNow, _hoy) };
+        var otrasFechas = referencia with { Fechas = new(DateTime.UtcNow.AddDays(-9), _hoy.AddDays(-9)) };
+
+        otrasFechas.Should().Be(referencia);
+        otrasFechas.GetHashCode().Should().Be(referencia.GetHashCode());
+        (referencia with { Version = Guid.NewGuid() }).Should().NotBe(referencia, "control: la versión sí cuenta");
     }
 
     [Fact]

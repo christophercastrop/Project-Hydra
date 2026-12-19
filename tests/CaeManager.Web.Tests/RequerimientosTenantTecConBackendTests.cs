@@ -11,6 +11,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -383,24 +384,72 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         cut.Find("[role=dialog]").TextContent.Should().Contain("Si subes uno nuevo, lo reemplaza.");
     }
 
-    [Theory]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, true)]
-    public void Una_fila_sin_validar_avisa_antes_de_confirmar_si_sustituye_un_documento_que_no_nombra(bool rechazada, bool otro, bool avisa)
+    private sealed class SubidaQueAnota : ISubidaDocumentoTenantTec
     {
-        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: rechazada,
-            veredicto: rechazada ? RechazadoPor("Falta la firma.") : null) with
+        public bool Disponible => true;
+        public SolicitudSubidaTec? Recibida { get; private set; }
+
+        public Task<RespuestaSubidaTec> SubirAsync(SolicitudSubidaTec solicitud, CancellationToken ct = default)
         {
-            DocumentosVigentes = 1,
-            OriginalRechazado = new OriginalParaCorreccionTec(otro ? Guid.NewGuid() : DocumentoOrigenId, Guid.NewGuid()),
+            Recibida = solicitud;
+            return Task.FromResult(new RespuestaSubidaTec(ResultadoSubidaTec.Error));
+        }
+    }
+
+    /// <summary>
+    /// Quinta y sexta ronda de Codex en la PR 731: la fila enseña A y la subida sustituye B. Del DTO de Application al servicio de
+    /// subida, por el adaptador real. Que el comando sustituya B lo prueba SubirDocumentoRequerimientoTecCommandTests.
+    /// </summary>
+    [Theory]
+    [InlineData("rechazado")]
+    [InlineData("rechazado y subido el mismo día")]
+    [InlineData("validado con otro rechazado")]
+    [InlineData("vencido sin validar")]
+    [InlineData("sin documento")]
+    public async Task El_formulario_identifica_el_mismo_original_que_envia_y_no_el_de_la_fila(string caso)
+    {
+        var deA = caso == "rechazado y subido el mismo día"
+            ? new FechasDelOriginalTec(new DateTime(2026, 12, 5, 9, 0, 0, DateTimeKind.Utc), new DateOnly(2026, 12, 3))
+            : new FechasDelOriginalTec(new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc), new DateOnly(2026, 11, 1));
+        // 23:30 UTC ya es el día siguiente en la península.
+        var b = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+        {
+            Fechas = new(new DateTime(2026, 12, 4, 23, 30, 0, DateTimeKind.Utc), new DateOnly(2026, 12, 3)),
         };
+        var validado = caso.StartsWith("validado", StringComparison.Ordinal);
+        var rechazado = caso.StartsWith("rechazado", StringComparison.Ordinal);
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: validado || rechazado,
+            veredicto: validado ? Aceptado() : rechazado ? RechazadoPor("Falta la firma.") : null) with
+        {
+            OriginalRechazado = caso == "sin documento" ? null : b,
+            RechazoIndependiente = validado ? RechazadoPor("Falta la firma.") with { DocumentoOrigenId = b.DocumentoId } : null,
+        };
+        var filas = new List<RequerimientoTecDto> { dto };
+        var subida = new SubidaQueAnota();
+        Services.AddSingleton<IMediator>(new MediadorDePrueba(filas));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
+        var visto = cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original;
+        string[] esperado = caso == "sin documento" ? []
+            : ["Documento que se sustituye: subido el 05/12/2026 · 00:30, emitido el 03/12/2026."];
+        string[] Pintado() => cut.FindAll("[role=dialog] [data-documento-sustituido]").Select(p => p.TextContent).ToArray();
+        Pintado().Should().Equal(esperado);
 
-        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
+        // La lista se relee con el formulario abierto y la fila pasa a llevar otro original, con las fechas de A.
+        filas[0] = dto with { OriginalRechazado = new OriginalParaCorreccionTec(DocumentoOrigenId, Guid.NewGuid()) { Fechas = deA } };
+        await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
+        cut.WaitForAssertion(() => cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original!.DocumentoId
+            .Should().Be(DocumentoOrigenId, "control: la lista se ha releído"));
+        Pintado().Should().Equal(esperado);
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        cut.FindAll("[role=dialog] button").Single(x => x.TextContent.Trim() == "Subir").Click();
 
-        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir", "el aviso no retira la acción");
-        cut.FindAll("[role=dialog] [data-sustituye-sin-nombrar]").Select(p => p.TextContent).Should()
-            .Equal(avisa ? ["Ya tienes un documento de este tipo. Si subes uno nuevo, lo sustituirá."] : []);
+        cut.WaitForAssertion(() => subida.Recibida.Should().NotBeNull());
+        subida.Recibida!.Original.Should().BeSameAs(visto, "se envía el mismo objeto del que salen las fechas");
+        subida.Recibida.Original?.DocumentoId.Should().Be(b.DocumentoId);
+        subida.Recibida.EsperabaAlta.Should().Be(caso == "sin documento");
     }
 
     [Theory]
@@ -410,8 +459,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData("bloqueada por otro original", 1, false, false)]
     [InlineData("bloqueada por varios originales", 2, false, false)]
     [InlineData("a la espera de validación", 1, false, false)]
-    public void El_detalle_anuncia_el_documento_que_la_subida_sustituiria_y_no_niega_los_que_hay(
-        string caso, int vigentes, bool avisa, bool sinDocumentos)
+    public void El_detalle_no_niega_los_documentos_que_hay(string caso, int vigentes, bool conOriginal, bool sinDocumentos)
     {
         var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
         var aLaEspera = caso == "a la espera de validación";
@@ -421,13 +469,12 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             DocumentosVigentes = vigentes,
             AdmiteSubida = !bloqueada,
             OtroOriginalVigente = caso == "bloqueada por otro original",
-            OriginalRechazado = avisa ? original : null,
+            OriginalRechazado = conOriginal ? original : null,
             PendienteDeValidacion = aLaEspera ? original : null,
         };
 
         var detalle = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: false).Find("[role=dialog]");
 
-        detalle.QuerySelectorAll("[data-sustituye-sin-nombrar]").Length.Should().Be(avisa ? 1 : 0);
         detalle.TextContent.Contains("Todavía no has subido ningún documento.").Should().Be(sinDocumentos);
         detalle.TextContent.Contains("Sin documentos anteriores.").Should().Be(sinDocumentos);
     }

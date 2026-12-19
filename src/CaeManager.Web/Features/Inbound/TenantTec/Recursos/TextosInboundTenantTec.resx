@@ -888,8 +888,8 @@
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ya has subido otro documento que todavía no está validado. Si subes uno nuevo, lo reemplaza.</value>
   </data>
-  <data name="SbSustituyeSinNombrar" xml:space="preserve">
-    <value>Ya tienes un documento de este tipo. Si subes uno nuevo, lo sustituirá.</value>
+  <data name="SbDocumentoSustituido" xml:space="preserve">
+    <value>Documento que se sustituye: subido el {0}, emitido el {1}.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Subir documento</value>

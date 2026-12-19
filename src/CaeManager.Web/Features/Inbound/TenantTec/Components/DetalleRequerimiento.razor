@@ -8,8 +8,7 @@
 @if (Requerimiento is { } r)
 {
     var accion = r.Accion == AccionRequerimientoTec.Subir;
-    var avisaSustitucion = accion && r.SustituyeSinNombrar;
-    var sinNingunDocumento = !r.HayDocumento && r.Vigencias == 0 && !avisaSustitucion;
+    var sinNingunDocumento = !r.HayDocumento && r.Vigencias == 0 && r.Original is null;
     <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
             Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
         <ChildContent>
@@ -56,10 +55,6 @@
                     @if (r.OtroOriginalVigente)
                     {
                         <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
-                    }
-                    @if (avisaSustitucion)
-                    {
-                        <p class="det-sub" data-sustituye-sin-nombrar>@Textos["SbSustituyeSinNombrar"]</p>
                     }
                     @if (sinNingunDocumento)
                     {

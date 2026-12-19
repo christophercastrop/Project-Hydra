@@ -79,9 +79,10 @@
             {
                 <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
             }
-            @if (r.SustituyeSinNombrar)
+            @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
+            @if (_original is { Fechas: var fechas })
             {
-                <p role="note" data-sustituye-sin-nombrar>@Textos["SbSustituyeSinNombrar"]</p>
+                <p data-documento-sustituido>@Textos["SbDocumentoSustituido", PresentacionTenantTec.FechaHoraPeninsular(fechas.SubidoEnUtc), PresentacionTenantTec.Fecha(fechas.Emision)]</p>
             }
             @if (r.RevisionParaElPago is { } pago)
             {
