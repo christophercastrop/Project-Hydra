@@ -4125,6 +4125,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly?>("FechaEmisionDetectada")
+                        .IsConcurrencyToken()
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("FechaVencimientoDetectada")

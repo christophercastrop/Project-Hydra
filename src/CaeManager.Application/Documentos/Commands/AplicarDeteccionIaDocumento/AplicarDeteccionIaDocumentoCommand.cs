@@ -11,6 +11,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 
+/// <summary>Valores de la revisión pendiente mostrados al Gestor CAE al abrir la pestaña.</summary>
+public sealed record VersionLecturaIa(string Motivo, DateOnly? FechaEmisionDetectada);
+
 /// <summary>
 /// Fase D ("Aceptar lo detectado por la IA"): a diferencia de
 /// <see cref="Documentos.Commands.ResolverRevisionIaDocumento.ResolverRevisionIaDocumentoCommand"/>
@@ -49,9 +52,11 @@ namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento
 /// por el motivo, para que una revisión sin la marca no entre por no traer alerta. Los Documentos de Empresa y de
 /// Vehículo siguen entrando en bloque sin cotejo de titular.
 /// </param>
+/// <param name="VersionMostrada">Si se envía, protege también el intervalo anterior a la lectura del comando.</param>
 [AreaDelEncargo("Documentos")]
 public record AplicarDeteccionIaDocumentoCommand(
-    Guid RevisionId, bool SoloSiLaVigenciaLaFijaElTipo = false, bool SoloSinAlertaDeterminista = false) : ICommand;
+    Guid RevisionId, bool SoloSiLaVigenciaLaFijaElTipo = false, bool SoloSinAlertaDeterminista = false,
+    VersionLecturaIa? VersionMostrada = null) : ICommand;
 
 public static class CodigosRevisionIa
 {
@@ -97,6 +102,11 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
+
+        if (request.VersionMostrada is { } mostrada &&
+            (mostrada.Motivo != revision.Motivo || mostrada.FechaEmisionDetectada != revision.FechaEmisionDetectada))
+            return Result.Fallo(Error.Crear("RevisionIa.LecturaModificada",
+                "La lectura ha cambiado. Vuelve a abrir la revisión antes de aceptarla."));
 
         if (revision.FechaEmisionDetectada is null)
             return Result.Fallo(Error.Crear(

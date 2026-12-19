@@ -465,8 +465,11 @@
   <data name="QlResultadoIncierto" xml:space="preserve">
     <value>No hemos podido confirmar el resultado. Consulta el estado de la autorización antes de volver a intentarlo.</value>
   </data>
+  <data name="QlContrato" xml:space="preserve">
+    <value>{0} contrato de acceso activo</value>
+  </data>
   <data name="QlContratos" xml:space="preserve">
-    <value>{0} contratos activos</value>
+    <value>{0} contratos de acceso activos</value>
   </data>
   <data name="QlFiltroDesde" xml:space="preserve">
     <value>Desde</value>
@@ -952,10 +955,10 @@
     <value>puedes cambiar la decisión</value>
   </data>
   <data name="McConfirmarCliente" xml:space="preserve">
-    <value>Confirmar Cliente</value>
+    <value>Confirmar</value>
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
-    <value>Aceptar contrato</value>
+    <value>Confirmar</value>
   </data>
   <data name="McConfirmaAntes" xml:space="preserve">
     <value>Confirma antes al Cliente</value>
@@ -1012,10 +1015,10 @@
     <value>No hemos perdido nada. Vuelve a intentarlo en unos segundos.</value>
   </data>
   <data name="McRecargar" xml:space="preserve">
-    <value>Volver a cargar contratos</value>
+    <value>Reintentar</value>
   </data>
   <data name="McRecargarContrato" xml:space="preserve">
-    <value>Volver a cargar el contrato</value>
+    <value>Volver a cargar</value>
   </data>
   <data name="McSinPermisoTitulo" xml:space="preserve">
     <value>No tienes permiso para ver los contratos de acceso</value>
@@ -1030,7 +1033,7 @@
     <value>Solo un Administrador con cuenta en esta Empresa contratista puede confirmar Clientes y aceptar contratos de acceso. Quien la gestiona desde otra organización ve la lista sin poder decidir.</value>
   </data>
   <data name="McAceptarTitulo" xml:space="preserve">
-    <value>¿Aceptar el contrato de {0}?</value>
+    <value>¿Confirmar el contrato de acceso de {0}?</value>
   </data>
   <data name="McAceptarMensaje" xml:space="preserve">
     <value>El contrato pasa a Activo. Después podrás asignarle Trabajadores.</value>
@@ -1348,7 +1351,7 @@
     <value>Guardar el perfil del trabajador</value>
   </data>
   <data name="PerfilRecargar" xml:space="preserve">
-    <value>Volver a cargar el perfil del trabajador</value>
+    <value>Reintentar</value>
   </data>
   <data name="PerfilSinDeclarar" xml:space="preserve">
     <value>Todavía no se ha declarado el perfil del trabajador.</value>

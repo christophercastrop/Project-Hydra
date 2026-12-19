@@ -114,8 +114,12 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
     {
         var faltantes = new List<string>();
 
-        var codigo = ExtraerCampo(textoNormalizado, AnclaCodigoVerificacion, "código de verificación", faltantes);
-        var cif = ExtraerCifUnico(textoNormalizado, AnclaCif, faltantes);
+        var anclaCodigo = AnclaCodigoVerificacion;
+        var codigo = ExtraerCampo(textoNormalizado, anclaCodigo, "código de verificación", faltantes);
+        // Los guiones delimitan palabras dentro del código etiquetado. Sus segmentos
+        // pueden parecer tanto identificadores fiscales como declaraciones de resultado.
+        var textoSinCodigo = anclaCodigo?.Patron.Replace(textoNormalizado, "#") ?? textoNormalizado;
+        var cif = ExtraerCifUnico(textoSinCodigo, AnclaCif, faltantes);
         var razonSocial = ExtraerCampo(textoNormalizado, AnclaRazonSocial, "razón social", faltantes);
         var fechaTexto = ExtraerCampo(textoNormalizado, AnclaFechaEmision, "fecha de emisión", faltantes);
         var periodoTexto = ExtraerCampo(textoNormalizado, AnclaPeriodo, "periodo de liquidación", faltantes);
@@ -157,9 +161,9 @@ public abstract class ParserDocumentoOficialBase : IParserDocumentoOficial
         {
             // El negativo se comprueba primero: la redacción negativa contiene
             // a veces la positiva como subcadena ("NO se encuentra al corriente...").
-            positivo = PatronResultadoNegativo?.IsMatch(textoNormalizado) == true
+            positivo = PatronResultadoNegativo?.IsMatch(textoSinCodigo) == true
                 ? false
-                : PatronResultadoPositivo.IsMatch(textoNormalizado)
+                : PatronResultadoPositivo.IsMatch(textoSinCodigo)
                     ? true
                     : null;
             if (positivo is null)

@@ -49,7 +49,7 @@
     <value>Llegeix una credencial o escriu-ne el codi.</value>
   </data>
   <data name="Comprobar" xml:space="preserve">
-    <value>Comprovar la credencial</value>
+    <value>Comprovar</value>
   </data>
   <data name="RegistrarEntrada" xml:space="preserve">
     <value>Registrar l'entrada</value>

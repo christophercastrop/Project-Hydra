@@ -24,7 +24,9 @@ public partial class AccesoFisicoRecorridoE2ETests
         var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
         var moncayo = await EntrarAsync(contextoMoncayo, EmailUsuarioMoncayo);
 
-        // El par ya tiene confirmación y consentimiento. Teruel no tiene plantilla de Centro y su contrato sembrado no está vinculado.
+        await ComprobarLecturaDeZaragozaAsync(moncayo);
+
+        // Teruel no tiene plantilla de Centro y su contrato sembrado no está vinculado.
         var (contrato, centro) = await CrearContratoDeTeruelAsync(gestora);
         await ExigirAlturaEnTeruelAsync(gestora);
         await PublicarYAcusarAsync(gestora, moncayo, CentroTeruel, "Normas de acceso", "Otra instrucción");
@@ -118,6 +120,22 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = FilaDeMoncayo(gestora, CentroTeruel, $"{Fecha(hoy)} – {Fecha(fin)}");
         await Expect(fila).ToContainTextAsync("Activo", new() { Timeout = EsperaMs });
         return (await IdContratoAsync(fila), Assert.Single(centros));
+    }
+
+    private async Task ComprobarLecturaDeZaragozaAsync(IPage moncayo)
+    {
+        await AbrirAsync(moncayo, "quien-lee");
+        var autorizacion = moncayo.Locator(".ql-autorizacion-cabecera [data-pieza=pastilla]");
+        await Expect(autorizacion).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(autorizacion).ToHaveTextAsync("Concedida");
+
+        var empresa = BotonExacto(moncayo, EmpresaPropiaTceDeltaSur);
+        var fila = moncayo.GetByRole(AriaRole.Row).Filter(new() { Has = empresa });
+        await Expect(empresa).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(fila).ToContainTextAsync(CentroZaragoza, new() { UseInnerText = true });
+        var lectura = fila.Locator("[data-pieza=pastilla]");
+        await Expect(lectura).ToBeVisibleAsync();
+        await Expect(lectura).ToHaveTextAsync("Lee");
     }
 
     private static async Task<string> IdContratoAsync(ILocator fila) =>
@@ -256,7 +274,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
 
         await AbrirAsync(moncayo, "mis-contratos-acceso");
-        await Expect(moncayo.GetByRole(AriaRole.Row, new() { Name = "Logística Delta Sur S.A." })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(moncayo.GetByRole(AriaRole.Row, new() { Name = EmpresaPropiaTceDeltaSur })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var propio = moncayo.Locator($"[data-contrato='{contrato}'][data-estado=Activo]");
         await Expect(propio).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
         await propio.Locator("[data-enlace-contrato]").ClickAsync();
@@ -272,15 +290,26 @@ public partial class AccesoFisicoRecorridoE2ETests
             }
             """), "A 375 px la cabecera debe caber y las acciones deben quedar en líneas distintas.");
         await moncayo.SetViewportSizeAsync(ventana.Width, ventana.Height);
+
+        // Ambas fichas permanecen abiertas mientras la otra persona cambia la asignación.
+        await AbrirTrabajadoresAsync(gestora, contrato);
+        var asignaciones = gestora.Locator("[data-pieza=asignaciones]");
+        await Expect(asignaciones).ToContainTextAsync("No hay asignaciones que mostrar", new() { Timeout = EsperaMs });
         await asignar.ClickAsync();
         await alta.GetByRole(AriaRole.Checkbox, new() { Name = $"Seleccionar a {TrabajadoraTeruel}" }).CheckAsync();
         await BotonDelDialogo(moncayo, "Asignar 1 Trabajador").ClickAsync();
-        await Expect(moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
+        var filaTec = moncayo.Locator(".ct-lista").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await Expect(filaTec).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
 
-        await AbrirTrabajadoresAsync(gestora, contrato);
-        var fila = gestora.Locator("[data-pieza=asignaciones]").GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await asignaciones.GetByRole(AriaRole.Button, new() { Name = "Actualizar la lista", Exact = true }).ClickAsync();
+        var fila = asignaciones.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel });
+        await Expect(fila).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
         await fila.GetByRole(AriaRole.Button, new() { Name = $"Confirmar asignación de {TrabajadoraTeruel}" }).ClickAsync();
-        await Expect(fila).ToContainTextAsync("Confirmada", new() { Timeout = EsperaMs });
+        await Expect(fila.Locator(".asig-confirmada")).ToHaveTextAsync("Confirmada", new() { Timeout = EsperaMs });
+
+        await BotonExacto(moncayo, "Volver a cargar").ClickAsync();
+        await Expect(filaTec.GetByRole(AriaRole.Cell, new() { Name = "Asignado", Exact = true }))
+            .ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }
 
     private async Task<ILocator> ConsultarAlturaAsync(IPage moncayo, string estado)

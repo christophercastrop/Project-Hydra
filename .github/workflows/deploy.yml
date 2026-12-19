@@ -49,7 +49,8 @@ name: Desplegar
 #
 # De dónde sale cada secreto (solo nombres; los valores los carga Chris):
 #
-#   - De REPOSITORIO: VPS_SSH_KEY_STAGING (job `staging`).
+#   - De REPOSITORIO: VPS_SSH_KEY_STAGING (job `staging`). También la lee
+#     la carga de staging (carga-staging.yml), solo para `muestreo-memoria`.
 #   - Del ENVIRONMENT `produccion`: VPS_SSH_KEY_PRODUCCION (jobs
 #     `aprobacion-produccion` y `produccion`) y los secretos de aplicación del
 #     paso «Actualizar secretos de producción», todos opcionales (sin valor,
@@ -216,9 +217,8 @@ name: Desplegar
 # deploy/ci-deploy.sh), no lo que pida el cliente:
 #
 #   - VPS_SSH_KEY_STAGING (secreto de REPOSITORIO): `--clave staging`, solo
-#     `staging` y `muestreo-memoria`. La lee el job `staging`. La carga de
-#     staging (carga-staging.yml) todavía usa VPS_SSH_KEY, que en el
-#     repositorio personal no se carga: hasta que pase a esta clave, no corre.
+#     `staging` y `muestreo-memoria`. La lee el job `staging`. También la lee
+#     la carga de staging (carga-staging.yml), solo para `muestreo-memoria`.
 #   - VPS_SSH_KEY_PRODUCCION (secreto del ENVIRONMENT `produccion`, ninguno
 #     de repositorio): `--clave produccion`, solo `produccion` y `secretos`.
 #     Solo la puede leer un job que declare `environment: produccion`, es

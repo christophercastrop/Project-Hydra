@@ -111,7 +111,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(activo).ToContainTextAsync(CentroZaragoza);
         var estado = activo.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true });
         await Expect(estado).ToBeVisibleAsync();
-        var confirmar = grupo.GetByRole(AriaRole.Button, new() { Name = "Confirmar Cliente", Exact = true });
+        var confirmar = grupo.GetByRole(AriaRole.Button, new() { Name = "Confirmar", Exact = true });
         await confirmar.ClickAsync();
         await EsperarAvisoAsync(tec, $"Has confirmado a {EmpresaPropiaTceDeltaSur}.");
         await EsperarEstadoVisibleAsync(grupo, "Confirmado");

@@ -176,7 +176,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     // ---------- Página (2.1) ----------
 
     private static IRenderedComponent<Boton> Recargar(IRenderedComponent<DetalleContratoAccesoTec> cut) =>
-        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Volver a cargar el contrato", StringComparison.Ordinal));
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains(">Volver a cargar<", StringComparison.Ordinal));
 
     [Fact]
     public void Recargar_tras_una_confirmacion_externa_actualiza_la_fila_el_contador_y_las_acciones()
@@ -275,7 +275,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         cut.FindAll("table").Should().BeEmpty();
 
         doble.FallaAlCargar = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar el contrato").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
 
         doble.VecesObtenido.Should().Be(2);
         cut.Find("table").Should().NotBeNull();
@@ -291,7 +291,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
             var cut = Pintar(new AsignacionesDoble(Detalle()) { FallaAlCargar = true });
 
             cut.Find(".ct-error").TextContent.Should().Contain("No s'ha pogut carregar el contracte d'accés");
-            cut.Find(".ct-error button").TextContent.Trim().Should().Be("Tornar a carregar el contracte");
+            cut.Find(".ct-error button").TextContent.Trim().Should().Be("Tornar-ho a provar");
         }
         finally
         {

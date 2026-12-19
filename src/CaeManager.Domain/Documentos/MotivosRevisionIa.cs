@@ -3,8 +3,8 @@ namespace CaeManager.Domain.Documentos;
 /// <summary>
 /// Catálogo de las alertas deterministas que pueden figurar en <see cref="RevisionIaDocumento.Motivo"/>: lo que una
 /// regla, sin el modelo, afirma contra el documento. Una revisión con alerta no se acepta en bloque (el servidor la
-/// rechaza, ver <c>AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista</c>): la tiene que abrir una persona,
-/// ver el motivo y aceptarla de una en una.
+/// rechaza, ver <c>AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista</c>). La aceptación individual conserva
+/// el control de concurrencia desde la lectura del comando y comprueba la versión mostrada si la pantalla la envía.
 ///
 /// <b>Alerta de titular y motivos que sacan del bloque</b> (decisión de Chris, 2026-12-06, paso 2). El nombre leído que
 /// no es el del Trabajador (<see cref="TitularNoCoincide"/>) o que no se leyó (<see cref="TitularNoLeido"/>; ver
@@ -64,39 +64,91 @@ public static class MotivosRevisionIa
     public const string TitularCotejado = "El nombre leído en el documento es el del Trabajador";
 
     private const string MarcaLecturaParcial = "Lectura parcial:";
+    private const string InicioCif = "El CIF del documento (";
     private const string MarcaCifNoCoincide = ") no coincide con el del propietario (";
 
-    /// <summary>Los textos cuya presencia en el motivo hace de la revisión una con alerta determinista.</summary>
-    public static IReadOnlyList<string> Alertas { get; } =
-    [
-        SinContraste,
-        TextoDirigidoAlLector,
-        NoAptoORestriccion,
-        FechaEmisionNoEscrita,
-        FirmaNoCuadraConElContenido,
-        CertificadoEnNegativo,
-        IdentidadFiscalAmbigua,
-        IdentidadFiscalAmbiguaEnLista,
-        MarcaCifNoCoincide,
-        MarcaLecturaParcial,
-        TitularNoCoincide,
-        TitularNoLeido,
-        TipoNoCoincide,
-        TipoNoLeido,
-        FechaIntroducidaNoCoincide,
-        SinEvidenciaDeFirma,
-    ];
+    // Si ni siquiera caben las alertas sin el texto base, se conserva cada aviso
+    // en forma breve. Ambas formas persistidas excluyen la aceptación en bloque.
+    private static readonly Dictionary<string, string> AvisosBreves = new(StringComparer.Ordinal)
+    {
+        [SinContraste] = "[Sin contraste]",
+        [TextoDirigidoAlLector] = "[Texto dirigido al lector]",
+        [NoAptoORestriccion] = "[No apto o restricción]",
+        [FechaEmisionNoEscrita] = "[Fecha no escrita]",
+        [FirmaNoCuadraConElContenido] = "[Firma alterada]",
+        [CertificadoEnNegativo] = "[Certificado negativo]",
+        [IdentidadFiscalAmbigua] = "[Hay varios identificadores fiscales]",
+        [IdentidadFiscalAmbiguaEnLista] = "[Hay varios identificadores fiscales]",
+        [MarcaCifNoCoincide] = "[CIF discrepante]",
+        [MarcaLecturaParcial] = "[Lectura parcial]",
+        [TitularNoCoincide] = "[Nombre discrepante]",
+        [TitularNoLeido] = "[Nombre no leído]",
+        [TipoNoCoincide] = "[Otro tipo]",
+        [TipoNoLeido] = "[Sin tipo]",
+        [FechaIntroducidaNoCoincide] = "[Otra fecha]",
+        [SinEvidenciaDeFirma] = "[Sin firma]",
+    };
+
+    public static IReadOnlyList<string> Alertas { get; } = AvisosBreves.Keys.ToArray();
 
     public static bool ContieneTitularCotejado(string motivo) => motivo.Contains(TitularCotejado, StringComparison.Ordinal);
 
     /// <summary>El documento oficial identifica a otra empresa: la marca es la parte fija del texto, sin los dos CIF.</summary>
     public static string CifNoCoincideConElPropietario(string cifDocumento, string cifPropietario) =>
-        $"El CIF del documento ({cifDocumento}{MarcaCifNoCoincide}{cifPropietario}).";
+        $"{InicioCif}{cifDocumento}{MarcaCifNoCoincide}{cifPropietario}).";
 
     /// <summary>La lectura no llegó a todas las páginas: el contraste tampoco, porque solo mira el texto leído.</summary>
     public static string LecturaParcial(int paginasSinLeer) =>
         $"{MarcaLecturaParcial} {paginasSinLeer} página(s) sin leer; un «no apto», una restricción o un dato que figure solo en ellas no se habrá detectado";
 
     public static bool ContieneAlerta(string motivo) =>
-        Alertas.Any(alerta => motivo.Contains(alerta, StringComparison.Ordinal));
+        AvisosBreves.Any(a => motivo.Contains(a.Key, StringComparison.Ordinal) || motivo.Contains(a.Value, StringComparison.Ordinal));
+
+    internal static string Acotar(string motivo)
+    {
+        if (motivo.Length <= RevisionIaDocumento.LongitudMaximaMotivo) return motivo;
+        var recorte = motivo[..RevisionIaDocumento.LongitudMaximaMotivo];
+        var avisos = ExtraerAlertas(motivo).Distinct(StringComparer.Ordinal).ToArray();
+        if (avisos.All(a => recorte.Contains(a, StringComparison.Ordinal))) return recorte;
+        var alertas = string.Join(" ", avisos);
+        if (alertas.Length <= RevisionIaDocumento.LongitudMaximaMotivo) return alertas;
+        // La pantalla también muestra el tipo, la fecha y la firma. Se abrevian
+        // primero para no recortar lo que solo se puede leer en el motivo.
+        foreach (var campo in new[] { TipoNoCoincide, TipoNoLeido, FechaIntroducidaNoCoincide, SinEvidenciaDeFirma })
+            alertas = alertas.Replace(campo, AvisosBreves[campo], StringComparison.Ordinal);
+        if (alertas.Length <= RevisionIaDocumento.LongitudMaximaMotivo) return alertas;
+        return string.Join(" ", AvisosBreves
+            .Where(a => motivo.Contains(a.Key, StringComparison.Ordinal) || motivo.Contains(a.Value, StringComparison.Ordinal))
+            .Select(a => a.Value).Distinct(StringComparer.Ordinal));
+    }
+
+    // Al combinar lecturas, conservar las alertas antes de gastar espacio en el resto del motivo.
+    internal static IEnumerable<string> ExtraerAlertas(string motivo)
+    {
+        foreach (var (alerta, breve) in AvisosBreves)
+        {
+            if (motivo.Contains(breve, StringComparison.Ordinal)) yield return breve;
+            var inicio = motivo.IndexOf(alerta, StringComparison.Ordinal);
+            if (inicio < 0) continue;
+
+            if (alerta == MarcaLecturaParcial)
+            {
+                const string cierre = "no se habrá detectado";
+                var fin = motivo.IndexOf(cierre, inicio + alerta.Length, StringComparison.Ordinal);
+                yield return fin < 0 ? breve : motivo[inicio..(fin + cierre.Length)];
+            }
+            else if (alerta == MarcaCifNoCoincide)
+            {
+                while (inicio >= 0)
+                {
+                    var desde = motivo.LastIndexOf(InicioCif, inicio, StringComparison.Ordinal);
+                    var hasta = motivo.IndexOf(").", inicio + alerta.Length, StringComparison.Ordinal);
+                    yield return desde < 0 || hasta < 0 ? breve : motivo[desde..(hasta + 2)];
+                    inicio = motivo.IndexOf(alerta, inicio + alerta.Length, StringComparison.Ordinal);
+                }
+            }
+            else
+                yield return alerta;
+        }
+    }
 }

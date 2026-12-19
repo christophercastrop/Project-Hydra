@@ -294,6 +294,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         {
             _paso = "Crear la cuenta de portería como Administrador del Tenant TCE";
             await using var contextoTce = await fixture.Browser.NewContextAsync();
+            await contextoTce.GrantPermissionsAsync(["clipboard-write", "clipboard-read"]);
             await using var contextoPorteria = await fixture.Browser.NewContextAsync();
             var administracion = await EntrarAsync(contextoTce, "admin.deltasur.inbound@caemanager.local");
             var correo = $"porteria.{Guid.NewGuid():N}@caemanager.local";
@@ -308,15 +309,13 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             await Boton(panel.Locator(".drawer-pie"), "Crear y enviar enlace").ClickAsync();
             await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
 
-            _paso = "Activar la cuenta e iniciar sesión en un navegador independiente";
-            var enlace = (await administracion.Locator(".enlace-activacion").InnerTextAsync()).Trim();
-            if (!enlace.StartsWith($"{fixture.BaseUrl}/cuenta/restablecer-contrasena?", StringComparison.Ordinal))
-                throw new InvalidOperationException();
+            _paso = "Comprobar el fallo del envío y generar un enlace nuevo para la cuenta pendiente";
+            var enlace = await RegenerarYCopiarEnlaceAsync(administracion, correo);
+
+            _paso = "Activar la cuenta con el enlace nuevo e iniciar sesión en un navegador independiente";
             var porteria = await contextoPorteria.NewPageAsync();
             await porteria.GotoAsync(enlace);
-            await porteria.Locator("#password-nueva").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
-            await porteria.Locator("#password-confirmar").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
-            await porteria.Locator("button[type=submit]").ClickAsync();
+            await EnviarContrasenaAsync(porteria);
             await Expect(porteria.GetByRole(AriaRole.Heading, new() { Name = "Contraseña actualizada", Exact = true }))
                 .ToBeVisibleAsync(new() { Timeout = EsperaMs });
             await Ayudas.IniciarSesionAsync(porteria, fixture.BaseUrl, correo, Ayudas.ContrasenaUsuariosPrueba);
@@ -382,11 +381,77 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             """, ("correo", correo));
     }
 
-    private async Task AbrirAsignacionAsync(IPage administracion, string correo)
+    private static async Task EnviarContrasenaAsync(IPage pagina)
+    {
+        await pagina.Locator("#password-nueva").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+        await pagina.Locator("#password-confirmar").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+        await pagina.Locator("button[type=submit]").ClickAsync();
+    }
+
+    private async Task<string> RegenerarYCopiarEnlaceAsync(IPage administracion, string correo)
+    {
+        var fallo = administracion.GetByRole(AriaRole.Dialog, new() { Name = "No pudimos enviar el correo", Exact = true });
+        await Expect(fallo).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var anterior = await LeerEnlaceAsync(fallo);
+        await Boton(fallo.Locator(".modal-pie"), "Cerrar").ClickAsync();
+        await Expect(fallo).ToBeHiddenAsync();
+
+        // Tras regenerar el enlace, la página ya no ofrece el formulario. Lo abrimos antes para probar también el envío.
+        await using var contextoAnterior = await fixture.Browser.NewContextAsync();
+        var paginaAnterior = await contextoAnterior.NewPageAsync();
+        await paginaAnterior.GotoAsync(anterior);
+        await Expect(paginaAnterior.Locator("#password-nueva")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+
+        var fila = await BuscarCuentaAsync(administracion, correo);
+        await Expect(fila).ToContainTextAsync("Pendiente de activar", new() { Timeout = EsperaMs });
+        await Ayudas.PulsarAccionDeMenuAsync(fila.Locator(".menu-acciones-disparador"), "Editar");
+        await Boton(administracion.Locator(".drawer-panel"), "Generar enlace nuevo").ClickAsync();
+
+        var entrega = administracion.GetByRole(AriaRole.Dialog, new() { Name = "Enlace de activación", Exact = true });
+        await Expect(entrega).ToContainTextAsync("El enlace anterior deja de valer.", new() { Timeout = EsperaMs });
+        var nuevo = await LeerEnlaceAsync(entrega);
+        Assert.True(nuevo != anterior, "La ficha sigue mostrando el enlace anterior.");
+
+        _paso = "Comprobar que el enlace anterior ya no permite fijar la contraseña";
+        await EnviarContrasenaAsync(paginaAnterior);
+        await ComprobarRechazoAsync();
+        await paginaAnterior.GotoAsync(anterior);
+        await ComprobarRechazoAsync();
+
+        _paso = "Copiar el enlace nuevo de portería";
+        await administracion.BringToFrontAsync();
+        await Boton(entrega, "Copiar enlace").ClickAsync();
+        var copiado = await Ayudas.EsperarPortapapelesAsync(administracion, nuevo, timeoutMs: EsperaMs);
+        Assert.True(copiado == nuevo, "El portapapeles no contiene el enlace nuevo.");
+        return copiado;
+
+        async Task ComprobarRechazoAsync()
+        {
+            await Expect(paginaAnterior.GetByRole(AriaRole.Heading, new() { Name = "Enlace no válido", Exact = true }))
+                .ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Expect(paginaAnterior.Locator(".acceso-explica")).ToHaveTextAsync(
+                "Este enlace para restablecer la contraseña no es válido o ya caducó. Pide uno nuevo.", new() { Timeout = EsperaMs });
+        }
+
+        async Task<string> LeerEnlaceAsync(ILocator dialogo)
+        {
+            var enlace = (await dialogo.Locator(".enlace-activacion").InnerTextAsync()).Trim();
+            if (!enlace.StartsWith($"{fixture.BaseUrl}/cuenta/restablecer-contrasena?", StringComparison.Ordinal))
+                throw new InvalidOperationException();
+            return enlace;
+        }
+    }
+
+    private async Task<ILocator> BuscarCuentaAsync(IPage administracion, string correo)
     {
         await AbrirAsync(administracion, "usuarios");
         await administracion.GetByPlaceholder("Filtrar esta pantalla: nombre o correo").FillAsync(correo);
-        var fila = administracion.GetByRole(AriaRole.Row, new() { Name = correo });
+        return administracion.GetByRole(AriaRole.Row, new() { Name = correo });
+    }
+
+    private async Task AbrirAsignacionAsync(IPage administracion, string correo)
+    {
+        var fila = await BuscarCuentaAsync(administracion, correo);
         await Ayudas.PulsarAccionDeMenuAsync(fila.Locator(".menu-acciones-disparador"), "Asignar Centros");
         await Expect(administracion.GetByRole(AriaRole.Checkbox, new() { Name = Teruel })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }

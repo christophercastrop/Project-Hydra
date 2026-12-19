@@ -111,11 +111,38 @@ public class ParsersDocumentoOficialTests
         var datos = new ParserCorrienteTgss().Extraer(texto);
         var motivoBase = "El archivo es una reimpresión. " + new string('x', RevisionIaDocumento.LongitudMaximaMotivo);
 
-        var motivo = ValidacionDocumentoOficialService.AnteponerAlertasSinFirma(motivoBase, datos);
+        var motivo = ValidacionDocumentoOficialService.AnteponerAlertasSinFirma(motivoBase, datos, "B12345678");
         var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 99, null, null, null, false, motivo);
 
         revision.Motivo.Should().StartWith($"{MotivosRevisionIa.CertificadoEnNegativo} " +
             "Hay varios identificadores fiscales y se debe comprobar a qué Empresa corresponde el documento. El archivo es una reimpresión.");
+    }
+
+    [Fact]
+    public void Sin_firma_un_cif_distinto_bloquea_el_lote_incluso_si_se_recorta_el_motivo()
+    {
+        var datos = new ParserCorrienteTgss().Extraer(PlantillaTgssPositiva);
+        var motivo = ValidacionDocumentoOficialService.AnteponerAlertasSinFirma(
+            new string('x', RevisionIaDocumento.LongitudMaximaMotivo), datos, "B99999999");
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, datos.FechaEmision, null, false, motivo);
+
+        revision.TieneAlertaDeterminista.Should().BeTrue();
+        revision.Motivo.Should().StartWith(MotivosRevisionIa.CifNoCoincideConElPropietario("B12345678", "B99999999"));
+        ValidacionDocumentoOficialService.AnteponerAlertasSinFirma("Sin firma", datos, "b-12345678").Should().Be("Sin firma");
+    }
+
+    [Theory]
+    [InlineData("Q2827003A")]
+    [InlineData("B87654321")]
+    public void Un_segundo_nif_sin_etiqueta_no_identifica_por_si_solo_al_organismo_o_la_gestoria(string otroNif)
+    {
+        var texto = $"EMPRESA EJEMPLO SL 90B12345678 06/2026 Ordinaria {otroNif}";
+        foreach (var parser in new ParserDocumentoOficialBase[] { new ParserRnt(), new ParserRlc() })
+        {
+            var datos = parser.Extraer(texto);
+            datos.Cif.Should().BeNull();
+            datos.CamposObligatoriosFaltantes.Should().Contain(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista);
+        }
     }
 
     [Fact]
@@ -169,13 +196,38 @@ public class ParsersDocumentoOficialTests
         extraido.FechaEmision.Should().Be(new DateOnly(2026, 8, 4));
     }
 
-    [Fact]
-    public void Aeat_no_confunde_un_resultado_incrustado_en_un_codigo_con_una_declaracion()
+    [Theory]
+    [InlineData("ABCDPOSITIVO1234")]
+    [InlineData("ABCD-NEGATIVO-1234")]
+    [InlineData("POSITIVO-1234")]
+    [InlineData("ABCD-NEGATIVO")]
+    public void Aeat_no_confunde_un_resultado_incrustado_en_un_codigo_con_una_declaracion(string codigo)
     {
         var datos = new ParserCorrienteAeat().Extraer(
-            "NIF: A87654321 fecha: 15/07/2026 Código Seguro de Verificación: ABCDPOSITIVO1234");
+            $"NIF: A87654321 fecha: 15/07/2026 Código Seguro de Verificación: {codigo}");
+        datos.CodigoVerificacion.Should().Be(codigo);
         datos.ResultadoPositivo.Should().BeNull();
         datos.CamposObligatoriosFaltantes.Should().Contain(c => c.Contains("declaración de resultado"));
+    }
+
+    [Theory]
+    [InlineData("POSITIVO CSV: ABCD-NEGATIVO-1234", true)]
+    [InlineData("CSV: ABCD-POSITIVO-1234 NEGATIVO", false)]
+    [InlineData("POSITIVO -NEGATIVO-", false)]
+    public void Aeat_solo_ignora_el_resultado_dentro_del_csv(string texto, bool positivo) =>
+        new ParserCorrienteAeat().Extraer(texto).ResultadoPositivo.Should().Be(positivo);
+
+    [Theory]
+    [InlineData("NIF: A87654321", "A87654321")]
+    [InlineData("", null)]
+    [InlineData("NIF: A87654321 CIF: B99999999", null)]
+    public void Aeat_solo_cuenta_identificadores_fiscales_fuera_del_csv(string texto, string? cif)
+    {
+        var datos = new ParserCorrienteAeat().Extraer($"CSV: ABCD-B12345674-1234 {texto}");
+        datos.CodigoVerificacion.Should().Be("ABCD-B12345674-1234");
+        datos.Cif.Should().Be(cif);
+        datos.CamposObligatoriosFaltantes.Any(c => c.Contains("varios identificadores fiscales"))
+            .Should().Be(texto.Contains("B99999999"));
     }
 
     [Fact]

@@ -129,6 +129,15 @@
   <data name="AptosNoDisponibleDescripcion" xml:space="preserve">
     <value>Todavía no se puede consultar quién puede entrar hoy en este Centro. Cuando esté disponible, aparecerá aquí.</value>
   </data>
+  <data name="SinAptitudEvaluable" xml:space="preserve">
+    <value>Todavía no hay Trabajadores con aptitud evaluable</value>
+  </data>
+  <data name="SinAptitudEvaluableDescripcion" xml:space="preserve">
+    <value>Un Trabajador aparece aquí cuando su asignación al contrato de acceso está confirmada y vigente y tiene al menos un documento validado. Revisa las asignaciones de cada contrato de acceso de este Centro.</value>
+  </data>
+  <data name="VerEmpresasContratistas" xml:space="preserve">
+    <value>Ver Empresas contratistas</value>
+  </data>
   <data name="SinTrabajadores" xml:space="preserve">
     <value>Ningún Trabajador asignado a este Centro</value>
   </data>
