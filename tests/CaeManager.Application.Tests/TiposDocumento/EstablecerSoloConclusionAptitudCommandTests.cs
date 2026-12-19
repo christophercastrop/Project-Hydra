@@ -46,6 +46,7 @@ public class EstablecerSoloConclusionAptitudCommandTests
         ["Sesión Privilegiada"] = AdministradorPropio with { SesionPrivilegiada = true },
         ["impersonación"] = AdministradorPropio with { Simulado = Usuario },
         ["sin Tenant actual"] = AdministradorPropio with { TenantActual = null, TenantOrigen = null },
+        ["otro usuario que no es Administrador"] = AdministradorPropio with { UsuarioId = Guid.NewGuid() },
         ["sin usuario"] = AdministradorPropio with { UsuarioId = null },
     };
 
@@ -124,6 +125,16 @@ public class EstablecerSoloConclusionAptitudCommandTests
 
         resultado.Error.Should().Be(EstablecerSoloConclusionAptitudCommandHandler.NoEsDeTrabajador);
         unidad.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(SensibilidadDocumental.DatosPersonales, AmbitoAplicacion.Trabajador)]
+    [InlineData(SensibilidadDocumental.CategoriaEspecialSalud, AmbitoAplicacion.Empresa)]
+    public async Task Quitar_la_marca_se_admite_aunque_el_tipo_ya_no_la_admitiera(SensibilidadDocumental sensibilidad, AmbitoAplicacion ambito)
+    {
+        var tipo = TipoDe(Tenant, ambito, sensibilidad);
+
+        (await Manejador(AdministradorPropio, tipo, new UnitOfWorkFalso()).Handle(new(tipo.Id, false), default)).EsExitoso.Should().BeTrue();
     }
 
     [Fact]
@@ -233,7 +244,7 @@ public class EstablecerSoloConclusionAptitudCommandTests
     private sealed class AdministradorFalso(Guid? tenantDelAdministrador) : IAdministradorDelTenantPropietario
     {
         public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(tenantDelAdministrador == tenantId);
+            Task.FromResult(usuarioId == Usuario && tenantDelAdministrador == tenantId);
     }
 
     private sealed class TenantActualFijo(Guid? tenantId) : ITenantActual
@@ -243,10 +254,12 @@ public class EstablecerSoloConclusionAptitudCommandTests
 
     private sealed class TiposFalsos(TipoDocumento tipo) : ITipoDocumentoRepository
     {
+        // La instancia rastreada puede ser vieja: con ella, quitar la marca que otra sesión puso no escribiría nada. Que la
+        // lectura actualizada la refresca se mide contra PostgreSQL en LecturasActualizadasBajoElCandadoTests.
         public Task<TipoDocumento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-            Task.FromResult<TipoDocumento?>(id == tipo.Id ? tipo : null);
+            throw new InvalidOperationException("La marca se cambia sobre la lectura actualizada.");
         public Task<TipoDocumento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
-            ObtenerPorIdAsync(id, cancellationToken);
+            Task.FromResult<TipoDocumento?>(id == tipo.Id ? tipo : null);
         public Task<bool> ExisteConNombreAsync(string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
         public void Agregar(TipoDocumento tipoDocumento) { }

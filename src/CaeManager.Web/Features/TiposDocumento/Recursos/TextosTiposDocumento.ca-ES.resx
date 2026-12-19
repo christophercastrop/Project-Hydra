@@ -484,7 +484,7 @@
     <value>Els Clients que has autoritzat a llegir la teva documentació podran llegir també els documents de «{0}», inclosos els que ja s’han pujat.</value>
   </data>
   <data name="SoloConclusionPonerValidacion" xml:space="preserve">
-    <value>Si valides documentació d’altres empreses, en validar un document d’aquest tipus es desarà només la conclusió, sense còpia de l’arxiu. El que ja està registrat no canvia.</value>
+    <value>Si valides documentació d’altres empreses, en validar un document d’aquest tipus es desarà només la conclusió, sense còpia de l’arxiu. El que ja està registrat no canvia, però una validació que encara no s’hagi acabat de registrar es pot perdre i caldria repetir-la.</value>
   </data>
   <data name="SoloConclusionPonerAviso" xml:space="preserve">
     <value>Fes-ho només si aquests documents recullen únicament la conclusió d’aptitud. Mai amb formació, EPI ni informes mèdics.</value>
@@ -496,7 +496,7 @@
     <value>Els Clients que has autoritzat a llegir la teva documentació deixaran de poder llegir els documents de «{0}», també els que ja s’han pujat.</value>
   </data>
   <data name="SoloConclusionQuitarValidacion" xml:space="preserve">
-    <value>Les conclusions ja registrades es conserven.</value>
+    <value>Les conclusions ja registrades es conserven. Si valides documentació d’altres empreses, en validar un document d’aquest tipus es podrà tornar a desar còpia de l’arxiu, i una validació que encara no s’hagi acabat de registrar es pot perdre i caldria repetir-la.</value>
   </data>
   <data name="SoloConclusionToastPuesta" xml:space="preserve">
     <value>Tipus marcat com a només conclusió d’aptitud.</value>

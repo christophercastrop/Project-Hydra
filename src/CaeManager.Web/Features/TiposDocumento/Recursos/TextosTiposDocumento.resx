@@ -484,7 +484,7 @@
     <value>Los Clientes a los que has autorizado a leer tu documentación podrán leer también los documentos de «{0}», incluidos los que ya están subidos.</value>
   </data>
   <data name="SoloConclusionPonerValidacion" xml:space="preserve">
-    <value>Si validas documentación de otras empresas, al validar un documento de este tipo se guardará solo la conclusión, sin copia del archivo. Lo que ya está registrado no cambia.</value>
+    <value>Si validas documentación de otras empresas, al validar un documento de este tipo se guardará solo la conclusión, sin copia del archivo. Lo que ya está registrado no cambia, pero una validación que aún no haya terminado de registrarse puede perderse y habría que repetirla.</value>
   </data>
   <data name="SoloConclusionPonerAviso" xml:space="preserve">
     <value>Hazlo solo si estos documentos recogen únicamente la conclusión de aptitud. Nunca con formación, EPI ni informes médicos.</value>
@@ -496,7 +496,7 @@
     <value>Los Clientes a los que has autorizado a leer tu documentación dejarán de poder leer los documentos de «{0}», también los que ya están subidos.</value>
   </data>
   <data name="SoloConclusionQuitarValidacion" xml:space="preserve">
-    <value>Las conclusiones ya registradas se conservan.</value>
+    <value>Las conclusiones ya registradas se conservan. Si validas documentación de otras empresas, al validar un documento de este tipo podrá volver a guardarse copia del archivo, y una validación que aún no haya terminado de registrarse puede perderse y habría que repetirla.</value>
   </data>
   <data name="SoloConclusionToastPuesta" xml:space="preserve">
     <value>Tipo marcado como solo conclusión de aptitud.</value>

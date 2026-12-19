@@ -53,8 +53,9 @@ public class EstablecerSoloConclusionAptitudCommandHandler(
             return Result.Fallo(AutoridadSoloConclusionAptitud.SoloAdministradorConCuentaPropia);
 
         // El filtro de Tenant ya oculta los tipos de otro Tenant; se repite a mano, y con la misma respuesta que un tipo
-        // inexistente, para no confirmar que existe.
-        var tipo = await repositorio.ObtenerPorIdAsync(request.TipoDocumentoId, cancellationToken);
+        // inexistente, para no confirmar que existe. Lectura actualizada: con la instancia que el circuito ya rastreaba, y otra
+        // sesión habiendo cambiado la marca, asignar el valor viejo no escribiría nada y se respondería que se ha quitado.
+        var tipo = await repositorio.ObtenerPorIdActualizadoAsync(request.TipoDocumentoId, cancellationToken);
         if (tipo is null || tipo.TenantId != tenantActual.TenantId)
             return Result.Fallo(NoEncontrado);
 

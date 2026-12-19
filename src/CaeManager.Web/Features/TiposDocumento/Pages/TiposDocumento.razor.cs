@@ -893,7 +893,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
     /// <summary>
     /// Pone o quita la marca del tipo abierto, sin guardar el resto del formulario. Si mientras viajaba se abrió otro
-    /// tipo, el desenlace solo se dice en el aviso: lo que se ve ya no es el tipo que cambió.
+    /// tipo o se cerró el panel, el desenlace solo se dice en el aviso: lo que se ve ya no es el tipo que cambió.
     /// </summary>
     private async Task CambiarSoloConclusionAsync()
     {
@@ -921,7 +921,8 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
         if (error is null)
             ToastService.Mostrar(Textos[marcar ? "SoloConclusionToastPuesta" : "SoloConclusionToastQuitada"], TonoToast.Exito);
 
-        if (version != _versionDrawer)
+        // Cerrar el panel no sube la versión: sin mirar también si sigue abierto, el fallo se escribiría donde nadie lo ve.
+        if (version != _versionDrawer || !_drawerVisible)
         {
             if (error is not null)
                 ToastService.Mostrar(error, TonoToast.Error);

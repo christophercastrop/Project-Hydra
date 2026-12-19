@@ -563,6 +563,54 @@ public class TiposDocumentoGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Si_el_panel_se_cierra_durante_el_envio_el_rechazo_sale_en_un_aviso()
+    {
+        var (escenario, _) = ConTipoDeAptitud(marcado: true);
+        var envio = new TaskCompletionSource<object?>();
+        escenario.Interceptar = p => p is EstablecerSoloConclusionAptitudCommand ? envio.Task : null;
+        var (cut, _) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+        var confirmar = BotonDelDialogo(cut, BotonQuitarMarca).ClickAsync(new MouseEventArgs());
+
+        await cut.Find(".modal-cerrar").ClickAsync(new MouseEventArgs());
+        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".drawer-panel").Should().BeEmpty("el panel se cerró con el envío en curso");
+        await cut.InvokeAsync(() => envio.SetResult(Result.Fallo(Error.Crear("Prueba.Rechazo", "Motivo del rechazo."))));
+        await confirmar;
+
+        UltimoToast().Tono.Should().Be(TonoToast.Error);
+        UltimoToast().Mensaje.Should().Be("Motivo del rechazo.");
+    }
+
+    [Fact]
+    public async Task El_desenlace_de_un_tipo_no_se_pinta_sobre_otro_abierto_despues()
+    {
+        var (escenario, tipo) = ConTipoDeAptitud();
+        var otro = Tipo("Certificado del servicio de prevención", AmbitoAplicacion.Trabajador, orden: 2);
+        escenario.Tipos.Add(otro);
+        escenario.AdmitenMarca.Add(otro.Id);
+        var envio = new TaskCompletionSource<object?>();
+        escenario.Interceptar = p => p is EstablecerSoloConclusionAptitudCommand ? envio.Task : null;
+        var (cut, mediador) = Renderizar(escenario);
+        await PulsarEditar(cut, tipo.Nombre);
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+
+        // Dos clics sin esperar al primero: solo viaja un comando.
+        var primero = BotonDelDialogo(cut, BotonPonerMarca).ClickAsync(new MouseEventArgs());
+        var dialogo = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Visible);
+        var segundo = cut.InvokeAsync(() => dialogo.Instance.OnConfirmar.InvokeAsync());
+        mediador.Enviados.OfType<EstablecerSoloConclusionAptitudCommand>().Should().ContainSingle();
+
+        await PulsarEditar(cut, otro.Nombre);
+        await cut.InvokeAsync(() => envio.SetResult(Result.Exito()));
+        await Task.WhenAll(primero, segundo);
+
+        EstadoMarca(cut).Should().EndWith("Sin marcar", "lo que se marcó es el otro tipo");
+        UltimoToast().Tono.Should().Be(TonoToast.Exito);
+    }
+
+    [Fact]
     public async Task Cambiar_la_marca_conserva_lo_escrito_en_el_formulario()
     {
         var (escenario, _) = ConTipoDeAptitud();
