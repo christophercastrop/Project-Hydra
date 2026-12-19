@@ -252,6 +252,12 @@
   <data name="Historial" xml:space="preserve">
     <value>Historial ({0})</value>
   </data>
+  <data name="HistorialSinRecuento" xml:space="preserve">
+    <value>Historial</value>
+  </data>
+  <data name="HistorialNoDisponible" xml:space="preserve">
+    <value>L'historial de versions encara no està disponible.</value>
+  </data>
   <data name="SinAnteriores" xml:space="preserve">
     <value>Aquest document no té versions anteriors.</value>
   </data>

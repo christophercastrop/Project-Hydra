@@ -178,7 +178,8 @@ public sealed record DocumentoAValidar(
     DateOnly? Vencimiento,
     int? VigenciaMeses,
     EstadoVigenciaValidacion Vigencia,
-    IReadOnlyList<VersionAnterior> Anteriores,
+    // Null: no se ha leído el historial. Lista vacía: se ha leído y no hay versiones anteriores.
+    IReadOnlyList<VersionAnterior>? Anteriores,
     IReadOnlyList<DestinoValidacion> Destinos,
     PropuestaIa? Propuesta,
     string? NotaSinPropuesta,

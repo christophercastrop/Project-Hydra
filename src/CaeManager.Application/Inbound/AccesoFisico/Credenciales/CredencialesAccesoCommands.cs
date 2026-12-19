@@ -454,13 +454,20 @@ internal static class SujetoAcreditable
     /// <c>BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync</c> y <c>TransaccionDeComando</c>: una Asignación de Cartera
     /// cerrada entre dos intentos no sigue valiendo en el segundo.
     /// </para>
+    ///
+    /// <para>
+    /// <b>Un solo día.</b> La base filtra las asignaciones con su día y los contratos se evalúan con el de la aplicación. Con
+    /// <paramref name="diaDeLaBase"/>, leído en la misma foto, no se propone el fin de la relación si no coinciden: Revocar lo
+    /// rechazaría. Revocar no lo pasa porque hace su propia comprobación bajo bloqueo.
+    /// </para>
     /// </summary>
     public static Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
-        CancellationToken cancellationToken, bool cotejarIdentidad = true) =>
+        CancellationToken cancellationToken, bool cotejarIdentidad = true, Func<CancellationToken, Task<DateOnly>>? diaDeLaBase = null) =>
         contratosContext.EnInstantaneaDeLecturaAsync(
-            ct => AccionesEnLaFotoAsync(trabajadores, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cotejarIdentidad, ct),
+            ct => AccionesEnLaFotoAsync(
+                trabajadores, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cotejarIdentidad, ct, diaDeLaBase),
             cancellationToken);
 
     internal static async Task<bool> PermiteFinTrasBloqueoAsync(Guid contratoId, CredencialAcceso credencial,
@@ -475,7 +482,7 @@ internal static class SujetoAcreditable
     private static async Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesEnLaFotoAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
-        bool cotejarIdentidad, CancellationToken cancellationToken)
+        bool cotejarIdentidad, CancellationToken cancellationToken, Func<CancellationToken, Task<DateOnly>>? diaDeLaBase = null)
     {
         // Dentro de la foto y antes de la primera lectura de alcance, en cada intento: si la estrategia de ejecución reintenta,
         // la cartera se vuelve a calcular en la foto nueva y no llega memoizada del intento anterior (Codex, ronda 2 de la #447).
@@ -550,6 +557,7 @@ internal static class SujetoAcreditable
             .Where(a => !contratos.TryGetValue(a.ContratoAccesoId, out var c) || !c.Terminado)
             .Select(a => (a.TenantOrigenId, a.TrabajadorId)).ToHashSet();
         bool? gestion = null;
+        var mismoDia = true;
         HashSet<Guid>? centros = null;
         foreach (var par in pares)
         {
@@ -580,9 +588,12 @@ internal static class SujetoAcreditable
             {
                 gestion = await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken);
                 if (gestion == true)
+                {
                     centros = (await alcanceDatos.CentrosVisiblesAsync(cancellationToken))?.ToHashSet();
+                    mismoDia = diaDeLaBase is null || await diaDeLaBase(cancellationToken) == hoy;
+                }
             }
-            if (revisar && gestion == true)
+            if (revisar && gestion == true && mismoDia)
             {
                 finalizados = conAceptada.Where(id => enLaCartera.Contains(id)
                     && (centros is null || centros.Contains(contratos[id].CentroId))).ToArray();
