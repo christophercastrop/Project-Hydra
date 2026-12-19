@@ -56,8 +56,11 @@ public partial class ComunicacionesGen2Tests
         var escenario = new Escenario { Detalle = _ => detalle };
         escenario.Conversaciones.Add(conversacion);
         var propuesta = new RecordatorioPropuestoDto(Guid.NewGuid(), DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddHours(-1), "cae@mnorte.example");
+        var relectura = Retenida();
+        var lecturas = 0;
         escenario.Interceptar = p => p switch
         {
+            ObtenerConversacionPorIdQuery when ++lecturas > 1 => relectura.Task,
             ObtenerRecordatorioPropuestoConversacionQuery => Ya(propuesta),
             AprobarRecordatorioConversacionCommand => Ya(Result.Fallo(Error.Crear(RespuestasSinVer.Codigo, "Ya ha salido otra respuesta."))),
             _ => null
@@ -73,7 +76,10 @@ public partial class ComunicacionesGen2Tests
             Mensajes = [.. detalle.Mensajes, new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Saliente, CanalConversacion.Correo,
                 "equipo@ejemplo.test", "<p>La que ya salió.</p>", conversacion.FechaUltimoMensajeUtc, [], null, [])]
         };
-        await Aprobar(cut);
+        var primerIntento = Aprobar(cut);
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().BeEmpty("releer el hilo desmonta la fila"));
+        relectura.SetResult(detalle);
+        await primerIntento;
         cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle("sigue propuesto"));
         cut.Markup.Should().Contain("La que ya salió.");
         await Revisar(cut);
