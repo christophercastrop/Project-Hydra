@@ -77,7 +77,11 @@ public sealed record DocumentoPorValidar(
     ResultadoLectura Lectura,
     int DatosAfectados,
     string? ExclusionLote = null,
-    bool Propio = false);
+    bool Propio = false)
+{
+    /// <summary>Sustituye a un documento ya validado del mismo requerimiento, que cuenta mientras siga vigente.</summary>
+    public bool EsNuevaVersion { get; init; }
+}
 
 public sealed record ConsultaCola(
     int Numero = 1,
@@ -182,7 +186,11 @@ public sealed record DocumentoAValidar(
     string FaltaSugerida,
     string ExplicacionSugerida,
     bool Propio,
-    bool SoloConclusionAptitud = false);
+    bool SoloConclusionAptitud = false)
+{
+    /// <inheritdoc cref="DocumentoPorValidar.EsNuevaVersion"/>
+    public bool EsNuevaVersion { get; init; }
+}
 
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
     IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null);

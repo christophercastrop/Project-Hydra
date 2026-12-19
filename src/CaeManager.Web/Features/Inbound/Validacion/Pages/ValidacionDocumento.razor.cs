@@ -272,6 +272,9 @@ public partial class ValidacionDocumento : IDisposable
             _cola = respuesta.Valor;
             ActualizarRecorrido();
             if (!_ids.Contains(Id)) _doc = null;
+            // La ficha conserva el borrador; la marca de nueva versión sigue a la última lectura autorizada.
+            else if (_cola?.Resumen(Id) is { } resumen && _doc is not null)
+                _doc = _doc with { EsNuevaVersion = resumen.EsNuevaVersion };
         }
         catch (Exception)
         {
