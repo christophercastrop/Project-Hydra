@@ -154,6 +154,32 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         (await DestinoAsync()).Should().Be(a.Id, "un ciclo termina");
     }
 
+    /// <summary>A se vinculó a B, se reabrió y se vinculó a C: los mensajes de la Visita se fueron con el primero.</summary>
+    [Fact]
+    public async Task De_dos_vinculos_posteriores_cuenta_el_primero_y_un_empate_de_fecha_en_ciclo_termina()
+    {
+        var centro = Guid.NewGuid();
+        var (a, b, c) = (new Conversacion("A", Guid.NewGuid()), new Conversacion("B", Guid.NewGuid()), new Conversacion("C", Guid.NewGuid()));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.AddRange([a, b, c]);
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, a));
+        var fecha = DateTime.UtcNow.AddMinutes(10);
+        void Vincular(Conversacion origen, Conversacion destino, DateTime cuando) => comunicaciones.ListaEventosConversacion.Add(
+            new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, cuando));
+        async Task<Guid?> DestinoAsync() => (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones)
+            .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Subject.ConversacionOrigenId;
+
+        Vincular(a, c, fecha.AddMinutes(10));
+        Vincular(a, b, fecha);
+        (await DestinoAsync()).Should().Be(b.Id);
+
+        comunicaciones.ListaEventosConversacion.Clear();
+        Vincular(a, b, fecha);
+        Vincular(b, a, fecha);
+        (await DestinoAsync()).Should().Be(a.Id);
+    }
+
     [Fact]
     public async Task Solo_devuelve_las_mas_recientes_hasta_el_maximo()
     {
