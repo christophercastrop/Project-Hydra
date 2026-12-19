@@ -76,6 +76,20 @@ public class RecordatorioConversacionCommandHandlerTests
         _unitOfWork.VecesGuardado.Should().Be(2, "primero se reserva la aprobación y después se guarda el mensaje enviado");
     }
 
+    [Fact]
+    public async Task Si_otra_persona_ya_contesto_el_recordatorio_no_sale_y_sigue_propuesto()
+    {
+        var (conversacion, propuesta) = Sembrar();
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.test", "<p>Ya contesté.</p>");
+
+        var resultado = await CrearAprobar().Handle(
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", SalientesVistos: 0), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        conversacion.Mensajes.Should().ContainSingle();
+        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+    }
+
     /// <summary>Doble del envío: anota en qué estado estaba la reserva cuando se envió, o lanza como un fallo de red.</summary>
     private sealed class ResponderQueObserva(Func<Result> alEnviar) : IRequestHandler<ResponderConversacionCommand, Result>
     {

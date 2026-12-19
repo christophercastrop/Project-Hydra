@@ -9,6 +9,7 @@
     propuesta es de la conversación, no de un vencimiento); el asunto no se edita porque el recordatorio es una respuesta del
     hilo; y «Centros» no se pinta porque la conversación no lo sabe.
 *@
+@using CaeManager.Application.Comunicaciones
 @using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion
@@ -72,6 +73,9 @@
     /// <summary>Junto con <see cref="FechaUltimoMensajeUtc"/>, lo que hace volver a preguntar por la propuesta.</summary>
     [Parameter] public EstadoConversacion Estado { get; set; }
     [Parameter] public DateTime FechaUltimoMensajeUtc { get; set; }
+
+    /// <summary>Respuestas que enseña el hilo: si al aprobar ya hay más, otra persona contestó y no se envía.</summary>
+    [Parameter] public int? SalientesVistos { get; set; }
 
     /// <summary>La página recarga el hilo al recibirlo: el recordatorio ya es un mensaje enviado.</summary>
     [Parameter] public EventCallback OnEnviado { get; set; }
@@ -174,7 +178,15 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador));
+                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador, SalientesVistos));
+            if (resultado.EsFallido && resultado.Error.Codigo == RespuestasSinVer.Codigo)
+            {
+                // La página relee el hilo para enseñar esa respuesta: el recordatorio sigue propuesto, por si aún hace falta.
+                ToastService.MostrarError(resultado.Error);
+                await alEnviar.InvokeAsync();
+                return;
+            }
+
             if (resultado.EsFallido)
             {
                 await RecargarAsync();

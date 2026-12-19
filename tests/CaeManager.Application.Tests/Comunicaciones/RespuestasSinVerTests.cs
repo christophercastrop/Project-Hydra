@@ -32,6 +32,15 @@ public class RespuestasSinVerTests
         RespuestasSinVer.Comprobar(ConMensajes(DireccionMensaje.Entrante, DireccionMensaje.Entrante), 0).EsExitoso.Should().BeTrue();
 
     [Fact]
+    public void Un_acuse_automatico_no_es_la_respuesta_de_otra_persona()
+    {
+        var conversacion = ConMensajes(DireccionMensaje.Entrante);
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "buzon@ejemplo.test", "<p>Recibido.</p>", esAutomatico: true);
+
+        RespuestasSinVer.Comprobar(conversacion, 0).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
     public void Quien_no_responde_desde_el_hilo_abierto_no_se_comprueba() =>
         RespuestasSinVer.Comprobar(ConMensajes(DireccionMensaje.Saliente), null).EsExitoso.Should().BeTrue();
 }

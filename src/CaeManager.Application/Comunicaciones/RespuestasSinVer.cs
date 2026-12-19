@@ -15,10 +15,13 @@ public static class RespuestasSinVer
 {
     public const string Codigo = "Conversacion.RespuestaSinVer";
 
-    /// <param name="salientesVistos"><c>null</c> cuando quien envía no responde desde el hilo abierto (un recordatorio): no se comprueba.</param>
+    /// <param name="salientesVistos"><c>null</c> cuando quien envía no tiene el hilo abierto: no se comprueba.</param>
     public static Result Comprobar(Conversacion conversacion, int? salientesVistos) =>
-        salientesVistos is { } vistos && conversacion.Mensajes.Count(m => m.Direccion == DireccionMensaje.Saliente) > vistos
+        salientesVistos is { } vistos && conversacion.Mensajes.Count(m => Cuenta(m.Direccion, m.EsAutomatico)) > vistos
             ? Result.Fallo(Error.Crear(Codigo,
                 "No se ha enviado: ya ha salido otra respuesta en esta conversación. Léela y, si la tuya sigue haciendo falta, vuelve a enviarla."))
             : Result.Exito();
+
+    /// <summary>Un acuse automático no es la respuesta de nadie. Quien envía cuenta con esta misma regla.</summary>
+    public static bool Cuenta(DireccionMensaje direccion, bool esAutomatico) => direccion == DireccionMensaje.Saliente && !esAutomatico;
 }

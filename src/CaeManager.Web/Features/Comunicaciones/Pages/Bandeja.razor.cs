@@ -2455,7 +2455,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     private static int SalientesDe(ConversacionDetalleDto detalle) =>
-        detalle.Mensajes.Count(m => m.Direccion == DireccionMensaje.Saliente);
+        detalle.Mensajes.Count(m => RespuestasSinVer.Cuenta(m.Direccion, m.EsAutomatico));
 
     /// <summary>
     /// Otra persona contestó mientras se escribía (<see cref="RespuestasSinVer"/>): se relee el hilo para que su respuesta quede a

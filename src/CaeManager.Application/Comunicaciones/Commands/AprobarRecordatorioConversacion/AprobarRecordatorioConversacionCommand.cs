@@ -10,8 +10,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 
 /// <param name="CuerpoHtml">El borrador tal como lo dejó el Gestor CAE: es lo que se envía.</param>
+/// <param name="SalientesVistos">Respuestas que tenía a la vista quien aprueba (<see cref="RespuestasSinVer"/>).</param>
 [AreaDelEncargo("Comunicaciones")]
-public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml) : ICommand;
+public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml, int? SalientesVistos = null) : ICommand;
 
 public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator<AprobarRecordatorioConversacionCommand>
 {
@@ -86,7 +87,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
         try
         {
             envio = await responder.Handle(
-                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml), cancellationToken);
+                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml, SalientesVistos: request.SalientesVistos), cancellationToken);
         }
         catch
         {

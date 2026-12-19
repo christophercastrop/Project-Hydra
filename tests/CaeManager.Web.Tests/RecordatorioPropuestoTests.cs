@@ -117,6 +117,25 @@ public class RecordatorioPropuestoTests : BunitContext
     }
 
     [Fact]
+    public void Si_otra_persona_ya_contesto_se_avisa_y_la_pagina_relee_el_hilo()
+    {
+        Proponer();
+        _mediator.ResultadoAprobar = Result.Fallo(Error.Crear(
+            CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo, "Ya ha salido otra respuesta."));
+        var relecturas = 0;
+        var componente = Renderizar(() => relecturas++);
+        componente.Render(p => p.Add(c => c.SalientesVistos, 2));
+        Revisar(componente);
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle().Which.SalientesVistos.Should().Be(2);
+        relecturas.Should().Be(1);
+        Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "Ya ha salido otra respuesta.");
+        componente.FindAll(".recordatorio-propuesto").Should().ContainSingle("sigue propuesto");
+    }
+
+    [Fact]
     public void Si_el_envio_falla_el_error_se_ve_en_el_drawer_y_la_propuesta_sigue()
     {
         Proponer();
