@@ -35,7 +35,8 @@ public sealed class DocumentacionExigidaEnVisita
     private sealed record TipoAplicable(Guid Id, string Nombre, bool Requerido, int? PeriodicidadEspecialMeses, bool Archivado);
 
     private readonly IReadOnlyList<TipoLeido> _tipos;
-    private readonly IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> _filas;
+    private readonly IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), bool> _incluidos;
+    private readonly IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int?> _periodicidades;
     private readonly ILookup<Guid, DocumentoLeido> _porEmpresa;
     private readonly ILookup<Guid, DocumentoLeido> _porTrabajador;
     private readonly DateOnly _hoy;
@@ -43,10 +44,11 @@ public sealed class DocumentacionExigidaEnVisita
     private readonly Dictionary<(CentroDeLaVisita Centro, TipoContratacion? Contratacion), IReadOnlyDictionary<Guid, TipoAplicable>> _aplicables = [];
 
     private DocumentacionExigidaEnVisita(
-        IReadOnlyList<TipoLeido> tipos, IReadOnlyDictionary<(Guid, Guid), TipoDocumentoCentro> filas,
+        IReadOnlyList<TipoLeido> tipos, IReadOnlyDictionary<(Guid, Guid), bool> incluidos, IReadOnlyDictionary<(Guid, Guid), int?> periodicidades,
         ILookup<Guid, DocumentoLeido> porEmpresa, ILookup<Guid, DocumentoLeido> porTrabajador, DateOnly hoy, ParametroSistema parametros)
     {
-        (_tipos, _filas, _porEmpresa, _porTrabajador, _hoy, _parametros) = (tipos, filas, porEmpresa, porTrabajador, hoy, parametros);
+        (_tipos, _incluidos, _periodicidades) = (tipos, incluidos, periodicidades);
+        (_porEmpresa, _porTrabajador, _hoy, _parametros) = (porEmpresa, porTrabajador, hoy, parametros);
     }
 
     public static async Task<DocumentacionExigidaEnVisita> CargarAsync(
@@ -59,10 +61,12 @@ public sealed class DocumentacionExigidaEnVisita
             .Select(t => new TipoLeido(t.Id, t.Nombre, t.AmbitoAplicacion, t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie, t.Archivado))
             .ToListAsync(cancellationToken);
 
-        var filas = (await tiposDocumentoContext.TiposDocumentoCentros
-                .Where(tc => centroIds.Contains(tc.CentroId))
-                .ToListAsync(cancellationToken))
-            .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
+        // Proyectadas, no como entidades: el contexto vive lo que el circuito, y una fila que ya rastreara volvería con los
+        // valores de entonces aunque otra persona hubiera cambiado la exigencia.
+        var delCentro = await tiposDocumentoContext.TiposDocumentoCentros
+            .Where(tc => centroIds.Contains(tc.CentroId))
+            .Select(tc => new { tc.TipoDocumentoId, tc.CentroId, tc.Incluido, tc.PeriodicidadEspecialMeses })
+            .ToListAsync(cancellationToken);
 
         var deEmpresa = await documentosContext.Documentos.Operativos()
             .Where(d => d.EmpresaId != null && empresaIds.Contains(d.EmpresaId.Value))
@@ -75,7 +79,10 @@ public sealed class DocumentacionExigidaEnVisita
             .ToListAsync(cancellationToken);
 
         return new DocumentacionExigidaEnVisita(
-            tipos, filas, deEmpresa.ToLookup(d => d.PropietarioId), deTrabajador.ToLookup(d => d.PropietarioId), hoy, parametros);
+            tipos,
+            delCentro.ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId), tc => tc.Incluido),
+            delCentro.ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId), tc => tc.PeriodicidadEspecialMeses),
+            deEmpresa.ToLookup(d => d.PropietarioId), deTrabajador.ToLookup(d => d.PropietarioId), hoy, parametros);
     }
 
     public SeccionDocumentacionDto DeEmpresa(CentroDeLaVisita centro, DateOnly fechaFin) =>
@@ -101,7 +108,7 @@ public sealed class DocumentacionExigidaEnVisita
     /// Documento de un Tipo no obligatorio sigue siendo información relevante para la Visita.
     /// </summary>
     private bool EnAlcanceDelCentro(Guid tipoDocumentoId, Guid centroId) =>
-        !_filas.TryGetValue((tipoDocumentoId, centroId), out var fila) || fila.Incluido;
+        !_incluidos.TryGetValue((tipoDocumentoId, centroId), out var incluido) || incluido;
 
     private IReadOnlyDictionary<Guid, TipoAplicable> Aplicables(CentroDeLaVisita centro, TipoContratacion? contratacion)
     {
@@ -114,9 +121,9 @@ public sealed class DocumentacionExigidaEnVisita
             .Select(t => new TipoAplicable(
                 t.Id, t.Nombre,
                 centro.RequiereGestionCae && (contratacion is { } delTrabajador
-                    ? ResolucionTipoDocumentoCentro.Aplica(_filas, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, delTrabajador)
-                    : ResolucionTipoDocumentoCentro.Aplica(_filas, t.Id, centro.Id, t.CuentaParaCumplimiento)),
-                _filas.TryGetValue((t.Id, centro.Id), out var fila) ? fila.PeriodicidadEspecialMeses : null,
+                    ? ResolucionTipoDocumentoCentro.Aplica(_incluidos, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, delTrabajador)
+                    : ResolucionTipoDocumentoCentro.Aplica(_incluidos, t.Id, centro.Id, t.CuentaParaCumplimiento)),
+                _periodicidades.GetValueOrDefault((t.Id, centro.Id)),
                 t.Archivado))
             .ToDictionary(t => t.Id);
     }

@@ -1063,6 +1063,20 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
+    /// Todos los vinculados a la Visita, como el total de la fila. Un Trabajador eliminado no se puede comprobar: cuenta en el
+    /// total y como pendiente.
+    /// </summary>
+    private static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
+        documentacion.Trabajadores.Count + documentacion.TrabajadoresNoEncontrados;
+
+    private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => documentacion.TrabajadoresNoEncontrados switch
+    {
+        0 => null,
+        1 => Textos["TrabajadorEliminadoUno"].Value,
+        var eliminados => Textos["TrabajadoresEliminadosVarios", eliminados].Value,
+    };
+
+    /// <summary>
     /// «Comprobación previa» del mockup, derivada solo de lo que ya trae
     /// <see cref="ObtenerDocumentacionVisitaQuery"/>: un trabajador tiene algo
     /// pendiente cuando su sección no está en regla
@@ -1073,8 +1087,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private string? ResumenComprobacion(DocumentacionVisitaDto documentacion)
     {
-        // Un Trabajador eliminado no se puede comprobar: cuenta como pendiente, igual que en la fila.
-        var total = documentacion.Trabajadores.Count + documentacion.TrabajadoresNoEncontrados;
+        var total = TotalTrabajadores(documentacion);
         if (total == 0)
             return null;
 

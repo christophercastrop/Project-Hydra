@@ -202,7 +202,7 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     {
         await SembrarParametrosSistemaAsync();
         await SembrarVinculoHistoricoAsync();
-        await SembrarTipoExigidoAsync();
+        await SembrarTipoExigidoYOtroDocumentoVigenteAsync();
         var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
         await using var runtime = CrearContextoRuntime(usuario);
         var handler = new ObtenerVisitasQueryHandler(runtime, runtime, runtime, runtime, runtime, runtime,
@@ -732,10 +732,15 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
         await _propietario.SaveChangesAsync();
     }
 
-    private async Task SembrarTipoExigidoAsync()
+    private async Task SembrarTipoExigidoYOtroDocumentoVigenteAsync()
     {
         using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
-        _propietario.TiposDocumento.Add(new TipoDocumento("Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si));
+        var otro = new TipoDocumento("Carné de carretillas", null, aplicaVencimientoAutomatico: false, 2, AmbitoAplicacion.Trabajador, RequisitoDocumental.No);
+        _propietario.TiposDocumento.AddRange(
+            new TipoDocumento("Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si), otro);
+        // Lo que tiene está vigente, pero no es lo exigido: mirar solo lo que tiene lo daba por listo.
+        _propietario.Documentos.Add(Documento.DeTrabajador(
+            _trabajadorFuera, otro.Id, DiaDeNegocio.Hoy().AddMonths(-1), VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1))));
         await _propietario.SaveChangesAsync();
     }
 
