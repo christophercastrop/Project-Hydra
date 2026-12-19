@@ -266,7 +266,7 @@
                     <div class="vd-aviso-propio" role="alert">@TextosValidacion["SubidoPorTi"] @TextosValidacion["SubidoPorTiQuienValida"]</div>
                 }
 
-                @if (doc.EsNuevaVersion)
+                @if (doc.EsNuevaVersion && !_resuelto)
                 {
                     <div class="vd-nota-version" role="note">
                         <strong>@TextosValidacion["NuevaVersion"]</strong>
