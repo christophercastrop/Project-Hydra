@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve"><value>En qué estamos</value></data>
+  <data name="UltimoMensaje" xml:space="preserve"><value>Último mensaje:</value></data>
+  <data name="MensajeRecibido" xml:space="preserve"><value>recibido de {0}, {1}</value></data>
+  <data name="MensajeEnviado" xml:space="preserve"><value>enviado por {0}, {1}</value></data>
+  <data name="Espera" xml:space="preserve"><value>A la espera de:</value></data>
+  <data name="EsperaExterna" xml:space="preserve"><value>respuesta externa</value></data>
+  <data name="EsperaExternaDesde" xml:space="preserve"><value>respuesta externa, desde el {0}</value></data>
+  <data name="EsperaTercero" xml:space="preserve"><value>respuesta de un tercero</value></data>
+  <data name="EsperaTerceroDesde" xml:space="preserve"><value>respuesta de un tercero, desde el {0}</value></data>
+  <data name="Resuelta" xml:space="preserve"><value>nada, conversación resuelta</value></data>
+  <data name="ResueltaDesde" xml:space="preserve"><value>nada, conversación resuelta el {0}</value></data>
+  <data name="Cerrada" xml:space="preserve"><value>nada, conversación cerrada</value></data>
+  <data name="CerradaDesde" xml:space="preserve"><value>nada, conversación cerrada el {0}</value></data>
+  <data name="SinRespuestaNuestra" xml:space="preserve"><value>sin anotar; el último mensaje recibido, del {0}, está sin responder</value></data>
+  <data name="SinEsperaAnotada" xml:space="preserve"><value>sin anotar</value></data>
+  <data name="Visita" xml:space="preserve"><value>Visita del hilo:</value></data>
+  <data name="VisitaEn" xml:space="preserve"><value>{0}, con entrada el {1}</value></data>
+  <data name="OtraVisita" xml:space="preserve"><value>y otra visita</value></data>
+  <data name="OtrasVisitas" xml:space="preserve"><value>y otras {0} visitas</value></data>
+  <data name="Documentos" xml:space="preserve"><value>Documentos de la visita:</value></data>
+  <data name="NingunDocumento" xml:space="preserve"><value>ninguno falta ni está vencido</value></data>
+  <data name="UnDocumento" xml:space="preserve"><value>1 falta o está vencido</value></data>
+  <data name="VariosDocumentos" xml:space="preserve"><value>{0} faltan o están vencidos</value></data>
+  <data name="DocumentosSinCalcular" xml:space="preserve"><value>no se ha podido comprobar qué falta</value></data>
+  <data name="UltimoHecho" xml:space="preserve"><value>Último registro:</value></data>
+  <data name="HechoCon" xml:space="preserve"><value>{0} ({1})</value></data>
+</root>

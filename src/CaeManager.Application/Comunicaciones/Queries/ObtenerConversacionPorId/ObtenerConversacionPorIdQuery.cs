@@ -101,6 +101,11 @@ public record DocumentoCitadoDetalleDto(
     Guid? DocumentoId, string TipoDocumentoNombre, string? PropietarioNombre, DateOnly? FechaVencimiento,
     NivelConfianzaDocumentoCitado Nivel);
 
+/// <summary>Una Visita creada desde el hilo, sin cancelar y de un Centro visible para quien consulta.</summary>
+public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin);
+
+/// <param name="EstadoDesdeUtc">Desde cuándo está el hilo en <paramref name="Estado"/>: con él se dice desde cuándo se espera.</param>
+/// <param name="Visitas">Por fecha de entrada. Vacía para el Tenant solo Inbound (D6=a), al que no se le proyectan Visitas.</param>
 public record ConversacionDetalleDto(
     Guid Id,
     Guid? ClienteId,
@@ -122,7 +127,9 @@ public record ConversacionDetalleDto(
     string? ResumenRelevanciaCae = null,
     PrioridadConversacion Prioridad = PrioridadConversacion.Normal,
     long NumeroTicket = 0,
-    Guid? ConexionEntradaId = null);
+    Guid? ConexionEntradaId = null,
+    DateTime? EstadoDesdeUtc = null,
+    IReadOnlyList<VisitaDelHiloDto>? Visitas = null);
 
 public class ObtenerConversacionPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IComunicacionesQueryContext comunicacionesContext,
@@ -159,7 +166,8 @@ public class ObtenerConversacionPorIdQueryHandler(
                 c.Canal,
                 c.TelefonoContacto,
                 c.FechaUltimoMensajeEntranteUtc,
-                c.ConexionIntegracionId
+                c.ConexionIntegracionId,
+                c.EstadoDesdeUtc
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -348,7 +356,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var (documentosCitados, actualizacionesPorDocumento) = await ObtenerDocumentosCitadosAsync(
             eventosCrudos, lineasReclamadas, participantes, empresaIdsDeParticipantes,
             mensajes.SelectMany(m => m.SugerenciasGestion).ToList(), cancellationToken);
-        var eventos = await ObtenerEventosAsync(eventosCrudos, lineasReclamadas, actualizacionesPorDocumento, cartera, cancellationToken);
+        var (eventos, visitasDelHilo) = await ObtenerEventosAsync(eventosCrudos, lineasReclamadas, actualizacionesPorDocumento, cartera, cancellationToken);
         var sugerenciaVinculacion = await ObtenerSugerenciaVinculacionAsync(
             conversacion.Id, conversacion.ClienteId, conversacion.Canal, conversacion.Estado, conversacion.FechaUltimoMensajeUtc, cancellationToken);
 
@@ -359,7 +367,7 @@ public class ObtenerConversacionPorIdQueryHandler(
             conversacion.FechaUltimoMensajeEntranteUtc, sugerenciaVinculacion, esConversacionInformativaPreCae,
             esConversacionInformativaPreCae ? clasificacionRelevancia!.Resumen : null, conversacion.Prioridad,
             conversacion.NumeroTicket,
-            conversacion.ConexionIntegracionId);
+            conversacion.ConexionIntegracionId, conversacion.EstadoDesdeUtc, visitasDelHilo);
     }
 
     private const int MaximoDocumentosDelPropietario = 5;
@@ -473,11 +481,12 @@ public class ObtenerConversacionPorIdQueryHandler(
         return eventosCrudos;
     }
 
-    private async Task<IReadOnlyList<EventoDetalleDto>> ObtenerEventosAsync(
+    /// <summary>El historial y las Visitas del hilo salen de la misma lectura de Visitas, ya acotada a los Centros visibles.</summary>
+    private async Task<(IReadOnlyList<EventoDetalleDto> Eventos, IReadOnlyList<VisitaDelHiloDto> Visitas)> ObtenerEventosAsync(
         IReadOnlyList<EventoCrudo> eventosCrudos, IReadOnlyList<LineaReclamada> lineasReclamadas,
         Dictionary<Guid, string> actualizacionesPorDocumento, CarteraEnMemoria cartera, CancellationToken cancellationToken)
     {
-        if (eventosCrudos.Count == 0) return [];
+        if (eventosCrudos.Count == 0) return ([], []);
 
         // D6=a: al Tenant solo Inbound no se le proyectan Visitas ni sus Centros, que son de Outbound; el evento queda con
         // su texto genérico.
@@ -486,7 +495,7 @@ public class ObtenerConversacionPorIdQueryHandler(
             : eventosCrudos.Where(e => e.Tipo == TipoEventoConversacion.VisitaCreada).Select(e => e.ReferenciaId).ToList();
         var visitas = await visitasContext.Visitas
             .Where(v => visitaIds.Contains(v.Id))
-            .Select(v => new VisitaResumenParaEvento(v.Id, v.CentroId, v.FechaInicio, v.FechaFin))
+            .Select(v => new VisitaResumenParaEvento(v.Id, v.CentroId, v.FechaInicio, v.FechaFin, v.EstaCancelada))
             .ToDictionaryAsync(v => v.Id, cancellationToken);
 
         foreach (var visita in visitas.Values.ToList())
@@ -524,7 +533,13 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Where(m => plantillaIds.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, m => m.Titulo, cancellationToken);
 
-        return eventosCrudos.Select(e =>
+        var visitasDelHilo = visitas.Values
+            .Where(v => !v.EstaCancelada && nombresCentroVisita.ContainsKey(v.CentroId))
+            .OrderBy(v => v.FechaInicio).ThenBy(v => v.Id)
+            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentroVisita[v.CentroId], v.FechaInicio, v.FechaFin))
+            .ToList();
+
+        var eventos = eventosCrudos.Select(e =>
         {
             Guid? referenciaVisible = e.Tipo switch
             {
@@ -537,11 +552,12 @@ public class ObtenerConversacionPorIdQueryHandler(
                 : DescribirEvento(e.Tipo, e.ReferenciaId, visitas, nombresCentroVisita, actualizacionesPorDocumento, documentosPorReclamacion);
             return new EventoDetalleDto(e.Id, e.Tipo, referenciaVisible, e.FechaUtc, descripcion);
         }).ToList();
+        return (eventos, visitasDelHilo);
     }
 
     private record EventoCrudo(Guid Id, TipoEventoConversacion Tipo, Guid ReferenciaId, DateTime FechaUtc);
     private record LineaReclamada(Guid ReclamacionId, Guid? DocumentoId, Guid? TrabajadorId);
-    private record VisitaResumenParaEvento(Guid Id, Guid CentroId, DateOnly FechaInicio, DateOnly FechaFin);
+    private record VisitaResumenParaEvento(Guid Id, Guid CentroId, DateOnly FechaInicio, DateOnly FechaFin, bool EstaCancelada);
 
     private static string DescribirEvento(
         TipoEventoConversacion tipo, Guid referenciaId,

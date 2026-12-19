@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve"><value>On som</value></data>
+  <data name="UltimoMensaje" xml:space="preserve"><value>Últim missatge:</value></data>
+  <data name="MensajeRecibido" xml:space="preserve"><value>rebut de {0}, {1}</value></data>
+  <data name="MensajeEnviado" xml:space="preserve"><value>enviat per {0}, {1}</value></data>
+  <data name="Espera" xml:space="preserve"><value>A l'espera de:</value></data>
+  <data name="EsperaExterna" xml:space="preserve"><value>resposta externa</value></data>
+  <data name="EsperaExternaDesde" xml:space="preserve"><value>resposta externa, des del {0}</value></data>
+  <data name="EsperaTercero" xml:space="preserve"><value>resposta d'un tercer</value></data>
+  <data name="EsperaTerceroDesde" xml:space="preserve"><value>resposta d'un tercer, des del {0}</value></data>
+  <data name="Resuelta" xml:space="preserve"><value>res, conversa resolta</value></data>
+  <data name="ResueltaDesde" xml:space="preserve"><value>res, conversa resolta el {0}</value></data>
+  <data name="Cerrada" xml:space="preserve"><value>res, conversa tancada</value></data>
+  <data name="CerradaDesde" xml:space="preserve"><value>res, conversa tancada el {0}</value></data>
+  <data name="SinRespuestaNuestra" xml:space="preserve"><value>sense anotar; l'últim missatge rebut, del {0}, està sense respondre</value></data>
+  <data name="SinEsperaAnotada" xml:space="preserve"><value>sense anotar</value></data>
+  <data name="Visita" xml:space="preserve"><value>Visita del fil:</value></data>
+  <data name="VisitaEn" xml:space="preserve"><value>{0}, amb entrada el {1}</value></data>
+  <data name="OtraVisita" xml:space="preserve"><value>i una altra visita</value></data>
+  <data name="OtrasVisitas" xml:space="preserve"><value>i {0} visites més</value></data>
+  <data name="Documentos" xml:space="preserve"><value>Documents de la visita:</value></data>
+  <data name="NingunDocumento" xml:space="preserve"><value>no en falta cap ni n'hi ha cap de vençut</value></data>
+  <data name="UnDocumento" xml:space="preserve"><value>1 falta o està vençut</value></data>
+  <data name="VariosDocumentos" xml:space="preserve"><value>{0} falten o estan vençuts</value></data>
+  <data name="DocumentosSinCalcular" xml:space="preserve"><value>no s'ha pogut comprovar què falta</value></data>
+  <data name="UltimoHecho" xml:space="preserve"><value>Últim registre:</value></data>
+  <data name="HechoCon" xml:space="preserve"><value>{0} ({1})</value></data>
+</root>
