@@ -9,11 +9,19 @@ public interface ICredencialAccesoRepository
     /// Tenant TCE en los que el Trabajador tiene una evidencia y los Centros de todos ellos. Comunica a la operación el Id del
     /// Cliente empresarial si el contrato, su Centro (sin baja lógica, A-4) y la asignación siguen vigentes tras la espera, o
     /// null en caso contrario. También entrega los demás contratos de acceso con asignación confirmada del Trabajador tras la
-    /// espera, ya bloqueados (A-3).
+    /// espera, ya bloqueados (A-3). Con <paramref name="incluirTodosLosDelTenantTec"/> bloquea además todos los contratos del
+    /// Tenant TEC en el Tenant TCE: solo lo pide revocar por fin de la relación, que afirma que no queda ninguno y tiene que
+    /// esperar a la renovación de uno que hoy no está vigente. Emitir y regenerar no lo necesitan.
     /// </summary>
     Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
-        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,
         Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// El día de negocio con el que la base decide las vigencias dentro de <see cref="ConVigenciaBloqueadaAsync{T}"/>: el del
+    /// inicio de esa transacción, con su reloj y no con el de la aplicación.
+    /// </summary>
+    Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// La credencial con ese id en el Tenant TCE actual, con seguimiento, para modificarla. Si el contexto ya la tenía rastreada

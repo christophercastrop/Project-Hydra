@@ -235,7 +235,7 @@ else
         <ChildContent>
             <fieldset data-pieza="motivos-revocacion">
                 <legend>@Textos["CredMotivoLeyenda"]</legend>
-                @foreach (var motivo in Motivos)
+                @foreach (var motivo in MotivosDe(sujeto))
                 {
                     var valor = motivo;
                     <label><input type="radio" name="motivo-revocacion" value="@valor" checked="@(_motivo == valor)" disabled="@_enProgreso" @onchange="() => _motivo = valor" /> @Textos[ClaveMotivo(valor)]</label>

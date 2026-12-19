@@ -774,9 +774,12 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             return Result.Exito();
         });
         await dentro.Task.WaitAsync(TimeSpan.FromSeconds(60));
-        var subidas = new[] { SubirAsync(primera.ServiceProvider, fila.Id), SubirAsync(segunda.ServiceProvider, fila.Id) };
+        var subidas = new List<Task<RespuestaSubidaTec>> { SubirAsync(primera.ServiceProvider, fila.Id) };
         try
         {
+            // El almacén en memoria no admite escrituras simultáneas: la segunda empieza con la primera ya en espera.
+            await EsperarUnaSesionBloqueadaAsync("la primera alta espera al candado del original", soloConsultivo: true);
+            subidas.Add(SubirAsync(segunda.ServiceProvider, fila.Id));
             await EsperarUnaSesionBloqueadaAsync("las dos altas esperan al candado del original", soloConsultivo: true, sesiones: 2);
         }
         finally

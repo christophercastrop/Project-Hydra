@@ -41,7 +41,8 @@ public class CredencialesAccesoTests
     {
         _unidad = new UnidadDeTrabajoFalsa(_repositorio);
         _repositorio.ClienteEmpresarialVigente = (contratoId, _, _) =>
-            _contratos.ListaContratos.Single(c => c.Id == contratoId).ClienteEmpresarialId;
+            _contratos.ListaContratos.SingleOrDefault(c => c.Id == contratoId
+                && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null)?.ClienteEmpresarialId;
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
@@ -104,7 +105,11 @@ public class CredencialesAccesoTests
 
         (await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         credencial.Serie.Should().Be(1);
-        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version), CancellationToken.None))
+        // Sin vigencia ni otros contratos en la base, solo el contrato sin terminar impide revocar.
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
+        (await Revocar(new AlcanceDatosServiceFalso()).Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version), default))
+            .Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "retirar la asignación no finaliza el contrato");
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, credencial.Version), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -466,13 +471,157 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task La_revision_por_fin_exige_el_contrato_terminado_y_conserva_el_carne_si_aparece_otro_contrato()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version)
+        {
+            ContratoFinalizadoId = _contrato.Id
+        };
+        var handler = Revocar(new AlcanceDatosServiceFalso());
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+            (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (await handler.Handle(orden with { ContratoFinalizadoId = Guid.NewGuid() }, default))
+            .Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        var perdida = orden with { Motivo = MotivoRevocacionCredencial.PerdidaOExtravio };
+        new RevocarCredencialCommandValidator().Validate(perdida).IsValid.Should().BeFalse();
+        (await handler.Handle(perdida, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+
+        var otro = ContratoDe(_cliente);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        _evidencias.Add(Evidencia(otro.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+        _unidad.Guardados.Should().Be(1);
+        otro.Finalizar(new DateOnly(2026, 11, 2));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
+        _repositorio.OtrosContratosAsignados = [Guid.NewGuid()];
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _repositorio.OtrosContratosAsignados = [];
+        (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+        credencial.RevocadaPorUsuarioId.Should().Be(_usuario);
+    }
+
+    [Fact]
+    public async Task El_fin_sin_identificador_exige_un_contrato_finalizado_visible_y_comprueba_los_demas_bajo_bloqueo()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version);
+        var handler = Revocar(new AlcanceDatosServiceFalso());
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) => null;
+
+        _repositorio.OtrosContratosAsignados = [Guid.NewGuid()];
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (credencial.Estado, _unidad.Guardados).Should().Be((EstadoCredencialAcceso.Emitida, 1));
+
+        _repositorio.OtrosContratosAsignados = [];
+        (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    /// <summary>
+    /// Un Activo con cierre real lo deja la versión anterior durante el relevo azul/verde, y da acceso hasta ese día, inclusive
+    /// (CredencialesTecBajoRuntimeTests.Un_Activo_con_cierre_real_da_acceso_hasta_ese_dia_inclusive_en_las_dos_lecturas).
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, true)]
+    public async Task El_dia_del_cierre_real_de_un_Activo_todavia_no_es_el_fin_de_la_relacion(int dias, bool revoca)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!
+            .SetValue(_contrato, new DateOnly(2026, 11, 18).AddDays(dias));
+
+        var resultado = await Revocar(new AlcanceDatosServiceFalso()).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version) { ContratoFinalizadoId = _contrato.Id }, default);
+
+        resultado.EsExitoso.Should().Be(revoca);
+        credencial.Estado.Should().Be(revoca ? EstadoCredencialAcceso.Revocada : EstadoCredencialAcceso.Emitida);
+    }
+
+    [Fact]
+    public async Task Perder_el_alcance_mientras_se_espera_el_bloqueo_impide_revocar_por_fin()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso());
+        _repositorio.DuranteLaEspera = alcance.Revocar;
+
+        var resultado = await Revocar(alcance).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version) { ContratoFinalizadoId = _contrato.Id }, default);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+        _repositorio.BloqueosDeTodoElTenantTec.Last().Should().BeTrue("llegó a esperar el bloqueo, con todos los contratos del Tenant TEC");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_la_espera_cruza_la_medianoche_no_revoca_y_pide_repetir(bool cruza)
+    {
+        var reloj = new RelojMovil { Ahora = new(2026, 11, 18, 22, 59, 0, TimeSpan.Zero) };
+        using var delFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.DuranteLaEspera = () => reloj.Ahora = reloj.Ahora.AddSeconds(cruza ? 60 : 59);
+
+        var resultado = await Revocar(new AlcanceDatosServiceFalso()).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version) { ContratoFinalizadoId = _contrato.Id }, default);
+
+        if (cruza)
+            resultado.Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        else
+            resultado.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(cruza ? EstadoCredencialAcceso.Emitida : EstadoCredencialAcceso.Revocada);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task Si_la_base_esta_en_otro_dia_que_la_aplicacion_no_revoca_por_fin(int desfase)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        _repositorio.DesfaseDeLaBase = desfase;
+        var orden = new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version);
+        var handler = Revocar(new AlcanceDatosServiceFalso());
+
+        (await handler.Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+
+        _repositorio.DesfaseDeLaBase = 0;
+        (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue("control: en el mismo día se revoca");
+    }
+
+    [Fact]
+    public async Task Emitir_y_regenerar_no_bloquean_los_demas_contratos_del_Tenant_TEC()
+    {
+        var credencial = await EmitidaAsync();
+        (await Regenerar().Handle(new(credencial.Id, VersionDe(credencial.Id)), default)).EsExitoso.Should().BeTrue();
+
+        _repositorio.BloqueosDeTodoElTenantTec.Should().Equal(false, false);
+    }
+
+    [Fact]
     public async Task Regenerar_exige_un_contrato_Activo_pero_revocar_no()
     {
         var credencial = await EmitidaAsync();
         _contrato.Finalizar(new DateOnly(2026, 11, 1));
 
         var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
-        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         revocar.EsExitoso.Should().BeTrue("el carné sigue en el bolsillo del Trabajador cuando el contrato acaba");
@@ -614,7 +763,7 @@ public class CredencialesAccesoTests
 
         var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
         var revocar = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         revocar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "ver al Trabajador por otro contrato no basta");
@@ -623,7 +772,7 @@ public class CredencialesAccesoTests
         _descarte.Descartes.Should().Be(0);
 
         var control = await Revocar(Alcance(clienteY)).Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
         control.EsExitoso.Should().BeTrue("control: la cartera que la sostiene sí revoca");
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
     }
@@ -679,7 +828,7 @@ public class CredencialesAccesoTests
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         (credencial.Serie, _unidad.Guardados).Should().Be((1, 1));
-        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None))
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -747,7 +896,7 @@ public class CredencialesAccesoTests
         (credencial.Estado, _unidad.Guardados).Should().Be((EstadoCredencialAcceso.Emitida, guardadosAntes));
 
         var conAceptada = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
         conAceptada.EsExitoso.Should().BeTrue();
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
     }
@@ -1023,9 +1172,26 @@ public class CredencialesAccesoTests
         public Func<Guid, Guid, Guid, Guid?> ClienteEmpresarialVigente { get; set; } = (_, _, _) => null;
 
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
-            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
-            operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), OtrosContratosAsignados, cancellationToken);
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,
+            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
+        {
+            BloqueosDeTodoElTenantTec.Add(incluirTodosLosDelTenantTec);
+            _diaDeLaTransaccion = DiaDeNegocio.Hoy().AddDays(DesfaseDeLaBase);
+            DuranteLaEspera?.Invoke();
+            return operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), OtrosContratosAsignados, cancellationToken);
+        }
+
+        public List<bool> BloqueosDeTodoElTenantTec { get; } = [];
+
+        private DateOnly _diaDeLaTransaccion;
+
+        /// <summary>Días que el reloj de la base va por delante (o por detrás) del de la aplicación.</summary>
+        public int DesfaseDeLaBase { get; set; }
+
+        public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) => Task.FromResult(_diaDeLaTransaccion);
+
+        /// <summary>Lo que otra operación confirma mientras esta espera el bloqueo.</summary>
+        public Action? DuranteLaEspera { get; set; }
 
         public IReadOnlyCollection<Guid> OtrosContratosAsignados { get; set; } = [];
 
@@ -1070,6 +1236,12 @@ public class CredencialesAccesoTests
                 return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
             }
         }
+    }
+
+    private sealed class RelojMovil : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; }
+        public override DateTimeOffset GetUtcNow() => Ahora;
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
