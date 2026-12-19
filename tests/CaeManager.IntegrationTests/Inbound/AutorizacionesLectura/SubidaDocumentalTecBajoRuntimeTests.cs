@@ -743,9 +743,55 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await lectura.AsignacionesTrabajadorContratoAcceso.CountAsync()).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dos_altas_simultaneas_del_mismo_original_dejan_uno_solo_vigente_y_un_solo_evento(bool deEmpresa)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", deEmpresa: deEmpresa);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        await using var primera = proveedor.CreateAsyncScope();
+        await using var segunda = proveedor.CreateAsyncScope();
+        await using var lectura = Runtime(Tec);
+        var tipo = await lectura.TiposDocumento.Where(t => t.Nombre == fila.TipoDocumentoNombre).Select(t => t.Id).SingleAsync();
+
+        // El candado se retiene hasta ver esperar a las dos: ambas han leído ya el requerimiento sin original.
+        var dentro = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seguir = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var retenedor = Runtime(Tec);
+        var bloqueo = new BloqueoAsignacionTrabajadorContratoEnBase(retenedor);
+        var retenido = bloqueo.EjecutarConLecturaReservadaAsync(async ct =>
+        {
+            await bloqueo.SerializarOriginalAsync(fila.SujetoId, tipo, ct);
+            dentro.SetResult();
+            await seguir.Task.WaitAsync(ct);
+            return Result.Exito();
+        });
+        await dentro.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var subidas = new[] { SubirAsync(primera.ServiceProvider, fila.Id), SubirAsync(segunda.ServiceProvider, fila.Id) };
+        try
+        {
+            await EsperarUnaSesionBloqueadaAsync("las dos altas esperan al candado del original", soloConsultivo: true, sesiones: 2);
+        }
+        finally
+        {
+            seguir.TrySetResult();
+        }
+        (await retenido.WaitAsync(TimeSpan.FromSeconds(60))).EsExitoso.Should().BeTrue();
+
+        var respuestas = await Task.WhenAll(subidas).WaitAsync(TimeSpan.FromSeconds(60));
+        respuestas.Should().ContainSingle(r => r.Resultado == ResultadoSubidaTec.Subido);
+        respuestas.Should().ContainSingle(r => r.Resultado == ResultadoSubidaTec.Error)
+            .Which.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
+        (await lectura.Documentos.AsNoTracking().SingleAsync()).TipoDocumentoId.Should().Be(tipo);
+        (await lectura.EventosBandejaSalida.CountAsync(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable)).Should().Be(1);
+        _almacen.Archivos.Should().ContainSingle("el PDF de la subida rechazada se descarta");
+    }
+
     // Revisión del delta: la espera se comprueba en la base y no con un temporizador. Sin el bloqueo, ninguna sesión de
     // cae_app_runtime llega a esperar y esto falla al agotar el plazo, por lenta que sea la máquina.
-    private async Task EsperarUnaSesionBloqueadaAsync(string motivo, bool soloConsultivo = false)
+    private async Task EsperarUnaSesionBloqueadaAsync(string motivo, bool soloConsultivo = false, int sesiones = 1)
     {
         await using var observador = new NpgsqlConnection(Cadena);
         await observador.OpenAsync();
@@ -755,7 +801,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             observador);
         esperando.Parameters.AddWithValue("soloConsultivo", soloConsultivo);
         var limite = DateTime.UtcNow.AddSeconds(30);
-        while ((long)(await esperando.ExecuteScalarAsync())! < 1)
+        while ((long)(await esperando.ExecuteScalarAsync())! < sesiones)
         {
             DateTime.UtcNow.Should().BeBefore(limite, motivo);
             await Task.Delay(25);
@@ -916,6 +962,9 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         public Task<Result> EjecutarConLecturaReservadaAsync(
             Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Esta prueba solo sube un Documento de Trabajador.");
+
+        public Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class RequisitoQueCaduca(ILectorRequerimientosTec real, ReintentoConCommitPendiente intento)
@@ -1007,8 +1056,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             filas.Select(v => v.DocumentoId).Should().Equal(propio.Id);
     }
 
-    private async Task<RequerimientoTecDto> PrepararAsync(Sesion tce, Sesion tec, string zona, string nombre, bool salud = false)
+    private async Task<RequerimientoTecDto> PrepararAsync(
+        Sesion tce, Sesion tec, string zona, string nombre, bool salud = false, bool deEmpresa = false)
     {
+        TipoDocumento Seguro() => new("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
         var acceso = await SembrarAccesoAsync(tce, tec, zona, nombre);
         await using (var destino = Runtime(tce))
         {
@@ -1017,11 +1069,21 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
                 OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
                 "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            if (deEmpresa)
+            {
+                var seguro = Seguro();
+                destino.TiposDocumento.Add(seguro);
+                plantilla.AnadirRequisito(seguro, null, new AtributosRequisito(
+                    OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
+                    "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            }
             destino.PlantillasRequisitos.Add(plantilla);
             await destino.SaveChangesAsync();
         }
         await using (var origen = Runtime(tec))
         {
+            if (deEmpresa)
+                origen.TiposDocumento.Add(Seguro());
             var tipoTec = new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
                 sensibilidad: salud ? SensibilidadDocumental.CategoriaEspecialSalud : SensibilidadDocumental.DatosPersonales);
             if (salud)
@@ -1038,8 +1100,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
         var filas = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false));
-        var fila = filas.Should().ContainSingle().Which;
+        filas.Should().HaveCount(deEmpresa ? 2 : 1);
+        var fila = filas.Single(f => f.Sujeto == SujetoRequerimientoTec.Trabajador);
         (fila.ContratoAccesoId, fila.TipoDocumentoId, fila.SujetoId).Should().Be((acceso.Contrato.Id, acceso.Tipo, acceso.Trabajador));
+        if (deEmpresa)
+            fila = filas.Single(f => f.Sujeto == SujetoRequerimientoTec.Empresa);
         fila.AdmiteSubida.Should().BeTrue();
         return fila;
     }

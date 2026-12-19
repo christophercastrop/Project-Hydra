@@ -834,7 +834,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // retirar de la pareja contrato y Trabajador antes de comprobarla, frente a la retirada y al rechazo del Tenant TCE; y un
         // SELECT 1 tras la operación, que falla (25P02) si una sentencia tragada dejó la transacción abortada y el COMMIT sería un
         // ROLLBACK silencioso. Parametrizado, bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
-        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // La segunda es el candado del original (sujeto y tipo propio): solo pg_advisory_xact_lock, con la clave parametrizada.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 2,
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync($\"SELECT 1\", cancellationToken);")] = 1,
         // FOR SHARE del contrato de acceso antes de leerlo en los escritores que lo exigen abierto
         // («No aplica», ajustes de requisito y Actividades), frente al UPDATE del cierre. Mismas

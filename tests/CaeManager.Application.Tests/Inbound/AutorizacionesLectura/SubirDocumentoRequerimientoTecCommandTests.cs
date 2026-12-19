@@ -202,6 +202,19 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         public int LecturasReservadas { get; private set; }
 
+        public List<(Guid Sujeto, Guid Tipo)> Originales { get; } = [];
+
+        /// <summary>Lo que otra subida del mismo original confirma mientras esta espera.</summary>
+        public Action? MientrasEsperaElOriginal { get; set; }
+
+        public Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default)
+        {
+            Dentro.Should().BeTrue();
+            Originales.Add((sujetoId, tipoDocumentoId));
+            MientrasEsperaElOriginal?.Invoke();
+            return Task.CompletedTask;
+        }
+
         public Task<Result> EjecutarConAsignacionBloqueadaAsync(
             Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
             CancellationToken cancellationToken = default)
@@ -1110,6 +1123,28 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _bloqueo.Bloqueadas.Should().BeEmpty();
         _bloqueo.LecturasReservadas.Should().Be(1);
         escrituraDentro.Should().Equal([true], "al sustituir se releen los requerimientos dentro de la transacción");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_alta_que_esperaba_a_otra_del_mismo_original_no_crea_un_segundo_vigente(bool deEmpresa)
+    {
+        var requisito = deEmpresa ? Requisito(_seguro.Nombre, entidad: "Empresa") : Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var (sujeto, tipo) = deEmpresa ? (_propia.Id, _seguro.Id) : (_asignado.Id, _formacion.Id);
+        _bloqueo.MientrasEsperaElOriginal = () => _documentos.ListaDocumentos.Add(deEmpresa
+            ? Documento.DeEmpresa(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, "clave-de-la-primera")
+            : Documento.DeTrabajador(sujeto, tipo, _hoy, VigenciaDocumento.NoCaduca, "clave-de-la-primera"));
+
+        var resultado = await handler.Handle(
+            Subida(requisito, sujeto, deEmpresa ? SujetoRequerimientoTec.Empresa : SujetoRequerimientoTec.Trabajador),
+            CancellationToken.None);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+        _bloqueo.Originales.Should().Equal([(sujeto, tipo)]);
     }
 
     [Theory]

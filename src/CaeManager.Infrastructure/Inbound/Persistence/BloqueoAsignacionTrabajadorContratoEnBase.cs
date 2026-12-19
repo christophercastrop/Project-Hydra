@@ -12,7 +12,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <see cref="IBloqueoAsignacionTrabajadorContrato"/> toma primero el cerrojo de la pareja y en otra sentencia bloquea
 /// las filas sin retirar. Así ve incluso una reasignación confirmada mientras esperaba el cerrojo.
 /// <para>
-/// FOR SHARE y no FOR UPDATE: dos subidas del mismo Trabajador no se esperan entre sí; sí esperan, en los dos sentidos, el
+/// FOR SHARE y no FOR UPDATE: dos subidas del mismo Trabajador solo se esperan entre sí si son del mismo tipo
+/// (<see cref="SerializarOriginalAsync"/>); sí esperan, en los dos sentidos, el
 /// UPDATE de la retirada y el FOR UPDATE de la decisión del Tenant TCE. El runtime puede bloquear la fila porque tiene UPDATE
 /// sobre dos de sus columnas (las de la retirada). La RLS limita las filas al Tenant activo.
 /// </para>
@@ -34,6 +35,16 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
     public Task<Result> EjecutarConLecturaReservadaAsync(
         Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
         EjecutarAsync(_ => Task.CompletedTask, operacion, cancellationToken);
+
+    // Orden: pareja de la asignación, este candado, fila del original y candado de altas de Empresa. Solo lo toman las subidas.
+    public async Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.AsignacionBloqueada is null)
+            throw new InvalidOperationException("El candado del original se toma dentro de la transacción de la subida.");
+        var clave = $"inbound.original_tec:{sujetoId}:{tipoDocumentoId}";
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
 
     private Task<Result> EjecutarAsync(
         Func<CancellationToken, Task> bloquear, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)

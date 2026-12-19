@@ -321,6 +321,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!tipo.EsExitoso)
             return tipo;
 
+        // Otra subida del mismo original pudo confirmarse después de la instantánea: se espera y se lee lo que dejó.
+        await bloqueoAsignacion.SerializarOriginalAsync(request.SujetoId, tipo.Valor, cancellationToken);
         var vigentes = await OriginalesParaSubidaAsync(tipo.Valor, request, requerimiento, cancellationToken);
         if (vigentes.Count > 1 || requerimiento.DocumentosVigentes > 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);

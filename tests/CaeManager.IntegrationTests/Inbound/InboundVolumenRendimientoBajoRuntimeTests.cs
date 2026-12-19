@@ -144,7 +144,7 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 /// </para>
 ///
 /// <para>
-/// La cola debe conservar la población del perfil en siete consultas EF. El umbral de 300 ms se sigue publicando
+/// La cola debe conservar la población del perfil en ocho consultas EF. El umbral de 300 ms se sigue publicando
 /// como aviso hasta el cierre de H-5.
 /// </para>
 /// </summary>

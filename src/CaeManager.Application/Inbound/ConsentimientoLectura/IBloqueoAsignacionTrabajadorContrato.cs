@@ -28,4 +28,11 @@ public interface IBloqueoAsignacionTrabajadorContrato
     /// </summary>
     Task<Result> EjecutarConLecturaReservadaAsync(
         Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Dentro de la operación, antes de leer los originales vigentes: serializa hasta el COMMIT las subidas del mismo
+    /// Trabajador o Empresa y tipo propio. Sin ello, dos altas simultáneas no verían la una el original de la otra y
+    /// dejarían dos vigentes, que después impiden cualquier renovación.
+    /// </summary>
+    Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default);
 }
