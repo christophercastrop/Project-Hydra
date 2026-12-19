@@ -888,6 +888,9 @@
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ja has pujat un altre document que encara no està validat. Si en puges un de nou, el reemplaça.</value>
   </data>
+  <data name="SbFechaDecision" xml:space="preserve">
+    <value>Decisió del {0}</value>
+  </data>
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Document que se substitueix: pujat el {0}, emès el {1}.</value>
   </data>

@@ -21,8 +21,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// <para>
 /// <b>Lo que la pantalla deja de ofrecer.</b> Si una relectura dice que el actor ya no gestiona (o no se ve la ficha), se cierran
 /// la confirmación abierta y el aviso de revocación con «Emitir credencial». Si solo la fila deja de poder emitirse, se cierran
-/// la confirmación de emitir de esa fila y el aviso de su revocación; el error de una emisión rechazada, si la confirmación se
-/// cierra, se enseña en un aviso. Mientras hay una operación en vuelo no se cambia de Trabajador. La decisión de verdad sigue siendo de cada Command.
+/// la confirmación de emitir de esa fila y el aviso de su revocación. Si la credencial del diálogo de revocar ya no se puede
+/// revocar, ese diálogo se cierra. El error de una emisión o una revocación rechazada, si la relectura cierra el diálogo, se
+/// enseña en un aviso. Mientras hay una operación en vuelo no se cambia de Trabajador. La decisión de verdad sigue siendo de cada Command.
 /// </para>
 ///
 /// <para>
@@ -179,8 +180,8 @@ public partial class PanelCredencialesContrato : IDisposable
     /// <summary>
     /// Tras cada lectura: si ya no se gestiona (o no se ve la ficha), se cierran la confirmación de emitir, regenerar o revocar
     /// y el aviso de revocación que ofrecía emitir; con gestión, se cierran la confirmación de emitir y ese aviso cuando la fila ya
-    /// no se puede emitir, y el diálogo de revocar pierde «Fin de la relación» si la fila ya no lo permite. El diálogo de
-    /// «Credencial emitida» se queda: solo informa de lo hecho.
+    /// no se puede emitir, y el diálogo de revocar cuando su credencial ya no se puede revocar; si se puede, pierde «Fin de la
+    /// relación» cuando la fila ya no lo permite. El diálogo de «Credencial emitida» se queda: solo informa de lo hecho.
     /// </summary>
     private void RetirarAccionesSinPermiso()
     {
@@ -188,9 +189,13 @@ public partial class PanelCredencialesContrato : IDisposable
         {
             if (_dialogo == DialogoCredencial.Emitir && _sujeto is { } sujeto && !PuedeEmitir(FilaDe(sujeto)))
                 _dialogo = DialogoCredencial.Ninguno;
-            if (_dialogo == DialogoCredencial.Revocar && _motivo == MotivoRevocacionCredencial.FinDeLaRelacion
-                && _sujeto is { } revocado && !PermiteFin(revocado))
-                _motivo = null;
+            if (_dialogo == DialogoCredencial.Revocar && _sujeto is { } revocado)
+            {
+                if (!SigueRevocable(revocado))
+                    _dialogo = DialogoCredencial.Ninguno;
+                else if (_motivo == MotivoRevocacionCredencial.FinDeLaRelacion && !PermiteFin(revocado))
+                    _motivo = null;
+            }
             if (_avisoRevocacion is { } aviso && !PuedeEmitir(FilaDe(aviso.Sujeto)))
                 RetirarAvisoRevocacion();
             return;
@@ -212,6 +217,23 @@ public partial class PanelCredencialesContrato : IDisposable
     private bool PuedeEmitir(TrabajadorCredencialDto? fila) =>
         _datos is { PuedeGestionar: true }
         && fila is { PuedeEmitir: true, Credencial: not { Estado: EstadoCredencialAcceso.Emitida } };
+
+    /// <summary>
+    /// La credencial que enseña el diálogo sigue en la fila y la lectura deja revocarla. Otra versión no lo cierra: se reintenta
+    /// con la que se vio y decide el Command. Otra credencial sí, porque la del diálogo ya está revocada.
+    /// </summary>
+    private bool SigueRevocable(TrabajadorCredencialDto sujeto) =>
+        FilaDe(sujeto) is { PuedeRevocar: true, Credencial: { } actual } && actual.Id == sujeto.Credencial?.Id;
+
+    /// <summary>Si la relectura cerró el diálogo de la operación rechazada, su error no tiene dónde verse: va a un aviso.</summary>
+    private void AvisarErrorSiSeCerro(DialogoCredencial dialogo)
+    {
+        if (_dialogo == dialogo || _error is not { } error)
+            return;
+
+        ToastService.Mostrar(AvisoDeOtraFicha?.Invoke(error) ?? error, TonoToast.Error);
+        _error = null;
+    }
 
     private string TextoError(Error error) => Textos[ClavePorCodigo.GetValueOrDefault(error.Codigo, "ErrorAccion")];
 
@@ -299,12 +321,7 @@ public partial class PanelCredencialesContrato : IDisposable
                 // una cartera retirada), RetirarAccionesSinPermiso cierra la confirmación y no queda un botón que el Command deniega.
                 _error = TextoError(resultado.Error);
                 await LeerAsync();
-                // Si la relectura cerró la confirmación (la fila ya no se puede emitir), el error no tiene dónde verse.
-                if (_dialogo != DialogoCredencial.Emitir)
-                {
-                    ToastService.Mostrar(AvisoDeOtraFicha?.Invoke(_error) ?? _error, TonoToast.Error);
-                    _error = null;
-                }
+                AvisarErrorSiSeCerro(DialogoCredencial.Emitir);
                 return;
             }
 
@@ -363,6 +380,7 @@ public partial class PanelCredencialesContrato : IDisposable
             {
                 _error = TextoError(resultado.Error);
                 await LeerAsync();
+                AvisarErrorSiSeCerro(DialogoCredencial.Revocar);
                 return;
             }
 

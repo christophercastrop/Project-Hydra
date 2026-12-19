@@ -55,7 +55,8 @@ public sealed record CriterioLecturaTec(string Campo, LecturaCampoTec Resultado)
 public sealed record NivelRequerimientoTec(string Nivel);
 
 /// <summary>
-/// Un documento del historial del requerimiento. <paramref name="SubidoPor"/> identifica a quien lo aportó cuando se conoce;
+/// Un documento del historial del requerimiento. <paramref name="Fecha"/> es la de la decisión del Tenant TCE, no la de subida.
+/// <paramref name="SubidoPor"/> identifica a quien lo aportó cuando se conoce;
 /// <paramref name="AportadoPorAutorizacionUnica"/> distingue el que llegó solo desde la
 /// documentación de la Empresa.
 /// </summary>

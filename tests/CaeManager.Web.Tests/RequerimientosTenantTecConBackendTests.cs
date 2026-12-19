@@ -325,7 +325,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         cut.Find("[role=dialog] .det-motivo").TextContent.Should().Be("Rechazado el 19/12/2026. Motivo: Falta la firma.");
         if (!sustituta)
-            cut.Find("[role=dialog] .det-historial li").TextContent.Should().Contain("19/12/2026 · 00:30");
+            cut.Find("[role=dialog] .det-historial li .det-sub").TextContent.Should().Be("Decisión del 19/12/2026 · 00:30", "es la fecha del rechazo, no la de subida");
     }
 
     [Fact]

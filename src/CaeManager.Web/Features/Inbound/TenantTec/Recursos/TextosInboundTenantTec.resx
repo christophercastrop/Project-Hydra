@@ -888,6 +888,9 @@
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ya has subido otro documento que todavía no está validado. Si subes uno nuevo, lo reemplaza.</value>
   </data>
+  <data name="SbFechaDecision" xml:space="preserve">
+    <value>Decisión del {0}</value>
+  </data>
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Documento que se sustituye: subido el {0}, emitido el {1}.</value>
   </data>
