@@ -42,6 +42,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
     private readonly ContratoAcceso _contrato;
+    private int _desfaseDeLaBase;
 
     public ObtenerCredencialesContratoAccesoQueryTests()
     {
@@ -107,7 +108,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerCredencialesContratoAccesoQueryHandler(
             _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas),
-            _tipos, new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
+            _tipos, new CredencialesFalsas(_credenciales, _desfaseDeLaBase), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerCredencialesContratoAccesoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
     }
@@ -520,6 +521,25 @@ public class ObtenerCredencialesContratoAccesoQueryTests
             .RevisarRevocacionPorFin.Should().BeFalse("otra asignación confirmada basta, incluso sin evidencia aceptada");
     }
 
+    /// <summary>
+    /// La base filtra las asignaciones con su día y el contrato se evalúa con el de la aplicación. Si no coinciden, Revocar
+    /// rechaza el fin de la relación, así que el panel no lo propone; la revocación ordinaria no depende del día.
+    /// </summary>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task Con_dias_distintos_en_la_base_y_en_la_aplicacion_no_se_propone_el_fin_de_la_relacion(int desfase)
+    {
+        Credencial(_ana);
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).RevisarRevocacionPorFin.Should().BeTrue("control con el mismo día");
+        _desfaseDeLaBase = desfase;
+
+        var ana = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+
+        (ana.RevisarRevocacionPorFin, ana.PuedeRevocar).Should().Be((false, true));
+    }
+
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound
     {
         public List<CapacidadInbound> Pedidas { get; } = [];
@@ -531,9 +551,10 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         }
     }
 
-    private sealed class CredencialesFalsas(List<CredencialAcceso> filas) : ICredencialAccesoRepository
+    private sealed class CredencialesFalsas(List<CredencialAcceso> filas, int desfaseDeLaBase) : ICredencialAccesoRepository
     {
-        public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<DateOnly> DiaDeLaTransaccionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(DiaDeNegocio.Hoy().AddDays(desfaseDeLaBase));
 
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,

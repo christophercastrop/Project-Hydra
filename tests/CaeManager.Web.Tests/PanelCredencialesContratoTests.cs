@@ -190,6 +190,47 @@ public class PanelCredencialesContratoTests : BunitContext
             });
     }
 
+    /// <summary>
+    /// Si la relectura que sigue a un fallo ya no permite «Fin de la relación», el diálogo lo retira. No elige otro motivo por el
+    /// Gestor CAE: pide uno y, con él, vuelve a enviar la versión que se vio. Si la relectura lo sigue permitiendo, o el motivo
+    /// elegido es otro, lo elegido se conserva.
+    /// </summary>
+    [Theory]
+    [InlineData(MotivoRevocacionCredencial.FinDeLaRelacion, false)]
+    [InlineData(MotivoRevocacionCredencial.FinDeLaRelacion, true)]
+    [InlineData(MotivoRevocacionCredencial.UsoIndebido, false)]
+    public async Task Tras_una_relectura_el_dialogo_solo_conserva_el_motivo_que_la_fila_permite(MotivoRevocacionCredencial elegido, bool sigue)
+    {
+        CredencialesContratoDto Lectura(bool terminado) => new(true, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", null, Emitida(CredencialSara, 1), regenerar: false) with { RevisarRevocacionPorFin = terminado }]);
+        _mediador.Lectura = Lectura(true);
+        _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+        _mediador.TrasComando = () => _mediador.Lectura = Lectura(sigue);
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+        AngleSharp.Dom.IElement? Opcion(MotivoRevocacionCredencial motivo) =>
+            cut.FindAll("[data-pieza=motivos-revocacion] input").SingleOrDefault(i => i.GetAttribute("value") == motivo.ToString());
+        AngleSharp.Dom.IElement Revocar() => cut.FindAll("button").Last(b => b.TextContent.Trim() == "Revocar credencial");
+        await Opcion(elegido)!.ChangeAsync(new ChangeEventArgs { Value = elegido.ToString() });
+
+        await Revocar().ClickAsync(new MouseEventArgs());
+
+        cut.Markup.Should().Contain(CredencialAccesoErrores.NoEncontrada.Mensaje, "el fallo se sigue viendo");
+        (Opcion(MotivoRevocacionCredencial.FinDeLaRelacion) is not null).Should().Be(sigue);
+        var retirado = elegido == MotivoRevocacionCredencial.FinDeLaRelacion && !sigue;
+        Revocar().HasAttribute("disabled").Should().Be(retirado);
+        cut.FindAll("[data-pieza=motivos-revocacion] input[checked]").Select(i => i.GetAttribute("value"))
+            .Should().Equal(retirado ? [] : new[] { elegido.ToString() });
+        if (!retirado)
+            return;
+
+        Revocar().GetAttribute("title").Should().Contain("Elige otro motivo");
+        await Opcion(MotivoRevocacionCredencial.Otro)!.ChangeAsync(new ChangeEventArgs { Value = nameof(MotivoRevocacionCredencial.Otro) });
+        await Revocar().ClickAsync(new MouseEventArgs());
+        _mediador.Enviadas.OfType<RevocarCredencialCommand>().Should().HaveCount(2).And.Subject.Last()
+            .Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.Otro, VersionSara));
+    }
+
     // ------------------------------------------------------------ Tablero 3.5: estados
 
     [Fact]
