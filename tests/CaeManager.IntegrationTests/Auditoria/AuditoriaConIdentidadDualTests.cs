@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -145,6 +146,37 @@ public class AuditoriaConIdentidadDualTests : IAsyncLifetime
 
         registro.ViaAcceso.Should().Be(TipoViaAccesoAuditoria.Desconocida);
         registro.ActorRealUsuarioId.Should().BeNull();
+    }
+
+    /// <summary>La marca abre o cierra la lectura entre Tenants de Documentos de salud: ponerla y quitarla deja quién y qué.</summary>
+    [Fact]
+    public async Task Poner_y_quitar_solo_conclusion_de_aptitud_queda_auditado_con_el_valor_anterior_y_el_nuevo()
+    {
+        var usuarioId = Guid.NewGuid();
+        var tipo = new TipoDocumento("Certificado de aptitud auditado", 12, true, 900, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+
+        await using (var contexto = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.Normal(usuarioId))))
+        {
+            contexto.TiposDocumento.Add(tipo);
+            await contexto.SaveChangesAsync();
+            tipo.EstablecerSoloConclusionAptitud(true);
+            await contexto.SaveChangesAsync();
+            tipo.EstablecerSoloConclusionAptitud(false);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.SinResolver));
+        var cambios = await lectura.RegistrosAuditoria
+            .Where(r => r.EntidadTipo == nameof(TipoDocumento) && r.EntidadId == tipo.Id && r.Accion == "Modificado")
+            .OrderBy(r => r.FechaUtc)
+            .ToListAsync();
+
+        cambios.Should().HaveCount(2).And.OnlyContain(r => r.ActorRealUsuarioId == usuarioId);
+        cambios.Select(r => (Marca(r.DatosAntes), Marca(r.DatosDespues))).Should().Equal((false, true), (true, false));
+
+        static bool Marca(string? datos) =>
+            System.Text.Json.JsonDocument.Parse(datos!).RootElement.GetProperty(nameof(TipoDocumento.SoloConclusionAptitud)).GetBoolean();
     }
 
     private async Task<RegistroAuditoria> ObtenerRegistroDeClienteAsync()

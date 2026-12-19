@@ -10,6 +10,7 @@ using CaeManager.Application.TiposDocumento.Commands.ActualizarPerfilDocumentoOf
 using CaeManager.Application.TiposDocumento.Commands.ActualizarVerificacionIaGlobal;
 using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
+using CaeManager.Application.TiposDocumento.Commands.EstablecerSoloConclusionAptitud;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTipoDocumentoPorId;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Common;
@@ -149,6 +150,11 @@ public class TiposDocumentoGen2Tests : BunitContext
         /// <summary>Filas TipoDocumentoCentro persistidas, Incluido=true y Incluido=false.</summary>
         public List<TipoDocumentoCentro> Filas { get; } = [];
 
+        /// <summary>Los tipos que admiten la marca «solo conclusión de aptitud», los que la llevan y si quien mira puede cambiarla.</summary>
+        public HashSet<Guid> AdmitenMarca { get; } = [];
+        public HashSet<Guid> ConMarca { get; } = [];
+        public bool PuedeCambiarMarca { get; set; } = true;
+
         /// <summary>Decide el desenlace de cada comando; el éxito se aplica a lo persistido.</summary>
         public Func<object, Result> Decidir { get; set; } = _ => Result.Exito();
 
@@ -175,6 +181,7 @@ public class TiposDocumentoGen2Tests : BunitContext
                 ActualizarDeteccionTrabajadoresGlobalCommand c => Aplicar(c, c.TipoDocumentoId, t => t with { DeteccionTrabajadoresActiva = c.Activa }),
                 ActualizarVerificacionIaGlobalCommand c => Aplicar(c, c.TipoDocumentoId, t => t with { VerificacionIaActiva = c.Activa }),
                 ActualizarPerfilDocumentoOficialGlobalCommand c => Aplicar(c, c.TipoDocumentoId, t => t with { PerfilDocumentoOficial = c.Perfil }),
+                EstablecerSoloConclusionAptitudCommand c => Marcar(c),
                 EditarTipoDocumentoCommand c => Editar(c),
                 CrearTipoDocumentoCommand c => Crear(c),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {peticion.GetType().Name}.")
@@ -228,8 +235,20 @@ public class TiposDocumentoGen2Tests : BunitContext
                     t.Requerido, t.Naturaleza, Notas: null, t.Descripcion, t.CriteriosValidacion, t.SeSolicitaA, t.Observaciones,
                     Filas.Where(f => f.TipoDocumentoId == id && f.Incluido).Select(f => f.CentroId).ToList(), t.Aliases,
                     Filas.Where(f => f.TipoDocumentoId == id && !f.Incluido).Select(f => f.CentroId).ToList(),
-                    t.TiposContratacionDeSerie)
+                    t.TiposContratacionDeSerie, ConMarca.Contains(id), AdmitenMarca.Contains(id),
+                    AdmitenMarca.Contains(id) && PuedeCambiarMarca)
                 : null;
+
+        private Result Marcar(EstablecerSoloConclusionAptitudCommand c)
+        {
+            var resultado = Decidir(c);
+            if (resultado.EsExitoso && c.SoloConclusion)
+                ConMarca.Add(c.TipoDocumentoId);
+            else if (resultado.EsExitoso)
+                ConMarca.Remove(c.TipoDocumentoId);
+
+            return resultado;
+        }
 
         /// <summary>
         /// El diff de <c>EditarTipoDocumentoCommandHandler</c>: borra las filas
@@ -394,6 +413,170 @@ public class TiposDocumentoGen2Tests : BunitContext
         await PulsarGuardar(cut);
         mediador.Enviados.OfType<EditarTipoDocumentoCommand>().Should().ContainSingle()
             .Which.TiposContratacionDeSerie.Should().BeNull();
+    }
+
+    // ------------------------------------------- solo conclusión de aptitud
+
+    private const string BotonPonerMarca = "Marcar como solo conclusión";
+    private const string BotonQuitarMarca = "Quitar la marca";
+
+    private static (Escenario Escenario, TipoDocumentoListaDto Tipo) ConTipoDeAptitud(bool marcado = false, bool puede = true)
+    {
+        var escenario = new Escenario { PuedeCambiarMarca = puede };
+        var tipo = Tipo("Aptitud médica", AmbitoAplicacion.Trabajador);
+        escenario.Tipos.Add(tipo);
+        escenario.AdmitenMarca.Add(tipo.Id);
+        if (marcado)
+            escenario.ConMarca.Add(tipo.Id);
+        return (escenario, tipo);
+    }
+
+    private static IElement BotonMarca(IRenderedComponent<TiposDocumentoPagina> cut) => cut.Find(".bloque-solo-conclusion button");
+
+    private static string EstadoMarca(IRenderedComponent<TiposDocumentoPagina> cut) =>
+        Texto(cut.Find(".bloque-solo-conclusion .vista-previa-exigencia"));
+
+    [Fact]
+    public async Task Un_tipo_que_no_admite_la_marca_no_ensena_el_control_y_el_alta_tampoco()
+    {
+        var (escenario, _) = ConTipoDeAptitud();
+        escenario.Tipos.Add(Tipo("Formación PRL", AmbitoAplicacion.Trabajador, orden: 2));
+        var (cut, _) = Renderizar(escenario);
+
+        await PulsarEditar(cut, "Aptitud médica");
+        cut.FindAll(".bloque-solo-conclusion").Should().ContainSingle("control positivo: este sí la admite");
+
+        await PulsarEditar(cut, "Formación PRL");
+        cut.FindAll(".bloque-solo-conclusion").Should().BeEmpty();
+
+        await PulsarEditar(cut, "Aptitud médica");
+        await PulsarNuevoTipo(cut);
+        cut.FindAll(".bloque-solo-conclusion").Should().BeEmpty("un tipo sin crear no tiene qué marcar");
+    }
+
+    [Fact]
+    public async Task Poner_la_marca_explica_el_efecto_y_solo_se_envia_al_confirmar()
+    {
+        var (escenario, tipo) = ConTipoDeAptitud();
+        var (cut, mediador) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        EstadoMarca(cut).Should().EndWith("Sin marcar");
+
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EstablecerSoloConclusionAptitudCommand>().Should().BeEmpty("falta confirmarlo");
+        var dialogo = Texto(cut.Find(".modal-cuerpo"));
+        dialogo.Should().Contain("«Aptitud médica»").And.Contain("incluidos los que ya están subidos")
+            .And.Contain("únicamente la conclusión de aptitud").And.Contain("Nunca con formación, EPI ni informes médicos");
+        dialogo.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound");
+
+        await BotonDelDialogo(cut, BotonPonerMarca).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EstablecerSoloConclusionAptitudCommand>().Should().ContainSingle()
+            .Which.Should().Be(new EstablecerSoloConclusionAptitudCommand(tipo.Id, true));
+        mediador.Enviados.OfType<EditarTipoDocumentoCommand>().Should().BeEmpty("no es un efecto de guardar el formulario");
+        EstadoMarca(cut).Should().EndWith("Marcado").And.NotEndWith("Sin marcar");
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+        UltimoToast().Tono.Should().Be(TonoToast.Exito);
+    }
+
+    [Fact]
+    public async Task Quitar_la_marca_dice_que_dejan_de_leerse_y_que_las_conclusiones_se_conservan()
+    {
+        var (escenario, tipo) = ConTipoDeAptitud(marcado: true);
+        var (cut, mediador) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        EstadoMarca(cut).Should().EndWith("Marcado");
+
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+        var dialogo = Texto(cut.Find(".modal-cuerpo"));
+        dialogo.Should().Contain("dejarán de poder leer").And.Contain("Las conclusiones ya registradas se conservan");
+        dialogo.Should().NotContain("podrán leer también").And.NotContainAny("Tenant", "TCE", "TEC", "Inbound");
+        await BotonDelDialogo(cut, BotonQuitarMarca).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EstablecerSoloConclusionAptitudCommand>().Should().ContainSingle()
+            .Which.Should().Be(new EstablecerSoloConclusionAptitudCommand(tipo.Id, false));
+        EstadoMarca(cut).Should().EndWith("Sin marcar");
+    }
+
+    [Fact]
+    public async Task Cancelar_la_confirmacion_no_envia_nada()
+    {
+        var (escenario, _) = ConTipoDeAptitud();
+        var (cut, mediador) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+
+        await BotonDelDialogo(cut, "Cancelar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EstablecerSoloConclusionAptitudCommand>().Should().BeEmpty();
+        EstadoMarca(cut).Should().EndWith("Sin marcar");
+    }
+
+    [Fact]
+    public async Task Quien_no_puede_cambiarla_ve_la_marca_con_el_control_apagado_y_el_motivo()
+    {
+        var (escenario, _) = ConTipoDeAptitud(marcado: true, puede: false);
+        var (cut, _) = Renderizar(escenario);
+
+        await PulsarEditar(cut, "Aptitud médica");
+
+        EstadoMarca(cut).Should().EndWith("Marcado");
+        var boton = BotonMarca(cut);
+        boton.HasAttribute("disabled").Should().BeTrue();
+        Texto(cut.Find("#" + boton.GetAttribute("aria-describedby")))
+            .Should().Be("Solo un Administrador con cuenta en esta organización puede cambiar esta marca.");
+
+        // Un clic que llegue a un botón apagado tampoco abre la confirmación.
+        await boton.ClickAsync(new MouseEventArgs());
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_rechazo_se_lee_en_el_aviso_del_panel_y_la_marca_no_cambia()
+    {
+        var (escenario, _) = ConTipoDeAptitud();
+        escenario.Decidir = _ => Result.Fallo(Error.Crear("Prueba.Rechazo", "Motivo del rechazo."));
+        var (cut, _) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+
+        await BotonDelDialogo(cut, BotonPonerMarca).ClickAsync(new MouseEventArgs());
+
+        Texto(cut.Find(".drawer-aviso [role=alert]")).Should().Be("Motivo del rechazo.");
+        EstadoMarca(cut).Should().EndWith("Sin marcar");
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_fallo_sin_respuesta_no_afirma_que_no_se_haya_guardado()
+    {
+        var (escenario, _) = ConTipoDeAptitud();
+        escenario.Decidir = _ => throw new InvalidOperationException("corte");
+        var (cut, _) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+
+        await BotonDelDialogo(cut, BotonPonerMarca).ClickAsync(new MouseEventArgs());
+
+        Texto(cut.Find(".drawer-aviso [role=alert]")).Should().StartWith("No hemos podido confirmar si el cambio se ha guardado.");
+    }
+
+    [Fact]
+    public async Task Cambiar_la_marca_conserva_lo_escrito_en_el_formulario()
+    {
+        var (escenario, _) = ConTipoDeAptitud();
+        var (cut, mediador) = Renderizar(escenario);
+        await PulsarEditar(cut, "Aptitud médica");
+        await CasillasSerie(cut)[2].ChangeAsync(new ChangeEventArgs { Value = false });
+
+        await BotonMarca(cut).ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, BotonPonerMarca).ClickAsync(new MouseEventArgs());
+        await PulsarGuardar(cut);
+
+        mediador.Enviados.OfType<EditarTipoDocumentoCommand>().Should().ContainSingle()
+            .Which.TiposContratacionDeSerie.Should().Be(
+                TiposContratacion.CuentaAjena | TiposContratacion.Autonomo | TiposContratacion.Extranjero);
     }
 
     // ---------------------------------------------------------------- arnés

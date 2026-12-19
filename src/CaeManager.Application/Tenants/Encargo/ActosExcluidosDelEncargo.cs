@@ -23,6 +23,7 @@ using CaeManager.Application.TiposDocumento.Commands.ActualizarDeteccionTrabajad
 using CaeManager.Application.TiposDocumento.Commands.ActualizarLecturaIaGlobal;
 using CaeManager.Application.TiposDocumento.Commands.ActualizarPerfilDocumentoOficialGlobal;
 using CaeManager.Application.TiposDocumento.Commands.ActualizarVerificacionIaGlobal;
+using CaeManager.Application.TiposDocumento.Commands.EstablecerSoloConclusionAptitud;
 using CaeManager.Application.TiposDocumento.Commands.FijarPlazoRetencionTipoDocumento;
 using MediatR;
 
@@ -173,6 +174,9 @@ public static class ActosExcluidosDelEncargo
         // se proponen destruir; solo su Administrador, leído en la base (AutoridadPlazoRetencionDocumentos).
         typeof(FijarPlazoRetencionDocumentosCommand),
         typeof(FijarPlazoRetencionTipoDocumentoCommand),
+        // Marca «solo conclusión de aptitud»: abre la lectura entre Tenants de Documentos de salud, así que sigue el
+        // criterio de dar esa lectura (B9-2): solo un Administrador con cuenta propia (AutoridadSoloConclusionAptitud).
+        typeof(EstablecerSoloConclusionAptitudCommand),
         // Derechos del interesado (decisión D-3 del 2026-11-15): registrar una solicitud sigue permitido; tramitarla,
         // resolverla y leer el registro son del Administrador del Tenant propietario o de quien tenga la capacidad
         // «Derechos del interesado» (AutoridadCapacidadesTenant, que además cierra el contexto cruzado).

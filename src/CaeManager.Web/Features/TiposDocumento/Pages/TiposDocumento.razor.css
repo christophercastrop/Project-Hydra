@@ -368,3 +368,7 @@
     font: var(--font-caption);
     color: var(--color-text-muted);
 }
+
+.parrafo-solo-conclusion {
+    margin: var(--space-3) 0 0;
+}

@@ -238,6 +238,7 @@ EnviarReclamacionEmpresaEmpleadoraCommand	cerrado-behavior	DN-4 (a): todo Outbou
 EstablecerDocumentacionRequeridaCentroCommand	no-aplica
 EstablecerGestionCaeCentroCommand	no-aplica
 EstablecerRelacionDeEntradaCentroCommand	no-aplica
+EstablecerSoloConclusionAptitudCommand	no-aplica
 EstablecerToleranciaClienteEmpresarialCommand	no-aplica
 FijarAcuseAutomaticoBuzonCommand	no-aplica
 FijarCondicionesContratoAccesoCommand	no-aplica

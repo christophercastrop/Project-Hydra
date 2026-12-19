@@ -450,4 +450,64 @@
   <data name="TipoContratacionExtranjero" xml:space="preserve">
     <value>Estranger</value>
   </data>
+  <data name="SoloConclusionLeyenda" xml:space="preserve">
+    <value>Certificat d’aptitud mèdica</value>
+  </data>
+  <data name="SoloConclusionEstado" xml:space="preserve">
+    <value>Només conclusió d’aptitud:</value>
+  </data>
+  <data name="SoloConclusionMarcado" xml:space="preserve">
+    <value>Marcat</value>
+  </data>
+  <data name="SoloConclusionSinMarcar" xml:space="preserve">
+    <value>Sense marcar</value>
+  </data>
+  <data name="SoloConclusionPista" xml:space="preserve">
+    <value>Marca’l només si els documents d’aquest tipus recullen únicament la conclusió d’aptitud: apte, apte amb restriccions o no apte. No l’utilitzis mai per a formació, EPI ni informes mèdics.</value>
+  </data>
+  <data name="SoloConclusionSeGuardaAparte" xml:space="preserve">
+    <value>Es desa en confirmar-ho, a part de la resta del formulari.</value>
+  </data>
+  <data name="SoloConclusionSinPermiso" xml:space="preserve">
+    <value>Només un Administrador amb compte en aquesta organització pot canviar aquesta marca.</value>
+  </data>
+  <data name="SoloConclusionBotonPoner" xml:space="preserve">
+    <value>Marcar com a només conclusió</value>
+  </data>
+  <data name="SoloConclusionBotonQuitar" xml:space="preserve">
+    <value>Treure la marca</value>
+  </data>
+  <data name="SoloConclusionPonerTitulo" xml:space="preserve">
+    <value>Vols marcar aquest tipus com a només conclusió d’aptitud?</value>
+  </data>
+  <data name="SoloConclusionPonerLectura" xml:space="preserve">
+    <value>Els Clients que has autoritzat a llegir la teva documentació podran llegir també els documents de «{0}», inclosos els que ja s’han pujat.</value>
+  </data>
+  <data name="SoloConclusionPonerValidacion" xml:space="preserve">
+    <value>Si valides documentació d’altres empreses, en validar un document d’aquest tipus es desarà només la conclusió, sense còpia de l’arxiu. El que ja està registrat no canvia.</value>
+  </data>
+  <data name="SoloConclusionPonerAviso" xml:space="preserve">
+    <value>Fes-ho només si aquests documents recullen únicament la conclusió d’aptitud. Mai amb formació, EPI ni informes mèdics.</value>
+  </data>
+  <data name="SoloConclusionQuitarTitulo" xml:space="preserve">
+    <value>Vols treure la marca de només conclusió d’aptitud?</value>
+  </data>
+  <data name="SoloConclusionQuitarLectura" xml:space="preserve">
+    <value>Els Clients que has autoritzat a llegir la teva documentació deixaran de poder llegir els documents de «{0}», també els que ja s’han pujat.</value>
+  </data>
+  <data name="SoloConclusionQuitarValidacion" xml:space="preserve">
+    <value>Les conclusions ja registrades es conserven.</value>
+  </data>
+  <data name="SoloConclusionToastPuesta" xml:space="preserve">
+    <value>Tipus marcat com a només conclusió d’aptitud.</value>
+  </data>
+  <data name="SoloConclusionToastQuitada" xml:space="preserve">
+    <value>Marca de només conclusió d’aptitud treta.</value>
+  </data>
+  <data name="SoloConclusionErrorGuardar" xml:space="preserve">
+    <value>No hem pogut confirmar si el canvi s’ha desat. Tanca aquest tipus i torna a obrir-lo per comprovar-ho.</value>
+  </data>
+  <data name="SoloConclusionCancelar" xml:space="preserve">
+    <value>Cancel·lar</value>
+  </data>
 </root>

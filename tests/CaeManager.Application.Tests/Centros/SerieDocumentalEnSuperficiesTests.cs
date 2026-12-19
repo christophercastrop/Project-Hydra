@@ -348,7 +348,7 @@ public class SerieDocumentalEnSuperficiesTests
     {
         SerieSinVoluntario();
 
-        var detalle = await new ObtenerTipoDocumentoPorIdQueryHandler(_tipos, PoliticaNotaInternaPruebas.Con("GestorCae"))
+        var detalle = await EstablecerSoloConclusionAptitudCommandTests.LectorDeUnGestorCae(_tipos)
             .Handle(new ObtenerTipoDocumentoPorIdQuery(_tipo.Id), CancellationToken.None);
 
         detalle!.TiposContratacionDeSerie.Should().Be(TiposContratacion.CuentaAjena | TiposContratacion.Autonomo);

@@ -144,6 +144,8 @@ namespace CaeManager.Architecture.Tests
             "EjecutarPurgaCommand",
             "EliminarTarifaClienteCommand",
             "EnviarNotificacionCompletaCommand",
+            // Marca «solo conclusión de aptitud»: solo un Administrador con cuenta en el propio Tenant (B9-2, 2026-12-03).
+            "EstablecerSoloConclusionAptitudCommand",
             "FijarAcuseAutomaticoBuzonCommand",
             // Plazo de conservación de los Documentos (decisión del 2026-11-18): solo el Administrador del Tenant propietario.
             "FijarPlazoRetencionDocumentosCommand",

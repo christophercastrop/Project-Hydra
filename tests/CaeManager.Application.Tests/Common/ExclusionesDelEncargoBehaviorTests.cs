@@ -15,6 +15,7 @@ using CaeManager.Application.Retencion.Commands;
 using CaeManager.Application.Tenants.Commands.RegistrarEncargoAdministracion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento.Commands.ActualizarLecturaIaGlobal;
+using CaeManager.Application.TiposDocumento.Commands.EstablecerSoloConclusionAptitud;
 using CaeManager.Application.Usuarios.Commands.CrearUsuario;
 using CaeManager.Domain.Common;
 using FluentAssertions;
@@ -39,6 +40,7 @@ public class ExclusionesDelEncargoBehaviorTests
         { "Facturacion", new EliminarTarifaClienteCommand(Guid.NewGuid()) },
         { "Integraciones (por tipo)", new DesconectarBuzonCommand(Guid.NewGuid()) },
         { "TiposDocumento (por tipo)", new ActualizarLecturaIaGlobalCommand(Guid.NewGuid(), true) },
+        { "Marca de solo conclusión de aptitud (por tipo)", new EstablecerSoloConclusionAptitudCommand(Guid.NewGuid(), true) },
         { "Configuracion (por tipo)", new ActualizarPresupuestoIaCommand(10m) },
         { "Seguridad de acceso (por tipo)", new ActualizarSeguridadAccesoCommand(30, false) },
     };

@@ -8,6 +8,7 @@ using CaeManager.Application.TiposDocumento.Commands.ActualizarPerfilDocumentoOf
 using CaeManager.Application.TiposDocumento.Commands.ActualizarVerificacionIaGlobal;
 using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
+using CaeManager.Application.TiposDocumento.Commands.EstablecerSoloConclusionAptitud;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTipoDocumentoPorId;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Common;
@@ -124,6 +125,13 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
     private bool _confirmacionVisible;
     private string _mensajeConfirmacion = string.Empty;
+
+    private string _nombreGuardado = string.Empty;
+    private bool _admiteSoloConclusion;
+    private bool _puedeCambiarSoloConclusion;
+    private bool _soloConclusion;
+    private bool _confirmacionSoloConclusionVisible;
+    private bool _cambiandoSoloConclusion;
 
     private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_tipos.Count / (double)_tamanoPagina));
     private IReadOnlyList<TipoDocumentoListaDto> TiposDePagina => _tipos.Skip((_pagina - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
@@ -686,6 +694,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
         _centrosDisponibles = centros;
         _editandoId = null;
+        FijarSoloConclusion(null);
         _nombre = string.Empty;
         _ambito = AmbitoAplicacion.Trabajador;
         _tiposContratacionDeSerie = TiposContratacion.Todos;
@@ -744,6 +753,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
 
         _centrosDisponibles = centros;
         _editandoId = tipo.Id;
+        FijarSoloConclusion(tipo);
         _nombre = tipo.Nombre;
         _ambito = tipo.AmbitoAplicacion;
         _tiposContratacionDeSerie = tipo.TiposContratacionDeSerie;
@@ -852,12 +862,77 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
         _versionDrawer++;
         _drawerVisible = false;
         _confirmacionVisible = false;
+        _confirmacionSoloConclusionVisible = false;
     }
 
     private Task CerrarDrawerAsync(bool visible)
     {
         _drawerVisible = visible;
         return Task.CompletedTask;
+    }
+
+    // ---------------------------------------------------------------- solo conclusión de aptitud
+
+    private void FijarSoloConclusion(TipoDocumentoDetalleDto? tipo)
+    {
+        _nombreGuardado = tipo?.Nombre ?? string.Empty;
+        _admiteSoloConclusion = tipo?.AdmiteSoloConclusionAptitud ?? false;
+        _puedeCambiarSoloConclusion = tipo?.PuedeCambiarSoloConclusionAptitud ?? false;
+        _soloConclusion = tipo?.SoloConclusionAptitud ?? false;
+        _confirmacionSoloConclusionVisible = false;
+    }
+
+    private void PedirCambioSoloConclusion()
+    {
+        if (!_puedeCambiarSoloConclusion || _cambiandoSoloConclusion)
+            return;
+
+        _mensajeErrorFormulario = null;
+        _confirmacionSoloConclusionVisible = true;
+    }
+
+    /// <summary>
+    /// Pone o quita la marca del tipo abierto, sin guardar el resto del formulario. Si mientras viajaba se abrió otro
+    /// tipo, el desenlace solo se dice en el aviso: lo que se ve ya no es el tipo que cambió.
+    /// </summary>
+    private async Task CambiarSoloConclusionAsync()
+    {
+        if (_cambiandoSoloConclusion || _editandoId is not { } id)
+            return;
+
+        var version = _versionDrawer;
+        var marcar = !_soloConclusion;
+        _cambiandoSoloConclusion = true;
+        string? error;
+        try
+        {
+            var resultado = await Mediator.Send(new EstablecerSoloConclusionAptitudCommand(id, marcar));
+            error = resultado.EsFallido ? resultado.Error.Mensaje : null;
+        }
+        catch (Exception)
+        {
+            error = Textos["SoloConclusionErrorGuardar"];
+        }
+        finally
+        {
+            _cambiandoSoloConclusion = false;
+        }
+
+        if (error is null)
+            ToastService.Mostrar(Textos[marcar ? "SoloConclusionToastPuesta" : "SoloConclusionToastQuitada"], TonoToast.Exito);
+
+        if (version != _versionDrawer)
+        {
+            if (error is not null)
+                ToastService.Mostrar(error, TonoToast.Error);
+            return;
+        }
+
+        // Antes de cambiar el estado: el diálogo elige su texto por él y no debe pintarse con el contrario.
+        _confirmacionSoloConclusionVisible = false;
+        _mensajeErrorFormulario = error;
+        if (error is null)
+            _soloConclusion = marcar;
     }
 
     /// <summary>

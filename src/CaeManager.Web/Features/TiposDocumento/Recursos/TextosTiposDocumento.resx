@@ -450,4 +450,64 @@
   <data name="TipoContratacionExtranjero" xml:space="preserve">
     <value>Extranjero</value>
   </data>
+  <data name="SoloConclusionLeyenda" xml:space="preserve">
+    <value>Certificado de aptitud médica</value>
+  </data>
+  <data name="SoloConclusionEstado" xml:space="preserve">
+    <value>Solo conclusión de aptitud:</value>
+  </data>
+  <data name="SoloConclusionMarcado" xml:space="preserve">
+    <value>Marcado</value>
+  </data>
+  <data name="SoloConclusionSinMarcar" xml:space="preserve">
+    <value>Sin marcar</value>
+  </data>
+  <data name="SoloConclusionPista" xml:space="preserve">
+    <value>Márcalo solo si los documentos de este tipo recogen únicamente la conclusión de aptitud: apto, apto con restricciones o no apto. Nunca lo uses para formación, EPI ni informes médicos.</value>
+  </data>
+  <data name="SoloConclusionSeGuardaAparte" xml:space="preserve">
+    <value>Se guarda al confirmarlo, aparte del resto del formulario.</value>
+  </data>
+  <data name="SoloConclusionSinPermiso" xml:space="preserve">
+    <value>Solo un Administrador con cuenta en esta organización puede cambiar esta marca.</value>
+  </data>
+  <data name="SoloConclusionBotonPoner" xml:space="preserve">
+    <value>Marcar como solo conclusión</value>
+  </data>
+  <data name="SoloConclusionBotonQuitar" xml:space="preserve">
+    <value>Quitar la marca</value>
+  </data>
+  <data name="SoloConclusionPonerTitulo" xml:space="preserve">
+    <value>¿Marcar este tipo como solo conclusión de aptitud?</value>
+  </data>
+  <data name="SoloConclusionPonerLectura" xml:space="preserve">
+    <value>Los Clientes a los que has autorizado a leer tu documentación podrán leer también los documentos de «{0}», incluidos los que ya están subidos.</value>
+  </data>
+  <data name="SoloConclusionPonerValidacion" xml:space="preserve">
+    <value>Si validas documentación de otras empresas, al validar un documento de este tipo se guardará solo la conclusión, sin copia del archivo. Lo que ya está registrado no cambia.</value>
+  </data>
+  <data name="SoloConclusionPonerAviso" xml:space="preserve">
+    <value>Hazlo solo si estos documentos recogen únicamente la conclusión de aptitud. Nunca con formación, EPI ni informes médicos.</value>
+  </data>
+  <data name="SoloConclusionQuitarTitulo" xml:space="preserve">
+    <value>¿Quitar la marca de solo conclusión de aptitud?</value>
+  </data>
+  <data name="SoloConclusionQuitarLectura" xml:space="preserve">
+    <value>Los Clientes a los que has autorizado a leer tu documentación dejarán de poder leer los documentos de «{0}», también los que ya están subidos.</value>
+  </data>
+  <data name="SoloConclusionQuitarValidacion" xml:space="preserve">
+    <value>Las conclusiones ya registradas se conservan.</value>
+  </data>
+  <data name="SoloConclusionToastPuesta" xml:space="preserve">
+    <value>Tipo marcado como solo conclusión de aptitud.</value>
+  </data>
+  <data name="SoloConclusionToastQuitada" xml:space="preserve">
+    <value>Marca de solo conclusión de aptitud quitada.</value>
+  </data>
+  <data name="SoloConclusionErrorGuardar" xml:space="preserve">
+    <value>No hemos podido confirmar si el cambio se ha guardado. Cierra este tipo y vuelve a abrirlo para comprobarlo.</value>
+  </data>
+  <data name="SoloConclusionCancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
 </root>

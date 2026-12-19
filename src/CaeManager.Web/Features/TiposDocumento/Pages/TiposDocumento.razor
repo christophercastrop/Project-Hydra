@@ -345,6 +345,28 @@
         }
     </fieldset>
 
+    @if (_editandoId is not null && _admiteSoloConclusion)
+    {
+        @* Acto propio, no un campo del formulario: abre o cierra la lectura de documentos ya subidos, así que se confirma
+           y se guarda aparte. *@
+        <fieldset class="bloque-exigencia bloque-solo-conclusion">
+            <legend>@Textos["SoloConclusionLeyenda"]</legend>
+            <p class="vista-previa-exigencia">
+                @Textos["SoloConclusionEstado"]
+                <Badge Tono="@(_soloConclusion ? TonoBadge.Info : TonoBadge.Neutro)">@Textos[_soloConclusion ? "SoloConclusionMarcado" : "SoloConclusionSinMarcar"]</Badge>
+            </p>
+            <p class="pista-campo">@Textos["SoloConclusionPista"]</p>
+            <p id="motivo-solo-conclusion" class="pista-campo">@Textos[_puedeCambiarSoloConclusion ? "SoloConclusionSeGuardaAparte" : "SoloConclusionSinPermiso"]</p>
+            <div>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                       Deshabilitado="@(!_puedeCambiarSoloConclusion || _guardando)"
+                       aria-describedby="motivo-solo-conclusion" OnClick="PedirCambioSoloConclusion">
+                    @Textos[_soloConclusion ? "SoloConclusionBotonQuitar" : "SoloConclusionBotonPoner"]
+                </Boton>
+            </div>
+        </fieldset>
+    }
+
     <CampoTexto Etiqueta="@Textos["EtiquetaOrden"]" Type="number" Valor="@_orden" ValorChanged="v => _orden = v" />
     @if (_editandoId is null)
     {
@@ -402,6 +424,22 @@
                      TextoBotonConfirmar="@Textos["ConfirmacionBoton"]"
                      EnProgreso="_guardando"
                      OnConfirmar="ConfirmarGuardadoAsync" />
+
+<DialogoConfirmacion Visible="_confirmacionSoloConclusionVisible"
+                     VisibleChanged="v => _confirmacionSoloConclusionVisible = v"
+                     Titulo="@Textos[_soloConclusion ? "SoloConclusionQuitarTitulo" : "SoloConclusionPonerTitulo"]"
+                     Mensaje="@Textos[_soloConclusion ? "SoloConclusionQuitarLectura" : "SoloConclusionPonerLectura", _nombreGuardado]"
+                     TextoBotonConfirmar="@Textos[_soloConclusion ? "SoloConclusionBotonQuitar" : "SoloConclusionBotonPoner"]"
+                     TextoBotonDescartar="@Textos["SoloConclusionCancelar"]"
+                     VarianteConfirmar="VarianteBoton.Primario"
+                     EnProgreso="_cambiandoSoloConclusion"
+                     OnConfirmar="CambiarSoloConclusionAsync">
+    <p class="parrafo-solo-conclusion">@Textos[_soloConclusion ? "SoloConclusionQuitarValidacion" : "SoloConclusionPonerValidacion"]</p>
+    @if (!_soloConclusion)
+    {
+        <p class="parrafo-solo-conclusion"><strong>@Textos["SoloConclusionPonerAviso"]</strong></p>
+    }
+</DialogoConfirmacion>
 </LimiteDeErrores>
 
 @code {

@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Documentos;
@@ -28,9 +30,21 @@ public record TipoDocumentoDetalleDto(
     IReadOnlyList<Guid> CentroIds,
     IReadOnlyList<string> Aliases,
     IReadOnlyList<Guid> CentroIdsExcluidos,
-    TiposContratacion TiposContratacionDeSerie = TiposContratacion.Todos);
+    TiposContratacion TiposContratacionDeSerie = TiposContratacion.Todos,
+    // Marca «solo conclusión de aptitud»: si la lleva, si el tipo la admite y si quien lee puede cambiarla. Lo último solo
+    // decide cómo se pinta el control; quien autoriza es EstablecerSoloConclusionAptitudCommand.
+    bool SoloConclusionAptitud = false,
+    bool AdmiteSoloConclusionAptitud = false,
+    bool PuedeCambiarSoloConclusionAptitud = false);
 
-public class ObtenerTipoDocumentoPorIdQueryHandler(ITiposDocumentoQueryContext dbContext, IPoliticaNotaInterna politicaNotaInterna)
+public class ObtenerTipoDocumentoPorIdQueryHandler(
+    ITiposDocumentoQueryContext dbContext,
+    IPoliticaNotaInterna politicaNotaInterna,
+    ISesionPrivilegiadaActual sesionPrivilegiada,
+    IActorAuditoria actorAuditoria,
+    ITenantActual tenantActual,
+    ICurrentUserService currentUserService,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<ObtenerTipoDocumentoPorIdQuery, TipoDocumentoDetalleDto?>
 {
     public async Task<TipoDocumentoDetalleDto?> Handle(ObtenerTipoDocumentoPorIdQuery request, CancellationToken cancellationToken)
@@ -52,7 +66,9 @@ public class ObtenerTipoDocumentoPorIdQueryHandler(ITiposDocumentoQueryContext d
                 t.CriteriosValidacion,
                 t.SeSolicitaA,
                 t.Observaciones,
-                t.TiposContratacionDeSerie
+                t.TiposContratacionDeSerie,
+                t.Sensibilidad,
+                t.SoloConclusionAptitud
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -80,10 +96,14 @@ public class ObtenerTipoDocumentoPorIdQueryHandler(ITiposDocumentoQueryContext d
         // Misma regla de lectura que las demás fichas 360: la nota no sale a quien no la ve (RLS solo filtra por Tenant).
         var notas = await politicaNotaInterna.PuedeLeerAsync(cancellationToken) ? tipoDocumento.Notas : null;
 
+        var admiteSoloConclusion = TipoDocumento.AdmiteSoloConclusionAptitud(tipoDocumento.Sensibilidad, tipoDocumento.AmbitoAplicacion);
+        var puedeCambiarSoloConclusion = admiteSoloConclusion && await AutoridadSoloConclusionAptitud.PuedeCambiarAsync(
+            sesionPrivilegiada, actorAuditoria, tenantActual, currentUserService, administradorDelTenant, cancellationToken);
+
         return new TipoDocumentoDetalleDto(
             tipoDocumento.Id, tipoDocumento.Nombre, tipoDocumento.VigenciaMeses, tipoDocumento.AplicaVencimientoAutomatico,
             tipoDocumento.Orden, tipoDocumento.AmbitoAplicacion, tipoDocumento.Requerido, tipoDocumento.Naturaleza, notas, tipoDocumento.Descripcion,
             tipoDocumento.CriteriosValidacion, tipoDocumento.SeSolicitaA, tipoDocumento.Observaciones, centroIds, aliases, centroIdsExcluidos,
-            tipoDocumento.TiposContratacionDeSerie);
+            tipoDocumento.TiposContratacionDeSerie, tipoDocumento.SoloConclusionAptitud, admiteSoloConclusion, puedeCambiarSoloConclusion);
     }
 }

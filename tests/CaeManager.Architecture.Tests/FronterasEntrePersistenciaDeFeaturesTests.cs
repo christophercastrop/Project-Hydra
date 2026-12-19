@@ -1309,6 +1309,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("TiposDocumento.EstablecerToleranciaClienteEmpresarialCommandHandler", "IToleranciaDocumentoClienteEmpresarialRepository"),
         ("TiposDocumento.ActualizarPerfilDocumentoOficialGlobalCommandHandler", "ITipoDocumentoRepository"),
         ("TiposDocumento.ActualizarVerificacionIaGlobalCommandHandler", "ITipoDocumentoRepository"),
+        ("TiposDocumento.EstablecerSoloConclusionAptitudCommandHandler", "ITipoDocumentoRepository"),
         ("TiposDocumento.FijarPlazoRetencionTipoDocumentoCommandHandler", "ITipoDocumentoRepository"),
         ("TiposDocumento.CrearTipoDocumentoCommandHandler", "ICentrosQueryContext"),
         ("TiposDocumento.CrearTipoDocumentoCommandHandler", "ITipoDocumentoCentroRepository"),

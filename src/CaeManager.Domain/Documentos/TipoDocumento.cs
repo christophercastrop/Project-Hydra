@@ -273,6 +273,13 @@ public class TipoDocumento : EntidadConTenant
     public bool SoloConclusionAptitud { get; private set; }
 
     /// <summary>
+    /// ¿Puede llevar la marca <see cref="SoloConclusionAptitud"/> un tipo de esta sensibilidad y este ámbito? Es la regla
+    /// de <see cref="EstablecerSoloConclusionAptitud"/>, para que una consulta la aplique a lo que ya ha leído.
+    /// </summary>
+    public static bool AdmiteSoloConclusionAptitud(SensibilidadDocumental sensibilidad, AmbitoAplicacion ambito) =>
+        sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud && ambito == AmbitoAplicacion.Trabajador;
+
+    /// <summary>
     /// Plazo de conservación propio de los Documentos de este tipo, en años enteros de 1 a 5, o nulo para heredar el
     /// del Tenant propietario (<c>ParametroSistema.AniosRetencionDocumentos</c>; decisión del 2026-11-18, «por
     /// operación» leído como por tipo de documento). Cambiarlo solo afecta a las propuestas de purga futuras.

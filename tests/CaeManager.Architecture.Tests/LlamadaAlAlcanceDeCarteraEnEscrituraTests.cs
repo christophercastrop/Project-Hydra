@@ -444,6 +444,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         [new(typeof(CaeManager.Application.Configuracion.AutoridadPlazoRetencionDocumentos),
             nameof(CaeManager.Application.Configuracion.AutoridadPlazoRetencionDocumentos.PuedeFijarAsync))];
 
+    /// <summary>Administrador con cuenta en el propio Tenant, en base, sin Sesión Privilegiada ni Usuario simulado (B9-2, 2026-12-03).</summary>
+    private static readonly Guarda[] AutoridadSoloConclusion =
+        [new(typeof(CaeManager.Application.TiposDocumento.AutoridadSoloConclusionAptitud),
+            nameof(CaeManager.Application.TiposDocumento.AutoridadSoloConclusionAptitud.PuedeCambiarAsync))];
+
     /// <summary>
     /// Handlers que no llaman a la comprobación, con el motivo por el que es correcto. Leídos uno a
     /// uno el 2026-10-18; el motivo dice qué fila escriben y quién decide en su lugar.
@@ -591,6 +596,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "plazo de conservación de un Tipo de documento para todo el Tenant propietario; solo su Administrador, en " +
             "base y fuera de Sesión Privilegiada, y excluido del Encargo (ActosExcluidosDelEncargo)",
             Guardas: AutoridadPlazoRetencion),
+        ["TiposDocumento.EstablecerSoloConclusionAptitudCommandHandler"] = new(
+            "marca de un Tipo de documento para todo el Tenant; solo un Administrador con cuenta en ese Tenant, que no " +
+            "tiene restricción de cartera, y excluido del Encargo (ActosExcluidosDelEncargo)",
+            Guardas: AutoridadSoloConclusion),
         ["Importacion.RegistrarHistorialImportacionCommandHandler"] = new(
             "anota la operación de carga masiva ya ejecutada (una fila de historial del Tenant, sin cartera); exige la " +
             "misma autoridad de carga masiva que quien ejecuta (Administrador, Dirección CAE o Coordinador CAE), y las filas " +
@@ -679,7 +688,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 57;
+    private const int MaximoDeExentos = 58;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;
