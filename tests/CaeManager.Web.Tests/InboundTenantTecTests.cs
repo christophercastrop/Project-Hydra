@@ -960,6 +960,29 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
     }
 
+    [Fact]
+    public async Task SubirDocumento_reabierto_durante_el_envio_pide_volver_a_abrirlo_si_el_original_ha_cambiado()
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(subida, lista);
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
+        var id = cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Id;
+        await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, id));
+
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Error, ListaObsoleta: true));
+        await envio;
+
+        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Contain("ábrelo de nuevo desde la lista actualizada"));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, id));
+        BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().NotContain("ábrelo de nuevo");
+    }
+
     [Theory]
     [InlineData(ResultadoSubidaTec.Error)]
     [InlineData(ResultadoSubidaTec.Subido)]

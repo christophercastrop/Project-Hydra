@@ -483,6 +483,9 @@
             {
                 // Con otro requerimiento abierto, releer ahora lo cerraría mientras se rellena: se relee al cerrarlo.
                 var otroAbierto = Visible && Requerimiento?.Id != id;
+                // El mismo requerimiento, reabierto durante la espera, partió del original que acaba de rechazar el servidor.
+                if (respuesta.ListaObsoleta && Visible && !otroAbierto)
+                    _exigeReabrir = true;
                 if (respuesta.Resultado == ResultadoSubidaTec.Subido)
                 {
                     _subidas[id] = respuesta;

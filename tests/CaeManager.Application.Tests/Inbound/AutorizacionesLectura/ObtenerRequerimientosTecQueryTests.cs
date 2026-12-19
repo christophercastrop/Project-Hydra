@@ -699,6 +699,41 @@ public partial class ObtenerRequerimientosTecQueryTests
         fila.Veredicto!.DocumentoOrigenId.Should().Be(aceptado.Id);
         fila.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id, "control: en los dos casos hay un pendiente distinto del aceptado");
         fila.SustituyeAlAceptado.Should().Be(enlazado);
+
+        Veredicto(requisito, nuevo, EstadoVeredictoTec.Rechazada, Rechazada, "Falta firma", anterior: enlazado ? aceptado.Id : null);
+        var rechazada = (await Leer()).Single();
+        rechazada.Veredicto.Should().Be(fila.Veredicto);
+        rechazada.SustituyeAlAceptado.Should().Be(enlazado);
+        (enlazado ? rechazada.RechazoSustituta : rechazada.RechazoIndependiente)!.MotivoRechazo.Should().Be("Falta firma");
+        (enlazado ? rechazada.RechazoIndependiente : rechazada.RechazoSustituta).Should().BeNull();
+        if (!enlazado)
+            return;
+
+        nuevo.CorregirVigencia(nuevo.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var caducada = (await Leer()).Single();
+        caducada.DocumentosVigentes.Should().Be(0);
+        caducada.SustituyeAlAceptado.Should().BeTrue("la sustituta rechazada sigue enlazada aunque haya caducado");
+    }
+
+    [Fact]
+    public async Task La_sustituta_rechazada_de_otro_aceptado_no_se_anuncia_como_relevo_del_que_ensena_la_fila()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var mostrado = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(9)));
+        var otro = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
+        Veredicto(requisito, mostrado, EstadoVeredictoTec.Aceptada, Validada);
+        Veredicto(requisito, otro, EstadoVeredictoTec.Aceptada, Validada);
+        var nuevo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(12)));
+        otro.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        Veredicto(requisito, nuevo, EstadoVeredictoTec.Rechazada, Rechazada, "Falta firma", anterior: otro.Id);
+
+        var fila = (await Leer()).Single();
+
+        fila.Veredicto!.DocumentoOrigenId.Should().Be(mostrado.Id, "control: la fila enseña el otro aceptado");
+        fila.RechazoSustituta!.DocumentoOrigenId.Should().Be(nuevo.Id);
+        fila.SustituyeAlAceptado.Should().BeFalse();
     }
 
     [Fact]

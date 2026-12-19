@@ -124,7 +124,7 @@ public static class PresentacionTenantTec
         _ => textos["MiMedioOtro"],
     };
 
-    /// <summary>Un requerimiento que admite ahora un documento nuevo; si está Validado, el nuevo lo sustituirá.</summary>
+    /// <summary>Un requerimiento que admite ahora un documento nuevo. Qué pasa con el Validado lo dice <see cref="AvisoSustitucion"/>.</summary>
     public static bool AdmiteSubida(RequerimientoTec requerimiento) =>
         requerimiento.Accion == AccionRequerimientoTec.Subir;
 }

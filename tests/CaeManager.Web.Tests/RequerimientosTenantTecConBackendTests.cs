@@ -310,6 +310,24 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             .And.NotContain("Nueva versión").And.NotContain("hasta que Logística");
     }
 
+    [Fact]
+    public void El_rechazo_de_un_documento_independiente_se_ve_con_su_motivo_y_se_puede_corregir()
+    {
+        var dto = ConSustitutaPendiente() with
+        {
+            PendienteDeValidacion = null,
+            SustituyeAlAceptado = false,
+            RechazoIndependiente = RechazadoPor("Falta la firma.") with { DocumentoOrigenId = Guid.NewGuid() },
+        };
+
+        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
+
+        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Otro documento: Rechazado").And.Contain("Falta la firma.");
+        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Otro documento: Rechazado")
+            .And.Contain("Rechazado el 10/11/2026. Motivo: Falta la firma.").And.Contain("lo valida aparte");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -409,6 +427,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
         cut.Find("tbody [data-revision-pago]").TextContent.Should().Be($"Revisión para el pago: {esperado}");
+        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir", "corregir para el pago es una tarea pendiente");
         cut.Find("[role=dialog] [data-revision-pago]").TextContent.Should().Be($"Revisión para el pago: {esperado}");
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
