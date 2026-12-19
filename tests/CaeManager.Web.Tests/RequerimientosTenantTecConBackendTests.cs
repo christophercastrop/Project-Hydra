@@ -293,6 +293,15 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task La_fila_lleva_la_referencia_del_original_que_ensena()
+    {
+        var dto = ConSustitutaPendiente();
+        dto.OriginalParaCotejo.Should().NotBeNull("control: la lectura ofrece una referencia");
+
+        (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Original.Should().Be(dto.OriginalParaCotejo);
+    }
+
+    [Fact]
     public async Task Un_pendiente_que_es_el_propio_documento_aceptado_no_es_una_sustituta()
     {
         var dto = ConSustitutaPendiente() with { PendienteDeValidacion = new OriginalParaCorreccionTec(DocumentoOrigenId, Guid.NewGuid()) };

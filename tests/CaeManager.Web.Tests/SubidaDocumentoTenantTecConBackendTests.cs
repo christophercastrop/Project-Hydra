@@ -466,6 +466,20 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_comando_recibe_el_original_de_la_solicitud_y_nada_si_la_fila_no_lo_trae(bool conOriginal)
+    {
+        var original = conOriginal ? new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) : null;
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+
+        await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()) with { Original = original });
+
+        mediador.Subidas.Should().ContainSingle().Which.Corregir.Should().Be(original);
+    }
+
     [Fact]
     public async Task Un_PDF_suelto_con_solo_contrasena_de_propietario_se_admite()
     {

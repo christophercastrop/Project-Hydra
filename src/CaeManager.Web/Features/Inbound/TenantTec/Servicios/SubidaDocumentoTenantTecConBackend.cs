@@ -77,7 +77,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         {
             resultado = await mediator.Send(new SubirDocumentoRequerimientoTecCommand(
                 requerimiento.ContratoAccesoId, requerimiento.TipoDocumentoId, requerimiento.Sujeto, requerimiento.SujetoId,
-                solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios), ct);
+                solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios)
+            {
+                Corregir = solicitud.Original,
+            }, ct);
         }
         catch (ConfirmacionSubidaTecInciertaException excepcion)
         {

@@ -93,7 +93,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
                 EstadoRevisionNivelTec.Incompleta => EstadoRequerimientoTec.Incompleto,
                 EstadoRevisionNivelTec.Rechazada => EstadoRequerimientoTec.Rechazado,
                 _ => null,
-            });
+            },
+            Original: f.OriginalParaCotejo);
     }
 
     /// <summary>

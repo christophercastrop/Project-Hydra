@@ -2,6 +2,7 @@ using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Tests.Email;
@@ -957,6 +958,64 @@ public sealed class InboundTenantTecTests : BunitContext
         await envio;
 
         cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+    }
+
+    [Theory]
+    [InlineData(ResultadoSubidaTec.Error)]
+    [InlineData(ResultadoSubidaTec.Subido)]
+    public async Task SubirDocumento_con_otro_requerimiento_abierto_relee_la_lista_al_cerrarlo_y_no_al_responder(ResultadoSubidaTec resultado)
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        var cut = PrepararSubida(subida, lista);
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
+        await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+        cut.Find(".sub-comentarios textarea").Input("Corregido");
+        var recarga = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>();
+        lista.Lectura = recarga.Task;
+
+        pendiente.SetResult(new RespuestaSubidaTec(resultado, ListaObsoleta: resultado == ResultadoSubidaTec.Error));
+        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().NotContain("subida del documento anterior"));
+
+        lista.Lecturas.Should().Be(1);
+        cut.Find(".sub-comentarios textarea").GetAttribute("value").Should().Be("Corregido", "el formulario sigue abierto");
+        cut.FindAll(".sub-hecho").Should().BeEmpty();
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(2));
+        recarga.SetResult(Datos());
+        await envio;
+    }
+
+    [Fact]
+    public async Task SubirDocumento_envia_el_original_que_se_veia_al_abrir_aunque_la_lista_se_relea_con_el_formulario_abierto()
+    {
+        var visto = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+        var rechazado = visto with { Rechazo = new(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow, false, null) };
+        IReadOnlyList<RequerimientoTec> Con(OriginalParaCorreccionTec original) =>
+            Datos().Select(r => r.Id == RechazadoId ? r with { Original = original } : r).ToList();
+        var lista = new RequerimientosDoble(true, Con(visto));
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error));
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, RechazadoId));
+
+        lista.Datos = Con(rechazado);
+        await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
+        cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original.Should().Be(rechazado, "control: la lista se ha releído");
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        BotonDelDialogo(cut, "Subir").Click();
+        subida.Recibida!.Original.Should().Be(visto);
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        BotonDelDialogo(cut, "Subir").Click();
+        subida.Recibida!.Original.Should().Be(rechazado, "al volver a abrir se parte de lo que enseña la fila");
     }
 
     [Theory]
