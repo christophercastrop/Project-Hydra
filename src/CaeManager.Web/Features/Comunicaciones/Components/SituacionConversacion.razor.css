@@ -1,0 +1,46 @@
+/* Misma fila que .resumen-cierre, que va justo debajo: rótulo en versalitas y, a su lado, los hechos seguidos, que bajan de línea si no caben. */
+.situacion {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 9px 22px;
+    background: var(--color-surface);
+    border-bottom: var(--border-default);
+    font: var(--font-body-md);
+    overflow-wrap: anywhere;
+}
+
+.situacion strong {
+    flex: none;
+    font: var(--font-caption);
+    color: var(--color-primary-700);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.situacion dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 18px;
+    margin: 0;
+    min-width: 0;
+}
+
+.situacion dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 6px;
+    min-width: 0;
+}
+
+.situacion dt { color: var(--color-text-muted); }
+.situacion dd { margin: 0; min-width: 0; }
+
+@media (max-width: 520px) {
+    .situacion {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 2px;
+        padding: 8px 14px;
+    }
+}

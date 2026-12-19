@@ -81,6 +81,7 @@ public partial class Centro360Gen2Tests : BunitContext
         public Dictionary<Guid, List<RegistroAuditoriaListaDto>> Auditoria { get; } = [];
         public Dictionary<Guid, CentroListaDto> Resumenes { get; } = [];
         public Dictionary<Guid, List<VisitaResumenDto>> Visitas { get; } = [];
+        public Dictionary<Guid, List<CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.VisitaAnteriorDeCentroDto>> VisitasAnteriores { get; } = [];
         public Dictionary<Guid, List<CanalGestionResumenDto>> Canales { get; } = [];
         public bool FallarCanales { get; set; }
         /// <summary>Credencial por (Centro, Canal): responde solo al par exacto, como la consulta real.</summary>
@@ -138,6 +139,8 @@ public partial class Centro360Gen2Tests : BunitContext
             ObtenerProximaVisitaPorCentroQuery q => q.CentroIds.ToDictionary(
                 c => c,
                 c => (IReadOnlyList<VisitaResumenDto>)(Visitas.GetValueOrDefault(c) ?? [])),
+            CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.ObtenerVisitasAnterioresDeCentroQuery q =>
+                VisitasAnteriores.GetValueOrDefault(q.CentroId) ?? [],
             ObtenerCanalesGestionDeCentroQuery when FallarCanales => throw new InvalidOperationException("Fallo simulado de los canales."),
             ObtenerCanalesGestionDeCentroQuery q => Canales.GetValueOrDefault(q.CentroId) ?? [],
             ObtenerCredencialCanalGestionQuery q => Credenciales.GetValueOrDefault((q.CentroId, q.CanalId)),
@@ -528,6 +531,23 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public void La_pestana_Visitas_ensena_tambien_las_anteriores_aunque_no_haya_programadas()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
+        var anterior = Guid.NewGuid();
+        mediador.VisitasAnteriores[id] = [new(anterior, new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 2), false, true, ["Ana Pérez"])];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=visitas");
+
+        var cut = Renderizar(id);
+
+        var panel = cut.Find("[role=tabpanel]");
+        panel.TextContent.Should().Contain("Sin visitas programadas").And.Contain("Ana Pérez");
+        panel.QuerySelector($"a[href='/visitas/{anterior}']").Should().NotBeNull();
+    }
+
+    [Fact]
     public void Visitas_sin_datos_muestra_EstadoVacio()
     {
         var id = Guid.NewGuid();
@@ -542,11 +562,25 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
-    public async Task Cambiar_de_pestana_actualiza_la_url_sin_recargar_la_lista_de_Trabajadores()
+    public void Sin_NotaInternaVisible_la_pestana_Visitas_no_pide_ni_ensena_las_anteriores()
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
         mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.VisitasAnteriores[id] = [new(Guid.NewGuid(), new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 2), false, true, ["Ana Pérez"])];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=visitas");
+
+        var cut = Renderizar(id);
+
+        cut.Find("[role=tabpanel]").TextContent.Should().NotContain("Ana Pérez");
+        mediador.Enviadas.Should().NotContain(q => q is CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.ObtenerVisitasAnterioresDeCentroQuery);
+    }
+    [Fact]
+    public async Task Cambiar_de_pestana_actualiza_la_url_sin_recargar_la_lista_de_Trabajadores()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
         var cut = Renderizar(id);
         var lista = cut.FindComponent<AcordeonAsignacionesCentro>().Instance;
         var consultas = mediador.Enviadas.Count;
@@ -559,7 +593,9 @@ public partial class Centro360Gen2Tests : BunitContext
 
         navegador.Uri.Should().NotContain("pestana=");
         cut.FindComponent<AcordeonAsignacionesCentro>().Instance.Should().BeSameAs(lista);
-        mediador.Enviadas.Should().HaveCount(consultas);
+        // La pestaña Visitas pide las anteriores al abrirse; nada más se vuelve a leer.
+        mediador.Enviadas.Skip(consultas).Should().ContainSingle()
+            .Which.Should().BeOfType<CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.ObtenerVisitasAnterioresDeCentroQuery>();
         cut.Find("[role=tabpanel] > div").HasAttribute("hidden").Should().BeFalse();
     }
 

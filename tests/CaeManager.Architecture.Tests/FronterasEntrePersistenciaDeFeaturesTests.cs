@@ -1423,6 +1423,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Visitas.ObtenerVisitasQueryHandler", "ITrabajadoresQueryContext"),
         // «Anteriores» de Centro 360 nombra a los Trabajadores de cada Visita pasada, acotados a los visibles (ObtenerTrabajadorIdsVisiblesAsync).
         ("Visitas.ObtenerVisitasAnterioresDeCentroQueryHandler", "ITrabajadoresQueryContext"),
+        // Y enlaza la conversación de origen solo si quien consulta puede abrirla: la regla de la bandeja (ConversacionesVisibles) lee el hilo y su buzón.
+        ("Visitas.ObtenerVisitasAnterioresDeCentroQueryHandler", "IComunicacionesQueryContext"),
+        ("Visitas.ObtenerVisitasAnterioresDeCentroQueryHandler", "IIntegracionesQueryContext"),
 
         // ── Doble escritura de F1 ──────────────────────────────────────────
         //

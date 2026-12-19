@@ -38,6 +38,7 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
     public async Task La_visita_del_historial_solo_identifica_el_centro_y_sus_fechas_si_es_visible(bool centroVisible)
     {
         Guid conversacionId, visitaId, clienteId, centroId;
+        DateTime estadoDesdeUtc;
         await using (var contexto = CrearContexto())
         {
             var cliente = Empresa.CrearComoCliente("Cliente Timeline S.L.", "B10380194", false, null, null);
@@ -65,6 +66,7 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
 
             contexto.EventosConversacion.Add(new EventoConversacion(conversacionId, TipoEventoConversacion.VisitaCreada, visitaId, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
+            estadoDesdeUtc = conversacion.EstadoDesdeUtc;
         }
 
         await using var lectura = CrearContexto();
@@ -82,6 +84,23 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
             evento.Descripcion.Should().Contain("Centro Timeline").And.Contain("17/08/2026");
         else
             evento.Descripcion.Should().Be("Se ha creado una visita a partir de esta conversación.");
+
+        detalle.EstadoDesdeUtc.Should().BeCloseTo(estadoDesdeUtc, TimeSpan.FromMilliseconds(1));
+        VisitaDelHiloDto[] visitasEsperadas = centroVisible
+            ? [new(visitaId, "Centro Timeline", new DateOnly(2026, 8, 17), new DateOnly(2026, 8, 17))]
+            : [];
+        detalle.Visitas.Should().Equal(visitasEsperadas);
+
+        await using (var contexto = CrearContexto())
+        {
+            (await contexto.Visitas.SingleAsync(v => v.Id == visitaId)).Cancelar(DateTime.UtcNow, null);
+            await contexto.SaveChangesAsync();
+        }
+        await using var trasCancelar = CrearContexto();
+        var sinVisita = await Handler(trasCancelar, new AlcanceDatosServiceFalso(clienteIds: [clienteId], centroIds: [centroId]))
+            .Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
+        sinVisita!.Visitas.Should().BeEmpty("una Visita cancelada no es «en qué estamos»");
+        sinVisita.Eventos.Should().ContainSingle("el historial la conserva");
     }
 
     [Theory]

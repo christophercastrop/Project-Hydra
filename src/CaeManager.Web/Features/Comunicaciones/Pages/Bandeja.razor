@@ -508,6 +508,7 @@
                 </CabeceraConversacion>
 
                 <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" />
+                <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
                 <RepartoAdjuntosPanel ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" />
                 <UnifiedTimeline Mensajes="_detalle.Mensajes" Participantes="_detalle.Participantes" Eventos="_detalle.Eventos"

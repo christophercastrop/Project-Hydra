@@ -145,6 +145,27 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         }
     }
 
+    /// <summary>Con la Visita y su Centro visibles: lo que la quita es el Tenant solo Inbound, no la cartera.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_detalle_del_hilo_no_proyecta_sus_Visitas_al_Tenant_solo_Inbound(bool soloInbound)
+    {
+        var escenario = new Escenario();
+        var mensaje = escenario.HiloConEmpresaYMensaje();
+        var visita = escenario.VisitaCreadaDesde(mensaje.ConversacionId, escenario.Centro("Fábrica Norte"));
+
+        ConversacionDetalleDto? resultado;
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: soloInbound))
+            resultado = await escenario.Detalle().Handle(new ObtenerConversacionPorIdQuery(mensaje.ConversacionId), CancellationToken.None);
+
+        var visitas = resultado.Should().NotBeNull().And.Subject.As<ConversacionDetalleDto>().Visitas;
+        if (soloInbound)
+            visitas.Should().BeNullOrEmpty();
+        else
+            visitas.Should().ContainSingle().Which.Id.Should().Be(visita.Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -265,6 +286,7 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
     {
         public ComunicacionesQueryContextFalso Comunicaciones { get; } = new();
         private readonly CentrosQueryContextFalso _centros = new();
+        private readonly List<Visita> _visitas = [];
         private readonly Guid _empresa = Guid.NewGuid();
 
         // Cartera acotada: la Empresa del hilo y el Centro sí están; acceso total no, para que el filtro de la cartera de
@@ -298,6 +320,15 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
             return clasificacion;
         }
 
+        public Visita VisitaCreadaDesde(Guid conversacionId, Centro centro)
+        {
+            var visita = new Visita(centro.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), null);
+            _visitas.Add(visita);
+            Comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+                conversacionId, TipoEventoConversacion.VisitaCreada, visita.Id, new DateTime(2026, 11, 18, 10, 0, 0, DateTimeKind.Utc)));
+            return visita;
+        }
+
         public Centro Centro(string nombre)
         {
             var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), nombre);
@@ -309,7 +340,7 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         {
             var alcance = Alcance();
             return new(_centros, Comunicaciones, new TrabajadoresQueryContextFalso(), new TiposDocumentoQueryContextFalso(),
-                new VisitasVacias(), ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
+                new VisitasFijas(_visitas), ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
                     new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), alcance),
                 new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), alcance, new SanitizadorIdentidad(),
                 new MotorQueNoSeUsa(), PoliticaNotaInternaPruebas.Con("GestorCae"));
@@ -317,13 +348,13 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
 
         public ObtenerConversacionesQueryHandler Bandeja() => new(
             new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), _centros,
-            new GestionesVacias(), new VisitasVacias(), Alcance(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
+            new GestionesVacias(), new VisitasFijas(_visitas), Alcance(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
             new SinTenant());
     }
 
-    private sealed class VisitasVacias : IVisitasQueryContext
+    private sealed class VisitasFijas(List<Visita> visitas) : IVisitasQueryContext
     {
-        public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(new List<Visita>().AsQueryable());
+        public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(visitas.AsQueryable());
         public IQueryable<VisitaTrabajador> VisitasTrabajadores => throw new NotSupportedException();
     }
 
