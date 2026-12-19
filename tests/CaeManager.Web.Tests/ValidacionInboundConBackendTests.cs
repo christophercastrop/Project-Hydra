@@ -36,7 +36,18 @@ public class ValidacionInboundConBackendTests : BunitContext
     private static readonly Guid DocB = Guid.Parse("00000000-0000-0000-0000-0000000000d2");
     private static readonly Guid TipoTce = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
 
+    private static readonly Guid Usuario = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private readonly MediadorFalso _mediador = new();
+    private readonly AperturasValidacionInbound _aperturas = new();
+
+    private sealed class UsuarioFijo : CaeManager.Application.Common.ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Usuario);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.Empty);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
     private readonly OpcionesValidacionInbound _opciones = new() { Habilitado = true };
 
     public ValidacionInboundConBackendTests()
@@ -48,6 +59,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton<ISender>(_mediador);
         Services.AddSingleton(Options.Create(_opciones));
         Services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
+        Services.AddSingleton(_aperturas);
+        Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(new UsuarioFijo());
         Services.AddScoped<ColaEnCursoValidacion>();
         _mediador.Cola.AddRange([Pendiente(DocA, "Ana Pérez"), Pendiente(DocB, "Luis Gil")]);
     }
@@ -1073,7 +1086,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         // Demo P6: «Descargar» lleva al endpoint Inbound del par (contrato, Documento original) de la fila, no al de Outbound.
         var descargar = cut.Find("a.vd-descargar");
-        descargar.GetAttribute("href").Should().Be($"/inbound/validacion/contratos/{Contrato}/documentos/{DocA}/archivo");
+        descargar.GetAttribute("href").Should().StartWith($"/inbound/validacion/contratos/{Contrato}/documentos/{DocA}/archivo?apertura=");
         descargar.HasAttribute("download").Should().BeTrue();
         cut.Markup.Should().NotContain("El documento todavía no se puede mostrar ni descargar aquí.");
     }
@@ -1088,20 +1101,24 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true, TipoDocumentoNombre = "Certificado de aptitud" };
         var cut = Detalle(DocA);
 
-        cut.Find("a.vd-descargar").GetAttribute("href").Should().Be(ArchivoValidacionInboundEndpoints.Ruta(Contrato, DocA));
+        var enlace = cut.Find("a.vd-descargar").GetAttribute("href")!;
+        var apertura = Guid.Parse(enlace[(enlace.IndexOf('=') + 1)..]);
+        enlace.Should().Be(ArchivoValidacionInboundEndpoints.Ruta(Contrato, DocA, apertura));
+        _aperturas.Anotar(Usuario, apertura, Contrato, DocA, "%PDF certificado"u8.ToArray());
         foreach (var accion in new[] { "Validar", "Rechazar", "Marcar incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
         cut.Find("#vd-conclusion").Change(conclusion.ToString());
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
         Pulsar(cut, "Validar");
         cut.Find("[role=dialog]").TextContent.Should().Contain($"Validar con la conclusión «{texto}»")
-            .And.Contain("se registra al instante").And.Contain("no se puede deshacer").And.NotContain("rechazo");
+            .And.Contain("una copia del certificado se guardan al instante").And.Contain("no se puede deshacer").And.NotContain("rechazo");
         _mediador.Transcripciones.Should().BeEmpty();
         Confirmar(cut);
 
         var comando = _mediador.Transcripciones.Should().ContainSingle().Subject;
         comando.Should().Be(new RegistrarEvidenciaInboundCommand(Contrato, DocA, TipoTce, conclusion,
-            new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1))));
+            new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
+            HuellaVista: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("%PDF certificado"u8)).ToLowerInvariant()));
         _mediador.Comandos.Should().BeEmpty();
         cut.FindAll("#vd-conclusion").Should().BeEmpty();
         cut.Markup.Should().NotContain("Deshacer (");
@@ -1124,7 +1141,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("aria-describedby").Should().Be("vd-incompleto-no-disponible");
         var motivo = cut.Find("#vd-incompleto-no-disponible").TextContent;
-        motivo.Should().Be("En estos certificados solo se registra la conclusión de aptitud. Por eso no se pueden marcar como incompletos.");
+        motivo.Should().Be("Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.");
 
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(

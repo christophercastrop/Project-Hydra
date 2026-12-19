@@ -659,7 +659,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                 trabajador is null ? "B10380194" : "00000000T"),
             EmisionEvidencia, VencimientoEvidencia, soloConclusion,
             soloConclusion ? conclusion : null,
-            soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", HuellaFicticia),
+            new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", HuellaFicticia),
             _gestorTce, Validada);
 
     private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,

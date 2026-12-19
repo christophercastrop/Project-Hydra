@@ -1,9 +1,11 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
@@ -43,6 +45,13 @@ public static class ArchivoValidacionInboundEndpoints
             .Replace("{contratoAccesoId:guid}", contratoAccesoId.ToString(), StringComparison.Ordinal)
             .Replace("{documentoId:guid}", documentoId.ToString(), StringComparison.Ordinal);
 
+    /// <summary>
+    /// La misma ruta con el identificador de apertura de una pantalla: al servir el archivo se anota su huella en
+    /// <see cref="AperturasValidacionInbound"/>. No concede nada; sin él se sirve igual y no se anota.
+    /// </summary>
+    public static string Ruta(Guid contratoAccesoId, Guid documentoId, Guid apertura) =>
+        $"{Ruta(contratoAccesoId, documentoId)}?apertura={apertura}";
+
     public static IEndpointRouteBuilder MapArchivoValidacionInboundEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Solo la cookie de sesión, como /documentos/{id}/archivo: ni token de extensión ni clave de la API.
@@ -58,7 +67,9 @@ public static class ArchivoValidacionInboundEndpoints
     /// <summary>Manejador con nombre, y no una lambda, para probarlo sin levantar el host (como <c>DocumentosEndpoints</c>).</summary>
     public static async Task<IResult> ServirAsync(
         Guid contratoAccesoId, Guid documentoId, HttpContext contexto, ISender mediator,
-        IOptions<OpcionesValidacionInbound> opciones, ILoggerFactory fabricaRegistro, CancellationToken cancellationToken)
+        IOptions<OpcionesValidacionInbound> opciones, ILoggerFactory fabricaRegistro,
+        [FromServices] AperturasValidacionInbound aperturas, [FromServices] ICurrentUserService usuarioActual,
+        CancellationToken cancellationToken, Guid? apertura = null)
     {
         // Apagada, ni se lee: la apertura deja traza en el Tenant TEC, como el listado de la cola.
         if (!opciones.Value.Habilitado)
@@ -79,6 +90,9 @@ public static class ArchivoValidacionInboundEndpoints
         if (archivo is null)
             return Results.NotFound();
 
+        if (apertura is { } pantalla && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
+            aperturas.Anotar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
+
         CabecerasArchivoSensible.ProhibirCache(contexto);
 
         // En línea y con nombre propio, como Outbound: el enlace «Descargar» lleva el atributo download y el navegador lo
@@ -91,7 +105,7 @@ public static class ArchivoValidacionInboundEndpoints
         return Results.File(archivo.Contenido, archivo.TipoMime);
     }
 
-    private static string Extension(string tipoMime) => tipoMime switch
+    internal static string Extension(string tipoMime) => tipoMime switch
     {
         "application/pdf" => ".pdf",
         "image/jpeg" => ".jpg",

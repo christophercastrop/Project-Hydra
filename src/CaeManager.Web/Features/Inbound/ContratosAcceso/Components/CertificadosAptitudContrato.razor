@@ -1,0 +1,114 @@
+@* Copias del certificado de aptitud que el Tenant TCE guardó al validar. Lee ObtenerEvidenciasInboundQuery, que conserva las de
+   Trabajadores retirados y contratos terminados, y solo al pedirlo. Cada apertura la decide y la registra el servidor. La
+   conclusión no se enseña en la lista: está en el certificado, cuya apertura sí queda registrada. *@
+@using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound
+@using CaeManager.Domain.Inbound.EvidenciasInbound
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using CaeManager.Web.Features.Inbound.Validacion
+@using CaeManager.Web.Services
+@using MediatR
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+@if (_permitido)
+{
+    <section aria-labelledby="certificados-aptitud-titulo" data-pieza="certificados-aptitud">
+        <h2 id="certificados-aptitud-titulo">@Textos["CertTitulo"]</h2>
+        <p class="inbound-secundario">@Textos["CertAviso"]</p>
+        @if (_cargando)
+        {
+            <EstadoCargando Filas="2" />
+        }
+        else if (_certificados is null)
+        {
+            @if (_error)
+            {
+                <p role="alert">@Textos["CertError"]</p>
+            }
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["CertVer"]</Boton>
+        }
+        else if (_certificados.Count == 0)
+        {
+            <p role="status">@Textos["CertVacio"]</p>
+        }
+        else
+        {
+            <div class="lista-contenedor">
+                <table class="tabla-datos" aria-labelledby="certificados-aptitud-titulo">
+                    <thead>
+                        <tr>
+                            <th>@Textos["CredColTrabajador"]</th>
+                            <th>@Textos["CertColEmision"]</th>
+                            <th>@Textos["CertColVencimiento"]</th>
+                            <th>@Textos["CertColDecision"]</th>
+                            <th>@Textos["CertColCopia"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var certificado in _certificados)
+                        {
+                            <tr @key="certificado.Id" data-evidencia="@certificado.Id">
+                                <td>@certificado.SujetoNombre</td>
+                                <td>@ContratoAccesoUi.Fecha(certificado.FechaEmision)</td>
+                                <td>@(certificado.FechaVencimiento is { } vence ? ContratoAccesoUi.Fecha(vence) : Textos["SinDato"].Value)</td>
+                                <td>@Textos[certificado.Estado == EstadoEvidenciaInbound.Aceptada ? "CertValidado" : "CertRechazado"]</td>
+                                <td>
+                                    @if (certificado.TieneArchivo)
+                                    {
+                                        <a href="@CopiaCertificadoAptitudEndpoints.Ruta(certificado.Id)" target="_blank" rel="noopener"
+                                           aria-label="@Textos["CertAbrirDe", certificado.SujetoNombre ?? string.Empty]">@Textos["CertAbrir"]</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="inbound-secundario">@Textos["CertSinCopia"]</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ContratoId { get; set; }
+    [Parameter] public SerieDeLecturas? Serie { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+
+    private IReadOnlyList<EvidenciaInboundDto>? _certificados;
+    private bool _permitido;
+    private bool _cargando;
+    private bool _error;
+
+    // Solo decide si se ofrece: la lectura y cada apertura vuelven a comprobar el rol y la Asignación de Cartera.
+    protected override async Task OnInitializedAsync() =>
+        _permitido = EstadoAutenticacion is not null
+            && (await EstadoAutenticacion).User is var usuario
+            && ArchivoValidacionInboundEndpoints.RolesQueValidan.Split(',').Any(usuario.IsInRole);
+
+    private async Task CargarAsync()
+    {
+        if (_cargando) return;
+        _cargando = true;
+        _error = false;
+        try
+        {
+            using var turno = await SerieDeLecturas.TomarSiHayAsync(Serie, CancellationToken.None);
+            var evidencias = await Mediator.Send(new ObtenerEvidenciasInboundQuery(ContratoId));
+            _certificados = evidencias?.Where(e => e.SoloConclusionAptitud).ToList();
+            _error = _certificados is null;
+        }
+        catch (Exception)
+        {
+            _error = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+}

@@ -79,7 +79,7 @@ public partial class ComprobarCredencialTests
 
         _formacion = Tipo("Carné de operador de plataforma elevadora", GrupoTipoDocumento.HabilitacionesYOficios,
             SensibilidadDocumental.DatosPersonales);
-        _aptitud = Tipo("Certificado de aptitud", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        _aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         _aptitud.EstablecerSoloConclusionAptitud(true);
         _delCentro = PlantillaRequisitos.ParaCentro(_centro);
         Requisito(_formacion, tolerancia: 15);
@@ -1038,7 +1038,7 @@ public partial class ComprobarCredencialTests
             new EvidenciaInbound.Sujeto(deEmpresa ? null : _trabajador, deEmpresa ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 deEmpresa ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             Guid.NewGuid(), Ahora.UtcDateTime, subida);
         _evidencias.Add(evidencia);
         if (!deEmpresa)

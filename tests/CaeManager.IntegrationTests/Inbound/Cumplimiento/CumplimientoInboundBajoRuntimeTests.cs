@@ -351,8 +351,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         EvidenciaInbound Conclusion(ContratoAcceso contrato, ConclusionAptitud conclusion) => EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
-            new EvidenciaInbound.Sujeto(trabajador, "Sujeto de prueba", "12345678Z"), hoy.AddDays(-1), hoy.AddDays(15), true,
-            conclusion, null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+            new EvidenciaInbound.Sujeto(trabajador, "Sujeto de prueba", "12345678Z"), hoy.AddDays(-1), hoy.AddDays(15), true, conclusion, new($"{Guid.NewGuid():N}/apto.pdf", new string('c', 64)), Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
     }
 
     [Fact]
@@ -653,7 +652,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         await repositorio.AgregarAsync(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato.Id, otroTec.Id, Guid.NewGuid(), Guid.NewGuid()), tipos[3].Id,
             new EvidenciaInbound.Sujeto(trabajadorAjeno, "Sujeto de prueba", "12345678Z"), inicio, inicio.AddDays(15),
-            true, ConclusionAptitud.Apto, null, usuario, reloj.GetUtcNow().UtcDateTime), CancellationToken.None);
+            true, ConclusionAptitud.Apto, new($"{Guid.NewGuid():N}/apto.pdf", new string('c', 64)), usuario, reloj.GetUtcNow().UtcDateTime), CancellationToken.None);
         await GuardarYDespacharAsync();
 
         var iniciales = await db.EstadosCumplimientoInbound.AsNoTracking()
@@ -1445,7 +1444,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             new EvidenciaInbound.Procedencia(contrato.Id, tec, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, "Sujeto de prueba", trabajador.HasValue ? "12345678Z" : null),
             hoy.AddDays(-15), vence, tipo.RevelaSalud, tipo.RevelaSalud ? ConclusionAptitud.Apto : null,
-            tipo.RevelaSalud ? null : new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime), CancellationToken.None);
 
         static TipoDocumento Tipo(string nombre, int orden, bool salud = false) => new(nombre, null, false, orden,

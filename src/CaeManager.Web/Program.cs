@@ -1521,7 +1521,9 @@ using (var scope = app.Services.CreateScope())
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
         // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder). Después de la confirmación: copia los
         // documentos que el Tenant TCE lee, y solo lee los de un Trabajador con su asignación Confirmada (C4).
-        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager,
+            scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
+            app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en
@@ -1756,6 +1758,8 @@ app.MapEntregaArchivoExtensionEndpoints();
 // grupo del Núcleo a propósito: es de Inbound y lo decide ObtenerArchivoParaValidarInboundQuery (ValidarInbound, cartera y
 // autorización de lectura del Tenant TEC).
 app.MapArchivoValidacionInboundEndpoints();
+// La copia del certificado de aptitud que guarda el Tenant TCE; la decide y la registra ObtenerCopiaCertificadoAptitudQuery.
+app.MapCopiaCertificadoAptitudEndpoints();
 // B-29 PR 4: el PDF de la Información del Centro para el visor del Tenant TEC; lo decide DescargarInformacionCentroTecQuery.
 app.MapInformacionCentroTecEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).

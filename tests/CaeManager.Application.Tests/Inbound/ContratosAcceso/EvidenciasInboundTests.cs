@@ -79,7 +79,7 @@ public partial class EvidenciasInboundTests
 
         _tipoFormacion = new TipoDocumento("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 1,
             AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
-        _tipoAptitud = new TipoDocumento("Certificado de aptitud", 12, aplicaVencimientoAutomatico: true, orden: 2,
+        _tipoAptitud = new TipoDocumento("Certificado de aptitud médica", 12, aplicaVencimientoAutomatico: true, orden: 2,
             AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         _tipoAptitud.EstablecerSoloConclusionAptitud(true);
         _tipoEmpresa = new TipoDocumento("Seguro de responsabilidad civil", 12, aplicaVencimientoAutomatico: true, orden: 3,
@@ -125,7 +125,8 @@ public partial class EvidenciasInboundTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible]);
 
     private RegistrarEvidenciaInboundCommand Comando(TipoDocumento? tipo = null, ConclusionAptitud? conclusion = null, Guid? documento = null) =>
-        new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal);
+        new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal,
+            HuellaVista: conclusion is null ? null : HuellaDelContenido);
 
     [Fact]
     public async Task Una_evidencia_no_medica_copia_el_original_al_almacenamiento_del_Tenant_del_Cliente_empresarial_con_su_huella()
@@ -162,36 +163,96 @@ public partial class EvidenciasInboundTests
     [InlineData(ConclusionAptitud.Apto)]
     [InlineData(ConclusionAptitud.AptoConRestricciones)]
     [InlineData(ConclusionAptitud.NoApto)]
-    public async Task Una_evidencia_de_solo_conclusion_nunca_abre_ni_copia_el_binario(ConclusionAptitud conclusion)
+    public async Task Una_evidencia_de_solo_conclusion_guarda_la_conclusion_y_la_copia_del_certificado(ConclusionAptitud conclusion)
     {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+
         var resultado = await Registrar().Handle(Comando(_tipoAptitud, conclusion), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
         evidencia.SoloConclusionAptitud.Should().BeTrue();
         evidencia.ConclusionAptitud.Should().Be(conclusion);
-        evidencia.ArchivoUrl.Should().BeNull();
-        evidencia.HuellaSha256.Should().BeNull();
+        var copia = _almacen.Guardados.Should().ContainSingle().Subject;
+        copia.Contenido.Should().Equal(Contenido);
+        evidencia.ArchivoUrl.Should().Be(copia.Referencia).And.NotBe(_referenciaOriginal);
+        evidencia.HuellaSha256.Should().Be(Convert.ToHexString(SHA256.HashData(Contenido)).ToLowerInvariant());
         (evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad).Should().Be(("Ana Pérez", "12345678Z"));
-        _originales.Aperturas.Should().BeEmpty("el validador abre el certificado, la aplicación no lee ni copia el binario");
-        _almacen.Guardados.Should().BeEmpty();
-        _lector.Llamadas.Should().NotContain("Archivo", "ni siquiera se pide la referencia del archivo");
+        _originales.Aperturas.Should().Equal([(_tenantContratista, _referenciaOriginal)]);
+        _almacen.Eliminados.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Un_original_de_tipo_marcado_es_de_solo_conclusion_aunque_el_tipo_elegido_no_lo_sea()
+    public async Task Un_certificado_sin_archivo_no_se_valida_solo_con_la_conclusion()
     {
-        var documento = Guid.NewGuid();
-        _lector.Documentos.Add(Documento(documento, soloConclusion: true));
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        _lector.Referencia = null;
 
-        var sinConclusion = await Registrar().Handle(Comando(_tipoFormacion, documento: documento), CancellationToken.None);
-        var conConclusion = await Registrar().Handle(Comando(_tipoFormacion, ConclusionAptitud.Apto, documento), CancellationToken.None);
+        var resultado = await Registrar().Handle(Comando(_tipoAptitud, ConclusionAptitud.Apto), CancellationToken.None);
 
-        sinConclusion.Error.Should().Be(EvidenciaInboundErrores.FaltaConclusion);
-        conConclusion.EsExitoso.Should().BeTrue();
-        _repositorio.Agregadas.Should().ContainSingle().Which.ArchivoUrl.Should().BeNull();
-        _originales.Aperturas.Should().BeEmpty();
+        resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_marca_del_original_cambia_durante_la_copia_no_se_guarda_y_la_copia_se_elimina(bool eraCertificado)
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = eraCertificado };
+        // En la base, un tipo de salud que pierde la marca sale de la lectura: no queda fila que listar ni que bloquear.
+        _almacen.DespuesDeCopiar = () =>
+        {
+            if (eraCertificado) _lector.Documentos.Clear();
+            else _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        };
+        var comando = eraCertificado ? Comando(_tipoAptitud, ConclusionAptitud.Apto) : Comando();
+
+        var resultado = await Registrar().Handle(comando, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(eraCertificado ? EvidenciaInboundErrores.NoEncontrada.Codigo : ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
+    }
+
+    [Fact]
+    public async Task Con_la_marca_en_un_solo_tipo_no_se_copia_nada_y_se_explica_que_hacer()
+    {
+        var certificado = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(certificado, soloConclusion: true));
+
+        foreach (var conclusion in new ConclusionAptitud?[] { null, ConclusionAptitud.Apto })
+        {
+            (await Registrar().Handle(Comando(_tipoFormacion, conclusion, certificado), CancellationToken.None))
+                .Error.Should().Be(EvidenciaInboundErrores.CertificadoSinTipoPropio);
+            (await Registrar().Handle(Comando(_tipoAptitud, conclusion), CancellationToken.None))
+                .Error.Should().Be(EvidenciaInboundErrores.CertificadoSinTipoDeOrigen);
+        }
+
+        EvidenciaInboundErrores.CertificadoSinTipoPropio.Mensaje.Should().Contain("Soporte TALVEG");
+        EvidenciaInboundErrores.CertificadoSinTipoDeOrigen.Mensaje.Should().Contain("Certificado de aptitud médica");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().NotContain("Archivo");
         _almacen.Guardados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_certificado_solo_se_valida_si_el_archivo_es_el_que_se_abrio()
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        var comando = Comando(_tipoAptitud, ConclusionAptitud.Apto);
+
+        (await Registrar().Handle(comando with { HuellaVista = null }, CancellationToken.None))
+            .Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        _lector.Llamadas.Should().NotContain("Archivo", "quien no lo ha abierto no deja una apertura en el Tenant TEC");
+
+        // La firma en campo cambia el archivo y conserva las fechas: el examinado ya no es el que se copiaría.
+        _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF firmado"u8.ToArray();
+        (await Registrar().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia), "no queda copia sin evidencia");
+
+        EvidenciaInboundErrores.OriginalNoExaminado.Mensaje.Should().Contain("Descárgalo de nuevo");
     }
 
     [Fact]
@@ -199,6 +260,7 @@ public partial class EvidenciasInboundTests
     {
         (await Registrar().Handle(Comando(_tipoFormacion, ConclusionAptitud.Apto), CancellationToken.None))
             .Error.Should().Be(EvidenciaInboundErrores.ConclusionSobra);
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
         (await Registrar().Handle(Comando(_tipoAptitud), CancellationToken.None))
             .Error.Should().Be(EvidenciaInboundErrores.FaltaConclusion);
         _repositorio.Agregadas.Should().BeEmpty();
@@ -405,8 +467,7 @@ public partial class EvidenciasInboundTests
     public async Task Una_apertura_marcada_cuando_el_listado_no_lo_estaba_aborta_sin_copiar()
     {
         // El listado dijo «sin marca» y la apertura, leída en otra sentencia, viene marcada: el Tenant propietario marcó su
-        // tipo entre las dos lecturas. El binario es de un certificado de aptitud y no se copia. (Un listado marcado nunca
-        // llega a pedir la apertura: lo cubre Una_evidencia_de_solo_conclusion_nunca_abre_ni_copia_el_binario.)
+        // tipo entre las dos lecturas. Sin conclusión transcrita, el certificado no se copia.
         _lector.SoloConclusionEnLaApertura = true;
 
         var resultado = await Registrar().Handle(Comando(), CancellationToken.None);
@@ -817,6 +878,7 @@ public partial class EvidenciasInboundTests
     public async Task Si_el_original_cambia_entre_el_listado_y_el_bloqueo_no_se_guarda_el_veredicto(
         bool soloConclusion, bool rechazoInicial)
     {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = soloConclusion };
         _serializacionFechas.AntesDeBloquear = () =>
             _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = null };
         var comando = soloConclusion ? Comando(_tipoAptitud, ConclusionAptitud.Apto)
@@ -828,7 +890,7 @@ public partial class EvidenciasInboundTests
         _orden.Should().NotContain("SaveChanges");
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia));
-        _almacen.Guardados.Should().HaveCount(soloConclusion ? 0 : 1);
+        _almacen.Guardados.Should().ContainSingle();
     }
 
     [Fact]
@@ -901,6 +963,111 @@ public partial class EvidenciasInboundTests
         var detalle = await PorId("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None);
         detalle!.Id.Should().Be(evidencia.Id);
         detalle.Version.Should().Be(evidencia.Version);
+    }
+
+    private async Task<EvidenciaInbound> RegistrarCertificadoAsync()
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        (await Registrar().Handle(Comando(_tipoAptitud, ConclusionAptitud.Apto), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        return _repositorio.Agregadas.Last();
+    }
+
+    private ObtenerCopiaCertificadoAptitudQueryHandler AbrirCopia(RegistroAccesoFalso acceso, AlmacenDeLectura almacen,
+        string rol = "GestorCae", Guid? cliente = null) =>
+        new(new EvidenciasQueryContextFalso(_repositorio.Agregadas), _contratos, Alcance(cliente ?? _cliente), new UsuarioConRol(rol),
+            new AutorizacionInboundQuePermite(), almacen, acceso,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ObtenerCopiaCertificadoAptitudQueryHandler>.Instance);
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    [InlineData("CoordinadorCae")]
+    [InlineData("GestorCae")]
+    public async Task La_copia_del_certificado_se_abre_registrando_la_evidencia(string rol)
+    {
+        var evidencia = await RegistrarCertificadoAsync();
+        var acceso = new RegistroAccesoFalso();
+
+        var copia = await AbrirCopia(acceso, new AlmacenDeLectura(evidencia.ArchivoUrl!), rol).Handle(new(evidencia.Id), CancellationToken.None);
+
+        copia!.Contenido.Should().Equal(Contenido);
+        copia.TipoMime.Should().Be("application/pdf");
+        acceso.Registros.Should().Equal((evidencia.Id, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible.Apertura));
+    }
+
+    [Fact]
+    public async Task La_copia_del_certificado_no_se_abre_ni_se_registra_sin_autoridad_ni_para_otro_tipo()
+    {
+        var certificado = await RegistrarCertificadoAsync();
+        var formacion = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(formacion, soloConclusion: false));
+        (await Registrar().Handle(Comando(documento: formacion), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var deFormacion = _repositorio.Agregadas.Last();
+        var acceso = new RegistroAccesoFalso();
+        var almacen = new AlmacenDeLectura(certificado.ArchivoUrl!, deFormacion.ArchivoUrl!);
+
+        (await AbrirCopia(acceso, almacen, rol: "Consulta").Handle(new(certificado.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, almacen, rol: "Cliente").Handle(new(certificado.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, almacen, cliente: Guid.NewGuid()).Handle(new(certificado.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, almacen).Handle(new(deFormacion.Id), CancellationToken.None)).Should().BeNull("solo el certificado de aptitud");
+        (await AbrirCopia(acceso, almacen).Handle(new(Guid.NewGuid()), CancellationToken.None)).Should().BeNull();
+
+        almacen.Aperturas.Should().BeEmpty();
+        acceso.Registros.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_el_archivo_o_sin_registro_la_copia_del_certificado_no_se_entrega()
+    {
+        var evidencia = await RegistrarCertificadoAsync();
+        var acceso = new RegistroAccesoFalso();
+        (await AbrirCopia(acceso, new AlmacenDeLectura()).Handle(new(evidencia.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, new AlmacenDeLectura(evidencia.ArchivoUrl!) { Contenido = "%PDF otro"u8.ToArray() })
+            .Handle(new(evidencia.Id), CancellationToken.None)).Should().BeNull("no es el archivo con el que se validó");
+        acceso.Registros.Should().BeEmpty("no se entregó nada");
+
+        acceso.Fallo = new CaeManager.Application.Auditoria.AccesoDocumentoSensibleNoRegistradoException(evidencia.Id);
+        Func<Task> abrir = () => AbrirCopia(acceso, new AlmacenDeLectura(evidencia.ArchivoUrl!)).Handle(new(evidencia.Id), CancellationToken.None);
+        await abrir.Should().ThrowAsync<CaeManager.Application.Auditoria.AccesoDocumentoSensibleNoRegistradoException>();
+    }
+
+    private sealed class RegistroAccesoFalso : IRegistroAccesoDocumentoSensibleService
+    {
+        public List<(Guid Recurso, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible Acceso)> Registros { get; } = [];
+        public Exception? Fallo { get; set; }
+
+        public Task RegistrarSiSensibleAsync(Guid documentoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("Una evidencia no es un Documento.");
+
+        public Task RegistrarSiSensibleAsync(Guid recursoId, Guid tipoDocumentoId,
+            CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("El registro de un certificado no depende de cómo clasifique hoy su tipo el Tenant.");
+
+        public Task RegistrarDatoDeSaludAsync(Guid recursoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso,
+            CancellationToken cancellationToken = default)
+        {
+            if (Fallo is not null) throw Fallo;
+            Registros.Add((recursoId, tipoAcceso));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AlmacenDeLectura(params string[] referencias) : IFileStorageService
+    {
+        public List<string> Aperturas { get; } = [];
+        public byte[] Contenido { get; init; } = EvidenciasInboundTests.Contenido;
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Aperturas.Add(identificador);
+            return referencias.Contains(identificador)
+                ? Task.FromResult<Stream>(new MemoryStream(Contenido)) : throw new FileNotFoundException();
+        }
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     // A-2: la copia de una evidencia de Empresa lleva la razón social y el CIF de la Empresa contratista. Fuera del ámbito de
@@ -1144,7 +1311,7 @@ public partial class EvidenciasInboundTests
             new(_contrato.Id, _tenantContratista, _documento, Guid.NewGuid()), _tipoAptitud.Id,
             new(original.TrabajadorId, "Ana Pérez", "12345678Z"), original.FechaEmision,
             diasHastaVencimiento is { } dias ? DiaDeNegocio.Hoy().AddDays(dias) : null,
-            true, conclusion, null, _gestor, corte.AddMinutes(1));
+            true, conclusion, new("apto.pdf", HuellaDelContenido), _gestor, corte.AddMinutes(1));
         if (rechazada)
             anterior.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _gestor, corte.AddMinutes(2));
         _repositorio.Agregadas.Add(anterior);
@@ -1347,7 +1514,7 @@ public partial class EvidenciasInboundTests
         var conTipo = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "formación prl " };
         var sinTipo = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Tipo que el Tenant TCE no tiene" };
         var deEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false) with { TipoDocumentoNombre = "Formación PRL" };
-        var tipoMedico = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Certificado de aptitud" };
+        var tipoMedico = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Certificado de aptitud médica" };
         _lector.Documentos.AddRange([conTipo, sinTipo, deEmpresa, tipoMedico]);
 
         var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
@@ -1666,7 +1833,7 @@ public partial class EvidenciasInboundTests
             Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
             Func<CancellationToken, Task<TResult?>> comprobarCartera,
             Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
-            CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null) where TResult : Result
+            CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null, bool esCertificadoAptitud = false) where TResult : Result
         {
             if (await comprobarCartera(cancellationToken) is { } negativa)
                 return negativa;
@@ -1677,7 +1844,7 @@ public partial class EvidenciasInboundTests
             var fila = listado is null || ContratosSinAsignacion.Contains(contratoAccesoId)
                 ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
-                && fila is { SoloConclusionAptitud: false };
+                && fila?.SoloConclusionAptitud == esCertificadoAptitud;
             var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);
             if (await comprobarCartera(cancellationToken) is { } revocada)
                 return revocada;
@@ -1699,7 +1866,7 @@ public partial class EvidenciasInboundTests
         public List<DocumentoInboundDto> Documentos { get; } = [];
         public string? Referencia { get; set; }
         public Guid TenantPropietario { get; set; }
-        public bool SoloConclusionEnLaApertura { get; set; }
+        public bool? SoloConclusionEnLaApertura { get; set; }
         public bool HabiaTransaccionAmbiental { get; private set; }
 
         public AutorizacionInboundDto? Autorizacion { get; set; } =
@@ -1745,7 +1912,8 @@ public partial class EvidenciasInboundTests
             Apuntar("Archivo");
             return Task.FromResult<ArchivoInboundDto?>(AperturaSinAutorizacion
                 ? null
-                : new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura));
+                : new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura
+                    ?? Documentos.SingleOrDefault(d => d.DocumentoId == documentoId)?.SoloConclusionAptitud ?? false));
         }
     }
 

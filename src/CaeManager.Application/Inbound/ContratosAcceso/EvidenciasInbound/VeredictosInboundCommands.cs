@@ -507,6 +507,8 @@ public class MaterializarVeredictosInboundCommandHandler(
         || error == EvidenciaInboundErrores.OriginalSinArchivo
         || (deQuienLlama && error == EvidenciaInboundErrores.ValidaLoQueSubio)
         || error == EvidenciaInboundErrores.FaltaConclusion
+        || error == EvidenciaInboundErrores.CertificadoSinTipoPropio
+        || error == EvidenciaInboundErrores.CertificadoSinTipoDeOrigen
         || error == EvidenciaInboundErrores.SoloConclusionNoAdmitida;
 
     private async Task DescartarAsync(Guid veredictoId, Error motivo, CancellationToken cancellationToken)
