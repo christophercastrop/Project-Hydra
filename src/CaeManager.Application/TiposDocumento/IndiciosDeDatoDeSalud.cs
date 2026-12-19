@@ -92,12 +92,13 @@ public static partial class IndiciosDeDatoDeSalud
 
     /// <summary>
     /// Expresiones corrientes de prevención, de transporte y de trámites que llevan una de esas palabras sin hablar de la salud
-    /// de nadie. Se quita solo la expresión: lo demás del nombre se sigue mirando.
+    /// de nadie. Se quita solo la expresión: lo demás del nombre se sigue mirando. Un parte de alta o de baja es médico aunque
+    /// nombre a la Seguridad Social.
     /// </summary>
     [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL"
         + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI\w*|HIGIENICO ?SANITARI\w*"
-        + @"|(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|RETA)"
+        + @"|(?<!\b(PARTES?|COMUNICADOS?|COMUNICATS?) ((DE|D) )?)(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|RETA)"
         + @"|(?<=\b(CURSO|CURS|FORMACION|FORMACIO) ((DE|EN) )?)SALU[DT] LABORAL"
-        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (\w+ )?)(DE|D|CONTRA) ACCIDENT\w*)\b")]
+        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (COLECTIV[OA] |COL LECTIVA )?)(DE|D|CONTRA) ACCIDENT\w*)\b")]
     private static partial Regex OtrosUsos();
 }
