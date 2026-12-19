@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeCo
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -666,7 +667,7 @@ public class PorteriaCentroTests : BunitContext
 
         // El clic que llega igualmente, antes de que el navegador pinte el botón deshabilitado.
         var registrar = typeof(PorteriaCentro).GetMethod(manejador, BindingFlags.NonPublic | BindingFlags.Instance)!;
-        await cut.InvokeAsync(() => (Task)registrar.Invoke(cut.Instance, null)!);
+        await cut.InvokeAsync(() => (Task)registrar.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
         Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
 
@@ -678,6 +679,50 @@ public class PorteriaCentroTests : BunitContext
         cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(Siguiente), Plazo);
     }
 
+    private static object ComprobacionVigente(IRenderedComponent<PorteriaCentro> cut) =>
+        typeof(PorteriaCentro).GetField("_claveEntrada", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cut.Instance)!;
+
+    public enum BotonDeRegistro { Entrada, Salida, SoloSalida }
+
+    [Theory]
+    [InlineData(BotonDeRegistro.Entrada)]
+    [InlineData(BotonDeRegistro.Salida)]
+    [InlineData(BotonDeRegistro.SoloSalida)]
+    public async Task Un_clic_sobre_una_credencial_que_llega_con_la_siguiente_ya_comprobada_no_registra_a_ninguna(BotonDeRegistro boton)
+    {
+        var dto = boton == BotonDeRegistro.SoloSalida
+            ? ComprobacionCredencialDto.NoValida with { SoloSalida = true, Nombre = "Lucía Ferrer Gil" }
+            : Dto(ResultadoComprobacionCredencial.Autorizado);
+        var accion = boton == BotonDeRegistro.Entrada ? "registrar-entrada" : "registrar-salida";
+        _mediador.Comprobacion = Result.Exito(dto);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        var botonDeA = cut.FindComponents<Boton>()
+            .Single(b => b.Instance.AtributosAdicionales?.GetValueOrDefault("data-accion") is string a && a == accion).Instance;
+        var clicDeA = botonDeA.OnClick;
+
+        _mediador.Comprobacion = Result.Exito(dto with { Nombre = "Marcos Gil Soto" });
+        await LeerAsync(cut, Siguiente);
+        cut.WaitForAssertion(() => cut.Find("[data-dato=nombre]").TextContent.Should().Be("Marcos Gil Soto"), Plazo);
+
+        // Lo que el botón de A capturó al pintarse: no vale para la comprobación de B, y se dice.
+        await cut.InvokeAsync(() => clicDeA.InvokeAsync());
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+        Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
+        cut.Find(".alerta-formulario").TextContent.Should().Contain("No se ha registrado nada");
+
+        // El propio botón de A: sin @key sería ya el de B, y su clic registraría a B.
+        var alPulsar = typeof(Boton).GetMethod("AlPulsarAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        await cut.InvokeAsync(() => (Task)alPulsar.Invoke(botonDeA, null)!);
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+        Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
+
+        // El botón de B sigue valiendo.
+        cut.Find($"[data-accion={accion}]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Select(c => c.Token)
+            .Concat(Enviadas<RegistrarSalidaCommand>().Select(c => c.Token)).Should().Equal(Siguiente), Plazo);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -686,6 +731,7 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync();
         await LeerAsync(cut);
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        cut.Find("[data-accion=registrar-entrada]").HasAttribute("disabled").Should().BeTrue("control: con el código escrito estaba bloqueado");
         cut.Find("[data-pieza=porteria-codigo]").Input(campo);
 
         cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().Contain("porteria-verde");
@@ -834,7 +880,7 @@ public class PorteriaCentroTests : BunitContext
         await Intro(cut, Tercera);
         // El clic que llega igualmente (el botón se deshabilita en el navegador tras el render): no envía nada.
         var registrarSalida = typeof(PorteriaCentro).GetMethod("RegistrarSalidaAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        await cut.InvokeAsync(() => (Task)registrarSalida.Invoke(cut.Instance, null)!);
+        await cut.InvokeAsync(() => (Task)registrarSalida.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
 
         retenida.SetResult();
         await enVuelo;
@@ -882,7 +928,7 @@ public class PorteriaCentroTests : BunitContext
         // Un clic que salió del navegador cuando el botón aún estaba pintado llega al manejador con lo comprobado ya en rojo.
         var manejador = typeof(PorteriaCentro).GetMethod("RegistrarEntradaAsync", BindingFlags.NonPublic | BindingFlags.Instance);
         manejador.Should().NotBeNull();
-        await cut.InvokeAsync(() => (Task)manejador!.Invoke(cut.Instance, null)!);
+        await cut.InvokeAsync(() => (Task)manejador!.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
 
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty("la guarda de la entrada está también en el manejador");
         cut.FindAll("[data-pieza=porteria-confirmacion]").Should().BeEmpty();

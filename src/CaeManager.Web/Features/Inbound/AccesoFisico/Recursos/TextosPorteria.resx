@@ -51,6 +51,9 @@
   <data name="CodigoSinComprobar" xml:space="preserve">
     <value>Hay otro código sin comprobar. Pulsa Comprobar o bórralo.</value>
   </data>
+  <data name="ClicDeOtraCredencial" xml:space="preserve">
+    <value>No se ha registrado nada: el botón que has pulsado era de la credencial anterior. Mira de quién es la que ves ahora y vuelve a pulsar.</value>
+  </data>
   <data name="CodigoVacio" xml:space="preserve">
     <value>Lee una credencial o escribe su código.</value>
   </data>

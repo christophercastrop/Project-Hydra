@@ -90,6 +90,10 @@
 
         @if (_comprobacion is { } c)
         {
+            // La comprobación de estos botones. El clic llega con la suya aunque al servidor le haya dado tiempo a comprobar otra
+            // credencial, y el @key impide que el botón de una pase a ser el de la siguiente (Boton invoca su OnClick vigente).
+            // Va en las acciones y no en la sección: una región aria-live recién insertada puede no anunciarse.
+            var pintada = _claveEntrada;
             <section class="porteria-resultado porteria-@Aspecto(c.Resultado)" role="status" aria-live="polite"
                      data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(EsDeLaCredencialAnterior ? "si" : "no")">
                 <h2 class="porteria-veredicto">@(EsDeLaCredencialAnterior ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
@@ -109,8 +113,8 @@
                         <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
                         <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
                     </dl>
-                    <div class="porteria-acciones">
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
+                    <div class="porteria-acciones" @key="pintada">
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
                                Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
                     </div>
                 }
@@ -165,15 +169,15 @@
                         </ul>
                     }
 
-                    <div class="porteria-acciones">
+                    <div class="porteria-acciones" @key="pintada">
                         @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
                         @if (PuedeEntrar(c.Resultado))
                         {
-                            <Boton Variante="VarianteBoton.Primario" OnClick="RegistrarEntradaAsync" Cargando="_registrando"
+                            <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
                                    Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
                         }
                         @* D-4: la salida se admite aunque ya no esté autorizado. *@
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
                                Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
                     </div>
                 }
@@ -492,12 +496,25 @@
     }
 
     // Un clic tardío tampoco puede enviar una entrada cuando la comprobación o el Centro ya no la permiten.
-    private Task RegistrarEntradaAsync() => _centro is { SoloSalida: false } && _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
-        ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
-        : Task.CompletedTask;
+    private Task RegistrarEntradaAsync(Guid pintada) =>
+        !EsDeOtraComprobacion(pintada) && _centro is { SoloSalida: false } && _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
+            ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
+            : Task.CompletedTask;
 
-    private Task RegistrarSalidaAsync() =>
-        RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
+    private Task RegistrarSalidaAsync(Guid pintada) => EsDeOtraComprobacion(pintada)
+        ? Task.CompletedTask
+        : RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
+
+    // Un clic de un botón de otra comprobación no registra a nadie: ni a quien se pulsó ni a quien se ve ahora. Se dice, salvo con
+    // una petición en vuelo, que pondrá su propio resultado y decide con _error si encadena la lectura pendiente.
+    private bool EsDeOtraComprobacion(Guid pintada)
+    {
+        if (pintada == _claveEntrada)
+            return false;
+        if (!_comprobando && !_registrando)
+            _error = Textos["ClicDeOtraCredencial"].Value;
+        return true;
+    }
 
     private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
