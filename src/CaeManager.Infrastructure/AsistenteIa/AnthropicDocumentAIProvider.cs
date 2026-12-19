@@ -1,7 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Domain.Common;
@@ -12,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace CaeManager.Infrastructure.AsistenteIa;
 
 /// <summary>Extracción documental y OCR mediante Anthropic; falla de forma controlada sin credencial.</summary>
-public partial class AnthropicDocumentAIProvider(
+public class AnthropicDocumentAIProvider(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
     ILogger<AnthropicDocumentAIProvider> logger) : IDocumentAIProvider
@@ -285,7 +284,9 @@ public partial class AnthropicDocumentAIProvider(
                 extraido.TipoDetectado, campos, confianza, extraido.NotasValidacion, costeEstimado, modeloExacto, requestId,
                 EsDocumentoCae: LeerBooleano(extraido.EsDocumentoCae)));
         }
-        catch (JsonException ex)
+        // Un escape Unicode incompleto no falla al deserializar un JsonElement, sino al leer su texto, y lo hace con
+        // InvalidOperationException.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             var error = Error.Crear(
                 "DocumentAIProvider.RespuestaInvalida", "No pudimos interpretar el resultado de la extracción automática.");
@@ -323,53 +324,56 @@ public partial class AnthropicDocumentAIProvider(
     /// El prompt pide texto en cada campo, pero nada lo impone: un número, un booleano, una lista o un objeto en un
     /// solo campo no debe tumbar la extracción entera (ya pagada) ni descartar los demás campos válidos. Los números
     /// y booleanos se guardan como su texto JSON invariante («12.5», «true»/«false», que es lo que los consumidores
-    /// leen con <c>bool.TryParse</c>); las listas y los objetos se omiten, como si el campo no constara, y solo se
-    /// registra el nombre del campo (si tiene forma de identificador; la clave también la escribe el modelo) y su forma,
-    /// nunca su contenido (puede llevar datos personales del documento).
+    /// leen con <c>bool.TryParse</c>). Se omiten, como si el campo no constara:
+    /// las listas y los objetos; un número en un campo de fecha, porque «12.5» se leería como un día y un mes que el
+    /// documento no dice; y un campo repetido con valores distintos, porque elegir uno sería inventar (una firma
+    /// contradictoria no es evidencia de firma).
+    /// El registro dice cuántos campos se omiten y por qué, nunca la clave ni el contenido: la clave también la
+    /// escribe el modelo y puede ser un nombre o un documento de identidad.
     /// </summary>
-    private IReadOnlyDictionary<string, string?> LeerCampos(Dictionary<string, JsonElement>? crudos)
+    private IReadOnlyDictionary<string, string?> LeerCampos(JsonElement? crudos)
     {
         var campos = new Dictionary<string, string?>();
-        if (crudos is null)
+        if (crudos is not { } objeto)
             return campos;
+        if (objeto.ValueKind != JsonValueKind.Object)
+            throw new JsonException("El miembro de campos no es un objeto.");
 
-        foreach (var (nombre, valor) in crudos)
+        var leidos = objeto.EnumerateObject()
+            .Select(p => (Nombre: p.Name, Lectura: LeerCampo(p.Name, p.Value)))
+            .ToLookup(c => c.Nombre);
+        var sinTexto = 0;
+        var contradictorios = 0;
+        foreach (var campo in leidos)
         {
-            switch (valor.ValueKind)
-            {
-                case JsonValueKind.String:
-                    campos[nombre] = valor.GetString();
-                    break;
-                case JsonValueKind.Null:
-                    campos[nombre] = null;
-                    break;
-                case JsonValueKind.Number:
-                    campos[nombre] = valor.GetRawText();
-                    break;
-                case JsonValueKind.True:
-                    campos[nombre] = "true";
-                    break;
-                case JsonValueKind.False:
-                    campos[nombre] = "false";
-                    break;
-                default:
-                    // La clave también la escribe el modelo: solo se registra si tiene forma de nombre de campo.
-                    logger.LogWarning(
-                        "La extracción estructurada devolvió el campo {Campo} con forma {Forma}; se omite.",
-                        ClaveRegistrable().IsMatch(nombre) ? nombre : "(clave no registrable)", valor.ValueKind);
-                    break;
-            }
+            if (campo.Select(c => c.Lectura).Distinct().Count() > 1)
+                contradictorios++;
+            else if (campo.First().Lectura is { Legible: true } lectura)
+                campos[campo.Key] = lectura.Texto;
+            else
+                sinTexto++;
         }
+
+        if (sinTexto + contradictorios > 0)
+            logger.LogWarning(
+                "La extracción estructurada omite {SinTexto} campos sin un valor de texto utilizable y {Contradictorios} repetidos con valores distintos.",
+                sinTexto, contradictorios);
 
         return campos;
     }
 
-    // \z y no $: en .NET, $ también casa antes de un salto de línea final.
-    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z")]
-    private static partial Regex ClaveRegistrable();
+    private static (bool Legible, string? Texto) LeerCampo(string nombre, JsonElement valor) => valor.ValueKind switch
+    {
+        JsonValueKind.String => (true, valor.GetString()),
+        JsonValueKind.Null => (true, null),
+        JsonValueKind.Number when !nombre.StartsWith("fecha", StringComparison.OrdinalIgnoreCase) => (true, valor.GetRawText()),
+        JsonValueKind.True => (true, "true"),
+        JsonValueKind.False => (true, "false"),
+        _ => (false, null),
+    };
 
     private sealed record ExtraccionEstructuradaJson(
-        string? TipoDetectado, Dictionary<string, JsonElement>? Campos, int ConfianzaGeneral, string? NotasValidacion,
+        string? TipoDetectado, JsonElement? Campos, int ConfianzaGeneral, string? NotasValidacion,
         JsonElement? EsDocumentoCae = null);
 
     private sealed record SolicitudAnthropic(

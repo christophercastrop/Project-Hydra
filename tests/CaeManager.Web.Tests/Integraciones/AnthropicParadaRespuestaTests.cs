@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.AsistenteIa;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -481,40 +483,84 @@ public sealed class AnthropicParadaRespuestaTests
         resultado.Valor.ConfianzaGeneral.Should().Be(75);
     }
 
-    [Fact]
-    public async Task Un_campo_lista_no_deja_su_contenido_en_el_registro()
+    [Theory]
+    [InlineData("nombreTrabajador")]
+    [InlineData("AnaPerez")]
+    [InlineData("DNI12345678Z")]
+    [InlineData("X1234567L")]
+    [InlineData("Ana Pérez (DNI 12345678Z)")]
+    [InlineData("campo\\n12345678Z")]
+    public async Task Un_campo_omitido_no_deja_ni_su_clave_ni_su_contenido_en_el_registro(string claveJson)
     {
-        var json = """{"tipoDetectado":"RNT","campos":{"nombreTrabajador":["Ana Pérez","Luis Gómez"]},"confianzaGeneral":75}""";
-        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var json = "{\"tipoDetectado\":\"RNT\",\"campos\":{\"" + claveJson
+            + "\":[\"Luis Gómez\"],\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":75}";
         var registro = new RegistroEnMemoria();
-        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, registro);
 
-        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "RNT");
+        var resultado = await ExtraerAsync(json, registro);
 
         resultado.EsExitoso.Should().BeTrue();
-        registro.Mensajes.Should().Contain(m => m.Contains("nombreTrabajador"));
-        registro.Mensajes.Should().NotContain(m => m.Contains("Ana Pérez") || m.Contains("Luis Gómez"));
+        resultado.Valor.Campos.Should().ContainSingle().Which.Key.Should().Be("cifEmpresa");
+        registro.Mensajes.Should().ContainSingle(m => m.Contains("omite 1 campos"));
+        registro.Mensajes.Should().NotContain(m => m.Contains("Luis Gómez") || m.Contains("nombreTrabajador")
+            || m.Contains("Perez") || m.Contains("Pérez") || m.Contains("12345678Z") || m.Contains("X1234567L") || m.Contains('\n'));
     }
 
     [Theory]
-    [InlineData("Ana Pérez (DNI 12345678Z)")]
-    [InlineData("campo\\n12345678Z")]
-    [InlineData("campo\\n")]
-    public async Task Una_clave_que_no_parece_un_nombre_de_campo_no_llega_al_registro(string claveJson)
+    [InlineData("false", "true")]
+    [InlineData("true", "false")]
+    [InlineData("\"false\"", "\"true\"")]
+    [InlineData("[]", "true")]
+    public async Task Una_firma_repetida_con_valores_distintos_no_consta(string primero, string segundo)
     {
-        var json = "{\"tipoDetectado\":\"RNT\",\"campos\":{\"" + claveJson
-            + "\":[\"x\"],\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":75}";
-        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
-        var registro = new RegistroEnMemoria();
-        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, registro);
+        var json = "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"tieneFirma\":" + primero + ",\"tieneFirma\":" + segundo
+            + ",\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":95}";
 
-        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "RNT");
+        var resultado = await ExtraerAsync(json);
 
         resultado.EsExitoso.Should().BeTrue();
-        resultado.Valor.Campos.Should().ContainKey("cifEmpresa");
-        registro.Mensajes.Should().Contain(m => m.Contains("(clave no registrable)"));
-        registro.Mensajes.Should().NotContain(m => m.Contains("Ana Pérez") || m.Contains("12345678Z") || m.Contains('\n'));
+        resultado.Valor.Campos.Should().NotContainKey("tieneFirma");
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
     }
+
+    [Fact]
+    public async Task Un_campo_repetido_con_el_mismo_valor_se_conserva()
+    {
+        var resultado = await ExtraerAsync(
+            """{"tipoDetectado":"Certificado","campos":{"tieneFirma":true,"tieneFirma":"true"},"confianzaGeneral":95}""");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().Contain("tieneFirma", "true");
+    }
+
+    [Theory]
+    [InlineData("fechaEmision")]
+    [InlineData("fechaVencimiento")]
+    public async Task Un_numero_en_un_campo_de_fecha_no_se_convierte_en_una_fecha(string campo)
+    {
+        var resultado = await ExtraerAsync(
+            "{\"tipoDetectado\":\"Certificado\",\"campos\":{\"" + campo + "\":12.5,\"cifEmpresa\":\"B12345674\"},\"confianzaGeneral\":95}");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().NotContainKey(campo);
+        resultado.Valor.Campos.Should().Contain("cifEmpresa", "B12345674");
+    }
+
+    [Theory]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"nombre":"\uD800"},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"\uD800":"x"},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{},"esDocumentoCae":"\uD800","confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":["x"],"confianzaGeneral":75}""")]
+    public async Task Unos_campos_ilegibles_dan_respuesta_invalida_y_no_una_excepcion(string json)
+    {
+        var resultado = await ExtraerAsync(json);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("DocumentAIProvider.RespuestaInvalida");
+    }
+
+    private static Task<Result<ExtraccionEstructuradaDto>> ExtraerAsync(string json, ILogger<AnthropicDocumentAIProvider>? registro = null) =>
+        new AnthropicDocumentAIProvider(new HttpClient(new ManejadorFijo(Respuesta("end_turn", json))), Opciones,
+            registro ?? NullLogger<AnthropicDocumentAIProvider>.Instance).ExtraerEstructuradoAsync("Texto", "RNT");
 
     private sealed class RegistroEnMemoria : ILogger<AnthropicDocumentAIProvider>
     {
