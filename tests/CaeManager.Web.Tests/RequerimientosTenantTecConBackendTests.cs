@@ -403,6 +403,28 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             .Equal(avisa ? ["Ya tienes un documento de este tipo. Si subes uno nuevo, lo sustituirá."] : []);
     }
 
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(0, true, false)]
+    [InlineData(1, false, true)]
+    public void El_detalle_no_niega_el_documento_que_la_subida_sustituiria(int vigentes, bool sinDocumento, bool otroVigente)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false) with
+        {
+            DocumentosVigentes = vigentes,
+            AdmiteSubida = !otroVigente,
+            OtroOriginalVigente = otroVigente,
+            OriginalRechazado = sinDocumento || otroVigente ? null : new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()),
+        };
+
+        var detalle = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: false).Find("[role=dialog]");
+
+        detalle.QuerySelectorAll("[data-sustituye-sin-nombrar]").Length.Should().Be(sinDocumento || otroVigente ? 0 : 1);
+        detalle.QuerySelectorAll("[data-otro-vigente]").Length.Should().Be(otroVigente ? 1 : 0);
+        detalle.TextContent.Contains("Todavía no has subido ningún documento.").Should().Be(sinDocumento);
+        detalle.TextContent.Contains("Sin documentos anteriores.").Should().Be(sinDocumento);
+    }
+
     [Fact]
     public void Sin_entrega_el_detalle_dice_que_la_sustituta_guardada_no_se_valida()
     {

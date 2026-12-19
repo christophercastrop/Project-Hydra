@@ -55,7 +55,11 @@
                     {
                         <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
                     }
-                    @if (!r.HayDocumento)
+                    @if (r.SustituyeSinNombrar)
+                    {
+                        <p class="det-sub" data-sustituye-sin-nombrar>@Textos["SbSustituyeSinNombrar"]</p>
+                    }
+                    @if (!r.HayDocumento && !r.SustituyeSinNombrar && !r.OtroOriginalVigente)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
                         {
@@ -125,7 +129,7 @@
                         </section>
                     }
 
-                    @if (!r.HayDocumento || r.Historial.Count > 0)
+                    @if (!r.HayDocumento && !r.SustituyeSinNombrar && !r.OtroOriginalVigente || r.Historial.Count > 0)
                     {
                         <section>
                             <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
