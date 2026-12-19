@@ -109,7 +109,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             registro.LogWarning("La subida al requerimiento {RequerimientoId} no se ha guardado: {Codigo}.",
                 solicitud.RequerimientoId, resultado.Error.Codigo);
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
-            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje);
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
+                ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado));
         }
 
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.

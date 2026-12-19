@@ -941,6 +941,28 @@ public sealed class InboundTenantTecTests : BunitContext
         aviso.Should().NotContain("Inténtalo de nuevo");
     }
 
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void SubirDocumento_al_cerrar_tras_un_error_solo_relee_la_lista_si_el_original_ha_cambiado(bool listaObsoleta, int lecturas)
+    {
+        var lista = new RequerimientosDoble(true, Datos());
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true,
+            new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "El documento ha cambiado.", ListaObsoleta: listaObsoleta)));
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+        BotonDelDialogo(cut, "Subir").Click();
+        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("El documento ha cambiado.");
+        lista.Lecturas.Should().Be(1, "el formulario abierto no pierde lo escrito");
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+
+        cut.WaitForAssertion(() => lista.Lecturas.Should().Be(lecturas));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(lecturas, "la recarga se hace una sola vez");
+    }
+
     [Fact]
     public void SubirDocumento_una_emision_futura_se_marca_antes_de_subir_y_los_comentarios_tienen_el_tope_del_servidor()
     {

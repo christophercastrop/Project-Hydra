@@ -166,7 +166,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Con_el_documento_Aceptado_es_Validado_sin_accion_y_con_la_vigencia_de_la_evidencia(bool documentoVigente)
+    public async Task Con_el_documento_Aceptado_es_Validado_con_la_vigencia_de_la_evidencia_y_solo_se_sustituye_un_original_vigente(bool documentoVigente)
     {
         var vence = new DateOnly(2027, 3, 4);
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
@@ -181,7 +181,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
         r.Vigencia.Should().Be(VigenciaRequerimientoTec.Vigente);
         r.Hasta.Should().Be(vence);
-        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+        r.Accion.Should().Be(documentoVigente ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna);
+        r.Sustituta.Should().BeNull();
         r.HayDocumento.Should().BeTrue();
         r.Motivo.Should().BeNull();
     }
@@ -199,6 +200,110 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
         r.Vigencia.Should().Be(vigencia);
         r.Accion.Should().Be(AccionRequerimientoTec.Subir);
+    }
+
+    private static RequerimientoTecDto ConSustitutaPendiente(EstadoDocumento estado = EstadoDocumento.Vigente) =>
+        Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: estado, vence: new DateOnly(2027, 3, 4), veredicto: Aceptado()) with
+        {
+            PendienteDeValidacion = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()),
+        };
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.Lee, EstadoRequerimientoTec.PendienteDeValidar)]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, EstadoRequerimientoTec.Guardado)]
+    public async Task Con_una_sustituta_a_la_espera_el_requerimiento_sigue_Validado_con_su_vigencia(
+        EstadoLecturaTenantTce lectura, EstadoRequerimientoTec estadoSustituta)
+    {
+        var mediador = new MediadorDePrueba([ConSustitutaPendiente()]) { Panorama = LecturaParaEntregaTec.Panorama(ContratoId, lectura) };
+
+        var r = (await Adaptador(mediador).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Vigencia.Should().Be(VigenciaRequerimientoTec.Vigente);
+        r.Hasta.Should().Be(new DateOnly(2027, 3, 4));
+        r.Sustituta.Should().Be(new SustitutaTec(estadoSustituta));
+        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna, "ya hay una versión nueva a la espera");
+    }
+
+    [Fact]
+    public async Task Si_el_Validado_ha_vencido_se_puede_subir_aunque_haya_una_sustituta_a_la_espera()
+    {
+        var r = (await Adaptador(new MediadorDePrueba([ConSustitutaPendiente(EstadoDocumento.Vencido)])).ListarAsync()).Single();
+
+        r.Sustituta!.Estado.Should().Be(EstadoRequerimientoTec.PendienteDeValidar);
+        r.Accion.Should().Be(AccionRequerimientoTec.Subir);
+    }
+
+    [Theory]
+    [InlineData(false, true, EstadoRequerimientoTec.Rechazado, AccionRequerimientoTec.Subir)]
+    [InlineData(true, true, EstadoRequerimientoTec.Incompleto, AccionRequerimientoTec.Subir)]
+    [InlineData(false, false, EstadoRequerimientoTec.Rechazado, AccionRequerimientoTec.Ninguna)]
+    public async Task Una_sustituta_rechazada_no_retira_el_Validado_y_se_corrige_si_admite_subida(
+        bool incompleto, bool admiteSubida, EstadoRequerimientoTec estadoSustituta, AccionRequerimientoTec accion)
+    {
+        const string motivo = "Falta la firma.";
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true, veredicto: Aceptado()) with
+        {
+            AdmiteSubida = admiteSubida,
+            RechazoSustituta = RechazadoPor(motivo) with { DocumentoOrigenId = Guid.NewGuid(), EsIncompleto = incompleto },
+        };
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Motivo.Should().BeNull("el motivo es de la versión nueva, no del documento validado");
+        r.Sustituta.Should().Be(new SustitutaTec(estadoSustituta, FechaVeredicto, motivo));
+        r.Accion.Should().Be(accion);
+    }
+
+    [Fact]
+    public void La_lista_y_el_detalle_avisan_de_que_el_anterior_sigue_vigente_con_una_sustituta_a_la_espera()
+    {
+        var dto = ConSustitutaPendiente();
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>();
+
+        cut.WaitForAssertion(() => cut.Find("tbody [data-sustituta]").TextContent.Should().Be("Nueva versión: Pendiente de validar"));
+        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Vigente");
+        cut.Find("tbody .req-nombre").Click();
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Nueva versión: Pendiente de validar")
+            .And.Contain("El documento validado sigue vigente hasta que Logística Delta Sur S.A. valide el nuevo o, como máximo, hasta el 04/03/2027."));
+    }
+
+    [Theory]
+    [InlineData(EstadoDocumento.Vigente, true, "El documento validado sigue vigente hasta que Logística Delta Sur S.A. valide el nuevo o, como máximo, hasta el 04/03/2027.")]
+    [InlineData(EstadoDocumento.SinCaducidad, false, "El documento validado sigue vigente hasta que Logística Delta Sur S.A. valide el nuevo.")]
+    [InlineData(EstadoDocumento.Vencido, true, "El documento validado ya no acredita su vigencia. El nuevo contará cuando Logística Delta Sur S.A. lo valide.")]
+    public void Al_sustituir_un_Validado_el_formulario_dice_que_pasa_con_el_anterior(EstadoDocumento estado, bool conVencimiento, string aviso)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: estado, vence: conVencimiento ? new DateOnly(2027, 3, 4) : null, veredicto: Aceptado());
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-aviso-sustitucion]").TextContent.Should().Be(aviso));
+        cut.FindAll("[role=dialog] [data-sustituta]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_documento_Validado_el_formulario_no_habla_de_sustituir()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false);
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
+        cut.FindAll("[data-aviso-sustitucion]").Should().BeEmpty();
     }
 
     [Theory]
@@ -375,7 +480,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var filas = cut.FindAll("tbody tr");
         var validado = filas.Single(f => f.TextContent.Contains("Formación en altura"));
         validado.TextContent.Should().Contain("Validado").And.Contain("Vigente").And.NotContain("Motivo");
-        validado.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Subir");
+        validado.QuerySelectorAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Subir", "un Validado se puede sustituir");
         var rechazado = filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social"));
         rechazado.TextContent.Should().Contain("Rechazado").And.Contain("Motivo: Falta el sello de la entidad.");
         rechazado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir");

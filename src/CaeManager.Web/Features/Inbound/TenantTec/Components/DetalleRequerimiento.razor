@@ -36,6 +36,17 @@
                     {
                         <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
                     }
+                    @if (r.Sustituta is { } sustituta)
+                    {
+                        <section data-sustituta="@sustituta.Estado">
+                            <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                            @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
+                            {
+                                <p class="det-motivo">@Textos["ReqMotivo", sustituta.Motivo]</p>
+                            }
+                            <p class="det-sub">@PresentacionTenantTec.AvisoSustitucion(Textos, r)</p>
+                        </section>
+                    }
                     @if (!r.HayDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
