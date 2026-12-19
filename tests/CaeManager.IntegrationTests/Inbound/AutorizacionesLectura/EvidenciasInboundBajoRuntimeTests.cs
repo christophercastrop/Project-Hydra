@@ -1516,7 +1516,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 // La firma en campo adjunta un binario nuevo a la misma fila, con las fechas intactas.
                 original.AdjuntarArchivo(firmado);
                 await propietario.SaveChangesAsync();
-            });
+            }, documento: documento);
 
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         (await contexto.EvidenciasInbound.AsNoTracking().ToListAsync()).Should().BeEmpty();
@@ -2592,7 +2592,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var registro = await lector.RegistrosAccesoDocumentoSensible.AsNoTracking().SingleAsync();
         (registro.TenantId, registro.DocumentoId, registro.ActorRealUsuarioId).Should().Be((_lector.Id, evidencia, (Guid?)_usuarioLector));
         registro.Sensibilidad.Should().Be(SensibilidadDocumental.CategoriaEspecialSalud);
-        var accesos = await new CaeManager.Application.Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQueryHandler(lector, lector, lector, lector)
+        var accesos = await new CaeManager.Application.Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQueryHandler(
+                lector, lector, lector, [new TitulosEvidenciasInbound(lector, lector)])
             .Handle(new(), CancellationToken.None);
         accesos.Elementos.Should().ContainSingle().Which.DocumentoTitulo.Should().Be(
             TipoDocumento.NombreCertificadoAptitud,
@@ -2704,8 +2705,9 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
     // FOR KEY SHARE también hace esperar al FOR UPDATE del comando, pero deja pasar un FOR SHARE de otra conexión.
     private async Task<T> CambiarMientrasEsperaElBloqueoAsync<T>(Func<Task<T>> comando, Func<CaeManagerDbContext, Task> cambiar,
-        ModoBloqueoPrueba bloqueoDeLaPrueba = ModoBloqueoPrueba.Update)
+        ModoBloqueoPrueba bloqueoDeLaPrueba = ModoBloqueoPrueba.Update, Guid? documento = null)
     {
+        var original = documento ?? _formacion;
         await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
         Task<T>? veredicto = null;
         try
@@ -2713,12 +2715,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             await using var transaccion = await contexto.Database.BeginTransactionAsync();
             var bloqueadas = bloqueoDeLaPrueba == ModoBloqueoPrueba.KeyShare
                 ? await contexto.Database.SqlQuery<Guid>($"""
-                    SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR KEY SHARE
+                    SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {original} FOR KEY SHARE
                     """).ToListAsync()
                 : await contexto.Database.SqlQuery<Guid>($"""
-                    SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR UPDATE
+                    SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {original} FOR UPDATE
                     """).ToListAsync();
-            bloqueadas.Should().Equal(_formacion);
+            bloqueadas.Should().Equal(original);
             veredicto = comando();
             (await EsperaAlBloqueanteAsync(Pid(contexto))).Should().BeTrue("la operación espera por la fila del Documento original");
             await cambiar(contexto);

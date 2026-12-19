@@ -1,6 +1,5 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
-using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Auditoria;
@@ -29,8 +28,8 @@ public record ObtenerAccesosDocumentosSensiblesQuery(
 /// con los filtros normales de Documentos —Tenant activo y sin dar de baja—, sin
 /// <c>IgnoreQueryFilters()</c>: null cuando el documento ya no se puede leer (dado
 /// de baja), y la pantalla cae entonces al identificador. No amplía lo que ve quien
-/// consulta: el nombre del tipo de un documento del mismo Tenant propietario. La copia del certificado de aptitud que guarda
-/// el Tenant TCE se registra con el Id de su evidencia: el nombre sale del tipo de esa evidencia.
+/// consulta: el nombre del tipo de un documento del mismo Tenant propietario. Lo que un módulo registra con un identificador
+/// propio lo nombra su <see cref="IContribucionTitulosDocumentoSensible"/>.
 /// </param>
 public record AccesoDocumentoSensibleDto(
     Guid Id,
@@ -47,7 +46,7 @@ public class ObtenerAccesosDocumentosSensiblesQueryHandler(
     IAuditoriaQueryContext dbContext,
     IDocumentosQueryContext documentosContext,
     ITiposDocumentoQueryContext tiposDocumentoContext,
-    IEvidenciasInboundQueryContext evidenciasContext)
+    IEnumerable<IContribucionTitulosDocumentoSensible> contribuciones)
     : IRequestHandler<ObtenerAccesosDocumentosSensiblesQuery, ResultadoPaginado<AccesoDocumentoSensibleDto>>
 {
     public async Task<ResultadoPaginado<AccesoDocumentoSensibleDto>> Handle(
@@ -66,7 +65,7 @@ public class ObtenerAccesosDocumentosSensiblesQueryHandler(
                 r.ViaAcceso, r.ViaAcceso == TipoViaAccesoAuditoria.SesionPrivilegiada))
             .ToListAsync(cancellationToken);
 
-        // Uno o dos lotes por página, nunca una consulta por fila.
+        // Un lote por página y otro por contribución si falta algún nombre, nunca una consulta por fila.
         var idsDocumento = elementos.Select(e => e.DocumentoId).Distinct().ToArray();
         if (idsDocumento.Length > 0)
         {
@@ -77,18 +76,13 @@ public class ObtenerAccesosDocumentosSensiblesQueryHandler(
                     select new { documento.Id, tipo.Nombre })
                 .ToDictionaryAsync(d => d.Id, d => d.Nombre, cancellationToken);
 
-            var sinTitulo = idsDocumento.Where(id => !titulos.ContainsKey(id)).ToArray();
-            if (sinTitulo.Length > 0)
+            foreach (var contribucion in contribuciones)
             {
-                var deEvidencias = await (
-                        from evidencia in evidenciasContext.EvidenciasInbound
-                        join tipo in tiposDocumentoContext.TiposDocumento on evidencia.TipoDocumentoId equals tipo.Id
-                        where sinTitulo.Contains(evidencia.Id)
-                        // El certificado de aptitud se nombra por lo que es, aunque el Tenant renombrara después su tipo.
-                        select new { evidencia.Id, Nombre = evidencia.SoloConclusionAptitud ? TipoDocumento.NombreCertificadoAptitud : tipo.Nombre })
-                    .ToListAsync(cancellationToken);
-                foreach (var evidencia in deEvidencias)
-                    titulos[evidencia.Id] = evidencia.Nombre;
+                var sinTitulo = idsDocumento.Where(id => !titulos.ContainsKey(id)).ToArray();
+                if (sinTitulo.Length == 0)
+                    break;
+                foreach (var (id, nombre) in await contribucion.ObtenerTitulosAsync(sinTitulo, cancellationToken))
+                    titulos[id] = nombre;
             }
 
             elementos = elementos
