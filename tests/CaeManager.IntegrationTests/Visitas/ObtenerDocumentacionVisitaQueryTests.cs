@@ -166,6 +166,32 @@ public class ObtenerDocumentacionVisitaQueryTests : IAsyncLifetime
         trabajadorEncontrado.EmpleadorNombre.Should().Be("Subcontrata Doc Visita S.L.");
     }
 
+    [Fact]
+    public async Task Cada_trabajador_lleva_solo_sus_documentos()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        Guid otroId;
+        await using (var contexto = CrearContexto())
+        {
+            var otro = Trabajador.DeEmpresa(_empresaId, "Luis", "Pérez", "12345678Z");
+            contexto.Trabajadores.Add(otro);
+            await contexto.SaveChangesAsync();
+            otroId = otro.Id;
+            contexto.VisitasTrabajadores.Add(new VisitaTrabajador(_visitaId, otroId));
+            contexto.Documentos.AddRange(
+                Documento.DeTrabajador(_trabajadorId, _tipoObligatorioTrabajadorId, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-1))),
+                Documento.DeTrabajador(otroId, _tipoObligatorioTrabajadorId, hoy, VigenciaDocumento.VenceEl(hoy.AddYears(1))));
+            await contexto.SaveChangesAsync();
+        }
+
+        var resultado = await EjecutarAsync();
+
+        EstadoDocumento EstadoDe(Guid trabajadorId) => resultado!.Trabajadores.Should().ContainSingle(t => t.TrabajadorId == trabajadorId)
+            .Which.Documentacion.Documentos.Should().ContainSingle().Which.Estado;
+        EstadoDe(_trabajadorId).Should().Be(EstadoDocumento.Vencido);
+        EstadoDe(otroId).Should().Be(EstadoDocumento.Vigente);
+    }
+
     private async Task<DocumentacionVisitaDto?> EjecutarAsync()
     {
         await using var contexto = CrearContexto();
