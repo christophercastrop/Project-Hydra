@@ -268,21 +268,21 @@ public class AnthropicDocumentAIProvider(
 
         var json = texto[inicio..(fin + 1)];
 
+        ExtraccionEstructuradaJson? extraido;
+        CamposLeidos campos;
+        bool? esDocumentoCae;
         try
         {
-            var extraido = JsonSerializer.Deserialize<ExtraccionEstructuradaJson>(json, JsonOpciones);
+            extraido = JsonSerializer.Deserialize<ExtraccionEstructuradaJson>(json, JsonOpciones);
             if (extraido is null)
             {
                 return Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear(
                     "DocumentAIProvider.RespuestaInvalida", "No pudimos interpretar el resultado de la extracción automática."));
             }
 
-            var confianza = Math.Clamp(extraido.ConfianzaGeneral, 0, 100);
-            var campos = LeerCampos(extraido.Campos);
-
-            return Result.Exito(new ExtraccionEstructuradaDto(
-                extraido.TipoDetectado, campos, confianza, extraido.NotasValidacion, costeEstimado, modeloExacto, requestId,
-                EsDocumentoCae: LeerBooleano(extraido.EsDocumentoCae)));
+            ExigirPropiedadesUnicas(json);
+            campos = LeerCampos(extraido.Campos);
+            esDocumentoCae = LeerBooleano(extraido.EsDocumentoCae);
         }
         // Un escape Unicode incompleto no falla al deserializar un JsonElement, sino al leer su texto, y lo hace con
         // InvalidOperationException.
@@ -295,6 +295,28 @@ public class AnthropicDocumentAIProvider(
                 error.Codigo, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<ExtraccionEstructuradaDto>(error);
         }
+
+        if (campos.SinTexto + campos.Contradictorios > 0)
+            logger.LogWarning(
+                "La extracción estructurada omite {SinTexto} campos sin un valor de texto utilizable y {Contradictorios} repetidos con valores distintos.",
+                campos.SinTexto, campos.Contradictorios);
+
+        return Result.Exito(new ExtraccionEstructuradaDto(
+            extraido.TipoDetectado, campos.Valores, Math.Clamp(extraido.ConfianzaGeneral, 0, 100), extraido.NotasValidacion,
+            costeEstimado, modeloExacto, requestId, EsDocumentoCae: esDocumentoCae));
+    }
+
+    /// <summary>
+    /// El serializador se queda en silencio con la última propiedad repetida, así que unos <c>campos</c> o una
+    /// <c>confianzaGeneral</c> duplicados taparían a los primeros. Una respuesta así no se puede interpretar. Se
+    /// compara sin mayúsculas, como lee el serializador las propiedades de este nivel.
+    /// </summary>
+    private static void ExigirPropiedadesUnicas(string json)
+    {
+        using var documento = JsonDocument.Parse(json);
+        var vistas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (documento.RootElement.EnumerateObject().Any(p => !vistas.Add(p.Name)))
+            throw new JsonException("La respuesta repite una propiedad.");
     }
 
     private static string DetectarTipoImagen(byte[] contenido)
@@ -326,22 +348,22 @@ public class AnthropicDocumentAIProvider(
     /// y booleanos se guardan como su texto JSON invariante («12.5», «true»/«false», que es lo que los consumidores
     /// leen con <c>bool.TryParse</c>). Se omiten, como si el campo no constara:
     /// las listas y los objetos; un número en un campo de fecha, porque «12.5» se leería como un día y un mes que el
-    /// documento no dice; y un campo repetido con valores distintos, porque elegir uno sería inventar (una firma
-    /// contradictoria no es evidencia de firma).
+    /// documento no dice; y un campo repetido con valores distintos, aunque cambien las mayúsculas del nombre, porque
+    /// elegir uno sería inventar (una firma contradictoria no es evidencia de firma).
     /// El registro dice cuántos campos se omiten y por qué, nunca la clave ni el contenido: la clave también la
     /// escribe el modelo y puede ser un nombre o un documento de identidad.
     /// </summary>
-    private IReadOnlyDictionary<string, string?> LeerCampos(JsonElement? crudos)
+    private static CamposLeidos LeerCampos(JsonElement? crudos)
     {
         var campos = new Dictionary<string, string?>();
         if (crudos is not { } objeto)
-            return campos;
+            return new CamposLeidos(campos, 0, 0);
         if (objeto.ValueKind != JsonValueKind.Object)
             throw new JsonException("El miembro de campos no es un objeto.");
 
         var leidos = objeto.EnumerateObject()
             .Select(p => (Nombre: p.Name, Lectura: LeerCampo(p.Name, p.Value)))
-            .ToLookup(c => c.Nombre);
+            .ToLookup(c => c.Nombre, StringComparer.OrdinalIgnoreCase);
         var sinTexto = 0;
         var contradictorios = 0;
         foreach (var campo in leidos)
@@ -349,18 +371,16 @@ public class AnthropicDocumentAIProvider(
             if (campo.Select(c => c.Lectura).Distinct().Count() > 1)
                 contradictorios++;
             else if (campo.First().Lectura is { Legible: true } lectura)
-                campos[campo.Key] = lectura.Texto;
+                foreach (var (nombre, _) in campo)
+                    campos[nombre] = lectura.Texto;
             else
                 sinTexto++;
         }
 
-        if (sinTexto + contradictorios > 0)
-            logger.LogWarning(
-                "La extracción estructurada omite {SinTexto} campos sin un valor de texto utilizable y {Contradictorios} repetidos con valores distintos.",
-                sinTexto, contradictorios);
-
-        return campos;
+        return new CamposLeidos(campos, sinTexto, contradictorios);
     }
+
+    private sealed record CamposLeidos(IReadOnlyDictionary<string, string?> Valores, int SinTexto, int Contradictorios);
 
     private static (bool Legible, string? Texto) LeerCampo(string nombre, JsonElement valor) => valor.ValueKind switch
     {

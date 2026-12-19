@@ -523,13 +523,35 @@ public sealed class AnthropicParadaRespuestaTests
     }
 
     [Fact]
-    public async Task Un_campo_repetido_con_el_mismo_valor_se_conserva()
+    public async Task Una_firma_contradictoria_con_otras_mayusculas_no_consta()
     {
         var resultado = await ExtraerAsync(
-            """{"tipoDetectado":"Certificado","campos":{"tieneFirma":true,"tieneFirma":"true"},"confianzaGeneral":95}""");
+            """{"tipoDetectado":"Certificado","campos":{"TieneFirma":false,"tieneFirma":true,"cifEmpresa":"B12345674"},"confianzaGeneral":95}""");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().ContainSingle().Which.Key.Should().Be("cifEmpresa");
+    }
+
+    [Theory]
+    [InlineData("""{"tieneFirma":true,"tieneFirma":"true"}""")]
+    [InlineData("""{"TieneFirma":true,"tieneFirma":true}""")]
+    public async Task Un_campo_repetido_con_el_mismo_valor_se_conserva(string campos)
+    {
+        var resultado = await ExtraerAsync("{\"tipoDetectado\":\"Certificado\",\"campos\":" + campos + ",\"confianzaGeneral\":95}");
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Campos.Should().Contain("tieneFirma", "true");
+    }
+
+    [Theory]
+    [InlineData("""{"tipoDetectado":"RNT","campos":null,"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","confianzaGeneral":75}""")]
+    public async Task Sin_campos_la_extraccion_sigue_siendo_valida(string json)
+    {
+        var resultado = await ExtraerAsync(json);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Campos.Should().BeEmpty();
     }
 
     [Theory]
@@ -550,6 +572,11 @@ public sealed class AnthropicParadaRespuestaTests
     [InlineData("""{"tipoDetectado":"RNT","campos":{"\uD800":"x"},"confianzaGeneral":75}""")]
     [InlineData("""{"tipoDetectado":"RNT","campos":{},"esDocumentoCae":"\uD800","confianzaGeneral":75}""")]
     [InlineData("""{"tipoDetectado":"RNT","campos":["x"],"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":"x","confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"tieneFirma":false},"campos":{"tieneFirma":true},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{"tieneFirma":false},"CAMPOS":{"tieneFirma":true},"confianzaGeneral":75}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{},"confianzaGeneral":5,"confianzaGeneral":95}""")]
+    [InlineData("""{"tipoDetectado":"RNT","campos":{},"esDocumentoCae":false,"esDocumentoCae":true,"confianzaGeneral":75}""")]
     public async Task Unos_campos_ilegibles_dan_respuesta_invalida_y_no_una_excepcion(string json)
     {
         var resultado = await ExtraerAsync(json);
