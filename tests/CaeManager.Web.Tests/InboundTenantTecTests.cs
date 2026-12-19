@@ -832,6 +832,8 @@ public sealed class InboundTenantTecTests : BunitContext
         lista.Lecturas.Should().Be(1);
         if (falla)
             lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new IOException("Error de lectura"));
+        var nuevo = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+        lista.Datos = Datos().Select(r => r.Id == PendienteId ? r with { Original = nuevo, Vigencias = 1 } : r).ToList();
         pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
         await envio;
 
@@ -845,9 +847,23 @@ public sealed class InboundTenantTecTests : BunitContext
         else
         {
             cut.FindAll(".sub-hecho").Should().BeEmpty();
+            // Se reabrió antes de terminar: partía del original que la propia subida acaba de sustituir.
+            var bloqueado = BotonDelDialogo(cut, "Subir");
+            bloqueado.HasAttribute("disabled").Should().BeTrue();
+            bloqueado.GetAttribute("title").Should().Be("Cierra este formulario y ábrelo de nuevo desde la lista actualizada.");
         }
         subida.Envios.Should().Be(1);
         lista.Lecturas.Should().Be(2);
+        if (falla)
+            return;
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        subida.Envios.Should().Be(2);
+        subida.Recibida!.Original.Should().Be(nuevo, "se envía el original de la lista releída");
     }
 
     [Theory]
