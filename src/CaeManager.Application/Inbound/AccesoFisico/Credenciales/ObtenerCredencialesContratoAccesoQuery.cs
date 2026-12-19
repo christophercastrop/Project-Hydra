@@ -44,11 +44,7 @@ public record CredencialResumenDto(
 public record TrabajadorCredencialDto(
     Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre, bool TieneDocumentoValidado, EstadoAptitudInbound? AccesoHoy,
     CredencialResumenDto? Credencial, bool PuedeEmitir, bool PuedeRegenerar, bool PuedeRevocar,
-    bool RequiereReemision = false, bool FaltaValidarDocumento = false)
-{
-    /// <summary>El Gestor CAE puede revisar el fin de la relación. Confirmar con el contrato de origen y la versión vista.</summary>
-    public bool RevisarRevocacionPorFin { get; init; }
-}
+    bool RequiereReemision = false, bool FaltaValidarDocumento = false);
 
 /// <param name="PuedeGestionar">El actor tiene <see cref="CapacidadInbound.GestionarInbound"/>: emitir, regenerar y revocar.</param>
 public record CredencialesContratoDto(bool PuedeGestionar, DateTime LeidoEnUtc, IReadOnlyList<TrabajadorCredencialDto> Trabajadores);
@@ -189,10 +185,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, tieneAceptada, accesoHoy,
                     resumen, PuedeEmitir: puedeEmitir && !faltaValidar, PuedeRegenerar: puedeRegenerar && !faltaValidar,
                     PuedeRevocar: emitida && accionesFila.Revocar, RequiereReemision: puedeGestionar && emitida && accionesFila.RequiereReemision,
-                    FaltaValidarDocumento: faltaValidar)
-                {
-                    RevisarRevocacionPorFin = puedeGestionar && emitida && accionesFila.PermiteRevisarFin(contrato.Id)
-                };
+                    FaltaValidarDocumento: faltaValidar);
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)
             .ToList();

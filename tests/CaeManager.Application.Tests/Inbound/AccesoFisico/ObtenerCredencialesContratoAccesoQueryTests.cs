@@ -210,36 +210,6 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         filas.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeFalse();
         var ana = filas.Single(t => t.TrabajadorOrigenId == _ana);
         (ana.PuedeRegenerar, ana.PuedeRevocar).Should().Be((false, true));
-        ana.RevisarRevocacionPorFin.Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task El_fin_de_un_contrato_no_propone_revocar_si_otro_sostiene_el_carne(bool visible)
-    {
-        Credencial(_ana);
-        _contrato.Finalizar(new DateOnly(2026, 11, 1));
-        var otro = ContratoAcceso.Crear(visible ? _cliente : Guid.NewGuid(), _centro, Guid.NewGuid(),
-            new DateOnly(2026, 3, 1), null, null);
-        otro.VincularTenantContratista(_tenantContratista);
-        _contratos.ListaContratos.Add(otro);
-        _evidencias.Add(Evidencia(otro.Id, _ana, "Ana Pérez"));
-
-        var ana = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
-        ana.RevisarRevocacionPorFin.Should().BeFalse();
-        ana.PuedeRevocar.Should().Be(visible, "la revocación ordinaria sigue la decisión A-3");
-    }
-
-    [Fact]
-    public async Task Suspender_o_programar_el_cierre_para_el_futuro_no_propone_revocar()
-    {
-        Credencial(_ana);
-        _contrato.Suspender();
-        (await Consultar())!.Trabajadores.Should().OnlyContain(t => !t.RevisarRevocacionPorFin);
-        _contrato.Reanudar();
-        _contrato.Finalizar(new DateOnly(2026, 11, 19));
-        (await Consultar())!.Trabajadores.Should().OnlyContain(t => !t.RevisarRevocacionPorFin);
     }
 
     [Fact]
@@ -506,16 +476,6 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         var ana = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
 
         (ana.PuedeRegenerar, ana.PuedeRevocar).Should().Be((false, true));
-        ana.RevisarRevocacionPorFin.Should().BeTrue();
-        (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound)))!
-            .Trabajadores.Should().OnlyContain(t => !t.RevisarRevocacionPorFin);
-
-        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
-        otro.VincularTenantContratista(_tenantContratista);
-        _contratos.ListaContratos.Add(otro);
-        _contratos.SembrarAsignacion(otro, _tenantContratista, _ana);
-        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana)
-            .RevisarRevocacionPorFin.Should().BeFalse("otra asignación confirmada basta, incluso sin evidencia aceptada");
     }
 
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound

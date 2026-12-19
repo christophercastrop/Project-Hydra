@@ -5,81 +5,20 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
-using CaeManager.Domain.Inbound.ConsentimientoLectura;
-using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
-using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public partial class LecturaInboundBajoRuntimeTests
 {
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public async Task Revision_por_fin_relee_la_vigencia_tras_esperar_a_la_renovacion(bool confirmarRenovacion, bool otroSinEvidencia)
-    {
-        using var peticion = AmbitoPeticionInbound.Abrir();
-        var inicial = await EmitirParaAnaAsync();
-        await using var gestion = Contexto(_lector.Id);
-        var contrato = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _vigente.Id);
-        var renovable = contrato;
-        if (otroSinEvidencia)
-        {
-            renovable = await gestion.ContratosAcceso.SingleAsync(c => c.Id == _sinAutorizacion.Id);
-            await using var tec = Contexto(_contratista.Id, _usuarioContratista);
-            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
-                _lector.Id, renovable.Id, renovable.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
-            await tec.SaveChangesAsync();
-            await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
-            renovable.Actualizar(_hoy.AddDays(-1), CambioNotasContrato.Conservar, _usuarioLector, DateTime.UtcNow);
-        }
-        contrato.Actualizar(_hoy.AddDays(-1), CambioNotasContrato.Conservar, _usuarioLector, DateTime.UtcNow);
-        await gestion.SaveChangesAsync();
-
-        var usuario = GestorInbound(_usuarioLector);
-        await using var db = Contexto(_lector.Id, usuarioActual: usuario);
-        var operaciones = new OperacionesCredencial(db, _lector.Id, usuario);
-        var panel = await operaciones.ConsultarAsync(_vigente.Id);
-        panel!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).RevisarRevocacionPorFin.Should().BeTrue();
-
-        await using var tx = await gestion.Database.BeginTransactionAsync();
-        renovable.Renovar(_hoy.AddDays(20), _usuarioLector, DateTime.UtcNow);
-        await gestion.SaveChangesAsync();
-        var pid = ((NpgsqlConnection)gestion.Database.GetDbConnection()).ProcessID;
-        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        var revocar = operaciones.RevocarPorFinAsync(inicial, contrato.Id, plazo.Token);
-        Result resultado;
-        try
-        {
-            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, revocar, "el fin de la relación espera a la renovación");
-        }
-        finally
-        {
-            if (confirmarRenovacion)
-                await tx.CommitAsync();
-            else
-                await tx.RollbackAsync();
-            resultado = await revocar;
-        }
-        resultado.EsExitoso.Should().Be(!confirmarRenovacion);
-        await using var lectura = Contexto(_lector.Id);
-        var final = await lectura.CredencialesAcceso.SingleAsync(c => c.Id == inicial.Id);
-        final.Estado.Should().Be(confirmarRenovacion ? EstadoCredencialAcceso.Emitida : EstadoCredencialAcceso.Revocada);
-        final.RevocadaPorUsuarioId.Should().Be(confirmarRenovacion ? null : _usuarioLector);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -213,10 +152,6 @@ public partial class LecturaInboundBajoRuntimeTests
         public Task<Result<int>> RegenerarAsync(CredencialAcceso inicial) =>
             new RegenerarCredencialCommandHandler(_repositorio, db, db, _alcance, _alcance, usuario, guardado ?? db, db, TimeProvider.System, _autorizacion)
                 .Handle(new(inicial.Id, inicial.Version), CancellationToken.None);
-
-        public Task<Result> RevocarPorFinAsync(CredencialAcceso inicial, Guid contratoId, CancellationToken ct) =>
-            new RevocarCredencialCommandHandler(_repositorio, db, db, _alcance, _alcance, usuario, db, db, TimeProvider.System, _autorizacion)
-                .Handle(new(inicial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, inicial.Version) { ContratoFinalizadoId = contratoId }, ct);
 
         public Task<Result> RevocarAsync(CredencialAcceso inicial) =>
             new RevocarCredencialCommandHandler(_repositorio, db, db, _alcance, _alcance, usuario, guardado ?? db, db, TimeProvider.System, _autorizacion)

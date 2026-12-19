@@ -63,7 +63,7 @@ public sealed class OriginalValidadoInbound : Migration
                 END IF;
                 SELECT count(*) INTO por_prevencion FROM public."EvidenciasInbound" e
                  WHERE e."TuvoAceptacion" AND e."Estado" <> 'Aceptada' AND e."RechazadaEnUtc" = e."ValidadaEnUtc";
-                RAISE NOTICE 'Histórico Inbound: % originales conservados por prevención, de rechazos con la misma hora que su alta.',
+                RAISE NOTICE 'Histórico Inbound: % evidencias cuyo original se conserva por prevención, de rechazos con la misma hora que su alta.',
                     por_prevencion;
             END
             $procedencia$;
