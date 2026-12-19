@@ -53,8 +53,11 @@ public partial class PanelCredencialesContrato : IDisposable
     /// «Fin de la relación» solo se ofrece si la lectura dice que este contrato ha terminado y que ningún otro sostiene el
     /// carné: con cualquier otro estado el Command lo rechazaría.
     /// </summary>
-    private static IEnumerable<MotivoRevocacionCredencial> MotivosDe(TrabajadorCredencialDto fila) =>
-        Motivos.Where(m => m != MotivoRevocacionCredencial.FinDeLaRelacion || fila.RevisarRevocacionPorFin);
+    private IEnumerable<MotivoRevocacionCredencial> MotivosDe(TrabajadorCredencialDto sujeto) =>
+        Motivos.Where(m => m != MotivoRevocacionCredencial.FinDeLaRelacion || PermiteFin(sujeto));
+
+    // La fila de la última lectura, no la que se capturó al abrir el diálogo: tras un fallo se relee y puede haber cambiado.
+    private bool PermiteFin(TrabajadorCredencialDto sujeto) => FilaDe(sujeto)?.RevisarRevocacionPorFin == true;
 
     /// <summary>
     /// El motivo de negocio de cada fallo de los Commands, con su texto en el idioma de la pantalla (como en
@@ -99,7 +102,9 @@ public partial class PanelCredencialesContrato : IDisposable
     private bool _desmontado;
     private string? _error;
     private bool _errorEmision;
-    private MotivoRevocacionCredencial _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
+
+    // Nulo si la relectura retiró el motivo elegido: se vuelve a pedir, sin poner en su lugar otro que nadie ha elegido.
+    private MotivoRevocacionCredencial? _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
     private string? _nombreEmitido;
     private int _serieEmitida;
     private DateTime? _emitidaEnUtc;
@@ -108,7 +113,7 @@ public partial class PanelCredencialesContrato : IDisposable
     private (Guid Id, TrabajadorCredencialDto Sujeto)? _avisoRevocacion;
 
     // El guardián del kit: el motivo es el único campo y «Pérdida o extravío» viene elegido.
-    private bool MotivoCambiado() => _motivo != MotivoRevocacionCredencial.PerdidaOExtravio;
+    private bool MotivoCambiado() => _motivo is not (null or MotivoRevocacionCredencial.PerdidaOExtravio);
 
     private string NombreEmpresa => string.IsNullOrWhiteSpace(Empresa) ? Textos["EmpresaNoDisponible"].Value : Empresa;
 
@@ -174,7 +179,8 @@ public partial class PanelCredencialesContrato : IDisposable
     /// <summary>
     /// Tras cada lectura: si ya no se gestiona (o no se ve la ficha), se cierran la confirmación de emitir, regenerar o revocar
     /// y el aviso de revocación que ofrecía emitir; con gestión, se cierran la confirmación de emitir y ese aviso cuando la fila ya
-    /// no se puede emitir. El diálogo de «Credencial emitida» se queda: solo informa de lo hecho.
+    /// no se puede emitir, y el diálogo de revocar pierde «Fin de la relación» si la fila ya no lo permite. El diálogo de
+    /// «Credencial emitida» se queda: solo informa de lo hecho.
     /// </summary>
     private void RetirarAccionesSinPermiso()
     {
@@ -182,6 +188,9 @@ public partial class PanelCredencialesContrato : IDisposable
         {
             if (_dialogo == DialogoCredencial.Emitir && _sujeto is { } sujeto && !PuedeEmitir(FilaDe(sujeto)))
                 _dialogo = DialogoCredencial.Ninguno;
+            if (_dialogo == DialogoCredencial.Revocar && _motivo == MotivoRevocacionCredencial.FinDeLaRelacion
+                && _sujeto is { } revocado && !PermiteFin(revocado))
+                _motivo = null;
             if (_avisoRevocacion is { } aviso && !PuedeEmitir(FilaDe(aviso.Sujeto)))
                 RetirarAvisoRevocacion();
             return;
@@ -340,10 +349,9 @@ public partial class PanelCredencialesContrato : IDisposable
 
     private async Task RevocarAsync()
     {
-        if (_sujeto is not { Credencial: { } credencial } sujeto)
+        if (_sujeto is not { Credencial: { } credencial } sujeto || _motivo is not { } motivo)
             return;
 
-        var motivo = _motivo;
         var contratoFinalizado = motivo == MotivoRevocacionCredencial.FinDeLaRelacion ? _contratoCargado : (Guid?)null;
         await EjecutarAsync(async () =>
         {

@@ -1284,6 +1284,9 @@
   <data name="CredMotivoOtro" xml:space="preserve">
     <value>Otro</value>
   </data>
+  <data name="CredMotivoElegirOtro" xml:space="preserve">
+    <value>Elige otro motivo: «Fin de la relación» ya no está disponible para esta credencial.</value>
+  </data>
   <data name="CredMotivoAyuda" xml:space="preserve">
     <value>El motivo se elige de la lista: no se escribe texto libre, para no guardar datos personales en la credencial. Se puede revocar aunque el contrato ya haya terminado.</value>
   </data>

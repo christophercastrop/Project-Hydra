@@ -257,8 +257,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", ".SqlQuery<DateOnly?>(")] = 1,
 
-        // El día de negocio de la transacción que revoca un carné por fin de la relación, con la misma expresión que las
-        // funciones de asignaciones: se compara con el de la aplicación. No lee ninguna tabla ni dato de un Tenant.
+        // El día de negocio de la transacción activa, al proponer en el panel o confirmar la revocación de un carné por fin de
+        // la relación, con la misma expresión que las funciones de asignaciones: se compara con el de la aplicación. No lee
+        // ninguna tabla ni dato de un Tenant.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/CredencialAccesoRepository.cs",
             """: dbContext.Database.SqlQuery<DateOnly>($"SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"")""")] = 1,
 
