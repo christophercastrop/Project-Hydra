@@ -220,7 +220,7 @@ public class LectoresDeCentroLeenElEstadoMaterializadoTests(EstadoMaterializadoP
 
     private static ObtenerCentrosQueryHandler Handler(CaeManagerDbContext db, IServiceProvider sp, bool desdeTablas) =>
         new(db, db, new AlcanceDatosServiceFalso(), sp.GetRequiredService<ICalculoEstadoCentroService>(),
-            desdeTablas ? sp.GetRequiredService<ILectorEstadoCentros>() : new LectorDeTenantSinCompletar());
+            desdeTablas ? sp.GetRequiredService<ILectorEstadoCentros>() : new LectorDeTenantSinCompletar(), CaeManager.IntegrationTests.PoliticaNotaInternaPruebas.Con("GestorCae"));
 
     /// <summary>El estado y el porcentaje de cumplimiento de cada Centro que devuelve el listado.</summary>
     private static async Task<Dictionary<Guid, (EstadoCentro Estado, int? Cumplimiento)>> ListadoAsync(

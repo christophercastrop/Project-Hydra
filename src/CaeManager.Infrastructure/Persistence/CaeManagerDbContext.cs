@@ -242,6 +242,8 @@ public partial class CaeManagerDbContext(
     IQueryable<Centro> ICentrosQueryContext.Centros => Centros;
     public DbSet<CanalGestionDocumental> CanalesGestionDocumental => Set<CanalGestionDocumental>();
     IQueryable<CanalGestionDocumental> ICentrosQueryContext.CanalesGestionDocumental => CanalesGestionDocumental;
+    public DbSet<CentroAlias> CentrosAlias => Set<CentroAlias>();
+    IQueryable<CentroAlias> ICentrosQueryContext.CentrosAlias => CentrosAlias;
     public DbSet<Empresa> Empresas => Set<Empresa>();
     IQueryable<Empresa> IEmpresasQueryContext.Empresas => Empresas;
     public DbSet<CredencialAccesoEmpresa> CredencialesAccesoEmpresa => Set<CredencialAccesoEmpresa>();

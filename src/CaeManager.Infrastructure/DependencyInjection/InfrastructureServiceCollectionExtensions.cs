@@ -462,6 +462,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ICredencialAccesoSubcontrataRepository, CredencialAccesoSubcontrataRepository>();
         services.AddScoped<CaeManager.Domain.Blindaje42.ISolicitudCertificacionTgssRepository, SolicitudCertificacionTgssRepository>();
         services.AddScoped<ICentroRepository, CentroRepository>();
+        services.AddScoped<ICentroAliasRepository, CentroAliasRepository>();
         services.AddScoped<ICanalGestionDocumentalRepository, CanalGestionDocumentalRepository>();
         services.AddScoped<ITrabajadorRepository, TrabajadorRepository>();
         services.AddScoped<IDeteccionTrabajadorRepository, DeteccionTrabajadorRepository>();

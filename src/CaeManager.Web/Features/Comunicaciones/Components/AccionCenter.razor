@@ -184,13 +184,19 @@
         ];
     }
 
-    private RenderFragment EditorCentro() => @<CampoSelect Valor="@_centroEditado" ValorChanged="v => _centroEditado = v">
-        <option value="">Sin determinar — se elige después en el formulario…</option>
-        @foreach (var centro in CentrosDisponibles)
+    private RenderFragment EditorCentro() => @<div class="accion-editor-centro">
+        <CampoSelect Valor="@_centroEditado" ValorChanged="v => _centroEditado = v">
+            <option value="">Sin determinar — se elige después en el formulario…</option>
+            @foreach (var centro in CentrosDisponibles)
+            {
+                <option value="@centro.Id">@centro.Nombre</option>
+            }
+        </CampoSelect>
+        @if (Guid.TryParse(_centroEditado, out var centroElegido))
         {
-            <option value="@centro.Id">@centro.Nombre</option>
+            <CaeManager.Web.Features.Centros.Components.RecordarNombreCentro CentroId="centroElegido" />
         }
-    </CampoSelect>;
+    </div>;
 
     private RenderFragment EditorFechas() => @<div class="accion-editor-fechas">
         <CampoTexto Etiqueta="Desde" Type="date" Valor="@_fechaInicioEditada" ValorChanged="v => _fechaInicioEditada = v"
