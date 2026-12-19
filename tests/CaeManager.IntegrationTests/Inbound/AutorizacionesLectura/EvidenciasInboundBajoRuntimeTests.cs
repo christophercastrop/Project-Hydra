@@ -1837,8 +1837,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("Informe médico", false)]
     public async Task La_migracion_no_marca_el_tipo_inicial_si_su_Tenant_lo_renombro(string nombre, bool marcado)
     {
-        var sentencia = new CopiaCertificadoAptitudInbound().UpOperations.OfType<SqlOperation>()
-            .Single(o => o.Sql.Contains("\"Nombre\" <> 'Certificado de aptitud médica'", StringComparison.Ordinal)).Sql;
+        var operaciones = new CopiaCertificadoAptitudInbound().UpOperations.ToList();
+        var desmarcar = operaciones.OfType<SqlOperation>()
+            .Single(o => o.Sql.Contains("\"Nombre\" <> 'Certificado de aptitud médica'", StringComparison.Ordinal));
+        operaciones.IndexOf(desmarcar).Should().BeGreaterThan(operaciones.FindIndex(o => o is UpdateDataOperation),
+            "la marca por Id va antes: al revés, un tipo renombrado quedaría legible");
+        operaciones.Should().Contain(o => o is UpdateDataOperation, "control: hay una marca por Id");
         await using var propietario = new NpgsqlConnection(_cadena);
         await propietario.OpenAsync();
         await using var transaccion = await propietario.BeginTransactionAsync();
@@ -1847,7 +1851,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(propietario,
             $"UPDATE public.\"TiposDocumento\" SET \"Nombre\" = '{nombre}', \"SoloConclusionAptitud\" = true WHERE {inicial}"))
             .Should().Be(1, "control: el tipo inicial existe");
-        await EjecutarAsync(propietario, sentencia);
+        await EjecutarAsync(propietario, desmarcar.Sql);
 
         (await EscalarAsync(propietario, $"SELECT \"SoloConclusionAptitud\" FROM public.\"TiposDocumento\" WHERE {inicial}"))
             .Should().Be(marcado);
