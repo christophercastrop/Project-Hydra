@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 
@@ -70,6 +72,38 @@ public partial class ContratosAccesoBajoRuntimeTests
         await segundo.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '300ms'");
         (await GuardarConResultadoAsync(segundo)).Should().Be(PostgresErrorCodes.LockNotAvailable,
             "el segundo espera a que termine la transacción del primero");
+    }
+
+    [Fact]
+    public async Task El_Down_devuelve_el_bloqueo_anterior_y_el_Up_lo_vuelve_a_cambiar_sin_tocar_nada_mas()
+    {
+        var migracion = new CupoParticipacionesSinInterbloqueo();
+        await using var propietaria = new NpgsqlConnection(_cadena);
+        await propietaria.OpenAsync();
+        var migrada = await FuncionDelCupoAsync(propietaria);
+        migrada.Definicion.Should().Contain("= contrato FOR NO KEY UPDATE;").And.NotContain("FOR UPDATE;");
+
+        await EjecutarEnLaBaseAsync(propietaria, migracion.DownOperations.OfType<SqlOperation>().Single().Sql);
+        (await FuncionDelCupoAsync(propietaria)).Should().Be(
+            (migrada.Definicion.Replace("FOR NO KEY UPDATE;", "FOR UPDATE;"), migrada.Propietario, migrada.Permisos));
+
+        await EjecutarEnLaBaseAsync(propietaria, migracion.UpOperations.OfType<SqlOperation>().Single().Sql);
+        (await FuncionDelCupoAsync(propietaria)).Should().Be(migrada);
+
+        var repetir = () => EjecutarEnLaBaseAsync(propietaria, migracion.UpOperations.OfType<SqlOperation>().Single().Sql);
+        (await repetir.Should().ThrowAsync<PostgresException>("el bloqueo anterior ya no está")).Which.SqlState
+            .Should().Be(PostgresErrorCodes.RaiseException);
+    }
+
+    private static async Task<(string Definicion, string Propietario, string Permisos)> FuncionDelCupoAsync(NpgsqlConnection conexion)
+    {
+        await using var consulta = new NpgsqlCommand("""
+            SELECT pg_get_functiondef(p.oid), p.proowner::regrole::text, coalesce(p.proacl::text, '')
+              FROM pg_proc p WHERE p.oid = 'public.app_guardar_cadena_participaciones()'::regprocedure
+            """, conexion);
+        await using var lector = await consulta.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue();
+        return (lector.GetString(0), lector.GetString(1), lector.GetString(2));
     }
 
     private async Task FijarCupoAsync(int cupo)
