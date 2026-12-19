@@ -10,7 +10,7 @@
     <value>Selecciona la conclusión del certificado</value>
   </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
-    <value>El certificado no es el que has descargado, o todavía no lo has descargado. Descárgalo de nuevo, revísalo y valida.</value>
+    <value>El certificado no es el que habías descargado al elegir la conclusión, o todavía no lo has descargado entero. Descárgalo, revísalo y vuelve a elegir la conclusión.</value>
   </data>
   <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
     <value>La Empresa contratista no lo ha subido como certificado de aptitud. Pídele que lo suba con el tipo «{0}»; si ya lo usa, escribe a Soporte TALVEG.</value>

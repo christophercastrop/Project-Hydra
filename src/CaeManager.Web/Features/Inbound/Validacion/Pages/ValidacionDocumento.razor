@@ -333,7 +333,7 @@
                 {
                     <section class="vd-bloque">
                         <label class="vd-etiqueta" for="vd-conclusion">@TextosValidacion["ConclusionCertificado"]</label>
-                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" disabled="@(!PuedeIniciarValidacion)" autocomplete="off">
+                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" @bind:after="LigarConclusionAlArchivoAsync" disabled="@(!PuedeIniciarValidacion)" autocomplete="off">
                             <option value="">@(PuedeIniciarValidacion ? TextosValidacion["AptitudConConclusion"].Value : "—")</option>
                             <option value="@ConclusionAptitud.Apto">@TextosValidacion["Apto"]</option>
                             <option value="@ConclusionAptitud.AptoConRestricciones">@TextosValidacion["AptoConRestricciones"]</option>

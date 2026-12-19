@@ -50,6 +50,8 @@ public partial class ValidacionDocumento : IDisposable
 
     private DocumentoAValidar? _doc;
     private ConclusionAptitud? _conclusion;
+    // La huella del archivo descargado cuando se eligió la conclusión: si cambia, la conclusión se borra.
+    private string? _huellaConclusion;
     private ColaValidacion? _cola;
     private IReadOnlyList<Guid> _ids = [];
     private Guid _cargadoId;
@@ -381,7 +383,7 @@ public partial class ValidacionDocumento : IDisposable
 
     private void ReiniciarFormulario()
     {
-        _conclusion = null;
+        BorrarConclusion();
         _modo = ModoVeredicto.Ninguno;
         _falta = string.Empty;
         _explicacion = string.Empty;
@@ -446,10 +448,36 @@ public partial class ValidacionDocumento : IDisposable
         _ => TextosValidacion["MarcadoIncompleto"]
     };
 
+    private void BorrarConclusion()
+    {
+        _conclusion = null;
+        _huellaConclusion = null;
+    }
+
+    private async Task LigarConclusionAlArchivoAsync()
+    {
+        _huellaConclusion = null;
+        if (_conclusion is not { } conclusion || _doc is not { } doc) return;
+        var huella = await Servicio.ObtenerHuellaDescargadaAsync(doc.Id);
+        if (_doc?.Id == doc.Id && _conclusion == conclusion) _huellaConclusion = huella;
+    }
+
     // La transcripción es firme y siempre se confirma.
     private async Task ValidarPulsado()
     {
         if (!PuedeValidar) return;
+        if (_doc is { SoloConclusionAptitud: true } certificado)
+        {
+            var huella = await Servicio.ObtenerHuellaDescargadaAsync(certificado.Id);
+            if (_doc?.Id != certificado.Id || !PuedeValidar) return;
+            if (huella is null || huella != _huellaConclusion)
+            {
+                BorrarConclusion();
+                Toast.Mostrar(TextosValidacion["CertificadoNoExaminado"]);
+                return;
+            }
+        }
+
         if (_doc is { SoloConclusionAptitud: true } || Lectura != ResultadoLectura.Correcto)
         {
             _confirmandoValidar = true;
@@ -465,7 +493,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion)),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion)),
             confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
     }
 
@@ -547,6 +575,7 @@ public partial class ValidacionDocumento : IDisposable
             if (respuesta.Valor is not { } registrado)
             {
                 recargar = respuesta.EsConflicto;
+                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id) BorrarConclusion();
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
@@ -569,7 +598,7 @@ public partial class ValidacionDocumento : IDisposable
             if (_desechada || documentoId != Id) return;
 
             _modo = ModoVeredicto.Ninguno;
-            _conclusion = null;
+            BorrarConclusion();
             _resuelto = true;
             _selectorAbierto = false;
 

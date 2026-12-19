@@ -138,7 +138,59 @@ public class ArchivoValidacionInboundEndpointsTests
         _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().Be(Convert.ToHexString(SHA256.HashData([1, 2])).ToLowerInvariant());
     }
 
+    /// <summary>
+    /// Una descarga cortada se queda en el registro de accesos (la apertura ya se pidió), pero no deja apto para validar ni el
+    /// archivo nuevo ni el anterior. Si el cortado es el mismo que ya se descargó entero, ese sigue valiendo.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_descarga_cortada_no_anota_el_archivo_nuevo_y_olvida_el_anterior(bool avisaLaPeticion)
+    {
+        var apertura = Guid.NewGuid();
+        MediadorFalso Con(byte[] contenido) => new(new ContenidoArchivoInboundDto(contenido, "application/pdf"));
+        byte[] a = [1, 2, 3], b = [4, 5, 6];
+        var huellaDeA = Convert.ToHexString(SHA256.HashData(a)).ToLowerInvariant();
+        await ServirAsync(Con(a), apertura: apertura);
+
+        await CortarAsync(Con(a), apertura, avisaLaPeticion);
+        _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().Be(huellaDeA, "es el mismo archivo, ya entregado entero");
+
+        var cortado = Con(b);
+        await CortarAsync(cortado, apertura, avisaLaPeticion);
+        cortado.Peticiones.Should().ContainSingle("la apertura se pide y se registra igual");
+        _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().BeNull();
+
+        await ServirAsync(Con(b), apertura: apertura);
+        _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().Be(Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant());
+    }
+
     // ── Andamiaje ─────────────────────────────────────────────────────────
+
+    private async Task CortarAsync(MediadorFalso mediador, Guid apertura, bool avisaLaPeticion)
+    {
+        using var corte = new CancellationTokenSource();
+        var cuerpo = new CuerpoCortado(avisaLaPeticion ? corte : null);
+        if (avisaLaPeticion)
+            await ServirAsync(mediador, apertura: apertura, cuerpo: cuerpo, abortada: corte.Token);
+        else
+            await FluentActions.Awaiting(() => ServirAsync(mediador, apertura: apertura, cuerpo: cuerpo)).Should().ThrowAsync<IOException>();
+    }
+
+    /// <summary>Se corta al escribir: como Kestrel (cancela la petición) o con un error de escritura.</summary>
+    private sealed class CuerpoCortado(CancellationTokenSource? corte) : MemoryStream
+    {
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (corte is null)
+                return ValueTask.FromException(new IOException("conexión cortada"));
+            corte.Cancel();
+            return ValueTask.FromException(new OperationCanceledException(corte.Token));
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     private static readonly Guid Usuario = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private readonly AperturasValidacionInbound _aperturas = new();
@@ -152,7 +204,8 @@ public class ArchivoValidacionInboundEndpointsTests
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
-    private async Task<DefaultHttpContext> ServirAsync(MediadorFalso mediador, bool habilitado = true, Guid? apertura = null)
+    private async Task<DefaultHttpContext> ServirAsync(MediadorFalso mediador, bool habilitado = true, Guid? apertura = null,
+        Stream? cuerpo = null, CancellationToken abortada = default)
     {
         var servicios = new ServiceCollection().AddLogging().BuildServiceProvider();
         var app = new ApplicationBuilder(servicios);
@@ -167,7 +220,8 @@ public class ArchivoValidacionInboundEndpointsTests
         var pipeline = app.Build();
 
         var contexto = new DefaultHttpContext { RequestServices = servicios };
-        contexto.Response.Body = new MemoryStream();
+        contexto.Response.Body = cuerpo ?? new MemoryStream();
+        contexto.RequestAborted = abortada;
         await pipeline(contexto);
         return contexto;
     }
