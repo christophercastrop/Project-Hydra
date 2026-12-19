@@ -203,7 +203,8 @@ internal sealed class TransporteSoapPruebas : IDisposable
             return null;
 
         // «start» dice cuál es la parte del sobre: si nombra otra, el sobre no ha llegado.
-        if (Parametro(tipo!, "start") is { } raiz && parte.Headers!["Content-ID"].ToString() != raiz)
+        if (Parametro(tipo!, "start") is { } raiz
+            && (!parte.Headers!.TryGetValue("Content-ID", out var identificador) || identificador.ToString() != raiz))
             return null;
 
         var sobre = new MemoryStream();
