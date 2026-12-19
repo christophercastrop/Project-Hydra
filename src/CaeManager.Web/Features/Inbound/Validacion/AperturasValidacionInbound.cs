@@ -17,6 +17,8 @@ public sealed class AperturasValidacionInbound : IDisposable
     private static readonly MemoryCacheEntryOptions Opciones = new() { Size = 1, SlidingExpiration = TimeSpan.FromHours(4) };
     private readonly MemoryCache _huellas = new(new MemoryCacheOptions { SizeLimit = 50_000 });
 
+    private event Action<Guid>? Cambio;
+
     private sealed record Clave(Guid UsuarioId, Guid Apertura, Guid ContratoAccesoId, Guid DocumentoId);
 
     /// <summary>Antes de entregar: si es otro archivo, el que se descargó antes deja de valer. Devuelve la huella del que se entrega.</summary>
@@ -24,13 +26,40 @@ public sealed class AperturasValidacionInbound : IDisposable
     {
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         if (Huella(usuarioId, apertura, contratoAccesoId, documentoId) != huella)
+        {
             _huellas.Remove(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
+            Cambio?.Invoke(apertura);
+        }
+
         return huella;
     }
 
     /// <summary>Después de entregarlo completo.</summary>
-    public void Terminar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, string huella) =>
+    public void Terminar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, string huella)
+    {
         _huellas.Set(new Clave(usuarioId, apertura, contratoAccesoId, documentoId), huella, Opciones);
+        Cambio?.Invoke(apertura);
+    }
+
+    /// <summary>
+    /// Avisa a la pantalla de esa apertura cuando puede haber cambiado lo que tiene descargado. Corre en el hilo de la descarga:
+    /// el aviso no puede esperar ni lanzar.
+    /// </summary>
+    public IDisposable AlCambiar(Guid apertura, Action aviso)
+    {
+        void Avisar(Guid cambiada)
+        {
+            if (cambiada == apertura) aviso();
+        }
+
+        Cambio += Avisar;
+        return new Baja(() => Cambio -= Avisar);
+    }
+
+    private sealed class Baja(Action quitar) : IDisposable
+    {
+        public void Dispose() => quitar();
+    }
 
     public string? Huella(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
         _huellas.Get<string>(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));

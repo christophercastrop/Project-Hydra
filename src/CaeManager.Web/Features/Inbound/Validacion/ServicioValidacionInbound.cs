@@ -25,6 +25,12 @@ public interface IServicioValidacionInbound
     /// </summary>
     Task<string?> ObtenerHuellaDescargadaAsync(Guid id);
 
+    /// <summary>
+    /// Avisa cuando puede haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, hasta desechar lo que devuelve. El aviso
+    /// llega desde el hilo de la descarga, fuera del circuito.
+    /// </summary>
+    IDisposable AlCambiarDescarga(Action aviso);
+
     Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default);
 
     Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default);

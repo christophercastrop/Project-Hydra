@@ -333,7 +333,13 @@
                 {
                     <section class="vd-bloque">
                         <label class="vd-etiqueta" for="vd-conclusion">@TextosValidacion["ConclusionCertificado"]</label>
-                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" @bind:after="LigarConclusionAlArchivoAsync" disabled="@(!PuedeIniciarValidacion)" autocomplete="off">
+                        @{
+                            // La versión con la que se pinta este selector viaja con cada elección. Si cambia el archivo descargado,
+                            // el selector es otro: una elección que venía de camino llega con la versión anterior y se rechaza.
+                            var descargada = _huellaDescargada;
+                        }
+                        <select @key="(doc.Id, descargada, _eleccionesRechazadas)" id="vd-conclusion" class="vd-campo" value="@(_conclusion?.ToString() ?? string.Empty)"
+                                @onchange="e => ElegirConclusionAsync(e.Value?.ToString(), doc.Id, descargada)" disabled="@(!PuedeIniciarValidacion || descargada is null)" autocomplete="off">
                             <option value="">@(PuedeIniciarValidacion ? TextosValidacion["AptitudConConclusion"].Value : "—")</option>
                             <option value="@ConclusionAptitud.Apto">@TextosValidacion["Apto"]</option>
                             <option value="@ConclusionAptitud.AptoConRestricciones">@TextosValidacion["AptoConRestricciones"]</option>

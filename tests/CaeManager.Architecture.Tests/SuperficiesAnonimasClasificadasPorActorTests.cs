@@ -256,7 +256,7 @@ public class SuperficiesAnonimasClasificadasPorActorTests
             .Concat(fuentes
                 .Where(f => f.Ruta.EndsWith(".cs", StringComparison.Ordinal))
                 .SelectMany(f => ImplementaIResult.Matches(f.Texto).Select(m => (f.Ruta, Tipo: m.Groups["tipo"].Value)))
-                .Where(x => !ResultadosPermitidos.Contains(x.Tipo))
+                .Where(x => !ResultadosPermitidos.Contains((x.Ruta, x.Tipo)))
                 .Select(x => $"{x.Ruta}: {x.Tipo} implementa IResult"))
             .ToList();
 
@@ -321,15 +321,15 @@ public class SuperficiesAnonimasClasificadasPorActorTests
         RegexOptions.Compiled | RegexOptions.Multiline);
 
     /// <summary>
-    /// Tipos que implementan <c>IResult</c> y se han revisado: su <c>ExecuteAsync</c> no
-    /// escribe nada auditable. Añadir uno exige esa comprobación, no relajar el patrón.
+    /// Tipos que implementan <c>IResult</c> y se han revisado, cada uno en su fichero: su <c>ExecuteAsync</c> no
+    /// escribe nada auditable. Otro tipo con el mismo nombre en otro fichero no está permitido. Añadir uno exige esa comprobación, no relajar el patrón.
     /// </summary>
-    private static readonly HashSet<string> ResultadosPermitidos = new(StringComparer.Ordinal)
+    private static readonly HashSet<(string Ruta, string Tipo)> ResultadosPermitidos = new()
     {
-        // ArchivoValidacionInboundEndpoints: entrega los bytes ya leídos y, al terminar, anota su huella en memoria
+        // Entrega los bytes ya leídos y, al terminar, anota su huella en memoria
         // (AperturasValidacionInbound). El acceso lo registra el handler, antes de devolver el resultado. Es privado del
         // endpoint, que exige la cookie de sesión: no es una superficie anónima.
-        "EntregaCompleta",
+        ("CaeManager.Web/Features/Inbound/Validacion/ArchivoValidacionInboundEndpoints.cs", "EntregaCompleta"),
     };
 
     /// <summary>

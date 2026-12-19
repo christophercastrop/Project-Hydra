@@ -176,6 +176,8 @@ public sealed class ServicioValidacionInboundConBackend(
     public async Task<string?> ObtenerHuellaDescargadaAsync(Guid id) =>
         _filas.TryGetValue(id, out var fila) ? await HuellaDescargadaAsync(fila) : null;
 
+    public IDisposable AlCambiarDescarga(Action aviso) => aperturas.AlCambiar(_apertura, aviso);
+
     private async Task<string?> HuellaDescargadaAsync(DocumentoPendienteInboundDto fila) =>
         await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId
             ? aperturas.Huella(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId)

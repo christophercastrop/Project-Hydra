@@ -926,6 +926,8 @@ public class ValidacionInboundTests : BunitContext
 
         public Task<string?> ObtenerHuellaDescargadaAsync(Guid id) => Task.FromResult<string?>("huella");
 
+        public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
+
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("validar " + solicitud.ConfirmadoConErrores);
